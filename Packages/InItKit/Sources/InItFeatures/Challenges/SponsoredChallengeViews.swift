@@ -39,7 +39,7 @@ public final class SponsoredChallengeDetailViewModel {
         participation = await repo.participation(in: challenge.id, userID: dependencies.currentUserID)
         participants = await repo.participantCount(for: challenge.id)
         if let participation, let goal = try? await dependencies.goals.goal(id: participation.goalID) {
-            let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            let entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).filter(\.isShareable)
             snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: dependencies.dateProvider.now())
         } else {
             snapshot = nil

@@ -39,23 +39,23 @@ public struct TrackingStoreData: Sendable, Codable, Hashable {
     public static let visitRetention: TimeInterval = 60 * 86_400
 
     public mutating func upsert(_ incoming: [TrackingEvent]) -> [TrackingEvent] {
-        var index = Dictionary(events.enumerated().map { ($1.dedupIdentity, $0) }, uniquingKeysWith: { first, _ in first })
+        var index = Dictionary(events.enumerated().map { ($1.storageIdentity, $0) }, uniquingKeysWith: { first, _ in first })
         var changed: [TrackingEvent] = []
         for var event in incoming {
-            if let position = index[event.dedupIdentity] {
+            if let position = index[event.storageIdentity] {
                 let existing = events[position]
                 // Keep the stored id so anything derived from it stays stable.
                 event = TrackingEvent(
                     id: existing.id, sourceID: event.sourceID, dedupKey: event.dedupKey, measurement: event.measurement,
                     unit: event.unit, timestamp: event.timestamp, periodStart: event.periodStart, periodEnd: event.periodEnd,
-                    evidence: event.evidence, syncStatus: existing.syncStatus, isSample: event.isSample
+                    evidence: event.evidence, syncStatus: existing.syncStatus, isSample: event.isSample, healthOwnerID: event.healthOwnerID
                 )
                 if event != existing {
                     events[position] = event
                     changed.append(event)
                 }
             } else {
-                index[event.dedupIdentity] = events.count
+                index[event.storageIdentity] = events.count
                 events.append(event)
                 changed.append(event)
             }

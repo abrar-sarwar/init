@@ -15,9 +15,10 @@ fonts or animation runtimes are licensed.
 - **Milo's lines are rules, not a model.** `MiloInteractionEngine` and `MiloMoments` choose from
   written lines using the person's real state. They work offline, cost nothing per use, and are
   never presented as live AI (`MiloModelProvider.isLiveModel` says which is running).
-- **Fonts ship with the system.** Headlines are SF Rounded heavy/black. Milo speaks in
-  Chalkboard SE Bold, set once in `Typography.scriptFace`; it replaced Noteworthy Bold, whose
-  condensed capitals read poorly at bubble size. Nothing is bundled or downloaded.
+- **Fonts ship with the system.** Headlines are SF Rounded heavy/black. Milo speaks in the same
+  rounded face at semibold, set once in `Typography.script`. Two handwritten faces were tried
+  first (Noteworthy Bold, then Chalkboard SE Bold) and dropped: they read as a novelty beside the
+  rest of the type. Nothing is bundled or downloaded.
 - **The palette is semantic.** `Palette` roles are filled per theme and checked for WCAG contrast
   in `BrandTokenTests`; feature code never names a colour.
 - **The tab bar is ours.** `FloatingTabBar` sits over a `ZStack` of lazily created, kept-alive tabs.

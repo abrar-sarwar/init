@@ -2,10 +2,11 @@ import Foundation
 import InItCore
 
 /// Development message store with in-process live updates (stands in for Realtime).
-public actor LocalMessageRepository: MessageRepository {
+public actor LocalMessageRepository: MessageRepository, MessageInboxMetadataProviding {
     private let store: LocalStore
     private let membership: any CircleManaging
     private var messages: [CircleMessage]?
+    private let preferenceGate = SerialGate()
     private let seed: [CircleMessage]
     private var listeners: [CircleID: [UUID: AsyncStream<[CircleMessage]>.Continuation]] = [:]
 
@@ -46,6 +47,39 @@ public actor LocalMessageRepository: MessageRepository {
         return Array(all.suffix(limit))
     }
 
+    public func messages(in circleID: CircleID, viewer: UserID, before: Date?, limit: Int) async throws -> [CircleMessage] {
+        guard await membership.membership(of: viewer, in: circleID).isMember else { throw MessageError.notMember }
+        let recent = try await messages(in: circleID, before: before, limit: limit)
+        guard await membership.membership(of: viewer, in: circleID).isMember else { throw MessageError.notMember }
+        return recent
+    }
+
+    public func conversationPreference(for circleID: CircleID, viewer: UserID) async -> ConversationPreference? {
+        guard await membership.membership(of: viewer, in: circleID).isMember else { return nil }
+        return await store.load(ConversationPreference.self, key: preferenceKey(circleID, viewer)) ?? ConversationPreference()
+    }
+
+    public func markRead(through date: Date, in circleID: CircleID, viewer: UserID) async {
+        await preferenceGate.run {
+            guard var preference = await self.conversationPreference(for: circleID, viewer: viewer),
+                  date > (preference.lastReadAt ?? .distantPast) else { return }
+            preference.lastReadAt = date
+            await self.store.save(preference, key: self.preferenceKey(circleID, viewer))
+        }
+    }
+
+    public func setPinned(_ pinned: Bool, in circleID: CircleID, viewer: UserID) async {
+        await preferenceGate.run {
+            guard var preference = await self.conversationPreference(for: circleID, viewer: viewer) else { return }
+            preference.isPinned = pinned
+            await self.store.save(preference, key: self.preferenceKey(circleID, viewer))
+        }
+    }
+
+    private nonisolated func preferenceKey(_ circleID: CircleID, _ viewer: UserID) -> String {
+        "inbox-\(viewer.description)-\(circleID.description)"
+    }
+
     public func send(_ message: CircleMessage) async throws {
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw MessageError.empty }
@@ -56,6 +90,7 @@ public actor LocalMessageRepository: MessageRepository {
                   role != .member else { throw MessageError.notMember }
         }
         var value = await loaded()
+        guard !value.contains(where: { $0.id == message.id }) else { return }
         var stored = message
         stored.text = text
         value.append(stored)
@@ -63,35 +98,41 @@ public actor LocalMessageRepository: MessageRepository {
     }
 
     public func edit(messageID: MessageID, text: String, by userID: UserID) async throws {
+        let circleID = try await circle(for: messageID)
+        guard await membership.membership(of: userID, in: circleID).isMember else { throw MessageError.notMember }
         var value = await loaded()
-        guard let index = value.firstIndex(where: { $0.id == messageID }) else { throw RepositoryError.notFound }
+        guard let index = value.firstIndex(where: { $0.id == messageID }), !value[index].isDeleted else { throw RepositoryError.notFound }
         guard value[index].authorID == userID else { throw MessageError.notAuthor }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw MessageError.empty }
+        guard trimmed.count <= CircleMessage.maxLength else { throw MessageError.tooLong }
         value[index].text = trimmed
         value[index].editedAt = Date()
         await persist(value, circleID: value[index].circleID)
     }
 
     public func delete(messageID: MessageID, by userID: UserID) async throws {
+        let circleID = try await circle(for: messageID)
+        guard case let .member(role) = await membership.membership(of: userID, in: circleID) else { throw MessageError.notMember }
         var value = await loaded()
         guard let index = value.firstIndex(where: { $0.id == messageID }) else { throw RepositoryError.notFound }
-        let circleID = value[index].circleID
-        var isAdmin = false
-        if case let .member(role) = await membership.membership(of: userID, in: circleID) {
-            isAdmin = role != .member
-        }
-        guard value[index].authorID == userID || isAdmin else { throw MessageError.notAuthor }
+        guard value[index].authorID == userID || role != .member else { throw MessageError.notAuthor }
         value[index].deletedAt = Date()
         value[index].text = ""
         value[index].reactions = [:]
         await persist(value, circleID: circleID)
     }
 
+    private func circle(for messageID: MessageID) async throws -> CircleID {
+        guard let message = await loaded().first(where: { $0.id == messageID }) else { throw RepositoryError.notFound }
+        return message.circleID
+    }
+
     public func toggleReaction(messageID: MessageID, emoji: String, by userID: UserID) async throws {
+        let circleID = try await circle(for: messageID)
+        guard await membership.membership(of: userID, in: circleID).isMember else { throw MessageError.notMember }
         var value = await loaded()
-        guard let index = value.firstIndex(where: { $0.id == messageID }) else { throw RepositoryError.notFound }
-        guard await membership.membership(of: userID, in: value[index].circleID).isMember else { throw MessageError.notMember }
+        guard let index = value.firstIndex(where: { $0.id == messageID }), !value[index].isDeleted else { throw RepositoryError.notFound }
         var users = value[index].reactions[emoji] ?? []
         if let i = users.firstIndex(of: userID) {
             users.remove(at: i)

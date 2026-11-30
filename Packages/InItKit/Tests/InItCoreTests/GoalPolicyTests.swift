@@ -34,6 +34,12 @@ struct GoalPolicyTests {
         #expect(throws: AuthError.invalidEmail) { try AuthValidation.validate(email: "nope") }
         #expect(throws: AuthError.weakPassword(minimumLength: 8)) { try AuthValidation.validate(password: "short") }
         #expect(AuthValidation.normalize(email: "  A@B.co ") == "a@b.co")
+        // The form's live hint and the check on submit are the same rule.
+        #expect(AuthValidation.charactersShort(password: "") == AuthValidation.minimumPasswordLength)
+        #expect(AuthValidation.charactersShort(password: "short") == 3)
+        #expect(AuthValidation.charactersShort(password: "exactly8") == 0)
+        #expect(AuthValidation.charactersShort(password: "comfortably long") == 0)
+        #expect(throws: Never.self) { try AuthValidation.validate(password: "exactly8") }
     }
 
     @Test("Explicit visibility is respected")

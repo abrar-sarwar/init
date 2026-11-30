@@ -24,12 +24,17 @@ public final class CircleDetailViewModel {
         }
     }
 
+    public struct PendingRequest: Identifiable, Sendable {
+        public let id: UserID
+        public let displayName: String?
+    }
+
     public private(set) var circle: InItCore.Circle
     public private(set) var membership: CircleMembershipStatus = .notMember
     public private(set) var members: [MemberProgress] = []
     public private(set) var collective: CollectiveSnapshot?
     public private(set) var leaderboard: [LeaderboardEntry] = []
-    public private(set) var pendingRequests: [UserProfile] = []
+    public private(set) var pendingRequests: [PendingRequest] = []
     public private(set) var errorMessage: String?
     public private(set) var isWorking = false
     /// The circle's pod as this viewer may see it. Closed for non-members.
@@ -103,6 +108,7 @@ public final class CircleDetailViewModel {
             members = []
             collective = nil
             pendingRequests = []
+            blockedByMe = []
             leaderboard = []
             return
         }
@@ -125,7 +131,7 @@ public final class CircleDetailViewModel {
                 .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) }
             var items: [GoalProgressItem] = []
             for goal in goals {
-                let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+                let entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).filter(\.isShareable)
                 let snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)
                 snapshots.append(snapshot)
                 items.append(GoalProgressItem(goal: goal, snapshot: snapshot))
@@ -147,7 +153,12 @@ public final class CircleDetailViewModel {
         blockedByMe = blocked
         if isOwnerOrAdmin {
             let requestIDs = await manager.pendingRequests(for: circle.id, requestedBy: me)
-            pendingRequests = await (try? dependencies.profiles.profiles(for: requestIDs)) ?? []
+            let visibleIDs = requestIDs.filter { !hidden.contains($0) }
+            let profiles = await (try? dependencies.profiles.profiles(for: visibleIDs)) ?? []
+            let names = Dictionary(profiles.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first })
+            pendingRequests = requestIDs.map { PendingRequest(id: $0, displayName: names[$0]) }
+        } else {
+            pendingRequests = []
         }
         // A shared milestone gets one cheer per visit, not a party that never ends.
         if everyoneDone, !hasCheered, podMood == .calm {
@@ -184,7 +195,7 @@ public final class CircleDetailViewModel {
         }
     }
 
-    public func resolve(_ user: UserProfile, approve: Bool) async {
+    public func resolve(_ user: PendingRequest, approve: Bool) async {
         do {
             try await manager?.resolveRequest(circleID: circle.id, userID: user.id, approve: approve, by: me)
         } catch {
@@ -213,9 +224,15 @@ public final class CircleDetailViewModel {
             errorMessage = "Messages aren't available right now."
             return
         }
+        guard await !dependencies.blocks.hidden(from: me).contains(member.id) else { return }
         let name = MiloInteractionEngine.firstName(from: member.profile.displayName) ?? member.profile.displayName
         do {
-            try await messages.send(CircleMessage(circleID: circle.id, authorID: me, text: reaction.message(to: name)))
+            try await messages.send(CircleMessage(
+                circleID: circle.id,
+                authorID: me,
+                text: reaction.message(to: name),
+                cheerRecipientID: member.id
+            ))
             notice = "Sent to the circle's chat."
         } catch {
             errorMessage = (error as? MessageError)?.errorDescription ?? "Couldn't send that. Try again."
@@ -428,6 +445,9 @@ public struct CircleDetailView: View {
     private var badges: some View {
         FlowLayout(spacing: Spacing.xs) {
             VisibilityChip(viewModel.circle.visibility)
+            if viewModel.circle.isDevelopmentExample {
+                Chip("Development example", systemImage: "theatermasks", tone: .warning)
+            }
             Chip(
                 "\(viewModel.circle.memberCount.formatted()) \(viewModel.circle.memberCount == 1 ? "member" : "members")",
                 systemImage: "person.2"
@@ -645,8 +665,7 @@ public struct CircleDetailView: View {
             ForEach(viewModel.pendingRequests) { user in
                 Card(padding: Spacing.md) {
                     HStack {
-                        Avatar(initials: user.initials, url: user.avatarURL, size: 36)
-                        Text(user.displayName).font(Typography.bodyEmphasis)
+                        Text(user.displayName ?? "Circle applicant").font(Typography.bodyEmphasis)
                         Spacer()
                         Button("Approve") { Task { await viewModel.resolve(user, approve: true) } }.buttonStyle(.inItTertiary)
                         Button("Decline") { Task { await viewModel.resolve(user, approve: false) } }.buttonStyle(.inIt(.destructive))

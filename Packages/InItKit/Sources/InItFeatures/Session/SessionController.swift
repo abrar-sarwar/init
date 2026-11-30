@@ -136,11 +136,10 @@ public final class SessionController {
     }
 
     /// Solo starts on Today with Milo. Friends start in Circles, where a circle is made or joined.
-    /// Finding people starts in Explore. Nobody is dropped anywhere empty: every tab has a next step.
+    /// Finding people opens the Recommended section in Circles.
     static func landingTab(for participation: ParticipationPreference?) -> AppTab {
         switch participation {
-        case .withFriends: .circles
-        case .findCommunity: .explore
+        case .withFriends, .findCommunity: .circles
         case .independently, .none: .today
         }
     }

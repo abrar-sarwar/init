@@ -93,6 +93,34 @@ struct AppContainerTests {
         #expect(try await container.dependencies.goals.goals(ownedBy: container.dependencies.currentUserID).isEmpty)
     }
 
+    @Test("With a backend, profiles stay on the device until profile sync is switched on")
+    func profilesFollowTheSyncSwitch() async throws {
+        func container(sync: String?) throws -> AppContainer {
+            var values = [
+                ConfigurationKey.environment: "development",
+                ConfigurationKey.supabaseURL: "https://abc.supabase.co",
+                ConfigurationKey.supabaseAnonKey: "sb_publishable_ok",
+            ]
+            values[ConfigurationKey.supabaseProfileSync] = sync
+            guard case let .ready(container) = AppContainer.bootstrap(values: values, storeDirectory: tempStore()) else {
+                throw ConfigurationError.missingKey("expected ready")
+            }
+            return container
+        }
+        // Off (the default): a signed-in account can still save a profile and have a username
+        // checked, with no request to a server that may not have the profile tables yet.
+        let local = try container(sync: nil)
+        #expect(local.dependencies.buildInfo.backendDescription.contains("profiles on this device"))
+        let profile = UserProfile(handle: "kept.here", displayName: "Kept Here", onboardingCompletedAt: Date())
+        try await local.dependencies.profiles.update(profile)
+        #expect(try await local.dependencies.profiles.profile(for: profile.id).hasCompletedOnboarding)
+        #expect(try await !local.dependencies.profiles.isHandleAvailable("kept.here", excluding: nil))
+        #expect(try await local.dependencies.profiles.isHandleAvailable("still.free", excluding: nil))
+
+        let synced = try container(sync: "YES")
+        #expect(synced.dependencies.buildInfo.backendDescription.contains("Supabase auth and profiles"))
+    }
+
     @Test("Missing environment key falls back to offline in debug builds, with a warning")
     func missingEnvironmentFallsBack() {
         let result = AppContainer.bootstrap(values: [:], storeDirectory: tempStore())

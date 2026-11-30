@@ -56,6 +56,8 @@ public struct TrackingEvent: Identifiable, Sendable, Codable, Hashable {
     public var syncStatus: SyncStatus
     /// True for clearly labelled sample data. Never presented as a real reading.
     public var isSample: Bool
+    /// The InIt account that requested this Apple Health reading on the current device.
+    public var healthOwnerID: UserID?
 
     public init(
         id: UUID = UUID(),
@@ -68,7 +70,8 @@ public struct TrackingEvent: Identifiable, Sendable, Codable, Hashable {
         periodEnd: Date,
         evidence: EvidenceClassification,
         syncStatus: SyncStatus = .localOnly,
-        isSample: Bool = false
+        isSample: Bool = false,
+        healthOwnerID: UserID? = nil
     ) {
         self.id = id
         self.sourceID = sourceID
@@ -81,11 +84,17 @@ public struct TrackingEvent: Identifiable, Sendable, Codable, Hashable {
         self.evidence = evidence
         self.syncStatus = syncStatus
         self.isSample = isSample
+        self.healthOwnerID = healthOwnerID
     }
 
     /// Identity for deduplication: the same source reporting the same thing.
     public var dedupIdentity: String {
         "\(sourceID.rawValue)|\(dedupKey)"
+    }
+
+    /// Keep cached readings separate across accounts and development fixtures without changing persisted progress IDs.
+    var storageIdentity: String {
+        "\(dedupIdentity)|\(healthOwnerID?.description ?? "")|\(isSample)"
     }
 }
 
@@ -177,6 +186,7 @@ public enum TrackingAuthorization: Sendable, Hashable {
 /// Where the last read stopped, so the next one is incremental.
 public struct TrackingAnchor: Sendable, Codable, Hashable {
     public var lastSync: Date
+    public var lastDataSync: Date?
     /// Opaque provider token (for example an archived HealthKit query anchor).
     public var token: Data?
 
@@ -212,6 +222,11 @@ public enum TrackingError: Error, Sendable, Hashable, LocalizedError {
 
 /// Anything that can observe the world on the user's behalf. Implementations live outside InItCore
 /// (HealthKit, Core Location, sample data); the core only ever sees `TrackingEvent`s.
+public protocol AppleHealthAuthorizing: TrackingProvider {
+    func healthAuthorizationStatus() async -> TrackingAuthorization
+    func requestHealthAuthorization() async -> TrackingAuthorization
+}
+
 public protocol TrackingProvider: Sendable {
     var sourceIDs: [TrackingSourceID] { get }
     /// True for sample-data providers. Their events are labelled and never called device-corroborated.
@@ -273,7 +288,7 @@ public struct FocusSession: Identifiable, Sendable, Codable, Hashable {
 /// synced, shared with circles, or shown to sponsors.
 public protocol TrackingStore: Sendable {
     func events(source: TrackingSourceID) async -> [TrackingEvent]
-    /// Inserts new events and updates changed ones, matched by `dedupIdentity`. Returns what changed.
+    /// Inserts new events and updates changed ones, matched by source, observation identity and scope. Returns what changed.
     @discardableResult
     func upsert(_ events: [TrackingEvent]) async -> [TrackingEvent]
     func anchor(for source: TrackingSourceID) async -> TrackingAnchor?

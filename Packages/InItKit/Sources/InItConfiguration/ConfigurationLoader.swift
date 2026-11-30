@@ -25,6 +25,8 @@ public enum ConfigurationKey {
     public static let environment = "InItEnvironment"
     public static let supabaseURL = "InItSupabaseURL"
     public static let supabaseAnonKey = "InItSupabaseAnonKey"
+    /// "YES" once the Supabase project has the profile-sync migration. Anything else keeps profiles on the device.
+    public static let supabaseProfileSync = "InItSupabaseProfileSync"
     public static let googleClientID = "GIDClientID"
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
@@ -97,7 +99,8 @@ public struct ConfigurationLoader: Sendable {
             if KeyInspector.looksPrivileged(keyRaw) {
                 throw ConfigurationError.privilegedKeyDetected
             }
-            return SupabaseConfiguration(url: url, anonKey: keyRaw)
+            let sync = trimmed(ConfigurationKey.supabaseProfileSync)?.lowercased()
+            return SupabaseConfiguration(url: url, anonKey: keyRaw, syncsProfiles: ["yes", "true", "1"].contains(sync ?? ""))
         }
     }
 

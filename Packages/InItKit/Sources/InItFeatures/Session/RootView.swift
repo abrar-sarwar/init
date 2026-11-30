@@ -21,7 +21,7 @@ public struct RootView: View {
             case .signedOut:
                 AuthFlowView(session: session)
             case .onboarding:
-                OnboardingFlowView(session: session, dependencies: session.scopedDependencies)
+                OnboardingFlowView(session: session, dependencies: session.scopedDependencies, initialScene: .name)
                     // A different account starts its own onboarding, never another account's draft.
                     .id(session.phase.session?.userID)
             case .ready, .offline:

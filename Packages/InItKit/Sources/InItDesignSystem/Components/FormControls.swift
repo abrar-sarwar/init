@@ -61,7 +61,7 @@ public struct SelectableChip: View {
     private let isSelected: Bool
     private let action: () -> Void
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(_ title: String, systemImage: String? = nil, isSelected: Bool, action: @escaping () -> Void) {
         self.title = title
@@ -99,7 +99,7 @@ public struct StepDots: View {
     private let count: Int
     private let current: Int
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(count: Int, current: Int) {
         self.count = count

@@ -8,7 +8,7 @@ import SwiftUI
 struct MiloFlourishModifier: ViewModifier {
     let flourish: MiloFlourish?
     let trigger: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     private struct Values {
         var offsetY: CGFloat = 0

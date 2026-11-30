@@ -42,6 +42,25 @@ struct ConfigurationLoaderTests {
         #expect(config.supabase?.anonKey == "sb_publishable_abc123")
     }
 
+    @Test("Profiles stay on the device unless the project is declared to have the profile-sync migration")
+    func profileSyncIsOptIn() throws {
+        func supabase(_ flag: String?) throws -> SupabaseConfiguration {
+            var values = [
+                ConfigurationKey.environment: "development",
+                ConfigurationKey.supabaseURL: "https://abc.supabase.co",
+                ConfigurationKey.supabaseAnonKey: "sb_publishable_ok",
+            ]
+            values[ConfigurationKey.supabaseProfileSync] = flag
+            return try #require(loader(values).load().supabase)
+        }
+        for off in [nil, "", "NO", "no", "0", "maybe"] {
+            #expect(try !supabase(off).syncsProfiles, "\(off ?? "absent") must not turn server profiles on")
+        }
+        for on in ["YES", "yes", "true", "1", " YES "] {
+            #expect(try supabase(on).syncsProfiles)
+        }
+    }
+
     @Test("Non-HTTPS or malformed URLs are rejected")
     func invalidURL() {
         #expect(throws: ConfigurationError.invalidURL("http://abc.supabase.co")) {

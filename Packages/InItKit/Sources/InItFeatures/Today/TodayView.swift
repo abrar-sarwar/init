@@ -124,6 +124,8 @@ public struct TodayView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: Spacing.md) {
             HeroTitle(viewModel.personalGreeting, eyebrow: viewModel.dateLine)
+            Spacer(minLength: 0)
+            MessagesShortcut(dependencies: dependencies)
             Button { showEditor = true } label: { Image(systemName: "plus") }
                 .buttonStyle(RoundIconButtonStyle(.primary))
                 .accessibilityLabel("New goal")

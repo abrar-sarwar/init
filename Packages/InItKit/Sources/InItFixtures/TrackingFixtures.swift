@@ -155,3 +155,57 @@ public struct FixturePlaceSearch: PlaceSearching {
         ]
     }
 }
+
+/// Scripted permission result for local UI and package tests. It never reads device data.
+public actor ScriptedAppleHealthProvider: AppleHealthAuthorizing {
+    public nonisolated let sourceIDs = TrackingSource.all.filter { $0.permission == .health }.map(\.id)
+    public nonisolated let isFixture = true
+    public private(set) var requestCount = 0
+    private var status: TrackingAuthorization
+    private let result: TrackingAuthorization
+    private let sampleProvider: SampleHealthTrackingProvider?
+
+    public init(
+        status: TrackingAuthorization = .notDetermined,
+        result: TrackingAuthorization = .requested,
+        includeSampleData: Bool = false
+    ) {
+        self.status = status
+        self.result = result
+        sampleProvider = includeSampleData ? SampleHealthTrackingProvider() : nil
+    }
+
+    public func healthAuthorizationStatus() async -> TrackingAuthorization {
+        status
+    }
+
+    public func requestHealthAuthorization() async -> TrackingAuthorization {
+        requestCount += 1
+        if result == .requested {
+            status = result
+        }
+        return result
+    }
+
+    public func availability(for source: TrackingSourceID) async -> TrackingAvailability {
+        if case let .unavailable(reason) = status {
+            return .unsupported(reason: reason)
+        }
+        return .available
+    }
+
+    public func authorization(for source: TrackingSourceID) async -> TrackingAuthorization {
+        status
+    }
+
+    public func requestAuthorization(for source: TrackingSourceID) async -> TrackingAuthorization {
+        await requestHealthAuthorization()
+    }
+
+    public func events(for source: TrackingSourceID, since anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+        if let sampleProvider {
+            return try await sampleProvider.events(for: source, since: anchor, now: now)
+        }
+        return TrackingBatch(events: [], anchor: TrackingAnchor(lastSync: now))
+    }
+}

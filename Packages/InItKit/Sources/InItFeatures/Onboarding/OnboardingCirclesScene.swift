@@ -17,7 +17,7 @@ struct CirclesScene: View {
     /// 6: together, with a short cheer · 7: settled
     @State private var step = 0
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     private static let cheerStep = 6
     private static let lastStep = 7

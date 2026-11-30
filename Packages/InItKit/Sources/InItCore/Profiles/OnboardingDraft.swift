@@ -18,6 +18,10 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
     /// The real goal created in the first-goal scene. It lives in the goal repository; this is only
     /// a pointer so the scene can show it again after a relaunch.
     public var goalID: GoalID?
+    /// The Apple Health step was shown and answered, either way. It records the tap, not what
+    /// Health allowed: nothing about Health access or data is kept here.
+    public var answeredAppleHealth: Bool
+    /// Onboarding no longer asks for a look. Kept so one chosen in an earlier build is not lost.
     public var appearance: MiloAppearance
     public var participation: ParticipationPreference?
     public var updatedAt: Date
@@ -30,6 +34,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         photoURL: URL? = nil,
         interests: [GoalCategory] = [],
         goalID: GoalID? = nil,
+        answeredAppleHealth: Bool = false,
         appearance: MiloAppearance = .default,
         participation: ParticipationPreference? = nil,
         updatedAt: Date = Date()
@@ -42,12 +47,19 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         self.photoURL = photoURL
         self.interests = interests
         self.goalID = goalID
+        self.answeredAppleHealth = answeredAppleHealth
         self.appearance = appearance
         self.participation = participation
         self.updatedAt = updatedAt
     }
 
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 3
+
+    /// Scenes that existed in earlier builds, and where a draft that stopped on one carries on.
+    private static let retiredScenes: [String: OnboardingScene] = [
+        // Customizing Milo moved out of onboarding into the wardrobe.
+        "personalize": .circles,
+    ]
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
@@ -58,6 +70,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         case photoURL
         case interests
         case goalID
+        case answeredAppleHealth
         case appearance
         case participation
         case updatedAt
@@ -67,7 +80,8 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
-        scene = (try? c.decodeIfPresent(OnboardingScene.self, forKey: .scene)) ?? .meetMilo
+        let rawScene = try? c.decodeIfPresent(String.self, forKey: .scene)
+        scene = rawScene.flatMap { OnboardingScene(rawValue: $0) ?? Self.retiredScenes[$0] } ?? .meetMilo
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
         handle = try c.decodeIfPresent(String.self, forKey: .handle) ?? ""
         useProviderPhoto = try c.decodeIfPresent(Bool.self, forKey: .useProviderPhoto) ?? true
@@ -76,19 +90,25 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         let rawInterests = try c.decodeIfPresent([String].self, forKey: .interests) ?? []
         interests = rawInterests.compactMap(GoalCategory.init(rawValue:))
         goalID = try c.decodeIfPresent(GoalID.self, forKey: .goalID)
+        // Missing in drafts written before the step existed: they have not answered it.
+        answeredAppleHealth = (try? c.decodeIfPresent(Bool.self, forKey: .answeredAppleHealth)) ?? false
         appearance = try c.decodeIfPresent(MiloAppearance.self, forKey: .appearance) ?? .default
         participation = try? c.decodeIfPresent(ParticipationPreference.self, forKey: .participation)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date(timeIntervalSince1970: 0)
     }
 
-    /// The scene to resume at. Never the last one: finishing is always a deliberate tap, and the
-    /// answers a later scene depends on must still be there.
+    /// Resumes at the saved scene, or at the earliest one whose answer a later scene still needs.
     public var resumeScene: OnboardingScene {
         if scene.index > OnboardingScene.name.index, !Self.hasIdentity(displayName: displayName, handle: handle) {
             return .name
         }
         if scene.index > OnboardingScene.interests.index, interests.isEmpty {
             return .interests
+        }
+        // Nobody gets past Apple Health without having seen it. This also catches drafts from
+        // builds that had no such step, or that only offered it for some interests.
+        if scene.index > OnboardingScene.appleHealth.index, !answeredAppleHealth {
+            return .appleHealth
         }
         return scene
     }

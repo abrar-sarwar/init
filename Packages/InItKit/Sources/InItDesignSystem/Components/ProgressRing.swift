@@ -7,7 +7,7 @@ public struct ProgressRing: View {
     private let lineWidth: CGFloat
     private let size: CGFloat
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(progress: Double, size: CGFloat = 56, lineWidth: CGFloat = 7) {
         self.progress = min(max(progress, 0), 1)
@@ -42,7 +42,7 @@ public struct ProgressBar: View {
     private let progress: Double
     private let height: CGFloat
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(progress: Double, height: CGFloat = Size.progressBarHeight) {
         self.progress = min(max(progress, 0), 1)

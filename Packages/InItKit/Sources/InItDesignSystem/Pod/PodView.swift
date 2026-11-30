@@ -21,7 +21,7 @@ public struct PodView: View {
     private let showsViewerTag: Bool
     private let decoration: MiloStyle.Decoration
     private let onSelect: ((PodMember) -> Void)?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.colors) private var colors
 
     /// - Parameters:

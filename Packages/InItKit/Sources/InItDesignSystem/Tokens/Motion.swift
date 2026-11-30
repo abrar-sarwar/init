@@ -37,3 +37,27 @@ public extension Motion {
         reduceMotion ? .zero : .milliseconds(1400)
     }
 }
+
+#if DEBUG
+    private struct PreviewReduceMotionKey: EnvironmentKey {
+        static let defaultValue = false
+    }
+#endif
+
+public extension EnvironmentValues {
+    /// Honors the device preference, including inside the Developer Tools preview.
+    var reducedMotionEnabled: Bool {
+        #if DEBUG
+            accessibilityReduceMotion || previewReduceMotion
+        #else
+            accessibilityReduceMotion
+        #endif
+    }
+
+    #if DEBUG
+        var previewReduceMotion: Bool {
+            get { self[PreviewReduceMotionKey.self] }
+            set { self[PreviewReduceMotionKey.self] = newValue }
+        }
+    #endif
+}

@@ -146,7 +146,7 @@ public final class CircleLeaderboardViewModel {
                 .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) }
             var entries: [ProgressEntry] = []
             for goal in goals {
-                entries += await (try? dependencies.goals.entries(for: goal.id)) ?? []
+                entries += await ((try? dependencies.goals.entries(for: goal.id)) ?? []).filter(\.isShareable)
             }
             members.append((id, goals, entries))
         }

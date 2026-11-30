@@ -33,6 +33,12 @@ Schemes: `InIt-Development` (runs Debug-Development, tests unit + UI) and `InIt-
 
 ## Connecting Supabase (optional, local only)
 
+Sign-in uses Supabase as soon as a URL and anon key are configured. **Profiles stay on the device**
+until `SUPABASE_PROFILE_SYNC = YES` is set (in `Secrets.*.xcconfig`), and that must only happen
+after `supabase/migrations/0005_profile_sync.sql` has been applied to the project. Without the
+migration the server answers the profile read with 400 and the username check with 404, so every
+signed-in account is sent back into onboarding and cannot get past the name step.
+
 ```bash
 cp Config/Secrets.example.xcconfig Config/Secrets.Development.xcconfig
 # edit: SUPABASE_URL (note the $() trick for //), SUPABASE_ANON_KEY (anon/publishable ONLY), DEVELOPMENT_TEAM

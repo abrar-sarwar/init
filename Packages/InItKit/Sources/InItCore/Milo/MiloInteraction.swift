@@ -9,13 +9,15 @@ import Foundation
 // The engine only decides presentation. It never validates a username, saves a goal or signs
 // anyone in; the caller does that and reports the outcome as an event.
 
-/// The scenes of onboarding, in order.
+/// The scenes of onboarding, in order. Milo's introduction and sign-in come before these on the
+/// welcome screen; choosing a commitment is part of `firstGoal`. `appleHealth` follows it for
+/// everyone, whatever they picked: the step is offered, never assumed and never skipped.
 public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiable {
     case meetMilo
     case name
     case interests
     case firstGoal
-    case personalize
+    case appleHealth
     case circles
     case participation
     case ready
@@ -137,8 +139,8 @@ public enum MiloScript {
             [MiloReaction(line: "What are you into?", cue: .curious)]
         case .firstGoal:
             [MiloReaction(line: "What's something you've been wanting to do?", cue: .curious)]
-        case .personalize:
-            [MiloReaction(line: "Before we go, want to give me a little personality?", cue: .happy)]
+        case .appleHealth:
+            [MiloReaction(line: "I can keep track while you focus on growing!", cue: .encouraging)]
         case .circles:
             [
                 MiloReaction(line: "Growing on your own is great...", cue: .happy),
@@ -174,6 +176,8 @@ public enum MiloScript {
     public static let commitmentAdjusted = ["{summary}. That works.", "You know yourself best. {summary} it is."]
     public static let goalSaved = "It's on your list. We start small."
     public static let goalCleared = "No rush. Pick whatever feels right."
+    /// Said after the Apple Health request. Health never says what was granted, so neither does Milo.
+    public static let healthRequested = "That setup step is done! I'll use any data you choose to share."
     public static let completed = "Let's get InIt!"
     public static let participation: [ParticipationPreference: String] = [
         .independently: "Just us, then. I'm good company.",

@@ -25,6 +25,8 @@ public final class MiloViewModel {
     private var profile: UserProfile?
     private let dependencies: AppDependencies
     private var started = false
+    private var pendingApprovals: Set<UUID> = []
+    private var activeReplyID: UUID?
 
     public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
@@ -63,12 +65,12 @@ public final class MiloViewModel {
         let opener = context.goals.isEmpty
             ? "Hi \(name), I'm Milo! Tell me something you want to get better at and I'll help you turn it into a goal."
             : "Hi \(name)! You've got \(open) \(open == 1 ? "thing" : "things") open right now. Want a plan for today?"
-        messages = [MiloChatMessage(role: .milo, text: opener)]
+        messages.insert(MiloChatMessage(role: .milo, text: opener), at: 0)
         expression = MiloExpression(rawValue: dependencies.milo.mood(for: snapshots).rawValue) ?? .happy
         animator.rest(in: expression.animationState)
     }
 
-    private func makeContext() async -> MiloContext {
+    private func makeContext(includeCommunities: Bool = false) async -> MiloContext {
         let now = dependencies.dateProvider.now()
         let goals = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID)) ?? []
         var states: [MiloContext.GoalState] = []
@@ -76,7 +78,30 @@ public final class MiloViewModel {
             let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
             states.append(.init(goal: goal, snapshot: dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)))
         }
-        return MiloContext(displayName: profile?.displayName ?? "friend", interests: profile?.interests ?? [], goals: states, now: now)
+        let interests = profile?.interests ?? []
+        let communities = includeCommunities ? await communityRecommendations(interests: interests, goals: goals) : []
+        return MiloContext(
+            displayName: profile?.displayName ?? "friend",
+            interests: interests,
+            goals: states,
+            now: now,
+            recommendedCommunities: communities
+        )
+    }
+
+    private func communityRecommendations(interests: [GoalCategory], goals: [Goal]) async -> [String] {
+        let viewer = dependencies.currentUserID
+        guard let discoverable = try? await dependencies.circles.discoverableCircles(),
+              let memberCircles = try? await dependencies.circles.circles(containing: viewer) else { return [] }
+        let joined = Set(memberCircles.map(\.id))
+        let hidden = await dependencies.blocks.hidden(from: viewer)
+        let topics = Set(interests + goals.map(\.category))
+        let eligible = discoverable.filter {
+            ($0.visibility == .public || $0.visibility == .requestOnly) && !$0.isFull &&
+                !joined.contains($0.id) && !hidden.contains($0.ownerID) && !topics.isDisjoint(with: $0.focusCategories)
+        }
+        return ExploreViewModel.rank(eligible, interests: topics, goalCategories: Set(goals.map(\.category)))
+            .prefix(3).map(\.circle.name)
     }
 
     /// Milo listens while the person is typing.
@@ -94,11 +119,16 @@ public final class MiloViewModel {
         guard !content.isEmpty, !isThinking else { return }
         draft = ""
         isTalking = true
-        messages.append(MiloChatMessage(role: .user, text: content))
+        let message = MiloChatMessage(role: .user, text: content)
+        activeReplyID = message.id
+        messages.append(message)
         isThinking = true
         expression = .thinking
         animator.react(.thinking)
-        let context = await makeContext()
+        let query = content.lowercased()
+        let wantsCommunity = query.contains("community") || query.contains("circle")
+        let context = await makeContext(includeCommunities: wantsCommunity)
+        guard activeReplyID == message.id else { return }
         let reply: MiloReply
         do {
             reply = try await MiloPersonality.polish(dependencies.miloProvider.reply(to: content, history: messages, context: context))
@@ -110,6 +140,8 @@ public final class MiloViewModel {
             )
         }
         try? await Task.sleep(for: .milliseconds(350)) // a beat, so replies don't feel instant and robotic
+        guard activeReplyID == message.id else { return }
+        activeReplyID = nil
         messages.append(MiloChatMessage(role: .milo, text: reply.text, proposal: reply.proposal))
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
@@ -149,13 +181,36 @@ public final class MiloViewModel {
         isTalking = true
     }
 
+    public func discussJourney(_ proposal: GoalProposal) {
+        isTalking = true
+        messages.append(MiloChatMessage(
+            role: .milo,
+            text: "Let's make this journey fit your life. Here's the starting commitment. Tell me what feels too big or what you'd like to try first.",
+            proposal: proposal
+        ))
+        animator.react(.curious)
+    }
+
+    public func clearConversation() {
+        activeReplyID = nil
+        isThinking = false
+        isTalking = false
+        draft = ""
+        messages = []
+        expression = .happy
+        animator.rest(in: .happy)
+    }
+
     /// The only way a proposal becomes a goal: the user taps approve.
     public func approve(_ message: MiloChatMessage) async -> Goal? {
-        guard let proposal = message.proposal, !message.proposalAccepted,
-              let index = messages.firstIndex(where: { $0.id == message.id }) else { return nil }
+        guard let current = messages.first(where: { $0.id == message.id }),
+              let proposal = current.proposal, !current.proposalAccepted,
+              pendingApprovals.insert(message.id).inserted else { return nil }
+        defer { pendingApprovals.remove(message.id) }
         let goal = proposal.makeGoal(ownerID: dependencies.currentUserID, now: dependencies.dateProvider.now())
         do {
             try await dependencies.goals.save(goal)
+            guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return goal }
             messages[index].proposalAccepted = true
             messages.append(MiloChatMessage(
                 role: .milo,
@@ -165,6 +220,7 @@ public final class MiloViewModel {
             animator.react(.celebrating)
             return goal
         } catch {
+            guard messages.contains(where: { $0.id == message.id }) else { return nil }
             messages.append(MiloChatMessage(role: .milo, text: "I couldn't save that goal. Want to try again?"))
             animator.react(.concerned)
             return nil
@@ -172,7 +228,8 @@ public final class MiloViewModel {
     }
 
     public func dismissProposal(_ message: MiloChatMessage) {
-        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard !pendingApprovals.contains(message.id),
+              let index = messages.firstIndex(where: { $0.id == message.id }), !messages[index].proposalAccepted else { return }
         messages[index].proposal = nil
         messages.append(MiloChatMessage(role: .milo, text: "No problem. Tell me what you'd change and I'll take another pass."))
         animator.react(.curious)

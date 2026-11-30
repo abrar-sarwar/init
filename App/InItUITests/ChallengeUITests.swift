@@ -6,7 +6,8 @@ final class ChallengeUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        UITestSupport.tab("Explore", in: app).tap()
+        UITestSupport.tab("Circles", in: app).tap()
+        UITestSupport.tap("circles.section.discover", in: app)
         let sprint = app.buttons["challenge.row.Two-week consistency sprint"]
         var swipes = 0
         while !(sprint.waitForExistence(timeout: 3) && sprint.isHittable), swipes < 6 {

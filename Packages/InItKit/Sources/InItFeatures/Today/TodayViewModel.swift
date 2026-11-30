@@ -204,7 +204,7 @@ public final class TodayViewModel {
                 let shared = await ((try? dependencies.goals.goals(ownedBy: memberID)) ?? [])
                     .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) }
                 for goal in shared {
-                    let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+                    let entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).filter(\.isShareable)
                     // "Completed today" means it became complete today: done now, and still open if
                     // today's entries are left out. A weekly goal finished yesterday is not counted
                     // again, and an entry dated in the future never counts (the engine ignores it).

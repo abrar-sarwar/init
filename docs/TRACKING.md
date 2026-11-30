@@ -25,6 +25,25 @@ ProgressionEngine (unchanged: never imports a device framework)
 - Manual check-ins always work. A source that is unavailable, denied or empty is skipped; it never
   produces a zero.
 
+## Apple Health in onboarding
+
+Onboarding offers Apple Health once, to everyone, straight after the first commitment and before
+the shared pod introduction: welcome (Milo) → sign-in → introduction → interests → first goal and
+commitment → **Connect Apple Health** → shared pod → participation → ready. The step does not
+depend on interests, the goal's category, or whether a goal was made at all.
+
+- "Connect Apple Health" makes one read-only request for everything `HealthKitTrackingProvider`
+  reads (steps, workouts and their duration, walking and running distance, sleep). Nothing is
+  written to Health, and connecting alone changes no goal: using a reading for the first goal is a
+  separate opt-in on the same screen, offered only when the goal is private and the reading fits.
+- "Maybe later" continues. The goal stays on manual check-ins, and Tracking Settings can connect later.
+- Where Health can't be used the step still appears, says why, and offers "Continue".
+- The saved draft records only that the step was answered (`OnboardingDraft.answeredAppleHealth`),
+  never what Health allowed. A draft that is past the step without that answer, including one from
+  a build that had no such step, resumes on it.
+- Developer Tools replay and previews always use `ScriptedAppleHealthProvider`, labelled on screen
+  as simulated. Only real onboarding, or the separately confirmed developer request, asks the device.
+
 ## Evidence
 
 | Classification | Produced by |
@@ -57,6 +76,7 @@ visit as dishonesty.
 | Countdown from timestamps, relaunch survival, cancel, history, idempotent logging | `FocusTimerTests`, `TrackingFeatureTests`, `TrackingUITests` |
 | Sample-data sync end to end in the simulator | `TrackingUITests` |
 | `InItTracking` compiles against the iOS SDK | simulator build |
+| Apple Health step for every kind of first goal; Connect, "Maybe later", back, resume, unavailable | `OnboardingTests`, `DeveloperToolsTests`, `AppleHealthOnboardingUITests` |
 
 ## ⚠️ Not verified: needs a real device
 
