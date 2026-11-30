@@ -26,6 +26,10 @@ public struct AchievementCenter: Sendable {
         }
         var stats = AchievementStats.progressStats(goals: goals, entries: entries, calendar: dependencies.engine.calendar, now: now)
         stats.circlesJoined = await ((try? dependencies.circles.circles(containing: userID)) ?? []).count
+        let challenges = await ChallengeService(dependencies: dependencies).achievementCounts()
+        stats.challengesJoined = challenges.joined
+        stats.challengesCompleted = challenges.completed
+        stats.communityContributions = challenges.contributions
         return stats
     }
 

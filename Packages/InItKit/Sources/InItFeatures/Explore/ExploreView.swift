@@ -7,6 +7,7 @@ public struct ExploreView: View {
     @State private var viewModel: ExploreViewModel
     private let dependencies: AppDependencies
     @Environment(\.colors) private var colors
+    @State private var challengeReload = 0
 
     public init(viewModel: ExploreViewModel, dependencies: AppDependencies) {
         _viewModel = State(initialValue: viewModel)
@@ -23,6 +24,13 @@ public struct ExploreView: View {
                             resultsSection
                         } else {
                             recommendedSection
+                            ChallengeListSection(
+                                "Challenges",
+                                subtitle: "Open to join, with or without a circle",
+                                source: .discoverable,
+                                dependencies: dependencies,
+                                reloadToken: challengeReload
+                            )
                             trendingSection
                             browseSection
                         }
@@ -38,7 +46,13 @@ public struct ExploreView: View {
             .navigationDestination(for: InItCore.Circle.self) { circle in
                 CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }
-            .refreshable { await viewModel.load() }
+            .navigationDestination(for: ChallengeID.self) { id in
+                ChallengeDetailView(challengeID: id, dependencies: dependencies) { challengeReload += 1 }
+            }
+            .refreshable {
+                await viewModel.load()
+                challengeReload += 1
+            }
         }
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)

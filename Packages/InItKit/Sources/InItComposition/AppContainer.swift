@@ -98,7 +98,10 @@ public struct AppContainer: Sendable {
             let profiles = LocalProfileRepository(store: store, seed: DevelopmentFixtures.sampleProfiles)
             let goals = LocalGoalRepository(
                 store: store,
-                seed: (DevelopmentFixtures.sampleGoals, DevelopmentFixtures.sampleEntries(now: Date()))
+                seed: (
+                    DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
+                    DevelopmentFixtures.sampleEntries(now: Date()) + DevelopmentFixtures.challengeSampleEntries(now: Date())
+                )
             )
             backendDescription = "Local development store"
             var local = AppDependencies(
@@ -121,6 +124,12 @@ public struct AppContainer: Sendable {
                 messages: LocalMessageRepository(store: store, membership: circles, seed: DevelopmentFixtures.sampleMessages(now: Date()))
             )
             local.achievements = LocalAchievementRepository(store: store)
+            local.challenges = ChallengeLedger(
+                seed: DevelopmentFixtures.sampleChallengeBook(now: Date()),
+                access: ChallengeLedger.access(from: circles),
+                load: { await store.load(ChallengeBook.self, key: "challenges") },
+                save: { await store.save($0, key: "challenges") }
+            )
             local.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
             dependencies = local
         }

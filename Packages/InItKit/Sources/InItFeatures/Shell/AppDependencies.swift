@@ -45,6 +45,8 @@ public struct AppDependencies: Sendable {
     public var achievements: any AchievementRepository = InMemoryAchievementRepository()
     /// Automatic tracking: providers, device-local store, place search.
     public var tracking = TrackingServices(sampleProvider: SampleHealthTrackingProvider(), places: FixturePlaceSearch())
+    /// Challenges, participation and saved rankings.
+    public var challenges: any ChallengeRepository = ChallengeLedger(access: DevelopmentFixtures.fixtureChallengeAccess)
     /// Everything Milo can wear.
     public var cosmetics: CosmeticCatalog = .standard
 
@@ -80,14 +82,17 @@ public struct AppDependencies: Sendable {
 
     /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.
     public static var preview: AppDependencies {
-        AppDependencies(
+        var deps = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
-            goals: InMemoryGoalRepository(goals: DevelopmentFixtures.goals, entries: DevelopmentFixtures.entries),
+            goals: InMemoryGoalRepository(
+                goals: DevelopmentFixtures.goals + DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
+                entries: DevelopmentFixtures.entries + DevelopmentFixtures.challengeSampleEntries(now: DevelopmentFixtures.referenceDate)
+            ),
             circles: InMemoryCircleRepository(
                 memberships: [DevelopmentFixtures.currentUserID: DevelopmentFixtures.memberCircles],
                 discoverable: DevelopmentFixtures.discoverableCircles
             ),
-            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile]),
+            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile] + DevelopmentFixtures.sampleProfiles),
             auth: OfflineAuthRepository(),
             milo: FixtureMiloGuidance(),
             dateProvider: FixedDateProvider(DevelopmentFixtures.referenceDate),
@@ -99,6 +104,11 @@ public struct AppDependencies: Sendable {
                 backendDescription: "Offline fixtures"
             )
         )
+        deps.challenges = ChallengeLedger(
+            seed: DevelopmentFixtures.sampleChallengeBook(now: DevelopmentFixtures.referenceDate),
+            access: DevelopmentFixtures.fixtureChallengeAccess
+        )
+        return deps
     }
 }
 

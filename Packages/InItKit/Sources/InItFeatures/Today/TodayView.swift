@@ -10,6 +10,7 @@ public struct TodayView: View {
     @State private var checkInGoal: Goal?
     @State private var showDone = true
     @State private var showWardrobe = false
+    @State private var challengeReload = 0
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,6 +45,13 @@ public struct TodayView: View {
                             completed
                         }
                     }
+                    ChallengeListSection(
+                        "Your challenges",
+                        subtitle: "Progress you log on a goal you brought counts here too",
+                        source: .joined,
+                        dependencies: dependencies,
+                        reloadToken: challengeReload + viewModel.loadCount
+                    )
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.xxl)
@@ -62,7 +70,15 @@ public struct TodayView: View {
             .navigationDestination(for: Goal.self) { goal in
                 GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.load() } }
             }
-            .refreshable { await viewModel.load() }
+            .navigationDestination(for: ChallengeID.self) { id in
+                ChallengeDetailView(challengeID: id, dependencies: dependencies) { Task { await viewModel.load()
+                    challengeReload += 1
+                } }
+            }
+            .refreshable {
+                await viewModel.load()
+                challengeReload += 1
+            }
         }
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }

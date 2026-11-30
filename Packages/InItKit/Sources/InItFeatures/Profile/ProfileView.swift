@@ -12,6 +12,7 @@ public struct ProfileView: View {
     @State private var archived: [Goal] = []
     @State private var showWardrobe = false
     @State private var showTracking = false
+    @State private var showAchievements = false
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
 
@@ -33,6 +34,7 @@ public struct ProfileView: View {
                         }
                     }
                     miloSection
+                    achievementsRow
                     if !archived.isEmpty {
                         archivedSection
                     }
@@ -70,6 +72,9 @@ public struct ProfileView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showAchievements) {
+            AchievementsView(viewModel: AchievementsViewModel(dependencies: dependencies))
         }
         .sheet(isPresented: $showTracking) {
             TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
@@ -154,6 +159,25 @@ public struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("profile.wardrobe")
+    }
+
+    private var achievementsRow: some View {
+        Button { showAchievements = true } label: {
+            Card(padding: Spacing.md) {
+                HStack(spacing: Spacing.md) {
+                    Image(systemName: "medal.fill").font(.title2).foregroundStyle(colors.accentStrong).frame(width: 56)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Achievements").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text("Milestones you've earned, and what they unlock.").font(Typography.footnote)
+                            .foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.achievements")
     }
 
     private var archivedSection: some View {

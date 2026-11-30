@@ -11,6 +11,8 @@ public final class TodayViewModel {
     public private(set) var lastQuickCheckIn: GoalID?
     /// Achievements earned since the last look, waiting to be celebrated.
     public private(set) var celebration: [Achievement] = []
+    /// Bumped after every load so dependent sections (challenges) refresh with the goals.
+    public private(set) var loadCount = 0
     public let greeting: String
     private let dependencies: AppDependencies
 
@@ -71,6 +73,7 @@ public final class TodayViewModel {
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
             state = .loaded(items)
+            loadCount += 1
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
             let summary = await AchievementCenter(dependencies: dependencies).refresh()
