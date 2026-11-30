@@ -246,7 +246,7 @@ public extension CosmeticCatalog {
         CosmeticItem(.outfit, "cozy", "Cozy Milo", regions: [.neck]),
 
         // Colours
-        CosmeticItem(.bodyColor, "matcha", "Matcha"),
+        CosmeticItem(.bodyColor, "matcha", "Pea green"),
         CosmeticItem(.bodyColor, "peach", "Peach"),
         CosmeticItem(.bodyColor, "lilac", "Lilac"),
         CosmeticItem(.bodyColor, "sky", "Sky"),

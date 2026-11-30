@@ -54,6 +54,70 @@ public struct CircleMessage: Identifiable, Sendable, Codable, Hashable {
     public static let reactionChoices = ["❤️", "🔥", "👏", "💪", "😂", "🙌"]
 }
 
+/// Reactions drawn with Milo's face instead of an emoji. They are stored alongside emoji
+/// reactions under a `milo.` key, so older builds simply don't draw them and nothing breaks.
+public enum MiloChatReaction: String, Sendable, CaseIterable, Identifiable {
+    case celebration
+    case encouragement
+    case niceWork
+    case letsGo
+    case proud
+    case thinking
+    case excited
+
+    public var id: String {
+        rawValue
+    }
+
+    /// The key used in `CircleMessage.reactions`.
+    public var key: String {
+        "milo.\(rawValue)"
+    }
+
+    public init?(key: String) {
+        guard key.hasPrefix("milo.") else { return nil }
+        self.init(rawValue: String(key.dropFirst(5)))
+    }
+
+    public var label: String {
+        switch self {
+        case .celebration: "Celebration"
+        case .encouragement: "You've got this"
+        case .niceWork: "Nice work"
+        case .letsGo: "Let's go"
+        case .proud: "Proud of you"
+        case .thinking: "Thinking of you"
+        case .excited: "So excited"
+        }
+    }
+
+    /// How Milo looks for this reaction.
+    public var cue: MiloCue {
+        switch self {
+        case .celebration: .celebrating
+        case .encouragement: .encouraging
+        case .niceWork: .happy
+        case .letsGo: .waving
+        case .proud: .proud
+        case .thinking: .thinking
+        case .excited: .excited
+        }
+    }
+
+    /// A short message that sends this reaction to someone by name.
+    public func message(to name: String) -> String {
+        switch self {
+        case .celebration: "Celebrating with you, \(name)!"
+        case .encouragement: "You've got this, \(name)."
+        case .niceWork: "Nice work, \(name)!"
+        case .letsGo: "Let's go, \(name)!"
+        case .proud: "Proud of you, \(name)."
+        case .thinking: "Thinking of you, \(name)."
+        case .excited: "So excited for you, \(name)!"
+        }
+    }
+}
+
 public enum MessageError: Error, Sendable, Hashable, LocalizedError {
     case notMember
     case empty

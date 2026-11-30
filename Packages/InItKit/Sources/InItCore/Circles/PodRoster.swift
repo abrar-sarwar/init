@@ -65,11 +65,14 @@ public struct PodRoster: Sendable, Hashable {
         PodRoster(access: .closed, seats: [], overflow: 0, memberCount: max(0, memberCount))
     }
 
-    /// Who the viewer may see into a circle. Members always may; everyone else only for circles
-    /// that are openly joinable. Request-only, invite-only and private circles keep their roster to
-    /// their members.
-    public static func access(visibility: CircleVisibility, viewerIsMember: Bool) -> Access {
-        viewerIsMember || visibility == .public ? .open : .closed
+    /// Who may see into a circle's pod: its members, and nobody else.
+    ///
+    /// This follows the rule the rest of the app already keeps: discovery shows a circle's identity
+    /// and size, and the roster is for members. It holds for every kind of circle, open ones
+    /// included, so a member's Milo (which is recognisably theirs) is never shown to people outside
+    /// the circle. Joining is what opens the pod.
+    public static func access(visibility _: CircleVisibility, viewerIsMember: Bool) -> Access {
+        viewerIsMember ? .open : .closed
     }
 
     /// Chooses and orders the Milos to draw.

@@ -127,10 +127,9 @@ struct PodRosterTests {
         #expect(asThem.seats.contains { $0.userID == id(2) && $0.isViewer })
     }
 
-    @Test("Only members see into circles that aren't openly joinable")
+    @Test("Only members see into a circle's pod, whatever kind of circle it is")
     func privacy() {
-        #expect(PodRoster.access(visibility: .public, viewerIsMember: false) == .open)
-        for visibility in [CircleVisibility.requestOnly, .inviteOnly, .private] {
+        for visibility in CircleVisibility.allCases {
             #expect(PodRoster.access(visibility: visibility, viewerIsMember: false) == .closed, "\(visibility) roster is members-only")
             #expect(PodRoster.access(visibility: visibility, viewerIsMember: true) == .open)
         }

@@ -185,6 +185,15 @@ public struct MiloReply: Sendable, Hashable {
 /// change goals or progress.
 public protocol MiloModelProvider: Sendable {
     func reply(to message: String, history: [MiloChatMessage], context: MiloContext) async throws -> MiloReply
+    /// True when replies come from a live language model. The app says so honestly either way:
+    /// built-in rules are never presented as AI inference.
+    var isLiveModel: Bool { get }
+}
+
+public extension MiloModelProvider {
+    var isLiveModel: Bool {
+        false
+    }
 }
 
 /// Milo's voice and boundaries, applied to every provider's output.

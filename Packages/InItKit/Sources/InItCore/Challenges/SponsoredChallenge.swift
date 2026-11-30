@@ -86,7 +86,7 @@ public struct SponsoredChallenge: Identifiable, Sendable, Codable, Hashable {
         Goal(
             ownerID: ownerID,
             title: title,
-            detail: isSponsored ? "SponsoredChallenge sponsored by \(sponsor?.name ?? "")" : "Community challenge",
+            detail: isSponsored ? "Challenge sponsored by \(sponsor?.name ?? "")" : "Community challenge",
             category: category,
             target: GoalTarget(metric: metric, value: targetValue, cadence: .total(deadline: endsAt)),
             createdAt: now
