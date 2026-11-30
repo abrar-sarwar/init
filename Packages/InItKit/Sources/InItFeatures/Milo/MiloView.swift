@@ -28,6 +28,7 @@ public struct MiloView: View {
                             if viewModel.isThinking {
                                 typing.id("typing")
                             }
+                            Color.clear.frame(height: Spacing.sm).id("bottom")
                         }
                         .padding(.horizontal, Spacing.lg)
                         .padding(.bottom, Spacing.md)
@@ -35,12 +36,12 @@ public struct MiloView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: viewModel.messages.count) { _, _ in
                         if let last = viewModel.messages.last {
-                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                         }
                     }
                     .onChange(of: viewModel.isThinking) { _, thinking in
                         if thinking {
-                            withAnimation { proxy.scrollTo("typing", anchor: .bottom) }
+                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                         }
                     }
                 }
@@ -170,7 +171,7 @@ public struct MiloView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: Spacing.sm) {
-            TextField("Ask Milo, or say \"I want to…\"", text: $viewModel.draft, axis: .vertical)
+            TextField("Message Milo", text: $viewModel.draft, axis: .vertical)
                 .lineLimit(1 ... 4)
                 .font(Typography.body)
                 .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.sm + Spacing.xxs)
@@ -260,7 +261,7 @@ struct MiloCustomizeView: View {
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.tabBarClearance)
             }
             .background(colors.background)
             .navigationTitle("Customize Milo")

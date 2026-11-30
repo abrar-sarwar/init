@@ -27,7 +27,7 @@ public struct RootView: View {
                     .id(session.phase.session?.userID)
             }
         }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: phaseKey)
+        // No cross-fade between phases: an animated swap can drop a tap that lands mid-transition.
         .theme(Theme.builtIn(id: session.profile?.themeID))
         .task { await session.refresh() }
     }

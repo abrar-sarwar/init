@@ -86,6 +86,7 @@ public struct GoalCard: View {
                 ProgressRing(progress: item.snapshot.completionFraction)
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text(item.goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text(ProgressFormatter.summary(item.snapshot, metric: item.goal.target.metric))
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
                     HStack(spacing: Spacing.xs) {
@@ -114,11 +115,13 @@ public struct GoalCard: View {
 public struct CircleRow: View {
     private let circle: InItCore.Circle
     private let isMember: Bool
+    private let reason: String?
     @Environment(\.colors) private var colors
 
-    public init(_ circle: InItCore.Circle, isMember: Bool = false) {
+    public init(_ circle: InItCore.Circle, isMember: Bool = false, reason: String? = nil) {
         self.circle = circle
         self.isMember = isMember
+        self.reason = reason
     }
 
     public var body: some View {
@@ -135,7 +138,7 @@ public struct CircleRow: View {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
                     if let tagline = circle.tagline {
-                        Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(1)
+                        Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
                     }
                     FlowLayout(spacing: Spacing.xs) {
                         VisibilityChip(circle.visibility)
@@ -146,6 +149,10 @@ public struct CircleRow: View {
                         if circle.isOfficial {
                             Chip("Official", systemImage: "checkmark.seal", tone: .info)
                         }
+                    }
+                    if let reason {
+                        Label(reason, systemImage: "sparkles").font(Typography.caption).foregroundStyle(colors.accentStrong)
+                            .padding(.top, Spacing.xxs)
                     }
                 }
                 Spacer(minLength: 0)
@@ -176,7 +183,7 @@ public struct Screen<Content: View>: View {
                     content
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.tabBarClearance)
             }
             .background(colors.background)
             .scrollContentBackground(.hidden)

@@ -91,6 +91,10 @@ enum UITestSupport {
             snap("01-welcome", in: test)
         }
         tap("auth.email.continue", in: app)
+        // The welcome screen fades in from the splash; a tap landing mid-fade can be dropped.
+        if !app.textFields["auth.email"].waitForExistence(timeout: 3) {
+            tap("auth.email.continue", in: app)
+        }
         type("tester\(stamp)@example.com", into: app.textFields["auth.email"])
         typePassword("password123", id: "auth.password", in: app)
         typePassword("password123", id: "auth.confirm", in: app)

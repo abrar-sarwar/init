@@ -408,4 +408,50 @@ public enum DevelopmentFixtures {
             ),
         ]
     }
+
+    /// Sample clips: no footage, flagged `isSample`, authored by the fictional sample members.
+    public static func sampleClips(now: Date) -> [VideoPost] {
+        func ago(_ hours: Double) -> Date {
+            now.addingTimeInterval(-hours * 3600)
+        }
+        return [
+            VideoPost(
+                id: VideoPostID(UUID(uuidString: "40000000-0000-4000-8000-000000000001")!),
+                authorID: sampleMemberIDs[1],
+                caption: "Day 12 of learning guitar. Finally got the F chord to ring out.",
+                journey: JourneyTemplate(
+                    title: "Practice 20 minutes a day",
+                    category: .music,
+                    target: GoalTarget(metric: .duration, value: 20 * 60, cadence: .daily),
+                    milestones: ["First full week", "Play one song start to finish"]
+                ),
+                likedBy: [sampleMemberIDs[0], sampleMemberIDs[2]],
+                createdAt: ago(3),
+                isSample: true
+            ),
+            VideoPost(
+                id: VideoPostID(UUID(uuidString: "40000000-0000-4000-8000-000000000002")!),
+                authorID: sampleMemberIDs[0],
+                caption: "Week 3 of Couch to 5K. Ran 8 minutes without stopping!",
+                journey: JourneyTemplate(
+                    title: "Run 3 times a week",
+                    category: .fitness,
+                    target: GoalTarget(metric: .count(unitLabel: "runs"), value: 3, cadence: .weekly)
+                ),
+                circleID: couchTo5K.id,
+                likedBy: [sampleMemberIDs[1]],
+                createdAt: ago(9),
+                isSample: true
+            ),
+            VideoPost(
+                id: VideoPostID(UUID(uuidString: "40000000-0000-4000-8000-000000000003")!),
+                authorID: sampleMemberIDs[2],
+                caption: "My sketchbook after 30 days of one drawing a day.",
+                journey: JourneyTemplate(title: "Create something every day", category: .creative, target: .completion(cadence: .daily)),
+                circleID: sketchDaily.id,
+                createdAt: ago(20),
+                isSample: true
+            ),
+        ]
+    }
 }

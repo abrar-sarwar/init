@@ -12,6 +12,8 @@ public enum Spacing {
     public static let xxxl: CGFloat = 48
     /// Standard horizontal screen margin.
     public static let screenMargin: CGFloat = 20
+    /// Bottom padding so the last content clears the floating tab bar.
+    public static let tabBarClearance: CGFloat = 104
 }
 
 public enum Radius {

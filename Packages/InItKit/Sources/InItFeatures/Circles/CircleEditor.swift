@@ -231,7 +231,7 @@ public struct CircleEditorView: View {
                     .accessibilityIdentifier("circle.save")
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.tabBarClearance)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(colors.background)

@@ -33,6 +33,8 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Short clips linked to journeys. `nil` where unavailable.
+    public var videos: (any VideoRepository)?
     /// Optional sponsored and community challenges. `nil` where unavailable.
     public var challenges: (any ChallengeRepository)?
     /// Native identity providers offered on the welcome screen, in display order.
@@ -57,6 +59,7 @@ public struct AppDependencies: Sendable {
         engine: ProgressionEngine = ProgressionEngine(),
         buildInfo: BuildInfo,
         media: any MediaRepository = InMemoryMediaRepository(),
+        videos: (any VideoRepository)? = nil,
         challenges: (any ChallengeRepository)? = nil,
         circleManager: (any CircleManaging)? = nil,
         goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)? = nil,
@@ -72,6 +75,7 @@ public struct AppDependencies: Sendable {
         self.engine = engine
         self.buildInfo = buildInfo
         self.media = media
+        self.videos = videos
         self.challenges = challenges
         self.circleManager = circleManager
         self.goalMaintenance = goalMaintenance

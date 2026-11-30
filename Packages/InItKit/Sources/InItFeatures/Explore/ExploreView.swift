@@ -6,6 +6,7 @@ import SwiftUI
 public struct ExploreView: View {
     @State private var viewModel: ExploreViewModel
     private let dependencies: AppDependencies
+    @State private var showClips = false
     @Environment(\.colors) private var colors
 
     public init(viewModel: ExploreViewModel, dependencies: AppDependencies) {
@@ -17,6 +18,9 @@ public struct ExploreView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
+                    if dependencies.videos != nil {
+                        clipsCard
+                    }
                     categories
                     LoadStateView(viewModel.state, retry: viewModel.load) { _ in
                         if viewModel.isFiltering {
@@ -30,7 +34,7 @@ public struct ExploreView: View {
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.tabBarClearance)
             }
             .background(colors.background)
             .navigationTitle("Explore")
@@ -44,6 +48,11 @@ public struct ExploreView: View {
             }
             .refreshable { await viewModel.load() }
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showClips) {
+            ClipsFeedView(viewModel: ClipsFeedViewModel(dependencies: dependencies))
+        }
+        #endif
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.explore.accessibilityIdentifier)
@@ -77,13 +86,7 @@ public struct ExploreView: View {
                 ForEach(viewModel.recommendations.prefix(4)) { rec in
                     NavigationLink(value: rec.circle) {
                         VStack(alignment: .leading, spacing: Spacing.xs) {
-                            CircleRow(rec.circle)
-                            HStack(spacing: Spacing.xs) {
-                                Image(systemName: "sparkles").font(.caption).foregroundStyle(colors.accentStrong)
-                                Text(rec.reasons.joined(separator: " · ")).font(Typography.caption)
-                                    .foregroundStyle(colors.textSecondary)
-                            }
-                            .padding(.horizontal, Spacing.sm)
+                            CircleRow(rec.circle, reason: rec.reasons.joined(separator: " · "))
                         }
                     }
                     .buttonStyle(.plain)
@@ -93,8 +96,26 @@ public struct ExploreView: View {
         }
     }
 
-    @ViewBuilder
-    private var challengesSection: some View {
+    private var clipsCard: some View {
+        Button { showClips = true } label: {
+            Card(padding: Spacing.md, tinted: true) {
+                HStack(spacing: Spacing.md) {
+                    Image(systemName: "play.rectangle.fill").font(.title).foregroundStyle(colors.accentStrong)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Clips").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text("Watch a journey, then start your own in one tap.").font(Typography.footnote)
+                            .foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("explore.clips")
+    }
+
+    @ViewBuilder private var challengesSection: some View {
         if !viewModel.challenges.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 SectionHeader("Challenges", subtitle: "Optional. Some are sponsored, and always say so.")

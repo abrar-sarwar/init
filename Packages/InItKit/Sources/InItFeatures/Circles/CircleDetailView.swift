@@ -216,7 +216,7 @@ public struct CircleDetailView: View {
                 }
             }
             .padding(.horizontal, Spacing.screenMargin)
-            .padding(.bottom, Spacing.xxl)
+            .padding(.bottom, Spacing.tabBarClearance)
         }
         .background(colors.background)
         .navigationTitle(viewModel.circle.name)

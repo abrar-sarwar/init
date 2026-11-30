@@ -36,11 +36,14 @@ public struct TodayView: View {
                             }
                             commitments
                             completed
+                            if items.count < 3 {
+                                addAnother
+                            }
                         }
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.tabBarClearance)
             }
             .background(colors.background)
             .scrollContentBackground(.hidden)
@@ -94,6 +97,27 @@ public struct TodayView: View {
             }
         }
         .accessibilityIdentifier("today.milo")
+    }
+
+    private var addAnother: some View {
+        Button { showEditor = true } label: {
+            HStack(spacing: Spacing.md) {
+                Image(systemName: "plus.circle").font(.title2).foregroundStyle(colors.accentStrong)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text("Add another goal").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Text("Or tell Milo what you want to get better at.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                }
+                Spacer()
+            }
+            .padding(Spacing.lg)
+            .frame(maxWidth: .infinity)
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
+                colors.accentStrong.opacity(0.5),
+                style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
+            ))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.addAnother")
     }
 
     private var commitments: some View {

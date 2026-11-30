@@ -172,7 +172,7 @@ public struct ProfileEditorView: View {
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
+                .padding(.bottom, Spacing.tabBarClearance)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(colors.background)

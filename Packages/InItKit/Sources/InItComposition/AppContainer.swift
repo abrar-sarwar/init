@@ -116,6 +116,7 @@ public struct AppContainer: Sendable {
                     backendDescription: backendDescription
                 ),
                 media: LocalMediaRepository(store: store),
+                videos: LocalVideoRepository(store: store, seed: DevelopmentFixtures.sampleClips(now: Date())),
                 challenges: LocalChallengeRepository(store: store, goals: goals, seed: DevelopmentFixtures.sampleChallenges(now: Date())),
                 circleManager: circles,
                 goalMaintenance: goals,

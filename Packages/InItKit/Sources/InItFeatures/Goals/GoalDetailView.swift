@@ -81,7 +81,7 @@ public struct GoalDetailView: View {
                 history
             }
             .padding(.horizontal, Spacing.screenMargin)
-            .padding(.bottom, Spacing.xxl)
+            .padding(.bottom, Spacing.tabBarClearance)
         }
         .background(colors.background)
         .navigationTitle(viewModel.goal.title)
