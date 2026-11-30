@@ -47,6 +47,9 @@ public final class TodayViewModel {
         }
         do {
             let now = dependencies.dateProvider.now()
+            if let activity = dependencies.activity {
+                await StepSync(tracking: activity, goals: dependencies.goals).sync(userID: dependencies.currentUserID, now: now)
+            }
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
             var items: [GoalProgressItem] = []
             var snapshots: [ProgressSnapshot] = []

@@ -33,6 +33,8 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Optional device step counts (Apple Health). `nil` where unsupported.
+    public var activity: (any ActivityTrackingProviding)?
     /// Short clips linked to journeys. `nil` where unavailable.
     public var videos: (any VideoRepository)?
     /// Optional sponsored and community challenges. `nil` where unavailable.

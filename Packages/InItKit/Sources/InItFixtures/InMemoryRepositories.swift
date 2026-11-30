@@ -30,7 +30,11 @@ public actor InMemoryGoalRepository: GoalRepository {
 
     public func record(_ entry: ProgressEntry) async throws {
         guard goals[entry.goalID] != nil else { throw RepositoryError.notFound }
-        entries.append(entry)
+        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+            entries[index] = entry
+        } else {
+            entries.append(entry)
+        }
     }
 }
 
@@ -206,5 +210,32 @@ public struct InMemoryMediaRepository: MediaRepository {
 
     public func delete(_ url: URL) async {
         try? FileManager.default.removeItem(at: url)
+    }
+}
+
+/// Scripted step source for previews, tests and UI tests. Clearly not real health data.
+public actor FakeStepProvider: ActivityTrackingProviding {
+    private var state: TrackingAccess
+    private var steps: Double
+
+    public init(access: TrackingAccess = .notRequested, steps: Double = 6240) {
+        state = access
+        self.steps = steps
+    }
+
+    public var access: TrackingAccess {
+        state
+    }
+
+    public func requestAccess() async throws {
+        state = .requested
+    }
+
+    public func stepCount(from _: Date, to _: Date) async throws -> Double {
+        steps
+    }
+
+    public func setSteps(_ value: Double) {
+        steps = value
     }
 }

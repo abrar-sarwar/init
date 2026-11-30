@@ -9,6 +9,7 @@ public final class GoalDetailViewModel {
     public private(set) var entries: [ProgressEntry] = []
     public private(set) var snapshot: ProgressSnapshot?
     public private(set) var isLoading = false
+    public private(set) var healthAccess: TrackingAccess = .unavailable
     private let dependencies: AppDependencies
 
     public init(goal: Goal, dependencies: AppDependencies) {
@@ -32,6 +33,21 @@ public final class GoalDetailViewModel {
         }
         entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).sorted { $0.recordedAt > $1.recordedAt }
         snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: dependencies.dateProvider.now())
+        healthAccess = await dependencies.activity?.access ?? .unavailable
+    }
+
+    public var canUseHealth: Bool {
+        StepGoal.isTrackable(goal) && dependencies.activity != nil && healthAccess != .unavailable
+    }
+
+    public func connectHealth() async {
+        guard let activity = dependencies.activity else { return }
+        try? await activity.requestAccess()
+        await StepSync(tracking: activity, goals: dependencies.goals).sync(
+            userID: dependencies.currentUserID,
+            now: dependencies.dateProvider.now()
+        )
+        await load()
     }
 
     public func update(_ goal: Goal) async {
@@ -78,6 +94,9 @@ public struct GoalDetailView: View {
                 hero
                 stats
                 actions
+                if viewModel.canUseHealth {
+                    healthCard
+                }
                 history
             }
             .padding(.horizontal, Spacing.screenMargin)
@@ -202,6 +221,32 @@ public struct GoalDetailView: View {
                     .buttonStyle(.inItSecondary)
             }
         }
+    }
+
+    private var healthCard: some View {
+        Card(padding: Spacing.md, tinted: true) {
+            HStack(spacing: Spacing.md) {
+                Image(systemName: "heart.text.square.fill").font(.title2).foregroundStyle(colors.danger)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(viewModel.healthAccess == .requested ? "Apple Health connected" : "Count steps automatically")
+                        .font(Typography.bodyEmphasis)
+                    Text(viewModel
+                        .healthAccess == .requested ? "Today's steps update when you open InIt. Manual check-ins still work." :
+                        "InIt reads only your step count, only for this goal. Never used for ads or shared with sponsors.")
+                        .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                }
+                Spacer(minLength: 0)
+                if viewModel.healthAccess != .requested {
+                    Button("Connect") { Task { await viewModel.connectHealth()
+                        onChanged()
+                    } }
+                    .buttonStyle(.inItTertiary)
+                    .accessibilityIdentifier("goal.connectHealth")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("goal.healthCard")
     }
 
     private var history: some View {

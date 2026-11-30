@@ -11,7 +11,7 @@ enum UITestSupport {
 
     static func launchFresh() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["--reset-local-store", "-AppleLanguages", "(en)"]
+        app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "-AppleLanguages", "(en)"]
         app.launch()
         return app
     }

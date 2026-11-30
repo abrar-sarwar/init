@@ -18,6 +18,7 @@ final class AuthOnboardingUITests: XCTestCase {
         // Relaunch without reset: still signed in, straight to Today.
         app.terminate()
         let relaunched = XCUIApplication()
+        relaunched.launchArguments += ["--ui-test-local-backend"]
         relaunched.launch()
         XCTAssertTrue(relaunched.tabBars.buttons["Today"].waitForExistence(timeout: 10), "session persisted")
         relaunched.tabBars.buttons["Profile"].tap()

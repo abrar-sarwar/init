@@ -53,6 +53,10 @@ targets:
       Release-Development: Config/Development.xcconfig
       Debug-Production: Config/Production.xcconfig
       Release-Production: Config/Production.xcconfig
+    entitlements:
+      path: App/InIt/InIt.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     info:
       path: App/InIt/Info.plist
       properties:
@@ -64,6 +68,8 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
+        NSHealthShareUsageDescription: InIt reads your step count to fill in step goals you choose to track automatically. It is never used for advertising.
+        NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
         InItEnvironment: $(INIT_ENVIRONMENT)

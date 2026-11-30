@@ -87,6 +87,8 @@ let package = Package(
             dependencies: ["InItCore", .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS")],
             swiftSettings: strictSettings
         ),
+        // Automatic tracking from native frameworks (HealthKit). iOS-only code behind canImport guards.
+        .target(name: "InItTracking", dependencies: ["InItCore"], swiftSettings: strictSettings),
         .target(
             name: "InItFixtures",
             dependencies: ["InItCore"],
@@ -105,6 +107,7 @@ let package = Package(
                 "InItPersistence",
                 "InItSupabase",
                 "InItGoogleAuth",
+                "InItTracking",
             ],
             swiftSettings: strictSettings
         ),

@@ -6,6 +6,7 @@ import InItFixtures
 import InItGoogleAuth
 import InItPersistence
 import InItSupabase
+import InItTracking
 import OSLog
 
 /// Outcome of app bootstrap. Production builds that cannot load configuration must not run.
@@ -36,7 +37,20 @@ public struct AppContainer: Sendable {
 
     static func bootstrap(loader: ConfigurationLoader, storeDirectory: URL? = nil) -> BootstrapResult {
         do {
-            return try .ready(make(configuration: loader.load(), storeDirectory: storeDirectory))
+            var configuration = try loader.load()
+            #if DEBUG
+                // Automated tests must never touch a real backend, even when credentials are configured locally.
+                if ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
+                    configuration = AppConfiguration(
+                        environment: configuration.environment,
+                        supabase: nil,
+                        google: nil,
+                        appVersion: configuration.appVersion,
+                        buildNumber: configuration.buildNumber
+                    )
+                }
+            #endif
+            return .ready(make(configuration: configuration, storeDirectory: storeDirectory))
         } catch let error as ConfigurationError {
             logger.error("Configuration failed: \(error.description, privacy: .public)")
             switch error {
@@ -63,69 +77,65 @@ public struct AppContainer: Sendable {
 
     public static func make(configuration: AppConfiguration, storeDirectory: URL? = nil) -> AppContainer {
         let isDevelopment = configuration.environment == .development
-        let dependencies: AppDependencies
-        let backendDescription: String
 
+        // Data lives in the local store (JSON files in Application Support) until the Supabase data
+        // repositories land (roadmap 01-02…01-04). Seeds are applied inside each repository's first
+        // load, so there is no startup race. Sample content is development-only and labelled.
+        let store = LocalStore(directory: storeDirectory ?? LocalStore.defaultDirectory(namespace: configuration.environment.rawValue))
+        let circles = LocalCircleRepository(
+            store: store,
+            seed: isDevelopment ? (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships) : nil
+        )
+        let profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+        let goals = LocalGoalRepository(
+            store: store,
+            seed: isDevelopment ? (DevelopmentFixtures.sampleGoals, DevelopmentFixtures.sampleEntries(now: Date())) : nil
+        )
+
+        // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
+        let auth: any AuthRepository
+        let backendDescription: String
         if let supabase = configuration.supabase {
-            // Backend configured: Supabase Auth now; remote data repositories land with roadmap tasks 01-02…01-04.
-            // Until then data repositories are in-memory and clearly not production-ready.
-            let client = SupabaseClientFactory.makeClient(supabase)
-            backendDescription = "Supabase · \(supabase.url.host() ?? "unknown host")"
-            dependencies = AppDependencies(
-                currentUserID: DevelopmentFixtures.currentUserID,
-                goals: InMemoryGoalRepository(),
-                circles: InMemoryCircleRepository(),
-                profiles: InMemoryProfileRepository(),
-                auth: SupabaseAuthRepository(client: client),
-                milo: FixtureMiloGuidance(),
-                buildInfo: BuildInfo(
-                    environmentName: configuration.environment.rawValue,
-                    isDevelopment: isDevelopment,
-                    version: configuration.appVersion,
-                    build: configuration.buildNumber,
-                    backendDescription: backendDescription
-                )
-            )
+            auth = SupabaseAuthRepository(client: SupabaseClientFactory.makeClient(supabase))
+            backendDescription = "Supabase auth · \(supabase.url.host() ?? "unknown host") · data on this device"
         } else {
-            // No backend: the full product runs on the local development store (JSON files in
-            // Application Support). Accounts, goals, circles and progress persist across launches.
-            let store = LocalStore(directory: storeDirectory ?? LocalStore.defaultDirectory(namespace: configuration.environment.rawValue))
-            // Seeds are applied inside each repository's first load, so there is no startup race.
-            let circles = LocalCircleRepository(
-                store: store,
-                seed: (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships)
-            )
-            let profiles = LocalProfileRepository(store: store, seed: DevelopmentFixtures.sampleProfiles)
-            let goals = LocalGoalRepository(
-                store: store,
-                seed: (DevelopmentFixtures.sampleGoals, DevelopmentFixtures.sampleEntries(now: Date()))
-            )
+            auth = LocalAuthRepository(store: store)
             backendDescription = "Local development store"
-            dependencies = AppDependencies(
-                currentUserID: DevelopmentFixtures.currentUserID,
-                goals: goals,
-                circles: circles,
-                profiles: profiles,
-                auth: LocalAuthRepository(store: store),
-                milo: FixtureMiloGuidance(),
-                buildInfo: BuildInfo(
-                    environmentName: configuration.environment.rawValue,
-                    isDevelopment: isDevelopment,
-                    version: configuration.appVersion,
-                    build: configuration.buildNumber,
-                    backendDescription: backendDescription
-                ),
-                media: LocalMediaRepository(store: store),
-                videos: LocalVideoRepository(store: store, seed: DevelopmentFixtures.sampleClips(now: Date())),
-                challenges: LocalChallengeRepository(store: store, goals: goals, seed: DevelopmentFixtures.sampleChallenges(now: Date())),
-                circleManager: circles,
-                goalMaintenance: goals,
-                messages: LocalMessageRepository(store: store, membership: circles, seed: DevelopmentFixtures.sampleMessages(now: Date()))
-            )
         }
+
+        let dependencies = AppDependencies(
+            currentUserID: DevelopmentFixtures.currentUserID,
+            goals: goals,
+            circles: circles,
+            profiles: profiles,
+            auth: auth,
+            milo: FixtureMiloGuidance(),
+            buildInfo: BuildInfo(
+                environmentName: configuration.environment.rawValue,
+                isDevelopment: isDevelopment,
+                version: configuration.appVersion,
+                build: configuration.buildNumber,
+                backendDescription: backendDescription
+            ),
+            media: LocalMediaRepository(store: store),
+            videos: LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : []),
+            challenges: LocalChallengeRepository(
+                store: store,
+                goals: goals,
+                seed: isDevelopment ? DevelopmentFixtures.sampleChallenges(now: Date()) : []
+            ),
+            circleManager: circles,
+            goalMaintenance: goals,
+            messages: LocalMessageRepository(
+                store: store,
+                membership: circles,
+                seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
+            )
+        )
 
         var wired = dependencies
         wired.identityProviders = identityProviders(for: configuration)
+        wired.activity = activityProvider()
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: wired, warnings: [])
     }
@@ -158,6 +168,20 @@ public struct AppContainer: Sendable {
             GoogleSignInProvider.handle(url)
         #else
             false
+        #endif
+    }
+
+    private static func activityProvider() -> (any ActivityTrackingProviding)? {
+        #if DEBUG
+            // UI tests use a labelled scripted source; the system Health sheet can't be driven reliably.
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-steps") {
+                return FakeStepProvider()
+            }
+        #endif
+        #if canImport(HealthKit) && os(iOS)
+            return HealthKitStepProvider()
+        #else
+            return nil
         #endif
     }
 }

@@ -10,7 +10,7 @@ final class GoogleSignInUITests: XCTestCase {
 
     func testNewGoogleUserGetsPrefilledOnboardingAndReturningUserGoesStraightToToday() {
         let app = XCUIApplication()
-        app.launchArguments += ["--reset-local-store", "--ui-test-google"]
+        app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "--ui-test-google"]
         app.launch()
         UITestSupport.tap("auth.google", in: app)
         let name = app.textFields["onboarding.displayName"]
@@ -38,7 +38,7 @@ final class GoogleSignInUITests: XCTestCase {
 
     func testCancellingGoogleStaysOnWelcomeWithoutAnError() {
         let app = XCUIApplication()
-        app.launchArguments += ["--reset-local-store", "--ui-test-google-cancel"]
+        app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "--ui-test-google-cancel"]
         app.launch()
         UITestSupport.tap("auth.google", in: app)
         XCTAssertTrue(app.buttons["auth.email.continue"].waitForExistence(timeout: 5))

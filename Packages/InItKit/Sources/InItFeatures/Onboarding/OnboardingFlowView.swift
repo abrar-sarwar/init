@@ -84,7 +84,7 @@ public struct OnboardingFlowView: View {
             StepDots(count: Step.allCases.count, current: step.rawValue)
             Spacer()
             if step != .profile {
-                Color.clear.frame(width: 20)
+                Color.clear.frame(width: 20, height: 1)
             }
         }
         .padding(.horizontal, Spacing.screenMargin)
@@ -332,41 +332,41 @@ public struct OnboardingFlowView: View {
     }
 }
 
-/// Simple wrapping layout for chips.
+/// Wrapping layout for chips. Reports the size it actually uses: answering an unbounded width
+/// proposal with an infinite width corrupts the layout of everything around it.
 public struct FlowLayout: Layout {
     private let spacing: CGFloat
     public init(spacing: CGFloat = 8) {
         self.spacing = spacing
     }
 
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+    private func arrange(maxWidth: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
-            if x + size.width > width, x > 0 {
+            if x > 0, x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + spacing
                 rowHeight = 0
             }
+            origins.append(CGPoint(x: x, y: y))
             x += size.width + spacing
+            widest = max(widest, x - spacing)
             rowHeight = max(rowHeight, size.height)
         }
-        return CGSize(width: width, height: y + rowHeight)
+        return (CGSize(width: widest, height: y + rowHeight), origins)
     }
 
-    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX, x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let limit = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? .greatestFiniteMagnitude
+        return arrange(maxWidth: limit, subviews: subviews).size
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let origins = arrange(maxWidth: bounds.width, subviews: subviews).origins
+        for (view, origin) in zip(subviews, origins) {
+            view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
         }
     }
 }
