@@ -25,6 +25,8 @@ public enum ConfigurationKey {
     public static let environment = "InItEnvironment"
     public static let supabaseURL = "InItSupabaseURL"
     public static let supabaseAnonKey = "InItSupabaseAnonKey"
+    public static let googleClientID = "GIDClientID"
+    public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
     public static let buildNumber = "CFBundleVersion"
 }
@@ -63,6 +65,12 @@ public struct ConfigurationLoader: Sendable {
         return AppConfiguration(
             environment: environment,
             supabase: supabase,
+            google: trimmed(ConfigurationKey.googleClientID).flatMap { id in
+                id.hasSuffix(".apps.googleusercontent.com") ? GoogleConfiguration(
+                    clientID: id,
+                    serverClientID: trimmed(ConfigurationKey.googleServerClientID)
+                ) : nil
+            },
             appVersion: trimmed(ConfigurationKey.shortVersion) ?? "0.0.0",
             buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0"
         )

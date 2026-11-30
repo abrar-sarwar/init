@@ -36,6 +36,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/supabase/supabase-swift.git", from: "2.0.0"),
+        .package(url: "https://github.com/google/GoogleSignIn-iOS.git", from: "9.0.0"),
     ],
     targets: [
         // MARK: Domain
@@ -80,6 +81,12 @@ let package = Package(
             ],
             swiftSettings: strictSettings
         ),
+        // Native Google account selection (official SDK). iOS-only code behind canImport guards.
+        .target(
+            name: "InItGoogleAuth",
+            dependencies: ["InItCore", .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS")],
+            swiftSettings: strictSettings
+        ),
         .target(
             name: "InItFixtures",
             dependencies: ["InItCore"],
@@ -97,6 +104,7 @@ let package = Package(
                 "InItFixtures",
                 "InItPersistence",
                 "InItSupabase",
+                "InItGoogleAuth",
             ],
             swiftSettings: strictSettings
         ),
@@ -108,7 +116,11 @@ let package = Package(
         .testTarget(name: "InItDesignSystemTests", dependencies: ["InItDesignSystem"], swiftSettings: strictSettings),
         .testTarget(name: "InItPersistenceTests", dependencies: ["InItPersistence", "InItFixtures"], swiftSettings: strictSettings),
         .testTarget(name: "InItSupabaseTests", dependencies: ["InItSupabase"], swiftSettings: strictSettings),
-        .testTarget(name: "InItFeaturesTests", dependencies: ["InItFeatures", "InItFixtures"], swiftSettings: strictSettings),
+        .testTarget(
+            name: "InItFeaturesTests",
+            dependencies: ["InItFeatures", "InItFixtures", "InItPersistence"],
+            swiftSettings: strictSettings
+        ),
         .testTarget(name: "InItCompositionTests", dependencies: ["InItComposition"], swiftSettings: strictSettings),
     ]
 )

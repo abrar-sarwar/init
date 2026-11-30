@@ -69,6 +69,14 @@ targets:
         InItEnvironment: $(INIT_ENVIRONMENT)
         InItSupabaseURL: $(SUPABASE_URL)
         InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
+        # Google sign-in: public OAuth client ids (no secret exists for iOS clients).
+        GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
+        GIDServerClientID: $(GOOGLE_WEB_CLIENT_ID)
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: google-sign-in
+            CFBundleURLSchemes:
+              - $(GOOGLE_REVERSED_CLIENT_ID)
     settings:
       configs:
         Debug-Development:

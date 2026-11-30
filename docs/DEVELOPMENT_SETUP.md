@@ -42,6 +42,33 @@ make generate
 The secrets file is gitignored and `#include?`-ed by `Development.xcconfig`. Production builds
 require a backend and refuse to start without one.
 
+## Enabling Google sign-in (one-time, free)
+
+Until these are set, the Google button shows "isn't set up for this build yet" and email works.
+
+1. **Google Cloud Console** → create or pick a project → *APIs & Services → OAuth consent screen*:
+   External, app name "InIt", your support email. Scopes: the defaults (email, profile, openid).
+   Add your Google account as a test user while the app is in Testing.
+2. *APIs & Services → Credentials → Create credentials → OAuth client ID*, twice:
+   - **iOS** client: bundle id `com.initapp.ios.dev` (development). Note the **Client ID** and the
+     **iOS URL scheme** (the reversed client id). Create a second iOS client for `com.initapp.ios`
+     when production is needed.
+   - **Web application** client: add the authorized redirect URI
+     `https://<your-project-ref>.supabase.co/auth/v1/callback`. Note its **Client ID** and **Client secret**.
+3. **Supabase dashboard** → *Authentication → Providers → Google*: enable; paste the **Web** client id
+   and secret; in *Authorized Client IDs* add the **iOS** client id as well. Leave "Skip nonce
+   checks" off (the app sends a nonce).
+4. **This repo**, in `Config/Secrets.Development.xcconfig` (gitignored):
+   ```
+   GOOGLE_IOS_CLIENT_ID = <iOS client id>.apps.googleusercontent.com
+   GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.<iOS client id prefix>
+   GOOGLE_WEB_CLIENT_ID = <Web client id>.apps.googleusercontent.com
+   ```
+   plus `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Then `make generate` and run.
+
+The Web client **secret** goes only into the Supabase dashboard. It must never be put in this repo
+or the app. No Apple Developer membership is needed for simulator or personal-device testing.
+
 ## Commands
 
 ```bash

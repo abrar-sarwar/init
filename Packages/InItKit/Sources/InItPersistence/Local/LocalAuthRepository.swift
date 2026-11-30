@@ -65,12 +65,32 @@ public actor LocalAuthRepository: AuthRepository {
     public func signIn(email: String, password: String) async throws -> AuthSession {
         let normalized = AuthValidation.normalize(email: email)
         var data = await loaded()
-        guard let account = data.accounts[normalized], account.hash == Self.hash(password, salt: account.salt) else {
+        guard let account = data.accounts[normalized], !account.hash.isEmpty, account.hash == Self.hash(password, salt: account.salt) else {
             throw AuthError.invalidCredentials
         }
         data.sessionUserID = account.id
         await persist(data)
         return AuthSession(userID: account.id, email: normalized, expiresAt: nil)
+    }
+
+    /// Development-only: there is no backend to verify the provider token, so the local store trusts
+    /// the native SDK's result and links by email. Production verification happens in Supabase Auth.
+    public func signIn(with credential: FederatedCredential) async throws -> AuthSession {
+        guard let email = credential.email.map(AuthValidation.normalize(email:)), !email.isEmpty else {
+            throw AuthError.unavailable(reason: "\(credential.provider.displayName) didn't share an email address.")
+        }
+        var data = await loaded()
+        let account: Account
+        if let existing = data.accounts[email] {
+            account = existing
+        } else {
+            // Passwordless: an empty hash can never match a password sign-in.
+            account = Account(id: UserID(), email: email, salt: "federated:\(credential.provider.rawValue)", hash: "", createdAt: Date())
+            data.accounts[email] = account
+        }
+        data.sessionUserID = account.id
+        await persist(data)
+        return AuthSession(userID: account.id, email: email, expiresAt: nil)
     }
 
     public func signOut() async throws {

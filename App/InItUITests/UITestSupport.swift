@@ -44,9 +44,9 @@ enum UITestSupport {
 
     /// The software keyboard covers footers and submit buttons; dismiss it first.
     static func dismissKeyboard(_ app: XCUIApplication) {
-        if !app.keyboards.isEmpty {
+        if app.keyboards.firstMatch.exists {
             app.typeText("\n")
-            if !app.keyboards.isEmpty {
+            if app.keyboards.firstMatch.exists {
                 app.swipeDown()
             }
         }
@@ -62,9 +62,19 @@ enum UITestSupport {
             swipes += 1
         }
         XCTAssertTrue(button.exists, "missing button \(id)")
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: button)
-        _ = XCTWaiter().wait(for: [enabled], timeout: timeout)
-        button.tap()
+        // Screens re-render as async data lands; wait until the control is settled and hittable.
+        for _ in 0 ..< 6 {
+            let enabled = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"),
+                object: button
+            )
+            if XCTWaiter().wait(for: [enabled], timeout: timeout / 2) == .completed {
+                button.tap()
+                return
+            }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTFail("button \(id) never became hittable")
     }
 
     /// Create account → finish onboarding with a first goal. Returns the app on Today.
@@ -76,11 +86,11 @@ enum UITestSupport {
         screenshots: Bool = false
     ) -> XCUIApplication {
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
-        XCTAssertTrue(app.buttons["auth.createAccount"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 10), "welcome offers Google")
         if screenshots {
             snap("01-welcome", in: test)
         }
-        app.buttons["auth.createAccount"].tap()
+        tap("auth.email.continue", in: app)
         type("tester\(stamp)@example.com", into: app.textFields["auth.email"])
         typePassword("password123", id: "auth.password", in: app)
         typePassword("password123", id: "auth.confirm", in: app)

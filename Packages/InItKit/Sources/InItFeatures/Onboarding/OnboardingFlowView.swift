@@ -18,6 +18,8 @@ public struct OnboardingFlowView: View {
     @State private var participation: ParticipationPreference?
     @State private var errorMessage: String?
     @State private var isSaving = false
+    @State private var useProviderPhoto = true
+    @State private var prefilled = false
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -56,6 +58,17 @@ public struct OnboardingFlowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.onboarding")
         .task(id: handle) { await checkHandle() }
+        .onAppear {
+            // Offer what the identity provider already knows; everything stays editable.
+            guard !prefilled, let hint = session.identityHint else { return }
+            prefilled = true
+            if displayName.isEmpty {
+                displayName = hint.displayName ?? ""
+            }
+            if handle.isEmpty {
+                handle = hint.suggestedHandle ?? ""
+            }
+        }
     }
 
     // MARK: Steps
@@ -82,7 +95,7 @@ public struct OnboardingFlowView: View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
             title("Let's set you up", subtitle: "How should people know you?")
             HStack(spacing: Spacing.lg) {
-                Avatar(initials: initials, size: 72)
+                Avatar(initials: initials, url: useProviderPhoto ? session.identityHint?.avatarURL : nil, size: 72)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(displayName.isEmpty ? "Your name" : displayName).font(Typography.headline)
                     Text(handle.isEmpty ? "@username" : "@\(handle)").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
@@ -95,6 +108,18 @@ public struct OnboardingFlowView: View {
                         handle = new.lowercased().filter { "abcdefghijklmnopqrstuvwxyz0123456789_.".contains($0) }
                     }
                 handleHint
+            }
+            if let hint = session.identityHint {
+                if hint.avatarURL != nil {
+                    Toggle("Use my \(hint.provider.displayName) photo", isOn: $useProviderPhoto).font(Typography.body)
+                        .tint(colors.accentStrong)
+                        .accessibilityIdentifier("onboarding.useProviderPhoto")
+                }
+                if let email = hint.email {
+                    Label("Signed in as \(email)", systemImage: "checkmark.seal").font(Typography.caption)
+                        .foregroundStyle(colors.textTertiary)
+                        .accessibilityIdentifier("onboarding.signedInAs")
+                }
             }
         }
     }
@@ -293,6 +318,7 @@ public struct OnboardingFlowView: View {
             id: dependencies.currentUserID,
             handle: handle,
             displayName: displayName.trimmingCharacters(in: .whitespaces),
+            avatarURL: useProviderPhoto ? session.identityHint?.avatarURL : nil,
             interests: Array(interests),
             participation: participation,
             onboardingCompletedAt: Date()

@@ -98,6 +98,10 @@ public struct OfflineAuthRepository: AuthRepository {
         throw AuthError.unavailable(reason: "No backend configured.")
     }
 
+    public func signIn(with _: FederatedCredential) async throws -> AuthSession {
+        throw AuthError.unavailable(reason: "No backend configured.")
+    }
+
     public func signOut() async throws {}
     public func deleteAccount() async throws {
         throw AuthError.unavailable(reason: "No backend configured.")
@@ -120,6 +124,10 @@ public struct FixedSessionAuthRepository: AuthRepository {
     }
 
     public func signIn(email: String, password: String) async throws -> AuthSession {
+        session
+    }
+
+    public func signIn(with _: FederatedCredential) async throws -> AuthSession {
         session
     }
 

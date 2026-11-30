@@ -26,6 +26,7 @@ struct InItApp: App {
             case let .ready(container):
                 RootView(dependencies: container.dependencies)
                     .theme(.matcha)
+                    .onOpenURL { AppContainer.handleOpenURL($0) }
             case let .failed(error):
                 ConfigurationFailureView(message: error.description)
                     .theme(.matcha)

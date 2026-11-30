@@ -35,6 +35,9 @@ public protocol AuthRepository: Sendable {
     func currentState() async -> AuthState
     func signUp(email: String, password: String) async throws -> AuthSession
     func signIn(email: String, password: String) async throws -> AuthSession
+    /// Exchanges a provider identity token for a session, creating the account on first use and
+    /// linking to an existing account with the same verified email.
+    func signIn(with credential: FederatedCredential) async throws -> AuthSession
     func signOut() async throws
     func deleteAccount() async throws
 }

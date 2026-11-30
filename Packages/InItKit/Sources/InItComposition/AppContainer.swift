@@ -3,6 +3,7 @@ import InItConfiguration
 import InItCore
 import InItFeatures
 import InItFixtures
+import InItGoogleAuth
 import InItPersistence
 import InItSupabase
 import OSLog
@@ -121,7 +122,40 @@ public struct AppContainer: Sendable {
             )
         }
 
+        var wired = dependencies
+        wired.identityProviders = identityProviders(for: configuration)
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
-        return AppContainer(configuration: configuration, dependencies: dependencies, warnings: [])
+        return AppContainer(configuration: configuration, dependencies: wired, warnings: [])
+    }
+
+    /// Google is offered when a client id is configured; UI tests swap in a labelled test double.
+    private static func identityProviders(for configuration: AppConfiguration) -> [any FederatedSignInProviding] {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-google") {
+                return [FakeFederatedSignInProvider(provider: .google)]
+            }
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-google-cancel") {
+                return [FakeFederatedSignInProvider(
+                    provider: .google,
+                    behaviour: .cancel
+                )]
+            }
+        #endif
+        #if canImport(UIKit) && canImport(GoogleSignIn)
+            if let google = configuration.google {
+                return [GoogleSignInProvider(clientID: google.clientID, serverClientID: google.serverClientID)]
+            }
+        #endif
+        return []
+    }
+
+    /// Forward URLs the app is opened with (OAuth redirects).
+    @discardableResult
+    public static func handleOpenURL(_ url: URL) -> Bool {
+        #if canImport(UIKit) && canImport(GoogleSignIn)
+            GoogleSignInProvider.handle(url)
+        #else
+            false
+        #endif
     }
 }

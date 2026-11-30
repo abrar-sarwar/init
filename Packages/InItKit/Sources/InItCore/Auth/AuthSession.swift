@@ -38,6 +38,8 @@ public enum AuthError: Error, Sendable, Hashable, LocalizedError {
     case emailAlreadyRegistered
     case invalidCredentials
     case notSignedIn
+    /// The user backed out of a provider's sign-in sheet. Not an error worth showing.
+    case cancelled
     case unavailable(reason: String)
 
     public var errorDescription: String? {
@@ -47,6 +49,7 @@ public enum AuthError: Error, Sendable, Hashable, LocalizedError {
         case .emailAlreadyRegistered: "An account with this email already exists. Try signing in."
         case .invalidCredentials: "Email or password didn't match."
         case .notSignedIn: "You're not signed in."
+        case .cancelled: "Sign-in was cancelled."
         case let .unavailable(reason): "Sign-in isn't available right now. \(reason)"
         }
     }

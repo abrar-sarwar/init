@@ -33,6 +33,8 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Native identity providers offered on the welcome screen, in display order.
+    public var identityProviders: [any FederatedSignInProviding] = []
     /// Milo's conversational brain. Offline rule-based by default; replaceable with a server-mediated model.
     public var miloProvider: any MiloModelProvider = RuleBasedMiloProvider()
     /// Circle conversations. `nil` where messaging isn't available.

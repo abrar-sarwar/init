@@ -2,13 +2,11 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Welcome → create account / sign in.
+/// Welcome → Continue with Google / Continue with Email.
 @MainActor
 public struct AuthFlowView: View {
-    enum Mode: Hashable { case signUp, signIn }
-
     @Bindable private var session: SessionController
-    @State private var path: [Mode] = []
+    @State private var showEmail = false
     @Environment(\.colors) private var colors
 
     public init(session: SessionController) {
@@ -16,11 +14,9 @@ public struct AuthFlowView: View {
     }
 
     public var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             welcome
-                .navigationDestination(for: Mode.self) { mode in
-                    CredentialsView(session: session, mode: mode)
-                }
+                .navigationDestination(isPresented: $showEmail) { EmailAuthView(session: session) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.auth")
@@ -46,12 +42,21 @@ public struct AuthFlowView: View {
                 }
                 Spacer()
                 VStack(spacing: Spacing.md) {
-                    Button("Create account") { path = [.signUp] }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("auth.createAccount")
-                    Button("I already have an account") { path = [.signIn] }
-                        .buttonStyle(.inIt(.tertiary, fullWidth: true))
-                        .accessibilityIdentifier("auth.signIn")
+                    if let message = session.errorMessage, !showEmail {
+                        NoticeBanner(message, kind: .error)
+                    }
+                    GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
+                    Button {
+                        session.clearError()
+                        showEmail = true
+                    } label: {
+                        Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .accessibilityIdentifier("auth.email.continue")
+                    Text("Free forever. No subscriptions.")
+                        .font(Typography.caption)
+                        .foregroundStyle(colors.textTertiary)
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.xl)
@@ -60,18 +65,48 @@ public struct AuthFlowView: View {
     }
 }
 
+/// "Continue with Google", following Google's sign-in branding: the standard multicolour "G" on a
+/// white (light) or near-black (dark) surface with a neutral border, unmodified logo, and the
+/// approved "Continue with Google" wording. Deliberately not themed.
+private struct GoogleButton: View {
+    let isBusy: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if isBusy {
+                    ProgressView()
+                } else {
+                    Image("GoogleG", bundle: .main).resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                }
+                Text("Continue with Google").font(.system(size: 16, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .foregroundStyle(scheme == .dark ? Color(red: 0.89, green: 0.89, blue: 0.89) : Color(red: 0.12, green: 0.12, blue: 0.12))
+            .background(scheme == .dark ? Color(red: 0.075, green: 0.075, blue: 0.078) : .white, in: Capsule())
+            .overlay(Capsule().strokeBorder(
+                scheme == .dark ? Color(red: 0.56, green: 0.57, blue: 0.56) : Color(red: 0.455, green: 0.467, blue: 0.459),
+                lineWidth: 1
+            ))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .accessibilityIdentifier("auth.google")
+    }
+}
+
+/// Email + password, with one switch between creating an account and signing in.
 @MainActor
-private struct CredentialsView: View {
+private struct EmailAuthView: View {
     @Bindable var session: SessionController
-    let mode: AuthFlowView.Mode
+    @State private var isSignUp = true
     @State private var email = ""
     @State private var password = ""
     @State private var confirm = ""
     @Environment(\.colors) private var colors
-
-    private var isSignUp: Bool {
-        mode == .signUp
-    }
 
     private var canSubmit: Bool {
         guard !email.isEmpty, password.count >= AuthValidation.minimumPasswordLength else { return false }
@@ -90,6 +125,17 @@ private struct CredentialsView: View {
                         .foregroundStyle(colors.textSecondary)
                 }
                 .padding(.top, Spacing.lg)
+
+                HStack(spacing: Spacing.xs) {
+                    SelectableChip("Create account", isSelected: isSignUp) { isSignUp = true
+                        session.clearError()
+                    }
+                    .accessibilityIdentifier("auth.mode.signUp")
+                    SelectableChip("Sign in", isSelected: !isSignUp) { isSignUp = false
+                        session.clearError()
+                    }
+                    .accessibilityIdentifier("auth.mode.signIn")
+                }
 
                 VStack(spacing: Spacing.md) {
                     InItTextField("Email", text: $email, systemImage: "envelope", identifier: "auth.email")
@@ -131,12 +177,6 @@ private struct CredentialsView: View {
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .disabled(!canSubmit || session.isBusy)
                 .accessibilityIdentifier("auth.submit")
-
-                if isSignUp {
-                    Text("By continuing you agree to keep InIt a kind place. Community guidelines arrive with public features.")
-                        .font(Typography.caption)
-                        .foregroundStyle(colors.textTertiary)
-                }
             }
             .padding(.horizontal, Spacing.screenMargin)
         }

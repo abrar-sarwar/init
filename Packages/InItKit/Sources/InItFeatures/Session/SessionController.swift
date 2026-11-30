@@ -19,6 +19,8 @@ public final class SessionController {
     public private(set) var profile: UserProfile?
     public private(set) var isBusy = false
     public private(set) var errorMessage: String?
+    /// Name, email and photo offered by the identity provider on the most recent sign-in; prefills onboarding.
+    public private(set) var identityHint: IdentityHint?
     private let dependencies: AppDependencies
 
     public init(dependencies: AppDependencies) {
@@ -65,6 +67,29 @@ public final class SessionController {
         await perform { try await self.dependencies.auth.signIn(email: email, password: password) }
     }
 
+    /// Native provider flow → token exchange. Cancelling is silent; everything else is explained.
+    public func signIn(with provider: IdentityProvider) async {
+        guard let flow = dependencies.identityProviders.first(where: { $0.provider == provider }), flow.isConfigured else {
+            errorMessage = "\(provider.displayName) sign-in isn't set up for this build yet. Use email for now."
+            return
+        }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let credential = try await flow.signIn()
+            let session = try await dependencies.auth.signIn(with: credential)
+            identityHint = credential.hint
+            await apply(.signedIn(session))
+        } catch AuthError.cancelled {
+            // The user closed the sheet. Nothing to say.
+        } catch let error as AuthError {
+            errorMessage = error.errorDescription
+        } catch {
+            errorMessage = "Couldn't sign in with \(provider.displayName). Please try again."
+        }
+    }
+
     private func perform(_ action: @escaping () async throws -> AuthSession) async {
         isBusy = true
         errorMessage = nil
@@ -81,6 +106,8 @@ public final class SessionController {
 
     public func signOut() async {
         try? await dependencies.auth.signOut()
+        dependencies.identityProviders.forEach { $0.signOut() }
+        identityHint = nil
         await apply(.signedOut)
     }
 

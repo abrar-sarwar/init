@@ -44,6 +44,22 @@ public struct SupabaseAuthRepository: AuthRepository {
         }
     }
 
+    public func signIn(with credential: FederatedCredential) async throws -> AuthSession {
+        let provider: OpenIDConnectCredentials.Provider = switch credential.provider {
+        case .google: .google
+        case .apple: .apple
+        }
+        do {
+            // Supabase verifies the token's signature, audience and nonce server-side, creates the user
+            // on first sign-in, and links identities that share a verified email.
+            return try await Self.map(client.auth.signInWithIdToken(credentials: OpenIDConnectCredentials(
+                provider: provider, idToken: credential.idToken, accessToken: credential.accessToken, nonce: credential.rawNonce
+            )))
+        } catch {
+            throw Self.map(error)
+        }
+    }
+
     public func signOut() async throws {
         try await client.auth.signOut()
     }

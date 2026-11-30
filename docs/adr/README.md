@@ -10,3 +10,4 @@
 | [0006](0006-supabase-backend.md) | Supabase as the backend, accessed only with the anon key behind RLS |
 | [0007](0007-toolchain-macro-constraints.md) | Avoid Xcode-only macros where it keeps the package verifiable with plain SwiftPM |
 | [0008](0008-themes-as-data.md) | Themes are Codable data resolved through the environment |
+| [0009](0009-google-sign-in.md) | Native Google sign-in via the official SDK, exchanged with Supabase Auth |

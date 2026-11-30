@@ -20,3 +20,9 @@ CURRENT_PROJECT_VERSION = 1
 SUPABASE_URL =
 SUPABASE_ANON_KEY =
 DEVELOPMENT_TEAM =
+
+// Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.
+// Empty GOOGLE_IOS_CLIENT_ID = the Google button explains it isn't set up yet.
+GOOGLE_IOS_CLIENT_ID =
+GOOGLE_WEB_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.unconfigured
