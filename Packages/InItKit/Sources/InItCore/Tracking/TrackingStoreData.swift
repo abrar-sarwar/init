@@ -1,0 +1,86 @@
+import Foundation
+
+/// The whole device-local tracking state as one value, with the mutation rules in one place so the
+/// in-memory and on-disk stores behave identically.
+public struct TrackingStoreData: Sendable, Codable, Hashable {
+    /// Bumped when the shape changes. Missing fields decode to defaults; nothing is discarded.
+    public var schemaVersion = 1
+    public var events: [TrackingEvent] = []
+    public var anchors: [String: TrackingAnchor] = [:]
+    public var gym = GymSettings()
+    public var visits: [RegionVisit] = []
+    public var focusSessions: [FocusSession] = []
+    public var usesSampleData = false
+
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case events
+        case anchors
+        case gym
+        case visits
+        case focusSessions
+        case usesSampleData
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        events = try c.decodeIfPresent([TrackingEvent].self, forKey: .events) ?? []
+        anchors = try c.decodeIfPresent([String: TrackingAnchor].self, forKey: .anchors) ?? [:]
+        gym = try c.decodeIfPresent(GymSettings.self, forKey: .gym) ?? GymSettings()
+        visits = try c.decodeIfPresent([RegionVisit].self, forKey: .visits) ?? []
+        focusSessions = try c.decodeIfPresent([FocusSession].self, forKey: .focusSessions) ?? []
+        usesSampleData = try c.decodeIfPresent(Bool.self, forKey: .usesSampleData) ?? false
+    }
+
+    /// Visits older than this are dropped: only what attendance needs is kept.
+    public static let visitRetention: TimeInterval = 60 * 86_400
+
+    public mutating func upsert(_ incoming: [TrackingEvent]) -> [TrackingEvent] {
+        var index = Dictionary(events.enumerated().map { ($1.dedupIdentity, $0) }, uniquingKeysWith: { first, _ in first })
+        var changed: [TrackingEvent] = []
+        for var event in incoming {
+            if let position = index[event.dedupIdentity] {
+                let existing = events[position]
+                // Keep the stored id so anything derived from it stays stable.
+                event = TrackingEvent(
+                    id: existing.id, sourceID: event.sourceID, dedupKey: event.dedupKey, measurement: event.measurement,
+                    unit: event.unit, timestamp: event.timestamp, periodStart: event.periodStart, periodEnd: event.periodEnd,
+                    evidence: event.evidence, syncStatus: existing.syncStatus, isSample: event.isSample
+                )
+                if event != existing {
+                    events[position] = event
+                    changed.append(event)
+                }
+            } else {
+                index[event.dedupIdentity] = events.count
+                events.append(event)
+                changed.append(event)
+            }
+        }
+        return changed
+    }
+
+    public mutating func recordArrival(locationID: UUID, at date: Date) {
+        // A second arrival without a departure is the same stay.
+        guard !visits.contains(where: { $0.locationID == locationID && $0.departedAt == nil }) else { return }
+        visits.append(RegionVisit(locationID: locationID, arrivedAt: date))
+        visits.removeAll { ($0.departedAt ?? $0.arrivedAt) < date.addingTimeInterval(-Self.visitRetention) }
+    }
+
+    public mutating func recordDeparture(locationID: UUID, at date: Date) {
+        guard let index = visits.lastIndex(where: { $0.locationID == locationID && $0.departedAt == nil }) else { return }
+        visits[index].departedAt = max(date, visits[index].arrivedAt)
+    }
+
+    /// Removing a saved place also removes its visit history.
+    public mutating func setGym(_ settings: GymSettings) {
+        var settings = settings
+        settings.locations = Array(settings.locations.prefix(GymSettings.maximumLocations))
+        let kept = Set(settings.locations.map(\.id))
+        visits.removeAll { !kept.contains($0.locationID) }
+        gym = settings
+    }
+}

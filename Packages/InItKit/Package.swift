@@ -8,6 +8,7 @@
 //         │                 └────────▶ InItFixtures ─▶ InItCore
 //         ├───────▶ InItSupabase ─▶ InItCore, InItConfiguration, supabase-swift
 //         ├───────▶ InItPersistence ─▶ InItCore (SwiftData)
+//         ├───────▶ InItTracking ─▶ InItCore (HealthKit, Core Location, MapKit; iOS only)
 //         └───────▶ InItConfiguration
 //
 // InItCore (domain + progression engine) depends on Foundation only. It must never import
@@ -80,6 +81,12 @@ let package = Package(
             ],
             swiftSettings: strictSettings
         ),
+        // Device frameworks (HealthKit, Core Location, MapKit) behind InItCore protocols. iOS only.
+        .target(
+            name: "InItTracking",
+            dependencies: ["InItCore"],
+            swiftSettings: strictSettings
+        ),
         .target(
             name: "InItFixtures",
             dependencies: ["InItCore"],
@@ -97,6 +104,7 @@ let package = Package(
                 "InItFixtures",
                 "InItPersistence",
                 "InItSupabase",
+                "InItTracking",
             ],
             swiftSettings: strictSettings
         ),

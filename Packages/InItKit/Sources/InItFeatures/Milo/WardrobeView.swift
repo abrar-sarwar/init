@@ -47,7 +47,7 @@ public struct WardrobeView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveAndClose() }
-                        .disabled(viewModel.isSaving)
+                        .disabled(viewModel.isSaving || !viewModel.isLoaded)
                         .accessibilityIdentifier("milo.customize.done")
                 }
             }
@@ -147,7 +147,7 @@ public struct WardrobeView: View {
                 .accessibilityIdentifier("wardrobe.reset")
             Button(viewModel.hasChanges ? "Save look" : "Saved") { saveAndClose() }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
-                .disabled(!viewModel.hasChanges || viewModel.isSaving)
+                .disabled(!viewModel.hasChanges || viewModel.isSaving || !viewModel.isLoaded)
                 .accessibilityIdentifier("wardrobe.save")
         }
         .padding(.horizontal, Spacing.screenMargin)
@@ -218,10 +218,10 @@ private struct WardrobeTile: View {
         case .owned:
             EmptyView()
         case .available:
-            Image(systemName: "sparkles").font(.caption2.weight(.bold)).foregroundStyle(colors.textOnAccent)
+            Image(systemName: "sparkles").font(Typography.label).foregroundStyle(colors.textOnAccent)
                 .padding(Spacing.xs).background(colors.accent, in: Circle())
         case .locked:
-            Image(systemName: "lock.fill").font(.caption2.weight(.bold)).foregroundStyle(colors.textSecondary)
+            Image(systemName: "lock.fill").font(Typography.label).foregroundStyle(colors.textSecondary)
                 .padding(Spacing.xs).background(colors.surfaceTinted, in: Circle())
         }
     }

@@ -12,6 +12,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
     public var target: GoalTarget
     public var visibility: GoalVisibility
     public var tracking: TrackingPreference
+    /// Which automatic source feeds this goal when `tracking` is automatic. `nil` = none chosen.
+    public var trackingSource: TrackingSourceID?
     public let createdAt: Date
     public var startDate: Date
     public var isArchived: Bool
@@ -29,6 +31,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         target: GoalTarget,
         visibility: GoalVisibility? = nil,
         tracking: TrackingPreference = .manual,
+        trackingSource: TrackingSourceID? = nil,
         createdAt: Date = Date(),
         startDate: Date? = nil,
         isArchived: Bool = false,
@@ -42,6 +45,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         self.target = target
         self.visibility = visibility ?? GoalVisibility.default(for: category)
         self.tracking = tracking
+        self.trackingSource = trackingSource
         self.createdAt = createdAt
         self.startDate = startDate ?? createdAt
         self.isArchived = isArchived
@@ -57,6 +61,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         case target
         case visibility
         case tracking
+        case trackingSource
         case createdAt
         case startDate
         case isArchived
@@ -73,6 +78,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         target = try c.decode(GoalTarget.self, forKey: .target)
         visibility = try c.decode(GoalVisibility.self, forKey: .visibility)
         tracking = try c.decode(TrackingPreference.self, forKey: .tracking)
+        trackingSource = try c.decodeIfPresent(TrackingSourceID.self, forKey: .trackingSource)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         startDate = try c.decode(Date.self, forKey: .startDate)
         isArchived = try c.decode(Bool.self, forKey: .isArchived)

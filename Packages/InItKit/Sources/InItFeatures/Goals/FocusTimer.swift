@@ -4,20 +4,66 @@ import InItDesignSystem
 import Observation
 import SwiftUI
 
-/// Persisted timer state, so a session survives backgrounding and relaunch.
+/// Persisted timer state, so a session survives backgrounding and relaunch. Elapsed time is always
+/// computed from these timestamps; nothing depends on a timer having kept firing.
 public struct FocusTimerState: Codable, Sendable, Equatable {
     public var goalID: GoalID
     /// When the current running stretch began; nil while paused.
     public var runningSince: Date?
     /// Seconds banked from earlier stretches.
     public var banked: TimeInterval
+    public var mode: FocusSession.Mode
+    /// When the session was first started.
+    public var startedAt: Date?
+
+    public init(
+        goalID: GoalID,
+        runningSince: Date?,
+        banked: TimeInterval,
+        mode: FocusSession.Mode = .stopwatch,
+        startedAt: Date? = nil
+    ) {
+        self.goalID = goalID
+        self.runningSince = runningSince
+        self.banked = banked
+        self.mode = mode
+        self.startedAt = startedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case goalID
+        case runningSince
+        case banked
+        case mode
+        case startedAt
+    }
+
+    /// Sessions saved before countdown mode existed decode as stopwatch sessions.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        goalID = try c.decode(GoalID.self, forKey: .goalID)
+        runningSince = try c.decodeIfPresent(Date.self, forKey: .runningSince)
+        banked = try c.decode(TimeInterval.self, forKey: .banked)
+        mode = try c.decodeIfPresent(FocusSession.Mode.self, forKey: .mode) ?? .stopwatch
+        startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
+    }
 
     public func elapsed(now: Date) -> TimeInterval {
-        banked + (runningSince.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+        let raw = banked + (runningSince.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+        if case let .countdown(seconds) = mode {
+            return min(raw, seconds)
+        }
+        return raw
     }
 
     public var isRunning: Bool {
         runningSince != nil
+    }
+
+    /// When a running countdown will reach zero. `nil` for stopwatch sessions and while paused.
+    public var countdownEndsAt: Date? {
+        guard case let .countdown(seconds) = mode, let runningSince else { return nil }
+        return runningSince.addingTimeInterval(max(0, seconds - banked))
     }
 }
 
@@ -58,12 +104,17 @@ public final class FocusTimerViewModel {
     public private(set) var now: Date
     public private(set) var savedEntry: ProgressEntry?
     public private(set) var errorMessage: String?
+    public private(set) var history: [FocusSession] = []
+    /// Mode for the next session. Fixed once a session has started.
+    public var selectedMode: FocusSession.Mode = .stopwatch
     private let store: any FocusTimerStoring
     private let repository: any GoalRepository
+    private let trackingStore: any TrackingStore
     private let clock: () -> Date
     public static let minimumSeconds: TimeInterval = 60
     /// A single session is capped so a forgotten timer can't log a whole day.
     public static let maximumSeconds: TimeInterval = 4 * 3600
+    public static let countdownPresets: [TimeInterval] = [15 * 60, 25 * 60, 45 * 60, 60 * 60]
 
     public init(
         goal: Goal,
@@ -74,9 +125,17 @@ public final class FocusTimerViewModel {
         self.goal = goal
         self.store = store
         repository = dependencies.goals
+        trackingStore = dependencies.tracking.store
         self.clock = clock
         now = clock()
         state = store.load(goalID: goal.id)
+        if let state {
+            selectedMode = state.mode
+        }
+    }
+
+    public var mode: FocusSession.Mode {
+        state?.mode ?? selectedMode
     }
 
     public var elapsed: TimeInterval {
@@ -84,7 +143,7 @@ public final class FocusTimerViewModel {
     }
 
     public var isRunning: Bool {
-        state?.isRunning ?? false
+        (state?.isRunning ?? false) && !isCountdownComplete
     }
 
     public var hasSession: Bool {
@@ -92,25 +151,48 @@ public final class FocusTimerViewModel {
     }
 
     public var targetSeconds: TimeInterval {
-        goal.target.value
+        if case let .countdown(seconds) = mode {
+            return seconds
+        }
+        return goal.target.value
+    }
+
+    public var isCountdown: Bool {
+        if case .countdown = mode {
+            return true
+        }
+        return false
+    }
+
+    public var isCountdownComplete: Bool {
+        guard case let .countdown(seconds) = mode, hasSession else { return false }
+        return elapsed >= seconds
     }
 
     public var progress: Double {
         targetSeconds > 0 ? min(1, elapsed / targetSeconds) : 0
     }
 
+    /// Counts up for a stopwatch, down for a countdown.
     public var clockText: String {
-        let total = Int(elapsed)
-        return String(format: "%02d:%02d", total / 60, total % 60)
+        let total = Int(isCountdown ? max(0, targetSeconds - elapsed).rounded(.up) : elapsed)
+        return total >= 3600
+            ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+            : String(format: "%02d:%02d", total / 60, total % 60)
     }
 
     public func tick() {
         now = clock()
     }
 
+    public func loadHistory() async {
+        history = await trackingStore.focusSessions(goalID: goal.id)
+    }
+
     public func start() {
         now = clock()
-        var next = state ?? FocusTimerState(goalID: goal.id, runningSince: nil, banked: 0)
+        guard !isCountdownComplete else { return }
+        var next = state ?? FocusTimerState(goalID: goal.id, runningSince: nil, banked: 0, mode: selectedMode, startedAt: now)
         if next.runningSince == nil {
             next.runningSince = now
         }
@@ -127,25 +209,58 @@ public final class FocusTimerViewModel {
         store.save(next, goalID: goal.id)
     }
 
+    /// Clears the session without recording anything.
     public func discard() {
         state = nil
         store.save(nil, goalID: goal.id)
     }
 
+    /// Ends the session without logging progress. It is kept in the history as cancelled.
+    public func cancel() async {
+        now = clock()
+        guard let current = state else { return }
+        let seconds = elapsed
+        discard()
+        errorMessage = nil
+        if seconds >= 1 {
+            await trackingStore.append(FocusSession(
+                goalID: goal.id, mode: current.mode, startedAt: current.startedAt ?? now.addingTimeInterval(-seconds),
+                endedAt: now, seconds: seconds.rounded(), outcome: .cancelled
+            ))
+            await loadHistory()
+        }
+    }
+
     /// Ends the session and logs it. Sessions under a minute aren't logged.
     public func finish() async {
         now = clock()
+        guard let current = state else { return }
         let seconds = elapsed
         guard seconds >= Self.minimumSeconds else {
-            errorMessage = "Sessions under a minute aren't logged. Keep going or discard."
+            errorMessage = "Sessions under a minute aren't logged. Keep going or cancel."
             return
         }
-        let entry = ProgressEntry(goalID: goal.id, value: seconds.rounded(), recordedAt: now, source: .timer, note: "Focus session")
+        // The entry id comes from the session's start, so a retry after a failed save (or a double
+        // tap) replaces the same entry instead of logging the session twice.
+        let started = current.startedAt ?? now.addingTimeInterval(-seconds)
+        let entry = ProgressEntry(
+            id: ProgressEntryID(StableID.uuid("focus|\(goal.id.rawValue.uuidString)|\(Int(started.timeIntervalSince1970))")),
+            goalID: goal.id,
+            value: seconds.rounded(),
+            recordedAt: now,
+            source: .timer,
+            note: "Focus session"
+        )
         do {
             try await repository.record(entry)
             savedEntry = entry
             discard()
             errorMessage = nil
+            await trackingStore.append(FocusSession(
+                goalID: goal.id, mode: current.mode, startedAt: started, endedAt: now,
+                seconds: seconds.rounded(), outcome: .logged, entryID: entry.id
+            ))
+            await loadHistory()
         } catch {
             errorMessage = "Couldn't save the session. It's still here; try again."
         }
@@ -159,6 +274,7 @@ public struct FocusTimerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showHistory = false
 
     public init(viewModel: FocusTimerViewModel, onLogged: @escaping () -> Void) {
         _viewModel = State(initialValue: viewModel)
@@ -182,22 +298,33 @@ public struct FocusTimerView: View {
                         Text(viewModel.clockText).font(.system(size: 56, weight: .heavy, design: .rounded)).monospacedDigit()
                             .foregroundStyle(colors.textPrimary)
                             .accessibilityIdentifier("timer.clock")
-                        Text("of \(Int(viewModel.targetSeconds / 60)) min").font(Typography.subheadline)
+                        Text(viewModel
+                            .isCountdownComplete ? "Time's up" :
+                            (viewModel
+                                .isCountdown ? "left of \(Int(viewModel.targetSeconds / 60)) min" :
+                                "of \(Int(viewModel.targetSeconds / 60)) min"))
+                            .font(Typography.subheadline)
                             .foregroundStyle(colors.textSecondary)
+                            .accessibilityIdentifier("timer.caption")
                     }
                 }
                 .frame(width: 260, height: 260)
-                MiloAvatarView(expression: viewModel.progress >= 1 ? .cheering : (viewModel.isRunning ? .thinking : .happy), size: 56)
+                MiloAvatarView(state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging), size: 56)
+                if !viewModel.hasSession {
+                    modePicker
+                }
                 if let message = viewModel.errorMessage {
                     NoticeBanner(message, kind: .info).padding(.horizontal, Spacing.screenMargin)
                 }
                 Spacer()
                 VStack(spacing: Spacing.sm) {
-                    Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
-                        viewModel.isRunning ? viewModel.pause() : viewModel.start()
+                    if !viewModel.isCountdownComplete {
+                        Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
+                            viewModel.isRunning ? viewModel.pause() : viewModel.start()
+                        }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .accessibilityIdentifier("timer.toggle")
                     }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("timer.toggle")
                     if viewModel.hasSession {
                         Button("Finish and log") { Task { await viewModel.finish()
                             if viewModel.savedEntry != nil {
@@ -207,7 +334,9 @@ public struct FocusTimerView: View {
                         } }
                         .buttonStyle(.inIt(.secondary, fullWidth: true))
                         .accessibilityIdentifier("timer.finish")
-                        Button("Discard session") { viewModel.discard() }.buttonStyle(.inIt(.destructive, fullWidth: true))
+                        Button("Cancel session") { Task { await viewModel.cancel() } }
+                            .buttonStyle(.inIt(.destructive, fullWidth: true))
+                            .accessibilityIdentifier("timer.cancel")
                     }
                     HStack(spacing: Spacing.xs) {
                         EvidenceBadge(.deviceCorroborated)
@@ -221,13 +350,79 @@ public struct FocusTimerView: View {
             .background(colors.background)
             .navigationTitle("Focus timer")
             .inlineTitle()
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }
+                        .accessibilityLabel("Session history")
+                        .accessibilityIdentifier("timer.history")
+                }
+            }
+            .sheet(isPresented: $showHistory) { historySheet }
         }
+        .task { await viewModel.loadHistory() }
         .task {
             while !Task.isCancelled {
                 viewModel.tick()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    private var modePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.sm) {
+                SelectableChip("Stopwatch", systemImage: "stopwatch", isSelected: viewModel.selectedMode == .stopwatch) {
+                    viewModel.selectedMode = .stopwatch
+                }
+                .accessibilityIdentifier("timer.mode.stopwatch")
+                ForEach(FocusTimerViewModel.countdownPresets, id: \.self) { seconds in
+                    SelectableChip(
+                        "\(Int(seconds / 60)) min",
+                        systemImage: "timer",
+                        isSelected: viewModel.selectedMode == .countdown(seconds: seconds)
+                    ) {
+                        viewModel.selectedMode = .countdown(seconds: seconds)
+                    }
+                    .accessibilityIdentifier("timer.mode.countdown.\(Int(seconds / 60))")
+                }
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+        }
+    }
+
+    private var historySheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    if viewModel.history.isEmpty {
+                        EmptyState(systemImage: "clock", title: "No sessions yet", message: "Finished and cancelled sessions show up here.")
+                    }
+                    ForEach(viewModel.history) { session in
+                        Card(padding: Spacing.md) {
+                            HStack(spacing: Spacing.md) {
+                                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                    Text("\(max(1, Int((session.seconds / 60).rounded()))) min").font(Typography.bodyEmphasis)
+                                    Text(session.endedAt.formatted(date: .abbreviated, time: .shortened)).font(Typography.caption)
+                                        .foregroundStyle(colors.textSecondary)
+                                }
+                                Spacer(minLength: 0)
+                                Chip(
+                                    session.outcome == .logged ? "Logged" : "Cancelled",
+                                    systemImage: session.outcome == .logged ? "checkmark" : "xmark",
+                                    tone: session.outcome == .logged ? .success : .neutral
+                                )
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.vertical, Spacing.lg)
+            }
+            .background(colors.background)
+            .navigationTitle("Session history")
+            .inlineTitle()
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showHistory = false } } }
         }
     }
 }

@@ -48,10 +48,14 @@ public struct AchievementCenter: Sendable {
         )
         if !fresh.isEmpty {
             await dependencies.achievements.record(fresh, for: userID)
-            let rewards = fresh.reduce(into: Set<CosmeticRef>()) { $0.formUnion(dependencies.cosmetics.rewards(for: $1.achievementID)) }
-            if !rewards.isEmpty {
-                await dependencies.achievements.grant(rewards, to: userID)
-            }
+        }
+        // Reconcile rewards for everything earned, not only what is new: if an earlier run recorded
+        // the achievement but stopped before the grant, this run completes it. Granting is idempotent.
+        let rewards = (already + fresh).reduce(into: Set<CosmeticRef>()) {
+            $0.formUnion(dependencies.cosmetics.rewards(for: $1.achievementID))
+        }
+        if !rewards.isEmpty {
+            await dependencies.achievements.grant(rewards, to: userID)
         }
         return Summary(
             stats: stats,

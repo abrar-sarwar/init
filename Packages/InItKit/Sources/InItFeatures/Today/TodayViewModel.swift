@@ -49,6 +49,9 @@ public final class TodayViewModel {
         }
         do {
             let now = dependencies.dateProvider.now()
+            // Pull in anything automatic sources have seen since last time. Idempotent and quiet:
+            // sources that aren't connected are simply skipped.
+            await TrackingCoordinator(dependencies: dependencies).sync()
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
             var items: [GoalProgressItem] = []
             var snapshots: [ProgressSnapshot] = []

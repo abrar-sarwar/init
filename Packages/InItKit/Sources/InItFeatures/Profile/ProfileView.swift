@@ -11,6 +11,7 @@ public struct ProfileView: View {
     @State private var confirmDelete = false
     @State private var archived: [Goal] = []
     @State private var showWardrobe = false
+    @State private var showTracking = false
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
 
@@ -69,6 +70,9 @@ public struct ProfileView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showTracking) {
+            TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
         }
         .sheet(isPresented: $showWardrobe) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
@@ -186,7 +190,11 @@ public struct ProfileView: View {
                     Divider().padding(.leading, Spacing.xxxl)
                     SettingsRow(systemImage: "bell", title: "Notifications", detail: "Off")
                     Divider().padding(.leading, Spacing.xxxl)
-                    SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Not connected")
+                    Button { showTracking = true } label: {
+                        SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.tracking")
                 }
             }
         }

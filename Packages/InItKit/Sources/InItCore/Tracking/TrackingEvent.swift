@@ -1,0 +1,297 @@
+import Foundation
+
+/// Identifies where automatic progress comes from. Raw strings so new integrations need no migration.
+public struct TrackingSourceID: RawRepresentable, Hashable, Sendable, Codable, CustomStringConvertible {
+    public let rawValue: String
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public init(_ rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public var description: String {
+        rawValue
+    }
+
+    public static let healthSteps = TrackingSourceID("healthkit.steps")
+    public static let healthWorkouts = TrackingSourceID("healthkit.workouts")
+    public static let healthWorkoutMinutes = TrackingSourceID("healthkit.workout-minutes")
+    public static let healthDistance = TrackingSourceID("healthkit.walking-distance")
+    public static let healthSleep = TrackingSourceID("healthkit.sleep")
+    public static let gymAttendance = TrackingSourceID("location.gym")
+    public static let focusTimer = TrackingSourceID("timer.focus")
+}
+
+public enum TrackingUnit: String, Sendable, Codable {
+    case steps
+    case seconds
+    case meters
+    case count
+}
+
+/// Whether an event has reached the backend. In development everything stays `localOnly`.
+public enum SyncStatus: String, Sendable, Codable {
+    case localOnly
+    case pending
+    case synced
+    case failed
+}
+
+/// One structured observation from a tracking source: "8,412 steps on Tuesday", "a 34 minute workout".
+public struct TrackingEvent: Identifiable, Sendable, Codable, Hashable {
+    public let id: UUID
+    public let sourceID: TrackingSourceID
+    /// Stable per source for the same real-world thing (a workout's id, a calendar day), so
+    /// importing twice never double counts.
+    public let dedupKey: String
+    public var measurement: Double
+    public let unit: TrackingUnit
+    /// When the observation counts toward progress.
+    public var timestamp: Date
+    public var periodStart: Date
+    public var periodEnd: Date
+    public var evidence: EvidenceClassification
+    public var syncStatus: SyncStatus
+    /// True for clearly labelled sample data. Never presented as a real reading.
+    public var isSample: Bool
+
+    public init(
+        id: UUID = UUID(),
+        sourceID: TrackingSourceID,
+        dedupKey: String,
+        measurement: Double,
+        unit: TrackingUnit,
+        timestamp: Date,
+        periodStart: Date,
+        periodEnd: Date,
+        evidence: EvidenceClassification,
+        syncStatus: SyncStatus = .localOnly,
+        isSample: Bool = false
+    ) {
+        self.id = id
+        self.sourceID = sourceID
+        self.dedupKey = dedupKey
+        self.measurement = measurement
+        self.unit = unit
+        self.timestamp = timestamp
+        self.periodStart = periodStart
+        self.periodEnd = periodEnd
+        self.evidence = evidence
+        self.syncStatus = syncStatus
+        self.isSample = isSample
+    }
+
+    /// Identity for deduplication: the same source reporting the same thing.
+    public var dedupIdentity: String {
+        "\(sourceID.rawValue)|\(dedupKey)"
+    }
+}
+
+/// What a source needs from the system before it can run.
+public enum TrackingPermission: String, Sendable, Codable {
+    case none
+    case health
+    case location
+}
+
+public struct TrackingSource: Identifiable, Sendable, Hashable {
+    public let id: TrackingSourceID
+    public let title: String
+    public let detail: String
+    public let symbolName: String
+    public let unit: TrackingUnit
+    public let permission: TrackingPermission
+    public let progressSource: ProgressSource
+
+    public static let all: [TrackingSource] = [
+        TrackingSource(
+            id: .focusTimer, title: "Focus timer", detail: "Time you run with the in-app timer.",
+            symbolName: "timer", unit: .seconds, permission: .none, progressSource: .timer
+        ),
+        TrackingSource(
+            id: .healthSteps, title: "Steps", detail: "Daily step count from Apple Health.",
+            symbolName: "figure.walk", unit: .steps, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthWorkouts, title: "Workouts", detail: "Each workout recorded in Apple Health counts once.",
+            symbolName: "figure.run", unit: .count, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthWorkoutMinutes, title: "Workout time", detail: "Minutes of recorded workouts from Apple Health.",
+            symbolName: "stopwatch", unit: .seconds, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthDistance, title: "Walking distance", detail: "Walking and running distance from Apple Health.",
+            symbolName: "point.topleft.down.to.point.bottomright.curvepath", unit: .meters, permission: .health,
+            progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthSleep, title: "Sleep", detail: "Time asleep from Apple Health.",
+            symbolName: "bed.double", unit: .seconds, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .gymAttendance, title: "Gym visits", detail: "A visit counts when you spend 20 minutes at a place you saved.",
+            symbolName: "mappin.and.ellipse", unit: .count, permission: .location, progressSource: .location
+        ),
+    ]
+
+    public static func source(_ id: TrackingSourceID) -> TrackingSource? {
+        all.first { $0.id == id }
+    }
+}
+
+// MARK: - Providers
+
+public enum TrackingAvailability: Sendable, Hashable {
+    case available
+    /// The capability does not exist here (wrong device, simulator, missing entitlement). Shown as-is.
+    case unsupported(reason: String)
+
+    public var isAvailable: Bool {
+        self == .available
+    }
+}
+
+public enum TrackingAuthorization: Sendable, Hashable {
+    case notDetermined
+    case authorized
+    /// The user has been asked. Used where the system does not reveal the answer (Health read access):
+    /// absence of data must not be read as denial, or as zero activity.
+    case requested
+    case denied
+    case restricted
+    case unavailable(reason: String)
+
+    /// Worth trying to read from.
+    public var mayHaveAccess: Bool {
+        self == .authorized || self == .requested
+    }
+
+    public var canAsk: Bool {
+        self == .notDetermined
+    }
+}
+
+/// Where the last read stopped, so the next one is incremental.
+public struct TrackingAnchor: Sendable, Codable, Hashable {
+    public var lastSync: Date
+    /// Opaque provider token (for example an archived HealthKit query anchor).
+    public var token: Data?
+
+    public init(lastSync: Date, token: Data? = nil) {
+        self.lastSync = lastSync
+        self.token = token
+    }
+}
+
+public struct TrackingBatch: Sendable, Hashable {
+    public var events: [TrackingEvent]
+    public var anchor: TrackingAnchor
+
+    public init(events: [TrackingEvent], anchor: TrackingAnchor) {
+        self.events = events
+        self.anchor = anchor
+    }
+}
+
+public enum TrackingError: Error, Sendable, Hashable, LocalizedError {
+    case unsupportedSource
+    case notAuthorized
+    case readFailed(reason: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedSource: "This source isn't available here."
+        case .notAuthorized: "Access hasn't been granted."
+        case let .readFailed(reason): "Couldn't read new data. \(reason)"
+        }
+    }
+}
+
+/// Anything that can observe the world on the user's behalf. Implementations live outside InItCore
+/// (HealthKit, Core Location, sample data); the core only ever sees `TrackingEvent`s.
+public protocol TrackingProvider: Sendable {
+    var sourceIDs: [TrackingSourceID] { get }
+    /// True for sample-data providers. Their events are labelled and never called device-corroborated.
+    var isFixture: Bool { get }
+    func availability(for source: TrackingSourceID) async -> TrackingAvailability
+    func authorization(for source: TrackingSourceID) async -> TrackingAuthorization
+    /// Asks the system. Callers only invoke this from an explicit user action for a specific goal.
+    func requestAuthorization(for source: TrackingSourceID) async -> TrackingAuthorization
+    /// New or changed observations since `anchor`. No data is returned as no events, never as zeros.
+    func events(for source: TrackingSourceID, since anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch
+}
+
+// MARK: - Storage
+
+public struct FocusSession: Identifiable, Sendable, Codable, Hashable {
+    public enum Mode: Sendable, Codable, Hashable {
+        case stopwatch
+        case countdown(seconds: TimeInterval)
+    }
+
+    public enum Outcome: String, Sendable, Codable {
+        case logged
+        case cancelled
+    }
+
+    public let id: UUID
+    public let goalID: GoalID
+    public let mode: Mode
+    public let startedAt: Date
+    public let endedAt: Date
+    /// Time actually spent running (pauses excluded).
+    public let seconds: TimeInterval
+    public let outcome: Outcome
+    /// The progress entry this session produced, when it was logged.
+    public let entryID: ProgressEntryID?
+
+    public init(
+        id: UUID = UUID(),
+        goalID: GoalID,
+        mode: Mode,
+        startedAt: Date,
+        endedAt: Date,
+        seconds: TimeInterval,
+        outcome: Outcome,
+        entryID: ProgressEntryID? = nil
+    ) {
+        self.id = id
+        self.goalID = goalID
+        self.mode = mode
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.seconds = seconds
+        self.outcome = outcome
+        self.entryID = entryID
+    }
+}
+
+/// Device-local tracking state. Raw location visits live here and nowhere else: they are never
+/// synced, shared with circles, or shown to sponsors.
+public protocol TrackingStore: Sendable {
+    func events(source: TrackingSourceID) async -> [TrackingEvent]
+    /// Inserts new events and updates changed ones, matched by `dedupIdentity`. Returns what changed.
+    @discardableResult
+    func upsert(_ events: [TrackingEvent]) async -> [TrackingEvent]
+    func anchor(for source: TrackingSourceID) async -> TrackingAnchor?
+    func setAnchor(_ anchor: TrackingAnchor?, for source: TrackingSourceID) async
+    func gymSettings() async -> GymSettings
+    func saveGymSettings(_ settings: GymSettings) async
+    func visits() async -> [RegionVisit]
+    func recordArrival(locationID: UUID, at date: Date) async
+    func recordDeparture(locationID: UUID, at date: Date) async
+    func focusSessions(goalID: GoalID?) async -> [FocusSession]
+    func append(_ session: FocusSession) async
+    /// Development switch: read clearly labelled sample data instead of the real provider.
+    func usesSampleData() async -> Bool
+    func setUsesSampleData(_ value: Bool) async
+}
+
+/// Providers that can tell the app when new data has arrived (HealthKit observer queries).
+public protocol TrackingChangeObserving: Sendable {
+    /// Yields each time the source reports new data. Ends when the consumer stops listening.
+    func changes(for source: TrackingSourceID) -> AsyncStream<Void>
+}

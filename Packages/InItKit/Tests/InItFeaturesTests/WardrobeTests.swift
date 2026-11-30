@@ -104,4 +104,36 @@ struct WardrobeTests {
         #expect(await model.save())
         #expect(model.saved.outfitID == "programmer")
     }
+
+    @Test("The look writer refuses locked pieces and profile edits never roll a look back")
+    func writerIsTheBoundary() async throws {
+        let deps = AppDependencies.preview
+        let look = MiloLookModel(dependencies: deps)
+        await look.load()
+        #expect(await look.save(MiloAppearance(colorID: "sky", outfitID: "astronaut", hatID: "crown")))
+        #expect(look.appearance == MiloAppearance(colorID: "sky"), "unearned pieces are dropped, not stored")
+
+        // A profile editor opened before the wardrobe save must not restore the old look.
+        let stale = try await deps.profiles.profile(for: deps.currentUserID)
+        #expect(await look.save(MiloAppearance(colorID: "berry", outfitID: "chef")))
+        let editor = ProfileEditorViewModel(profile: stale, dependencies: deps)
+        editor.bio = "New bio"
+        #expect(await editor.save() != nil)
+        let stored = try await deps.profiles.profile(for: deps.currentUserID)
+        #expect(stored.bio == "New bio")
+        #expect(stored.miloAppearance?.outfitID == "chef")
+    }
+
+    @Test("Nothing can be saved before the wardrobe has loaded")
+    func noSaveBeforeLoad() async {
+        let deps = AppDependencies.preview
+        let look = MiloLookModel(dependencies: deps)
+        await look.load()
+        #expect(await look.save(MiloAppearance(colorID: "peach")))
+        let model = WardrobeViewModel(dependencies: deps, look: MiloLookModel(dependencies: deps))
+        #expect(await model.save() == false)
+        let again = MiloLookModel(dependencies: deps)
+        await again.load()
+        #expect(again.appearance.colorID == "peach")
+    }
 }

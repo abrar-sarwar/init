@@ -117,6 +117,8 @@ public final class WardrobeViewModel {
 
     /// Persists the look. In-season pieces being worn become the user's to keep.
     public func save() async -> Bool {
+        // Before loading finishes the draft may still be the placeholder default; never write that.
+        guard isLoaded, !isSaving else { return false }
         isSaving = true
         defer { isSaving = false }
         let now = dependencies.dateProvider.now()
@@ -132,13 +134,13 @@ public final class WardrobeViewModel {
             await dependencies.achievements.grant(claimed, to: dependencies.currentUserID)
             owned.formUnion(claimed)
         }
-        let clean = catalog.sanitized(draft, owned: owned, earned: earned, now: now, calendar: calendar)
-        guard await look.save(clean) else {
+        guard await look.save(draft) else {
             notice = "Couldn't save Milo's look. Your changes are still here; try again."
             return false
         }
-        draft = clean
-        saved = clean
+        // The look model strips anything not owned; show exactly what was stored.
+        draft = look.appearance
+        saved = look.appearance
         notice = nil
         previewState = .celebrating
         return true

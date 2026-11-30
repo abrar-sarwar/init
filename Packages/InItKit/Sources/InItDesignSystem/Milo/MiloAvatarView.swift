@@ -73,10 +73,10 @@ public struct MiloAvatarView: View {
                 MiloBackdropView(backdrop: style.backdrop, s: size)
             }
             figure(style: style, pose: pose)
-                .scaleEffect(breathing ? 1.03 : 1)
+                .scaleEffect(breathing && !still ? 1.03 : 1)
                 .rotationEffect(.degrees(pose.tilt + (still ? 0 : (moving ? pose.sway : -pose.sway))))
-                .offset(y: moving ? -pose.bounce * size : 0)
-            MiloDecorationView(decoration: style.decoration, s: size, drifting: breathing)
+                .offset(y: moving && !still ? -pose.bounce * size : 0)
+            MiloDecorationView(decoration: style.decoration, s: size, drifting: breathing && !still)
         }
         .frame(width: side, height: side)
         .task(id: LoopKey(state: shownState, reduceMotion: still)) {
@@ -90,6 +90,8 @@ public struct MiloAvatarView: View {
             guard !still else { return }
             // Let the reset render so the new loop starts from rest with its own period.
             try? await Task.sleep(for: .milliseconds(40))
+            // A cancelled task (state or Reduce Motion changed mid-wait) must not start anything.
+            guard !Task.isCancelled else { return }
             withAnimation(Motion.loop(duration: pose.period > 1 ? pose.period : 2.4, reduceMotion: reduceMotion)) { breathing = true }
             if pose.isLively {
                 withAnimation(Motion.loop(duration: pose.period, reduceMotion: reduceMotion)) { moving = true }
@@ -97,6 +99,7 @@ public struct MiloAvatarView: View {
             guard pose.blinks else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3.4))
+                guard !Task.isCancelled else { return }
                 withAnimation(.easeInOut(duration: 0.12)) { blink = true }
                 try? await Task.sleep(for: .milliseconds(140))
                 withAnimation(.easeInOut(duration: 0.12)) { blink = false }

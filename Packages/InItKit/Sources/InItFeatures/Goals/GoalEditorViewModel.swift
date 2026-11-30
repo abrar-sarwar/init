@@ -74,7 +74,14 @@ public final class GoalEditorViewModel {
         }
     }
 
-    public var tracking: TrackingPreference = .manual
+    public var tracking: TrackingPreference = .manual {
+        didSet { reconcileTrackingSource() }
+    }
+
+    /// The automatic source chosen for this goal. Only meaningful while `tracking` is automatic.
+    public var trackingSource: TrackingSourceID?
+    /// Optional answer to "where do you usually work out?". Never required.
+    public var workoutPlace: WorkoutPlacePreference?
     public private(set) var validationMessage: String?
     public private(set) var isSaving = false
     public let isEditing: Bool
@@ -83,11 +90,13 @@ public final class GoalEditorViewModel {
     private let existing: Goal?
     private let ownerID: UserID
     private let repository: any GoalRepository
+    private let trackingStore: any TrackingStore
     private let now: () -> Date
 
     public init(dependencies: AppDependencies, goal: Goal? = nil, category: GoalCategory? = nil, now: @escaping () -> Date = Date.init) {
         ownerID = dependencies.currentUserID
         repository = dependencies.goals
+        trackingStore = dependencies.tracking.store
         existing = goal
         isEditing = goal != nil
         self.now = now
@@ -113,6 +122,7 @@ public final class GoalEditorViewModel {
             }
             visibility = goal.visibility
             tracking = goal.tracking
+            trackingSource = goal.trackingSource
             userChoseVisibility = true
         } else if let category {
             self.category = category
@@ -121,6 +131,45 @@ public final class GoalEditorViewModel {
             visibility = GoalVisibility.default(for: self.category)
         }
         suppressVisibilityTracking = false
+    }
+
+    /// Sources that fit what is being measured right now. Empty means manual check-ins only.
+    public var suitableSources: [TrackingSource] {
+        TrackingImporter.suitableSources(metric: currentMetric, category: category).compactMap(TrackingSource.source)
+    }
+
+    /// Asked only for goals where a place could matter, and only once automatic tracking is on.
+    public var asksWorkoutPlace: Bool {
+        tracking == .automaticWhenAuthorized && (category == .fitness || category == .sports)
+    }
+
+    private var currentMetric: GoalMetric {
+        switch metricKind {
+        case .count: .count(unitLabel: unitLabel.trimmingCharacters(in: .whitespaces))
+        case .duration: .duration
+        case .quantity: .quantity(unitLabel: unitLabel.trimmingCharacters(in: .whitespaces))
+        case .completion: .completion
+        }
+    }
+
+    /// Keeps the chosen source valid as the goal's shape changes.
+    public func reconcileTrackingSource() {
+        guard tracking == .automaticWhenAuthorized else { return }
+        let ids = suitableSources.map(\.id)
+        if let trackingSource, ids.contains(trackingSource) {
+            return
+        }
+        trackingSource = ids.first
+    }
+
+    private var resolvedTrackingSource: TrackingSourceID? {
+        guard tracking == .automaticWhenAuthorized, let trackingSource,
+              suitableSources.contains(where: { $0.id == trackingSource }) else { return nil }
+        return trackingSource
+    }
+
+    public func loadTrackingContext() async {
+        workoutPlace = await trackingStore.gymSettings().preference
     }
 
     public var isSensitive: Bool {
@@ -187,6 +236,7 @@ public final class GoalEditorViewModel {
             goal.target = target
             goal.visibility = visibility
             goal.tracking = tracking
+            goal.trackingSource = resolvedTrackingSource
             return goal
         }
         return Goal(
@@ -197,6 +247,7 @@ public final class GoalEditorViewModel {
             target: target,
             visibility: visibility,
             tracking: tracking,
+            trackingSource: resolvedTrackingSource,
             createdAt: now()
         )
     }
@@ -208,6 +259,11 @@ public final class GoalEditorViewModel {
         defer { isSaving = false }
         do {
             try await repository.save(goal)
+            if asksWorkoutPlace, let workoutPlace {
+                var settings = await trackingStore.gymSettings()
+                settings.preference = workoutPlace
+                await trackingStore.saveGymSettings(settings)
+            }
             return goal
         } catch {
             validationMessage = "Couldn't save the goal. Please try again."

@@ -38,21 +38,35 @@ public final class MiloLookModel {
 
     public func load() async {
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
-        appearance = profile?.miloAppearance ?? .default
+        appearance = await permitted(profile?.miloAppearance ?? .default)
+    }
+
+    /// The look with anything the user doesn't own (or that no longer fits together) removed. Applied
+    /// on the way in and on the way out, so a stale or hand-edited profile can't wear a locked piece.
+    private func permitted(_ appearance: MiloAppearance) async -> MiloAppearance {
+        let userID = dependencies.currentUserID
+        let owned = await dependencies.achievements.ownedCosmetics(for: userID)
+        let earned = await Set(dependencies.achievements.earned(for: userID).map(\.achievementID))
+        return dependencies.cosmetics.sanitized(
+            appearance,
+            owned: owned,
+            earned: earned,
+            now: dependencies.dateProvider.now(),
+            calendar: dependencies.engine.calendar
+        )
     }
 
     /// Returns false when the look could not be saved; the previous look stays.
     @discardableResult
     public func save(_ new: MiloAppearance) async -> Bool {
-        if profile == nil {
-            profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
-        }
-        guard var updated = profile else { return false }
-        updated.miloAppearance = new
+        // Always write onto the latest stored profile so a look never rides on a stale copy.
+        guard var updated = try? await dependencies.profiles.profile(for: dependencies.currentUserID) else { return false }
+        let clean = await permitted(new)
+        updated.miloAppearance = clean
         do {
             try await dependencies.profiles.update(updated)
             profile = updated
-            appearance = new
+            appearance = clean
             return true
         } catch {
             return false

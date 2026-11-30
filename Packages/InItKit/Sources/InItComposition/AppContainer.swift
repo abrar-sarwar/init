@@ -5,6 +5,7 @@ import InItFeatures
 import InItFixtures
 import InItPersistence
 import InItSupabase
+import InItTracking
 import OSLog
 
 /// Outcome of app bootstrap. Production builds that cannot load configuration must not run.
@@ -120,10 +121,25 @@ public struct AppContainer: Sendable {
                 messages: LocalMessageRepository(store: store, membership: circles, seed: DevelopmentFixtures.sampleMessages(now: Date()))
             )
             local.achievements = LocalAchievementRepository(store: store)
+            local.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
             dependencies = local
         }
 
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: dependencies, warnings: [])
+    }
+
+    /// Real device frameworks on iOS; nothing on other platforms. Sample data is a development-only extra.
+    private static func makeTracking(store: any TrackingStore, isDevelopment: Bool) -> TrackingServices {
+        var services = TrackingServices(store: store, sampleProvider: isDevelopment ? SampleHealthTrackingProvider() : nil)
+        #if os(iOS)
+            let monitor = GymRegionMonitor(store: store)
+            services.gymMonitor = monitor
+            services.providers = [HealthKitTrackingProvider(), GymAttendanceProvider(store: store, monitor: monitor)]
+            services.places = MapKitPlaceSearch()
+        #else
+            services.places = FixturePlaceSearch()
+        #endif
+        return services
     }
 }

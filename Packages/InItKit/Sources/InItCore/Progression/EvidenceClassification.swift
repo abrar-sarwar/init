@@ -6,6 +6,9 @@ import Foundation
 public enum EvidenceClassification: String, Sendable, Codable, CaseIterable, Comparable {
     /// Backed by sensor or device data the user authorized (HealthKit workout, motion, location visit).
     case deviceCorroborated
+    /// The user's device noticed them at a place they registered (for example their gym) for long
+    /// enough to count as a visit. Says where, not what they did there.
+    case attendanceDetected
     /// Derived from signals that strongly suggest the activity happened but did not measure it directly.
     case inferred
     /// The user said it happened. The default for manual check-ins.
@@ -16,6 +19,7 @@ public enum EvidenceClassification: String, Sendable, Codable, CaseIterable, Com
     public var displayName: String {
         switch self {
         case .deviceCorroborated: "Device-corroborated"
+        case .attendanceDetected: "Attendance detected"
         case .inferred: "Inferred"
         case .selfReported: "Self-reported"
         case .unconfirmed: "Unconfirmed"
@@ -29,7 +33,8 @@ public enum EvidenceClassification: String, Sendable, Codable, CaseIterable, Com
 
     private var rank: Int {
         switch self {
-        case .deviceCorroborated: 3
+        case .deviceCorroborated: 4
+        case .attendanceDetected: 3
         case .inferred: 2
         case .selfReported: 1
         case .unconfirmed: 0

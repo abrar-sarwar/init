@@ -43,6 +43,8 @@ public struct AppDependencies: Sendable {
     public var goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)?
     /// Earned achievements and the cosmetics they unlock.
     public var achievements: any AchievementRepository = InMemoryAchievementRepository()
+    /// Automatic tracking: providers, device-local store, place search.
+    public var tracking = TrackingServices(sampleProvider: SampleHealthTrackingProvider(), places: FixturePlaceSearch())
     /// Everything Milo can wear.
     public var cosmetics: CosmeticCatalog = .standard
 

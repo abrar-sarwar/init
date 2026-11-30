@@ -69,6 +69,15 @@ targets:
         InItEnvironment: $(INIT_ENVIRONMENT)
         InItSupabaseURL: $(SUPABASE_URL)
         InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
+        # Permission prompts. Each is requested only from an explicit action on a goal that uses it.
+        NSHealthShareUsageDescription: "InIt reads the activity you choose (steps, workouts, distance or sleep) to update the goals you connected. It is never used for ads or shared with sponsors."
+        NSLocationWhenInUseUsageDescription: "InIt notices visits to gyms you saved so it can count them toward your goal. Places and visit times stay on this device."
+    # HealthKit needs this entitlement. Simulator builds sign locally; device builds need a
+    # development team with the HealthKit capability (see docs/TRACKING.md).
+    entitlements:
+      path: App/InIt/InIt.entitlements
+      properties:
+        com.apple.developer.healthkit: true
     settings:
       configs:
         Debug-Development:

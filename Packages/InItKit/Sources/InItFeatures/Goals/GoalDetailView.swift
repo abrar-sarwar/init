@@ -78,6 +78,11 @@ public struct GoalDetailView: View {
                 hero
                 stats
                 actions
+                GoalTrackingCard(goal: viewModel.goal, dependencies: dependencies) {
+                    Task { await viewModel.load()
+                        onChanged()
+                    }
+                }
                 history
             }
             .padding(.horizontal, Spacing.screenMargin)
