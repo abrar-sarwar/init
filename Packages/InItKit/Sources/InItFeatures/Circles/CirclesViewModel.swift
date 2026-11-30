@@ -8,6 +8,7 @@ public final class CirclesViewModel {
     public private(set) var circles: LoadState<[InItCore.Circle]> = .idle
     /// Each circle's pod, as the signed-in member is allowed to see it.
     public private(set) var pods: [CircleID: PodAssembler.Pod] = [:]
+    public private(set) var activeChallenges: [CircleID: Challenge] = [:]
     public private(set) var errorMessage: String?
     private let dependencies: AppDependencies
 
@@ -32,10 +33,16 @@ public final class CirclesViewModel {
             // Pods are drawn from real membership, so they follow the list rather than block it.
             let assembler = PodAssembler(dependencies: dependencies)
             var loaded: [CircleID: PodAssembler.Pod] = [:]
+            var active: [CircleID: Challenge] = [:]
+            let now = dependencies.dateProvider.now()
             for circle in mine {
                 loaded[circle.id] = await assembler.pod(for: circle, limit: 5)
+                active[circle.id] = await dependencies.challenges.challenges(in: circle.id)
+                    .filter { $0.startDate <= now && !$0.hasEnded(now) }
+                    .min { $0.endDate < $1.endDate }
             }
             pods = loaded
+            activeChallenges = active
         } catch {
             circles = .failed(message: "Couldn't load your circles. Check your connection and try again.")
         }

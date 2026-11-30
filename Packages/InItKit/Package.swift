@@ -130,6 +130,7 @@ let package = Package(
             swiftSettings: strictSettings
         ),
         .testTarget(name: "InItCompositionTests", dependencies: ["InItComposition"], swiftSettings: strictSettings),
+        .testTarget(name: "InItTrackingTests", dependencies: ["InItTracking"], swiftSettings: strictSettings),
     ]
 )
 

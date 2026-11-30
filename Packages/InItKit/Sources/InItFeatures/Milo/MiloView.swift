@@ -13,6 +13,7 @@ public struct MiloView: View {
     private let onGoalCreated: () -> Void
     @State private var showCustomize = false
     @State private var showRecap = false
+    @State private var confirmClearConversation = false
     @FocusState private var composing: Bool
     @Environment(\.colors) private var colors
     @Environment(\.dependencies) private var dependencies
@@ -66,10 +67,22 @@ public struct MiloView: View {
                         .accessibilityIdentifier("milo.home")
                     }
                 }
+                if viewModel.messages.count > 1 {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Clear conversation", systemImage: "trash") { confirmClearConversation = true }
+                            .accessibilityIdentifier("milo.clearConversation")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button { showCustomize = true } label: { Image(systemName: "tshirt") }
                         .accessibilityLabel("Customize Milo")
                         .accessibilityIdentifier("milo.customize")
+                }
+            }
+            .confirmationDialog("Clear this conversation?", isPresented: $confirmClearConversation, titleVisibility: .visible) {
+                Button("Clear conversation", role: .destructive) {
+                    composing = false
+                    viewModel.clearConversation()
                 }
             }
             .navigationDestination(isPresented: $showRecap) {
@@ -294,7 +307,7 @@ public struct MiloView: View {
                 Text(proposal.rationale).font(Typography.footnote).foregroundStyle(colors.textSecondary)
                 FlowLayout(spacing: Spacing.xs) {
                     Chip(proposal.category.displayName, systemImage: proposal.category.symbolName)
-                    Chip(ProgressFormatter.rhythm(proposal.target.cadence))
+                    Chip(ProgressFormatter.target(proposal.makeGoal(ownerID: dependencies.currentUserID)))
                     Chip("Private", systemImage: "lock")
                 }
                 VStack(alignment: .leading, spacing: Spacing.xxs) {

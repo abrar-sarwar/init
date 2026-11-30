@@ -30,7 +30,7 @@ public struct FloatingTabBar<ID: Hashable & Sendable>: View {
     private let items: [TabBarItem<ID>]
     @Binding private var selection: ID
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Namespace private var highlight
 

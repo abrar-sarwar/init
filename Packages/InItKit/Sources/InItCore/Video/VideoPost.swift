@@ -41,6 +41,7 @@ public struct VideoPost: Identifiable, Sendable, Codable, Hashable {
     public var videoURL: URL?
     public var journey: JourneyTemplate?
     public var circleID: CircleID?
+    public var challengeID: ChallengeID?
     public var likedBy: [UserID]
     public let createdAt: Date
     public var isSample: Bool
@@ -52,6 +53,7 @@ public struct VideoPost: Identifiable, Sendable, Codable, Hashable {
         videoURL: URL? = nil,
         journey: JourneyTemplate? = nil,
         circleID: CircleID? = nil,
+        challengeID: ChallengeID? = nil,
         likedBy: [UserID] = [],
         createdAt: Date = Date(),
         isSample: Bool = false
@@ -62,9 +64,26 @@ public struct VideoPost: Identifiable, Sendable, Codable, Hashable {
         self.videoURL = videoURL
         self.journey = journey
         self.circleID = circleID
+        self.challengeID = challengeID
         self.likedBy = likedBy
         self.createdAt = createdAt
         self.isSample = isSample
+    }
+}
+
+public struct VideoComment: Identifiable, Sendable, Codable, Hashable {
+    public let id: UUID
+    public let postID: VideoPostID
+    public let authorID: UserID
+    public let text: String
+    public let createdAt: Date
+
+    public init(postID: VideoPostID, authorID: UserID, text: String, createdAt: Date) {
+        id = UUID()
+        self.postID = postID
+        self.authorID = authorID
+        self.text = text
+        self.createdAt = createdAt
     }
 }
 
@@ -79,12 +98,14 @@ public enum VideoError: Error, Sendable, Hashable, LocalizedError {
     case dailyLimitReached
     case notAuthor
     case tooLong
+    case invalidComment
 
     public var errorDescription: String? {
         switch self {
         case .captionTooLong: "Keep captions under \(VideoLimits.maxCaptionLength) characters."
         case .dailyLimitReached: "You've posted \(VideoLimits.maxUploadsPerDay) clips today. Come back tomorrow."
         case .notAuthor: "You can only remove your own clips."
+        case .invalidComment: "Comments must be between 1 and 300 characters."
         case .tooLong: "Clips can be up to \(Int(VideoLimits.maxDurationSeconds)) seconds."
         }
     }
@@ -94,6 +115,11 @@ public enum VideoError: Error, Sendable, Hashable, LocalizedError {
 public protocol VideoRepository: Sendable {
     /// Newest first, excluding clips the viewer reported.
     func feed(for viewer: UserID) async throws -> [VideoPost]
+    func savedPosts(for viewer: UserID) async throws -> Set<VideoPostID>
+    func setSaved(_ saved: Bool, postID: VideoPostID, by viewer: UserID) async throws
+    func comments(on postID: VideoPostID, viewer: UserID) async throws -> [VideoComment]
+    func addComment(_ comment: VideoComment) async throws
+    func reportComment(_ id: UUID, by viewer: UserID) async throws
     func publish(_ post: VideoPost, now: Date) async throws
     func toggleLike(postID: VideoPostID, by userID: UserID) async throws
     func delete(postID: VideoPostID, by userID: UserID) async throws

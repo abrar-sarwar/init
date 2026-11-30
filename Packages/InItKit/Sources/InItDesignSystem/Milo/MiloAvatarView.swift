@@ -24,7 +24,8 @@ public struct MiloAvatarView: View {
     private let grounded: Bool
     private let seated: Bool
     @Environment(\.miloStyle) private var environmentStyle
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var pop = false
 
     /// - Parameter style: `nil` wears the signed-in user's Milo from the environment.
@@ -58,7 +59,7 @@ public struct MiloAvatarView: View {
     }
 
     private var still: Bool {
-        reduceMotion || !animated
+        reduceMotion || !animated || scenePhase == .background
     }
 
     private var style: MiloStyle {
@@ -432,7 +433,7 @@ struct MiloFigure: View, Equatable {
     // MARK: Effects
 
     private func glyph(_ text: String, size glyphSize: CGFloat) -> some View {
-        Text(text).font(.custom(Typography.scriptFace, fixedSize: max(6, s * glyphSize))).foregroundStyle(colors.textSecondary)
+        Text(text).font(Typography.script(fixedSize: max(6, s * glyphSize))).foregroundStyle(colors.textSecondary)
     }
 
     @ViewBuilder private var effect: some View {

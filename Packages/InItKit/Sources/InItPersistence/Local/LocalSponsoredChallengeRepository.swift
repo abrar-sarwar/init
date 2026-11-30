@@ -116,7 +116,7 @@ public actor LocalSponsoredChallengeRepository: SponsoredChallengeRepository {
         // Verify completion from stored entries, not from anything the caller says.
         let goal = try await goals.goal(id: current.goalID)
         guard goal.ownerID == userID else { throw RepositoryError.unauthorized }
-        let entries = try await goals.entries(for: goal.id)
+        let entries = try await goals.entries(for: goal.id).filter(\.isShareable)
         guard engine.snapshot(for: goal, entries: entries, asOf: now).isComplete else { throw SponsoredChallengeError.notComplete }
         var fresh = await loaded()
         guard let index = fresh.participations.firstIndex(where: { $0.challengeID == challengeID && $0.userID == userID }),

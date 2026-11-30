@@ -114,7 +114,7 @@ public struct ChallengeService: Sendable {
                 // the commitment that was frozen. They are left out rather than misread.
                 guard let goal = try? await dependencies.goals.goal(id: commitment.goalID), goal.ownerID == participant.userID,
                       goal.target.metric == commitment.metric else { continue }
-                entries += await (try? dependencies.goals.entries(for: commitment.goalID)) ?? []
+                entries += await ((try? dependencies.goals.entries(for: commitment.goalID)) ?? []).filter(\.isShareable)
             }
             result.append(ChallengeEngine.Input(participant: participant, entries: entries))
         }

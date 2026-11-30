@@ -10,7 +10,7 @@ public struct ConfettiBurst: View {
     private let spread: CGFloat
     private let pieceCount: Int
     @State private var start: Date?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.colors) private var colors
 
     /// One pass of the burst, in seconds.

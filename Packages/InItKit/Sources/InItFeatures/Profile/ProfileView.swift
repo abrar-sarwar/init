@@ -14,8 +14,12 @@ public struct ProfileView: View {
     @State private var archived: [Goal] = []
     @State private var showWardrobe = false
     @State private var showTracking = false
+    #if DEBUG
+        @State private var showDeveloperTools = false
+    #endif
     @State private var showAchievements = false
     @State private var showRecap = false
+    @State private var clipCollection: ClipsFeedViewModel.Collection?
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
 
@@ -38,6 +42,14 @@ public struct ProfileView: View {
                         miloSection(content.profile)
                     }
                     journeyRow
+                    if dependencies.videos != nil {
+                        HStack(spacing: Spacing.sm) {
+                            Button("Your clips", systemImage: "play.rectangle") { clipCollection = .published }
+                                .buttonStyle(.inItSecondary)
+                            Button("Saved clips", systemImage: "bookmark") { clipCollection = .saved }
+                                .buttonStyle(.inItSecondary)
+                        }
+                    }
                     achievementsRow
                     if !archived.isEmpty {
                         archivedSection
@@ -84,11 +96,24 @@ public struct ProfileView: View {
         .sheet(isPresented: $showAchievements) {
             AchievementsView(viewModel: AchievementsViewModel(dependencies: dependencies))
         }
+        #if DEBUG
+        .sheet(isPresented: $showDeveloperTools) {
+            if viewModel.buildInfo.showsDeveloperTools {
+                DeveloperToolsView(tracking: TrackingCoordinator(dependencies: dependencies))
+            }
+        }
+        #endif
         .sheet(isPresented: $showTracking) {
             TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
         }
         .sheet(isPresented: $showWardrobe) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
+        }
+        .sheet(item: $clipCollection) { collection in
+            ClipsFeedView(
+                viewModel: ClipsFeedViewModel(dependencies: dependencies, collection: collection),
+                dependencies: dependencies
+            )
         }
         .task { await reload() }
         .accessibilityElement(children: .contain)
@@ -282,6 +307,16 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.tracking")
+                #if DEBUG
+                    if viewModel.buildInfo.showsDeveloperTools {
+                        Divider().padding(.leading, Spacing.xxxl)
+                        Button { showDeveloperTools = true } label: {
+                            SettingsRow(systemImage: "hammer", title: "Developer Tools", detail: "Preview")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("profile.developerTools")
+                    }
+                #endif
             }
             .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))

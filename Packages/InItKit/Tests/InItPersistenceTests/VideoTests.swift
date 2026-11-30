@@ -54,6 +54,24 @@ struct VideoTests {
         #expect(visibleToOther)
     }
 
+    @Test("Saved clips and reported comments are isolated by viewer")
+    func privateInteractions() async throws {
+        let post = VideoPost(authorID: UserID(), caption: "Practice session")
+        let repo = makeRepo(seed: [post])
+        let me = UserID(), other = UserID()
+        try await repo.setSaved(true, postID: post.id, by: me)
+        #expect(try await repo.savedPosts(for: me) == [post.id])
+        #expect(try await repo.savedPosts(for: other).isEmpty)
+
+        let comment = VideoComment(postID: post.id, authorID: other, text: "Nice work!", createdAt: Date())
+        try await repo.addComment(comment)
+        try await repo.addComment(comment)
+        #expect(try await repo.comments(on: post.id, viewer: me) == [comment])
+        try await repo.reportComment(comment.id, by: me)
+        #expect(try await repo.comments(on: post.id, viewer: me).isEmpty)
+        #expect(try await repo.comments(on: post.id, viewer: other) == [comment])
+    }
+
     @Test("Sample clips are flagged and a journey becomes a private goal proposal")
     func journeys() throws {
         let clips = DevelopmentFixtures.sampleClips(now: Date())

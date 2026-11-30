@@ -17,6 +17,7 @@ public final class CircleChatViewModel {
     public let canAnnounce: Bool
     private let dependencies: AppDependencies
     private var streamTask: Task<Void, Never>?
+    private var membershipTask: Task<Void, Never>?
 
     public init(circle: InItCore.Circle, canAnnounce: Bool, dependencies: AppDependencies) {
         self.circle = circle
@@ -29,28 +30,70 @@ public final class CircleChatViewModel {
     }
 
     public func start() {
-        guard streamTask == nil, let repo = dependencies.messages else { return }
+        guard streamTask == nil, !hasLeft, let repo = dependencies.messages, let manager = dependencies.circleManager else { return }
         let circleID = circle.id
+        let userID = me
+        if let observer = manager as? any CircleMembershipObserving {
+            membershipTask = Task { [weak self] in
+                for await status in await observer.membershipChanges(of: userID, in: circleID) where !status.isMember {
+                    guard !Task.isCancelled else { return }
+                    self?.closeRevokedConversation()
+                    return
+                }
+            }
+        }
         streamTask = Task { [weak self] in
+            guard await manager.membership(of: userID, in: circleID).isMember else {
+                guard !Task.isCancelled else { return }
+                self?.closeRevokedConversation()
+                return
+            }
             for await batch in repo.updates(in: circleID) {
                 guard let self, !Task.isCancelled else { return }
                 // The chat belongs to current members. If this person left or was removed while it
                 // was open, what was loaded is cleared and nothing further is shown.
-                if let manager = dependencies.circleManager, await !manager.membership(of: me, in: circleID).isMember {
-                    messages = []
-                    authors = [:]
-                    hasLeft = true
+                guard await manager.membership(of: userID, in: circleID).isMember else {
+                    closeRevokedConversation()
                     return
                 }
                 // People blocked in either direction are not shown here either.
                 let hidden = await dependencies.blocks.hidden(from: me)
-                messages = batch.filter { !hidden.contains($0.authorID) }
+                guard !hasLeft, !Task.isCancelled else { return }
+                messages = batch.compactMap { message in
+                    guard !hidden.contains(message.authorID),
+                          message.cheerRecipientID.map({ !hidden.contains($0) }) ?? true else { return nil }
+                    var visible = message
+                    visible.reactions = message.reactions.compactMapValues { users in
+                        let allowed = users.filter { !hidden.contains($0) }
+                        return allowed.isEmpty ? nil : allowed
+                    }
+                    return visible
+                }
+                if let replyingTo {
+                    self.replyingTo = messages.first { $0.id == replyingTo.id }
+                }
+                authors = authors.filter { !hidden.contains($0.key) }
                 await resolveAuthors()
+                if !Task.isCancelled, !hasLeft, let latest = messages.last?.sentAt,
+                   let inbox = repo as? any MessageInboxMetadataProviding {
+                    await inbox.markRead(through: latest, in: circleID, viewer: userID)
+                }
             }
         }
     }
 
+    private func closeRevokedConversation() {
+        messages = []
+        authors = [:]
+        replyingTo = nil
+        draft = ""
+        hasLeft = true
+        stop()
+    }
+
     public func stop() {
+        membershipTask?.cancel()
+        membershipTask = nil
         streamTask?.cancel()
         streamTask = nil
     }
@@ -58,13 +101,15 @@ public final class CircleChatViewModel {
     private func resolveAuthors() async {
         let missing = Set(messages.map(\.authorID)).subtracting(authors.keys)
         guard !missing.isEmpty else { return }
-        for profile in await (try? dependencies.profiles.profiles(for: Array(missing))) ?? [] {
+        let profiles = await (try? dependencies.profiles.profiles(for: Array(missing))) ?? []
+        guard !hasLeft, !Task.isCancelled else { return }
+        for profile in profiles {
             authors[profile.id] = profile
         }
     }
 
     public func send() async {
-        guard let repo = dependencies.messages else { return }
+        guard !hasLeft, let repo = dependencies.messages else { return }
         let message = CircleMessage(
             circleID: circle.id,
             authorID: me,

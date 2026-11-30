@@ -13,6 +13,11 @@ public struct ProgressEntry: Identifiable, Sendable, Codable, Hashable {
     public var evidence: EvidenceClassification
     public var note: String?
 
+    /// HealthKit observations are personal. Sharing a goal does not share its Health data.
+    public var isShareable: Bool {
+        source != .healthKit
+    }
+
     public init(
         id: ProgressEntryID = ProgressEntryID(),
         goalID: GoalID,

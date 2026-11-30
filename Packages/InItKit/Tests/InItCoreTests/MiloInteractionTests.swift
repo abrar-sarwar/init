@@ -20,7 +20,7 @@ struct MiloInteractionTests {
         #expect(MiloScript.opening(.name).first?.line == "What should I call you?")
         #expect(MiloScript.opening(.interests).first?.line == "What are you into?")
         #expect(MiloScript.opening(.firstGoal).first?.line == "What's something you've been wanting to do?")
-        #expect(MiloScript.opening(.personalize).first?.line == "Before we go, want to give me a little personality?")
+        #expect(MiloScript.opening(.appleHealth).first?.line == "I can keep track while you focus on growing!")
         #expect(MiloScript.opening(.circles).map(\.line) == [
             "Growing on your own is great...",
             "...but it's even better when we grow together.",
@@ -30,10 +30,21 @@ struct MiloInteractionTests {
 
     @Test("Scenes run in order and know their neighbours")
     func sceneOrder() {
-        #expect(OnboardingScene.allCases == [.meetMilo, .name, .interests, .firstGoal, .personalize, .circles, .participation, .ready])
+        #expect(OnboardingScene.allCases == [
+            .meetMilo,
+            .name,
+            .interests,
+            .firstGoal,
+            .appleHealth,
+            .circles,
+            .participation,
+            .ready
+        ])
         #expect(OnboardingScene.meetMilo.previous == nil)
         #expect(OnboardingScene.meetMilo.next == .name)
         #expect(OnboardingScene.ready.next == nil)
+        #expect(OnboardingScene.appleHealth.previous == .firstGoal, "Apple Health follows the first commitment")
+        #expect(OnboardingScene.appleHealth.next == .circles, "and leads straight to the shared pod")
         #expect(OnboardingScene.circles.index == 5)
     }
 

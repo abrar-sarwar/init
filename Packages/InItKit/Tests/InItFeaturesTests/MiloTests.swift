@@ -48,6 +48,34 @@ struct MiloTests {
         #expect(reply.text.contains("\(done) of \(states.count) goals"))
     }
 
+    @Test("Milo recommends communities from the supplied context and offers routine advice")
+    func recommendations() async throws {
+        var context = context()
+        context.recommendedCommunities = ["Reading Circle"]
+        let provider = RuleBasedMiloProvider()
+        let community = try await provider.reply(to: "Find a community", history: [], context: context)
+        #expect(community.text.contains("Reading Circle"))
+        #expect(community.proposal == nil)
+        let routine = try await provider.reply(to: "Help me build a routine", history: [], context: context)
+        #expect(routine.text.contains("regular time"))
+        #expect(routine.proposal == nil)
+    }
+
+    @Test("Milo can propose a smaller commitment from an attached journey")
+    func adjustsJourney() async throws {
+        let proposal = GoalProposal(
+            title: "Practice guitar",
+            category: .music,
+            target: GoalTarget(metric: .duration, value: 1200, cadence: .daily),
+            rationale: "",
+            milestones: []
+        )
+        let history = [MiloChatMessage(role: .milo, text: "Try this", proposal: proposal)]
+        let reply = try await RuleBasedMiloProvider().reply(to: "Can we make it easier?", history: history, context: context())
+        #expect(reply.proposal?.target.value == 600)
+        #expect(reply.proposal?.category == .music)
+    }
+
     @Test("A proposal only becomes a goal when the user approves it, exactly once")
     func approval() async throws {
         let deps = AppDependencies.preview
@@ -58,8 +86,11 @@ struct MiloTests {
         let message = try #require(viewModel.messages.last { $0.proposal != nil })
         #expect(try await deps.goals.goals(ownedBy: deps.currentUserID).count == before, "nothing created before approval")
         #expect(await viewModel.approve(message) != nil)
-        let accepted = try #require(viewModel.messages.first { $0.id == message.id })
-        #expect(await viewModel.approve(accepted) == nil, "second approval is a no-op")
+        #expect(await viewModel.approve(message) == nil, "a stale proposal cannot be approved again")
+        viewModel.clearConversation()
+        #expect(viewModel.messages.isEmpty)
+        #expect(!viewModel.isTalking)
+        #expect(await viewModel.approve(message) == nil, "a cleared proposal cannot be approved")
         #expect(try await deps.goals.goals(ownedBy: deps.currentUserID).count == before + 1)
     }
 }

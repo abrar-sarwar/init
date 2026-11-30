@@ -30,14 +30,18 @@ final class TrackingUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
         createGoal(app, title: "Walk 8000 steps") {
+            UITestSupport.tap("goal.metric.count", in: app)
             UITestSupport.type("8000", into: app.textFields["goal.target"])
             UITestSupport.type("steps", into: app.textFields["goal.unit"])
             UITestSupport.dismissKeyboard(app)
-            app.buttons["Every day"].firstMatch.tap()
+            UITestSupport.tap("goal.cadence.daily", in: app)
+            // Tracking lives one tap away, so the first screen stays short.
+            UITestSupport.tap("goal.more", in: app)
             flip("goal.tracking.automatic", in: app)
             XCTAssertTrue(app.buttons["goal.tracking.source.healthkit.steps"].waitForExistence(timeout: 4), "steps source is offered")
             XCTAssertTrue(app.buttons["goal.workoutPlace.preferNotToSay"].waitForExistence(timeout: 4))
             UITestSupport.snap("60-goal-editor-tracking", in: self)
+            UITestSupport.tap("goal.options.done", in: app)
         }
         app.staticTexts["Walk 8000 steps"].tap()
         XCTAssertTrue(app.buttons["goal.checkIn"].waitForExistence(timeout: 8), "goal detail opens")
@@ -54,7 +58,7 @@ final class TrackingUITests: XCTestCase {
         UITestSupport.snap("63-tracking-sample-synced", in: self)
         // A second sync finds nothing new: imports are idempotent.
         UITestSupport.tap("tracking.sync", in: app)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Up to date'")).firstMatch
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'No new progress'")).firstMatch
             .waitForExistence(timeout: 10))
         UITestSupport.tap("tracking.done", in: app)
         XCTAssertTrue(
@@ -70,8 +74,10 @@ final class TrackingUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
         createGoal(app, title: "Practice guitar") {
-            app.buttons["goal.category.music"].tap()
-            app.buttons["Minutes"].firstMatch.tap()
+            // The area is one row with a menu behind it, not a strip to scroll through.
+            UITestSupport.tap("goal.category", in: app)
+            app.buttons["Music"].firstMatch.tap()
+            UITestSupport.tap("goal.metric.duration", in: app)
             UITestSupport.type("20", into: app.textFields["goal.target"])
             UITestSupport.dismissKeyboard(app)
         }

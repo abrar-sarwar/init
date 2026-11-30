@@ -25,6 +25,7 @@ public final class ExploreViewModel {
     /// Opt-in challenges with a disclosed sponsor or reward. Circle and community challenges load in their own section.
     public private(set) var sponsoredChallenges: [SponsoredChallenge] = []
     private var interests: Set<GoalCategory> = []
+    private var dismissedRecommendations: Set<CircleID> = []
     private let dependencies: AppDependencies
 
     public init(dependencies: AppDependencies) {
@@ -61,7 +62,10 @@ public final class ExploreViewModel {
             state = .loading
         }
         do {
-            let circles = try await dependencies.circles.discoverableCircles()
+            let hidden = await dependencies.blocks.hidden(from: dependencies.currentUserID)
+            let circles = try await dependencies.circles.discoverableCircles().filter {
+                ($0.visibility == .public || $0.visibility == .requestOnly) && !hidden.contains($0.ownerID)
+            }
             let mine = try await dependencies.circles.circles(containing: dependencies.currentUserID)
             memberIDs = Set(mine.map(\.id))
             let profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
@@ -72,7 +76,7 @@ public final class ExploreViewModel {
             sponsoredChallenges = await ((try? dependencies.sponsoredChallenges?.challenges()) ?? [])
                 .filter { $0.isValid && $0.isOpen(at: now) }
             recommendations = Self.rank(
-                circles.filter { !memberIDs.contains($0.id) && !$0.isFull },
+                circles.filter { !memberIDs.contains($0.id) && !$0.isFull && !dismissedRecommendations.contains($0.id) },
                 interests: interests,
                 goalCategories: Set(goals.map(\.category))
             )
@@ -86,6 +90,11 @@ public final class ExploreViewModel {
         } catch {
             state = .failed(message: "Couldn't load communities. Check your connection and try again.")
         }
+    }
+
+    public func dismissRecommendation(_ id: CircleID) {
+        dismissedRecommendations.insert(id)
+        recommendations.removeAll { $0.id == id }
     }
 
     /// Deterministic v1 ranking. Weights are deliberately simple and explainable; see docs/MATCHMAKING_ENGINE.md (roadmap 04-10).

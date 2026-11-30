@@ -2,80 +2,50 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Explore: a place to find people and things to try, laid out like a magazine front page rather
-/// than a grid of identical cards. Each section has its own shape: a bold feature for clips, pods
-/// for recommended circles (each with the reason it was picked), a strip of challenges, then the
-/// full list.
+/// Community discovery, using the existing recommendations and challenge entry points.
 @MainActor
-public struct ExploreView: View {
+struct CommunityDiscoveryView: View {
     @State private var viewModel: ExploreViewModel
     private let dependencies: AppDependencies
-    @State private var showClips = false
+    let recommended: Bool
     @Environment(\.colors) private var colors
-    @State private var challengeReload = 0
+    let challengeReload: Int
 
-    public init(viewModel: ExploreViewModel, dependencies: AppDependencies) {
+    init(viewModel: ExploreViewModel, dependencies: AppDependencies, recommended: Bool, challengeReload: Int) {
         _viewModel = State(initialValue: viewModel)
         self.dependencies = dependencies
+        self.recommended = recommended
+        self.challengeReload = challengeReload
     }
 
-    public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
-                    categories
-                    LoadStateView(viewModel.state, retry: viewModel.load) { _ in
-                        if viewModel.isFiltering {
-                            resultsSection
-                        } else {
-                            if dependencies.videos != nil {
-                                clipsCard
-                            }
-                            recommendedSection
-                            ChallengeListSection(
-                                "Challenges",
-                                subtitle: "Open to join, with or without a circle",
-                                source: .discoverable,
-                                dependencies: dependencies,
-                                reloadToken: challengeReload
-                            )
-                            sponsoredSection
-                            trendingSection
-                            browseSection
-                        }
-                    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xl) {
+            if !recommended {
+                InItTextField("Search communities", text: $viewModel.query, systemImage: "magnifyingglass")
+                    .accessibilityIdentifier("circles.search")
+                categories
+            }
+            LoadStateView(viewModel.state, retry: viewModel.load) { _ in
+                if recommended {
+                    recommendedSection
+                } else if viewModel.isFiltering {
+                    resultsSection
+                } else {
+                    ChallengeListSection(
+                        "Challenges",
+                        subtitle: "Open to join, with or without a circle",
+                        source: .discoverable,
+                        dependencies: dependencies,
+                        reloadToken: challengeReload
+                    )
+                    sponsoredSection
+                    trendingSection
+                    browseSection
                 }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.tabBarClearance)
-            }
-            .background(colors.background)
-            .navigationTitle("Explore")
-            .clearingFloatingTabBar()
-            .reloadingWhenPeopleChange { await viewModel.load() }
-            .largeTitleIfAvailable()
-            .searchable(text: $viewModel.query, prompt: "Search communities")
-            .navigationDestination(for: SponsoredChallenge.self) { challenge in
-                SponsoredChallengeDetailView(challenge: challenge, dependencies: dependencies)
-            }
-            .navigationDestination(for: InItCore.Circle.self) { circle in
-                CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
-            }
-            .navigationDestination(for: ChallengeID.self) { id in
-                ChallengeDetailView(challengeID: id, dependencies: dependencies) { challengeReload += 1 }
-            }
-            .refreshable {
-                await viewModel.load()
-                challengeReload += 1
             }
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $showClips) {
-            ClipsFeedView(viewModel: ClipsFeedViewModel(dependencies: dependencies))
-        }
-        #endif
         .task { await viewModel.load() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AppTab.explore.accessibilityIdentifier)
+        .reloadingWhenPeopleChange { await viewModel.load() }
     }
 
     private var categories: some View {
@@ -98,32 +68,6 @@ public struct ExploreView: View {
         .padding(.top, Spacing.sm)
     }
 
-    /// The one bold block on the page.
-    private var clipsCard: some View {
-        Button { showClips = true } label: {
-            Card(style: .bold) {
-                HStack(spacing: Spacing.md) {
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text("Clips").eyebrowStyle().foregroundStyle(colors.navigationSelected)
-                        Text("Watch a journey, then start your own.").font(Typography.title3)
-                            .multilineTextAlignment(.leading)
-                        Text("One tap turns what you watched into a goal.").font(Typography.footnote)
-                            .foregroundStyle(colors.textOnAccent.opacity(0.85))
-                            .multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "play.fill")
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(colors.navigationSelectedContent)
-                        .frame(width: 52, height: 52)
-                        .background(colors.navigationSelected, in: Circle())
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("explore.clips")
-    }
-
     @ViewBuilder
     private var recommendedSection: some View {
         if !viewModel.recommendations.isEmpty {
@@ -140,8 +84,15 @@ public struct ExploreView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("explore.rec.\(rec.circle.id.rawValue.uuidString)")
+                    .contextMenu {
+                        Button("Dismiss recommendation", systemImage: "xmark") {
+                            viewModel.dismissRecommendation(rec.id)
+                        }
+                    }
                 }
             }
+        } else {
+            EmptyState(.emptyPod, title: "No recommendations yet", message: "Browse Discover to see which communities are open.")
         }
     }
 

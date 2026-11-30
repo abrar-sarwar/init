@@ -2,7 +2,7 @@ import Foundation
 import InItCore
 
 /// Development circle repository with memberships, requests and invite codes.
-public actor LocalCircleRepository: CircleManaging {
+public actor LocalCircleRepository: CircleManaging, CircleMembershipObserving {
     struct Membership: Codable, Sendable, Hashable {
         let circleID: CircleID
         let userID: UserID
@@ -15,6 +15,13 @@ public actor LocalCircleRepository: CircleManaging {
         var requests: [Membership] = []
     }
 
+    private struct MembershipObservation {
+        let circleID: CircleID
+        let userID: UserID
+        let continuation: AsyncStream<CircleMembershipStatus>.Continuation
+    }
+
+    private var membershipObservations: [UUID: MembershipObservation] = [:]
     private let store: LocalStore
     private var data: Persisted?
     private let seed: (circles: [Circle], memberships: [(CircleID, UserID, CircleMembershipRole)])?
@@ -71,8 +78,32 @@ public actor LocalCircleRepository: CircleManaging {
     }
 
     private func persist(_ value: Persisted) async {
+        let previous = data
         data = value
+        for observation in membershipObservations.values {
+            let before = previous.flatMap { Self.role($0, observation.userID, observation.circleID) }
+            let after = Self.role(value, observation.userID, observation.circleID)
+            if before != after {
+                observation.continuation.yield(after.map { .member($0) } ?? .notMember)
+            }
+        }
         await store.save(value, key: "circles")
+    }
+
+    public func membershipChanges(of userID: UserID, in circleID: CircleID) async -> AsyncStream<CircleMembershipStatus> {
+        let value = await loaded()
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<CircleMembershipStatus>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        membershipObservations[id] = MembershipObservation(circleID: circleID, userID: userID, continuation: continuation)
+        continuation.yield(Self.role(value, userID, circleID).map { .member($0) } ?? .notMember)
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeMembershipObservation(id) }
+        }
+        return stream
+    }
+
+    private func removeMembershipObservation(_ id: UUID) {
+        membershipObservations.removeValue(forKey: id)
     }
 
     // MARK: CircleRepository

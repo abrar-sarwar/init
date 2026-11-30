@@ -68,6 +68,12 @@ public enum AuthValidation {
         guard password.count >= minimumPasswordLength else { throw AuthError.weakPassword(minimumLength: minimumPasswordLength) }
     }
 
+    /// How many more characters a password needs before it meets the policy. Zero means it does.
+    /// The sign-up form shows this as the person types, so the rule is never a surprise on submit.
+    public static func charactersShort(password: String) -> Int {
+        max(0, minimumPasswordLength - password.count)
+    }
+
     public static func normalize(email: String) -> String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }

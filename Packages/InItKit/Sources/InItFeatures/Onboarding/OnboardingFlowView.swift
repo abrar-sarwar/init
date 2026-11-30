@@ -2,8 +2,7 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Onboarding as a short conversation with Milo, in eight scenes:
-/// meet Milo → name → interests → first goal → personalise → circles → how to grow → ready.
+/// Onboarding as a conversation with Milo, connected by a growing pea vine.
 ///
 /// The screen is three fixed bands (progress, Milo, the main button) around one scrolling area, so
 /// nothing a scene contains can push the progress dots or the button off screen.
@@ -11,14 +10,29 @@ import SwiftUI
 public struct OnboardingFlowView: View {
     @State private var viewModel: OnboardingViewModel
     private let dependencies: AppDependencies
+    #if DEBUG
+        private var previewHealth: PreviewHealthState?
+    #endif
     @State private var showEditor = false
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
-    public init(session: SessionController, dependencies: AppDependencies) {
-        _viewModel = State(initialValue: OnboardingViewModel(dependencies: dependencies, session: session))
+    public init(
+        session: SessionController,
+        dependencies: AppDependencies,
+        initialScene: OnboardingScene = .meetMilo
+    ) {
+        _viewModel = State(initialValue: OnboardingViewModel(dependencies: dependencies, session: session, initialScene: initialScene))
         self.dependencies = dependencies
     }
+
+    #if DEBUG
+        init(preview: OnboardingPreview) {
+            _viewModel = State(initialValue: preview.model)
+            dependencies = preview.dependencies
+            previewHealth = preview.health
+        }
+    #endif
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -42,7 +56,12 @@ public struct OnboardingFlowView: View {
         }
         .onChange(of: reduceMotion) { _, new in viewModel.animator.reduceMotion = new }
         .sheet(isPresented: $showEditor) {
-            GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies, category: viewModel.interests.first)) { goal in
+            GoalEditorView(viewModel: GoalEditorViewModel(
+                dependencies: dependencies,
+                goal: viewModel.goal,
+                category: viewModel.interests.first,
+                newGoalID: viewModel.firstGoalID
+            )) { goal in
                 viewModel.adopt(goal)
             }
         }
@@ -54,7 +73,8 @@ public struct OnboardingFlowView: View {
 
     private var header: some View {
         ZStack {
-            StepDots(count: OnboardingScene.allCases.count, current: viewModel.scene.index)
+            OnboardingVine(scene: viewModel.scene, interests: viewModel.interests, hasGoal: viewModel.goal != nil)
+                .padding(.leading, Size.minimumTouchTarget)
             HStack {
                 if viewModel.canGoBack {
                     Button { viewModel.back() } label: {
@@ -80,10 +100,70 @@ public struct OnboardingFlowView: View {
         case .name: NameScene(viewModel: viewModel)
         case .interests: InterestsScene(viewModel: viewModel)
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
-        case .personalize: PersonalizeScene(viewModel: viewModel)
+        case .appleHealth: healthScene
         case .circles: CirclesScene(viewModel: viewModel)
         case .participation: ParticipationScene(viewModel: viewModel)
         case .ready: ReadyScene(viewModel: viewModel)
+        }
+    }
+
+    /// Connect Apple Health. Shown to everyone after their first commitment, whatever it was: the
+    /// screen stays up when Health can't be used and says so, and "Maybe later" always moves on.
+    private var healthScene: some View {
+        PromptScene(viewModel: viewModel) {
+            Text("Less tracking. More growing.")
+                .font(Typography.display).foregroundStyle(colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(
+                "Apple Health can help you keep up with activity and sleep. You choose what to share, and manual check-ins are always available."
+            )
+            .font(Typography.body).foregroundStyle(colors.textSecondary)
+            if let notice = viewModel.healthNotice {
+                NoticeBanner(notice)
+                    .accessibilityIdentifier("onboarding.health.unavailable")
+            }
+            FlowLayout(spacing: Spacing.sm) {
+                ForEach(viewModel.healthCategories) { source in
+                    Chip(healthCategoryTitle(source), systemImage: source.symbolName)
+                        .accessibilityIdentifier("onboarding.health.category.\(source.id.rawValue)")
+                }
+            }
+            .opacity(viewModel.isAppleHealthUnavailable ? 0.55 : 1)
+            if viewModel.isHealthAuthorizationFixture {
+                Text("Simulated Apple Health setup (development)").font(Typography.caption).foregroundStyle(colors.textSecondary)
+            }
+            #if DEBUG
+                if let previewHealth {
+                    Text("Simulated scenario: \(previewHealth.rawValue)")
+                        .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                        .accessibilityIdentifier("onboarding.health.previewScenario")
+                }
+            #endif
+            if viewModel.canConnectAppleHealth, let source = viewModel.suggestedHealthSource {
+                Toggle("Use \(source.title.lowercased()) for my private goal", isOn: $viewModel.useHealthForGoal)
+                    .tint(colors.accentStrong)
+                    .accessibilityIdentifier("onboarding.health.useForGoal")
+            }
+            if viewModel.canUseFocusTimer {
+                Button("Use a focus timer instead") { Task { await viewModel.chooseFocusTimer() } }
+                    .buttonStyle(.inItSecondary)
+                    .disabled(viewModel.isWorking)
+                    .accessibilityIdentifier("onboarding.health.focusTimer")
+            }
+        }
+        .task { await viewModel.refreshHealthStatus() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.scene.appleHealth")
+    }
+
+    private func healthCategoryTitle(_ source: TrackingSource) -> String {
+        switch source.id {
+        case .healthSteps: "Daily steps"
+        case .healthWorkouts: "Workouts"
+        case .healthWorkoutMinutes: "Workout duration"
+        case .healthDistance: "Walking and running distance"
+        case .healthSleep: "Sleep duration"
+        default: source.title
         }
     }
 
@@ -92,10 +172,32 @@ public struct OnboardingFlowView: View {
         viewModel.scene == .firstGoal && viewModel.goal == nil && !viewModel.isChoosingCommitment
     }
 
+    /// The main button steps back when it is the smaller of two choices: skipping the first goal, or
+    /// "Maybe later" under Connect. Where Health can't be used, moving on is the only choice.
+    private var isQuietChoice: Bool {
+        isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable)
+    }
+
     private var footer: some View {
         VStack(spacing: Spacing.sm) {
             if let message = viewModel.errorMessage {
                 NoticeBanner(message, kind: .error)
+            }
+            if viewModel.scene == .appleHealth {
+                Button {
+                    Task { await viewModel.connectAppleHealth() }
+                } label: {
+                    HStack(spacing: Spacing.sm) {
+                        if viewModel.isWorking {
+                            ProgressView().tint(colors.textOnAccent)
+                        }
+                        Text("Connect Apple Health")
+                    }
+                }
+                .buttonStyle(.inIt(.primary, fullWidth: true))
+                .disabled(viewModel.isWorking || !viewModel.canConnectAppleHealth)
+                .accessibilityHint(viewModel.isAppleHealthUnavailable ? "Apple Health can't be used on this device" : "")
+                .accessibilityIdentifier("onboarding.health.connect")
             }
             Button {
                 Task {
@@ -103,13 +205,14 @@ public struct OnboardingFlowView: View {
                 }
             } label: {
                 HStack(spacing: Spacing.sm) {
-                    if viewModel.isWorking {
+                    // On the Apple Health step the work in progress belongs to Connect, above.
+                    if viewModel.isWorking, viewModel.scene != .appleHealth {
                         ProgressView().tint(colors.textOnAccent)
                     }
                     Text(viewModel.continueTitle)
                 }
             }
-            .buttonStyle(.inIt(isSkipping ? .tertiary : .primary, fullWidth: true))
+            .buttonStyle(.inIt(isQuietChoice ? .tertiary : .primary, fullWidth: true))
             .disabled(viewModel.isWorking)
             // Stays tappable when a scene isn't complete: Milo then says what is missing.
             .opacity(viewModel.canContinue ? 1 : 0.55)
@@ -129,6 +232,7 @@ public struct OnboardingFlowView: View {
 struct MiloPrompt: View {
     let viewModel: OnboardingViewModel
     var size: CGFloat = Size.miloCompanion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.xs) {
@@ -143,7 +247,7 @@ struct MiloPrompt: View {
         }
         .padding(.horizontal, Spacing.screenMargin)
         .padding(.top, Spacing.sm)
-        .animation(.easeOut(duration: 0.18), value: viewModel.line)
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
     }
 }
 

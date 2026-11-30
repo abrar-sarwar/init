@@ -12,6 +12,7 @@ public struct TrackingServices: Sendable {
     public var places: (any PlaceSearching)?
     /// One sync at a time for everyone sharing these services, so an older read can't overwrite a newer one.
     public let gate = SerialGate()
+    let healthAuthorizationGate = SerialGate()
 
     public init(
         store: any TrackingStore = InMemoryTrackingStore(),
@@ -97,7 +98,11 @@ public struct TrackingCoordinator: Sendable {
     }
 
     private func anchorKey(_ source: TrackingSourceID, sample: Bool) -> TrackingSourceID {
-        sample ? TrackingSourceID("\(source.rawValue)#sample") : source
+        let key = sample ? "\(source.rawValue)#sample" : source.rawValue
+        if TrackingSource.source(source)?.permission == .health {
+            return TrackingSourceID("\(key)#\(dependencies.currentUserID.description)")
+        }
+        return TrackingSourceID(key)
     }
 
     public func status(for sourceID: TrackingSourceID) async -> SourceStatus? {
@@ -120,13 +125,36 @@ public struct TrackingCoordinator: Sendable {
             availability: provider.availability(for: sourceID),
             authorization: provider.authorization(for: sourceID),
             usingSampleData: sample,
-            lastSync: services.store.anchor(for: anchorKey(sourceID, sample: sample))?.lastSync
+            lastSync: services.store.anchor(for: anchorKey(sourceID, sample: sample))?.lastDataSync
         )
+    }
+
+    private var health: (any AppleHealthAuthorizing)? {
+        services.providers.compactMap { $0 as? any AppleHealthAuthorizing }.first
+    }
+
+    public var isHealthAuthorizationFixture: Bool {
+        health?.isFixture == true
+    }
+
+    public func healthAuthorizationStatus() async -> TrackingAuthorization {
+        await health?.healthAuthorizationStatus() ?? .unavailable(reason: "Apple Health isn't available on this device.")
+    }
+
+    public func connectAppleHealth() async -> TrackingAuthorization {
+        await services.healthAuthorizationGate.run {
+            let current = await healthAuthorizationStatus()
+            guard current.canAsk, let health else { return current }
+            return await health.requestHealthAuthorization()
+        }
     }
 
     /// Asks the system for access to one source. Only ever called from a button the user tapped.
     @discardableResult
     public func connect(_ sourceID: TrackingSourceID) async -> TrackingAuthorization {
+        if TrackingSource.source(sourceID)?.permission == .health, health != nil {
+            return await connectAppleHealth()
+        }
         guard let provider = services.provider(for: sourceID, sample: false) else {
             return .unavailable(reason: "Not available in this build")
         }
@@ -144,9 +172,38 @@ public struct TrackingCoordinator: Sendable {
         }
     }
 
+    /// - Parameter alsoReading: sources to read even though no goal is connected to them (a
+    ///   dashboard module showing today's steps, say). Their readings are stored like any other and
+    ///   never become progress on a goal.
     @discardableResult
-    public func sync() async -> Report {
-        await services.gate.run { await performSync() }
+    public func sync(alsoReading extra: Set<TrackingSourceID> = []) async -> Report {
+        await services.gate.run {
+            let report = await performSync()
+            await readQuietly(extra, now: report.syncedAt)
+            return report
+        }
+    }
+
+    /// Reads sources no goal uses. Skips anything unavailable or not connected, without comment:
+    /// the module that asked says so itself.
+    private func readQuietly(_ sources: Set<TrackingSourceID>, now: Date) async {
+        let tracked = await Set(trackedGoals().compactMap(\.trackingSource))
+        for sourceID in sources.subtracting(tracked).sorted(by: { $0.rawValue < $1.rawValue }) where sourceID != .focusTimer {
+            let sample = await usesSample(sourceID)
+            guard let provider = services.provider(for: sourceID, sample: sample), await provider.availability(for: sourceID).isAvailable,
+                  await provider.authorization(for: sourceID).mayHaveAccess else { continue }
+            let key = anchorKey(sourceID, sample: sample)
+            let healthOwner = TrackingSource.source(sourceID)?.permission == .health ? dependencies.currentUserID : nil
+            guard let batch = try? await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now) else { continue }
+            await services.store.upsert(batch.events.map { observation in
+                var event = observation
+                event.healthOwnerID = healthOwner
+                return event
+            })
+            var anchor = batch.anchor
+            anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
+            await services.store.setAnchor(anchor, for: key)
+        }
     }
 
     /// Yields whenever a connected source says it has something new (while the app is running).
@@ -201,15 +258,27 @@ public struct TrackingCoordinator: Sendable {
                 continue
             }
             let key = anchorKey(sourceID, sample: sample)
+            let healthOwner = TrackingSource.source(sourceID)?.permission == .health ? dependencies.currentUserID : nil
             do {
                 let batch = try await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now)
-                await services.store.upsert(batch.events)
-                await services.store.setAnchor(batch.anchor, for: key)
+                let scoped = batch.events.map { observation in
+                    var event = observation
+                    event.healthOwnerID = healthOwner
+                    return event
+                }
+                await services.store.upsert(scoped)
+                var anchor = batch.anchor
+                anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
+                await services.store.setAnchor(anchor, for: key)
+                if batch.events.isEmpty {
+                    report.notes.append("No new \(title.lowercased()) data was available.")
+                }
             } catch {
                 // Offline or a failed read: keep what we have and try again next time.
                 report.notes.append("\(title): \((error as? any LocalizedError)?.errorDescription ?? "Couldn't read new data.")")
+                continue
             }
-            let events = await services.store.events(source: sourceID).filter { $0.isSample == sample }
+            let events = await services.store.events(source: sourceID).filter { $0.isSample == sample && $0.healthOwnerID == healthOwner }
             for goal in goals where goal.trackingSource == sourceID {
                 let existing = await Dictionary(
                     ((try? dependencies.goals.entries(for: goal.id)) ?? []).map { ($0.id, $0) },

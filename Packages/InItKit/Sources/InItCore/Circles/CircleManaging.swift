@@ -19,6 +19,11 @@ public protocol CircleManaging: CircleRepository {
     func removeMember(circleID: CircleID, userID: UserID, by actor: UserID) async throws
 }
 
+/// Optional live membership updates. Remote implementations must also enforce authorization server-side.
+public protocol CircleMembershipObserving: Sendable {
+    func membershipChanges(of userID: UserID, in circleID: CircleID) async -> AsyncStream<CircleMembershipStatus>
+}
+
 public enum CircleError: Error, Sendable, Hashable, LocalizedError {
     case invalidCode
     case full

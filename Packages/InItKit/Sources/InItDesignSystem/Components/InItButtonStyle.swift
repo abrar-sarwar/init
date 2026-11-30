@@ -15,7 +15,7 @@ public struct InItButtonStyle: ButtonStyle {
     let fullWidth: Bool
     @Environment(\.colors) private var colors
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(_ variant: ButtonVariant = .primary, fullWidth: Bool = false) {
         self.variant = variant
@@ -90,7 +90,7 @@ public struct RoundIconButtonStyle: ButtonStyle {
     let diameter: CGFloat
     @Environment(\.colors) private var colors
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(_ tone: Tone = .primary, diameter: CGFloat = Size.minimumTouchTarget) {
         self.tone = tone

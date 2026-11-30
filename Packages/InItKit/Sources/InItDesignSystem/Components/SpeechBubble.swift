@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Something Milo says. Short lines only, set in his handwritten face.
+/// Something Milo says. Short lines only, set in `Typography.script`.
 public struct SpeechBubble: View {
     public enum Tail: Sendable { case leading, bottom, top, none }
 

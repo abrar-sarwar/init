@@ -92,11 +92,12 @@ struct GoalSuggestionTests {
     @Test("An interrupted onboarding resumes where it stopped")
     func draftRoundTrip() throws {
         let draft = OnboardingDraft(
-            scene: .personalize,
+            scene: .circles,
             displayName: "Alex Rivera",
             handle: "alex",
             interests: [.music, .reading],
             goalID: GoalID(),
+            answeredAppleHealth: true,
             appearance: MiloAppearance(colorID: "peach", hatID: "beanie"),
             participation: nil,
             updatedAt: now
@@ -104,7 +105,38 @@ struct GoalSuggestionTests {
         let data = try JSONEncoder().encode(draft)
         let restored = try JSONDecoder().decode(OnboardingDraft.self, from: data)
         #expect(restored == draft)
-        #expect(restored.resumeScene == .personalize)
+        #expect(restored.resumeScene == .circles)
+    }
+
+    @Test("Nobody resumes past Apple Health without having answered it", arguments: [
+        OnboardingScene.circles, .participation, .ready
+    ])
+    func draftNeverSkipsAppleHealth(scene: OnboardingScene) {
+        let unanswered = OnboardingDraft(scene: scene, displayName: "Alex", handle: "alex", interests: [.programming])
+        #expect(unanswered.resumeScene == .appleHealth)
+        var answered = unanswered
+        answered.answeredAppleHealth = true
+        #expect(answered.resumeScene == scene)
+        #expect(OnboardingDraft(scene: .appleHealth, displayName: "Alex", handle: "alex", interests: [.music]).resumeScene == .appleHealth)
+        #expect(OnboardingDraft(scene: .firstGoal, displayName: "Alex", handle: "alex", interests: [.music]).resumeScene == .firstGoal)
+    }
+
+    @Test("Drafts from builds without the step, or with the old customize scene, come back to Apple Health")
+    func legacyDrafts() throws {
+        // Schema 1 had no Apple Health step; schema 2 could pass it without recording an answer.
+        for version in [1, 2] {
+            for scene in ["personalize", "circles", "participation", "ready"] {
+                let json = #"{"schemaVersion":\#(version),"scene":"\#(scene)","displayName":"Alex","handle":"alex","interests":["education"]}"#
+                let draft = try JSONDecoder().decode(OnboardingDraft.self, from: Data(json.utf8))
+                #expect(!draft.answeredAppleHealth)
+                #expect(draft.resumeScene == .appleHealth, "schema \(version) draft at \(scene)")
+            }
+        }
+        // The customize scene is gone: a draft that stopped there carries on at the scene after it.
+        let json = #"{"schemaVersion":2,"scene":"personalize","answeredAppleHealth":true,"displayName":"Alex","handle":"alex","interests":["music"]}"#
+        let customizing = try JSONDecoder().decode(OnboardingDraft.self, from: Data(json.utf8))
+        #expect(customizing.scene == .circles)
+        #expect(customizing.resumeScene == .circles)
     }
 
     @Test("A draft missing answers a later scene needs goes back to the scene that asks for them")
@@ -117,7 +149,10 @@ struct GoalSuggestionTests {
         #expect(OnboardingDraft(scene: .ready, displayName: "Alex", handle: "alex", interests: []).resumeScene == .interests)
         #expect(OnboardingDraft(scene: .meetMilo).resumeScene == .meetMilo)
         #expect(OnboardingDraft(scene: .name).resumeScene == .name)
-        #expect(OnboardingDraft(scene: .ready, displayName: "Alex", handle: "alex", interests: [.music]).resumeScene == .ready)
+        #expect(
+            OnboardingDraft(scene: .ready, displayName: "Alex", handle: "alex", interests: [.music], answeredAppleHealth: true)
+                .resumeScene == .ready
+        )
     }
 
     @Test("A draft from another build still opens: unknown fields and values are dropped, not fatal")

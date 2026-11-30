@@ -78,15 +78,14 @@ public struct AppContainer: Sendable {
     public static func make(configuration: AppConfiguration, storeDirectory: URL? = nil) -> AppContainer {
         let isDevelopment = configuration.environment == .development
 
-        // Data lives in the local store (JSON files in Application Support) until the Supabase data
-        // repositories land (roadmap 01-02…01-04). Seeds are applied inside each repository's first
-        // load, so there is no startup race. Sample content is development-only and labelled.
+        // Features without a remote repository still use the local store.
+        // Local repositories apply development seeds on first load.
         let store = LocalStore(directory: storeDirectory ?? LocalStore.defaultDirectory(namespace: configuration.environment.rawValue))
         let circles = LocalCircleRepository(
             store: store,
             seed: isDevelopment ? (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships) : nil
         )
-        let profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+        let profiles: any ProfileRepository
         let goals = LocalGoalRepository(
             store: store,
             seed: isDevelopment ? (
@@ -99,10 +98,20 @@ public struct AppContainer: Sendable {
         let auth: any AuthRepository
         let backendDescription: String
         if let supabase = configuration.supabase {
-            auth = SupabaseAuthRepository(client: SupabaseClientFactory.makeClient(supabase))
-            backendDescription = "Supabase auth · \(supabase.url.host() ?? "unknown host") · data on this device"
+            let client = SupabaseClientFactory.makeClient(supabase)
+            auth = SupabaseAuthRepository(client: client)
+            if supabase.syncsProfiles {
+                profiles = SupabaseProfileRepository(client: client, configuration: supabase)
+                backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
+            } else {
+                // The project has not been given the profile-sync migration: signing in works, but
+                // the server could not return a full profile or check a username. Profiles stay here.
+                profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+                backendDescription = "Supabase auth · profiles on this device · \(supabase.url.host() ?? "unknown host")"
+            }
         } else {
             auth = LocalAuthRepository(store: store)
+            profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
             backendDescription = "Local development store"
         }
 
@@ -150,8 +159,14 @@ public struct AppContainer: Sendable {
         wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
         wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.blocks = LocalBlockRepository(store: store)
+        wired.collective = LocalCollectiveRepository(
+            store: store,
+            seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil
+        )
+        wired.nutrition = LocalNutritionRepository(store: store)
+        wired.dashboards = LocalDashboardStore(store: store)
         wired.identityProviders = identityProviders(for: configuration)
-        wired.activity = activityProvider()
+        wired.activity = activityProvider(tracking: wired.tracking)
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: wired, warnings: [])
     }
@@ -188,7 +203,7 @@ public struct AppContainer: Sendable {
     }
 
     /// Step counts for step goals that predate selectable tracking sources.
-    private static func activityProvider() -> (any ActivityTrackingProviding)? {
+    private static func activityProvider(tracking: TrackingServices) -> (any ActivityTrackingProviding)? {
         #if DEBUG
             // UI tests use a labelled scripted source; the system Health sheet can't be driven reliably.
             if ProcessInfo.processInfo.arguments.contains("--ui-test-steps") {
@@ -196,7 +211,7 @@ public struct AppContainer: Sendable {
             }
         #endif
         #if canImport(HealthKit) && os(iOS)
-            return HealthKitStepProvider()
+            return tracking.providers.compactMap { $0 as? HealthKitTrackingProvider }.first.map(HealthKitStepProvider.init(health:))
         #else
             return nil
         #endif
@@ -205,6 +220,13 @@ public struct AppContainer: Sendable {
     /// Real device frameworks on iOS; nothing on other platforms. Sample data is a development-only extra.
     private static func makeTracking(store: any TrackingStore, isDevelopment: Bool) -> TrackingServices {
         var services = TrackingServices(store: store, sampleProvider: isDevelopment ? SampleHealthTrackingProvider() : nil)
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-apple-health") {
+                services.providers = [ScriptedAppleHealthProvider()]
+                services.places = FixturePlaceSearch()
+                return services
+            }
+        #endif
         #if os(iOS)
             let monitor = GymRegionMonitor(store: store)
             services.gymMonitor = monitor

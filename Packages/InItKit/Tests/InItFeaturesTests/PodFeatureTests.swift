@@ -26,6 +26,33 @@ struct PodFeatureTests {
         }
     }
 
+    private actor ProfileReadSpy: ProfileRepository {
+        private(set) var readCount = 0
+        let repository: InMemoryProfileRepository
+
+        init(_ repository: InMemoryProfileRepository) {
+            self.repository = repository
+        }
+
+        func profile(for userID: UserID) async throws -> UserProfile {
+            readCount += 1
+            return try await repository.profile(for: userID)
+        }
+
+        func profiles(for userIDs: [UserID]) async throws -> [UserProfile] {
+            readCount += 1
+            return try await repository.profiles(for: userIDs)
+        }
+
+        func update(_ profile: UserProfile) async throws {
+            try await repository.update(profile)
+        }
+
+        func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool {
+            try await repository.isHandleAvailable(handle, excluding: userID)
+        }
+    }
+
     /// An open circle owned by someone else, with a third person who can join. Real stores throughout.
     private func world(visibility: CircleVisibility = .public) async throws -> World {
         let store = LocalStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("pod-\(UUID().uuidString)"))
@@ -68,15 +95,19 @@ struct PodFeatureTests {
 
     @Test("Someone outside the circle sees a closed pod and receives no member data")
     func closedToNonMembers() async throws {
-        let w = try await world()
-        let outside = try await pod(w)
-        #expect(outside.isClosed)
-        #expect(outside.roster.seats.isEmpty)
-        #expect(outside.members().isEmpty)
-        #expect(outside.roster.memberCount == 1, "the circle's size is still shown")
-        for visibility in [CircleVisibility.requestOnly, .inviteOnly, .private] {
-            let restricted = try await world(visibility: visibility)
-            #expect(try await pod(restricted).isClosed, "\(visibility)")
+        for visibility in [CircleVisibility.public, .requestOnly, .inviteOnly, .private] {
+            let world = try await world(visibility: visibility)
+            let profiles = ProfileReadSpy(world.profiles)
+            var dependencies = world.dependencies
+            dependencies.profiles = profiles
+            let circle = try await world.circles.circle(id: world.circle.id)
+            let outside = await PodAssembler(dependencies: dependencies).pod(for: circle, limit: 8)
+
+            #expect(outside.isClosed, "\(visibility)")
+            #expect(outside.roster.seats.isEmpty)
+            #expect(outside.members().isEmpty)
+            #expect(outside.roster.memberCount == 1, "the circle's size is still shown")
+            #expect(await profiles.readCount == 0, "an outsider should never fetch member profiles")
         }
     }
 
@@ -265,6 +296,23 @@ struct PodFeatureTests {
         #expect(viewModel.blockedByMe == [w.friend], "still listed for unblocking, without their details")
         await viewModel.setBlocked(false, user: w.friend)
         #expect(viewModel.members.count == 3)
+    }
+
+    @Test("Circle moderators can decide a blocked applicant without loading their identity")
+    func blockedJoinRequest() async throws {
+        let w = try await world(visibility: .requestOnly)
+        try await w.circles.requestToJoin(circleID: w.circle.id, userID: w.friend)
+        var dependencies = w.dependencies
+        dependencies.currentUserID = w.owner
+        await dependencies.blocks.setBlocked(true, user: w.owner, by: w.friend)
+        let viewModel = CircleDetailViewModel(circle: w.circle, dependencies: dependencies)
+        await viewModel.load()
+        let request = try #require(viewModel.pendingRequests.first)
+        #expect(request.id == w.friend)
+        #expect(request.displayName == nil)
+
+        await viewModel.resolve(request, approve: false)
+        #expect(viewModel.pendingRequests.isEmpty)
     }
 
     // MARK: Today

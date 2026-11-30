@@ -5,7 +5,7 @@ import SwiftUI
     import PhotosUI
 #endif
 
-// MARK: - 1. Meet Milo
+// MARK: - Meet Milo
 
 /// Milo pops in, waves and introduces himself. Tapping anywhere moves his introduction along, and
 /// the main button always works, so nobody waits on an animation.
@@ -13,7 +13,7 @@ struct MeetMiloScene: View {
     let viewModel: OnboardingViewModel
     @State private var arrived = false
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
         HeroScene {
@@ -28,8 +28,10 @@ struct MeetMiloScene: View {
                 .opacity(arrived ? 1 : 0)
                 .accessibilityHidden(true)
             VStack(spacing: Spacing.xs) {
-                Wordmark(size: 34)
-                Text("Small steps. Real growth. Together.")
+                Text("Good things start small.")
+                    .font(Typography.display)
+                    .multilineTextAlignment(.center)
+                Text("Plant something you want to grow.")
                     .font(Typography.subheadline)
                     .foregroundStyle(colors.textSecondary)
             }
@@ -51,7 +53,7 @@ struct MeetMiloScene: View {
     }
 }
 
-// MARK: - 2. Name
+// MARK: - Name
 
 struct NameScene: View {
     @Bindable var viewModel: OnboardingViewModel
@@ -151,7 +153,7 @@ struct NameScene: View {
     }
 }
 
-// MARK: - 3. Interests
+// MARK: - Interests
 
 struct InterestsScene: View {
     let viewModel: OnboardingViewModel
@@ -182,7 +184,7 @@ private struct InterestCard: View {
     let isSelected: Bool
     let action: () -> Void
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -213,7 +215,7 @@ private struct InterestCard: View {
     }
 }
 
-// MARK: - 4. First goal
+// MARK: - First goal and commitment
 
 struct FirstGoalScene: View {
     @Bindable var viewModel: OnboardingViewModel
@@ -330,6 +332,23 @@ struct FirstGoalScene: View {
                                 .accessibilityIdentifier("onboarding.goal.more")
                         }
                     }
+                    if suggestion.isAdjustable, suggestion.options.count > 2 {
+                        Slider(
+                            value: Binding(
+                                get: { Double(suggestion.options.firstIndex(of: viewModel.commitment) ?? 0) },
+                                set: { index in
+                                    let current = suggestion.options.firstIndex(of: viewModel.commitment) ?? 0
+                                    viewModel.stepCommitment(Int(index) - current)
+                                }
+                            ),
+                            in: 0 ... Double(suggestion.options.count - 1),
+                            step: 1
+                        )
+                        .tint(colors.accentStrong)
+                        .accessibilityLabel("Commitment")
+                        .accessibilityValue(suggestion.summary(for: viewModel.commitment))
+                        .accessibilityIdentifier("onboarding.goal.commitmentSlider")
+                    }
                     Text("Private to you until you choose to share it. You can change any of this later.")
                         .font(Typography.caption).foregroundStyle(colors.textSecondary)
                 }
@@ -363,134 +382,7 @@ struct FirstGoalScene: View {
     }
 }
 
-// MARK: - 5. Personalise Milo
-
-struct PersonalizeScene: View {
-    let viewModel: OnboardingViewModel
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: Spacing.xs) {
-                SpeechBubble(viewModel.line, tail: .bottom)
-                    .id(viewModel.line)
-                    .transition(.opacity)
-                    .accessibilityIdentifier("onboarding.milo.line")
-                MiloAvatarView(state: viewModel.animator.state, size: Size.miloStage, grounded: true)
-                    .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
-                    .accessibilityLabel("Your Milo")
-                    .accessibilityIdentifier("onboarding.milo.preview")
-            }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.top, Spacing.sm)
-            .animation(.easeOut(duration: 0.18), value: viewModel.line)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.lg) {
-                    ForEach(OnboardingViewModel.starterSlots) { slot in
-                        row(slot)
-                    }
-                    HStack {
-                        Text("Everything Milo wears is free. There's a full wardrobe waiting inside.")
-                            .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                        Spacer(minLength: Spacing.sm)
-                        Button("Reset") { viewModel.resetLook() }
-                            .buttonStyle(.plain)
-                            .font(Typography.caption)
-                            .foregroundStyle(colors.accentStrong)
-                            .frame(minWidth: Size.minimumTouchTarget, minHeight: Size.minimumTouchTarget)
-                            .disabled(viewModel.appearance == .default)
-                            .accessibilityIdentifier("onboarding.look.reset")
-                    }
-                }
-                .padding(.vertical, Spacing.md)
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("onboarding.scene.personalize")
-    }
-
-    private func title(_ slot: CosmeticSlot) -> String {
-        switch slot {
-        case .bodyColor: "Colour"
-        case .accessory: "Accessory"
-        case .hat: "Hat"
-        case .outfit: "Outfit"
-        case .expression: "Resting face"
-        default: slot.title
-        }
-    }
-
-    private func row(_ slot: CosmeticSlot) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text(title(slot)).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                .padding(.horizontal, Spacing.screenMargin)
-                .accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.sm) {
-                    ForEach(viewModel.starterItems(in: slot)) { item in
-                        Button { viewModel.wear(item) } label: {
-                            StarterTile(item: item, isSelected: viewModel.isWearing(item), colorID: viewModel.appearance.colorID)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(item.name)
-                        .accessibilityAddTraits(viewModel.isWearing(item) ? [.isSelected] : [])
-                        .accessibilityIdentifier("onboarding.look.\(slot.rawValue).\(item.id)")
-                    }
-                }
-                .padding(.horizontal, Spacing.screenMargin)
-            }
-        }
-    }
-}
-
-/// One choice in the starter wardrobe: a colour swatch, or a small Milo wearing just that piece.
-private struct StarterTile: View {
-    let item: CosmeticItem
-    let isSelected: Bool
-    let colorID: String
-    @Environment(\.colors) private var colors
-
-    private var style: MiloStyle {
-        var look = MiloAppearance(colorID: item.slot == .bodyColor ? item.id : colorID)
-        look[item.slot] = item.id
-        return MiloStyle(look)
-    }
-
-    var body: some View {
-        VStack(spacing: Spacing.xxs) {
-            if item.slot == .bodyColor {
-                PeaBodyShape().fill(style.body.fill.color)
-                    .frame(width: 40, height: 37)
-                    .padding(Spacing.sm)
-            } else {
-                MiloAvatarView(
-                    state: item.slot == .expression ? MiloAnimationState(cue: item.id == "auto" ? "happy" : item.id) : .happy,
-                    size: 40,
-                    style: style,
-                    animated: false
-                )
-                .frame(width: 60, height: 60)
-                Text(item.name.replacingOccurrences(of: " Milo", with: ""))
-                    .font(Typography.label)
-                    .foregroundStyle(isSelected ? colors.textOnSelected : colors.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.horizontal, Spacing.xs)
-                    .padding(.bottom, Spacing.xs)
-            }
-        }
-        .frame(width: item.slot == .bodyColor ? 56 : 84)
-        .background(isSelected ? colors.selected : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-            isSelected ? colors.accentStrong : colors.border,
-            lineWidth: isSelected ? 2 : Size.hairline
-        ))
-        .contentShape(Rectangle())
-    }
-}
-
-// MARK: - 7. How to grow
+// MARK: - How to grow
 
 struct ParticipationScene: View {
     let viewModel: OnboardingViewModel
@@ -585,16 +477,16 @@ struct ParticipationArt: View {
     }
 }
 
-// MARK: - 8. Ready
+// MARK: - Ready
 
 struct ReadyScene: View {
     let viewModel: OnboardingViewModel
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
         HeroScene {
-            HeroTitle(viewModel.firstName.map { "You're in, \($0)." } ?? "You're in.", alignment: .center)
+            HeroTitle("Your first garden", alignment: .center)
             SpeechBubble(viewModel.line, tail: .bottom, emphasized: true)
                 .id(viewModel.line)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -604,6 +496,10 @@ struct ReadyScene: View {
                 MiloAvatarView(state: viewModel.animator.state, size: Size.miloHero, grounded: true)
                     .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
                     .accessibilityLabel("Your Milo")
+            }
+            if let route = viewModel.participation, route != .independently {
+                ParticipationArt(option: route, style: viewModel.style)
+                    .accessibilityLabel("Illustration of the path you chose")
             }
             if let goal = viewModel.goal {
                 Card {

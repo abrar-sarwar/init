@@ -3,9 +3,8 @@ import SwiftUI
 /// Type ramp built on system text styles so Dynamic Type works everywhere for free.
 ///
 /// Headlines are heavy and rounded: confident, editorial, a little soft. Body text is the same
-/// family at a comfortable weight. Milo speaks in a hand-drawn face that ships with the system;
-/// it is reserved for short lines (speech bubbles, celebrations, share cards), never for
-/// paragraphs or controls. No font files are bundled.
+/// family at a comfortable weight. Milo speaks in that family too, a step heavier than body text,
+/// so his lines read as part of the app rather than as a novelty face. No font files are bundled.
 public enum Typography {
     static let design: Font.Design = .rounded
 
@@ -36,17 +35,21 @@ public enum Typography {
 
     // MARK: Milo's voice
 
-    /// The hand-drawn face: Chalkboard SE Bold. Ships with iOS and macOS, so nothing is bundled or
-    /// licensed separately; falls back to the system font if absent. Chosen for open, upright
-    /// letterforms that stay legible at bubble size. Changing Milo's voice is this one line.
-    static let scriptFace = "ChalkboardSE-Bold"
+    /// Milo's lines are set in the system rounded face at this weight. Changing his voice is this
+    /// one place: the three sizes below and `script(fixedSize:)` all read it.
+    static let scriptWeight: Font.Weight = .semibold
 
     /// Speech bubbles.
-    public static let script = Font.custom(scriptFace, size: 18, relativeTo: .body)
+    public static let script = Font.system(.body, design: design, weight: scriptWeight)
     /// Celebration lines and share-card accents.
-    public static let scriptLarge = Font.custom(scriptFace, size: 26, relativeTo: .title2)
-    /// Tiny handwritten notes beside illustrations.
-    public static let scriptSmall = Font.custom(scriptFace, size: 14, relativeTo: .footnote)
+    public static let scriptLarge = Font.system(.title2, design: design, weight: .bold)
+    /// Small notes beside illustrations.
+    public static let scriptSmall = Font.system(.footnote, design: design, weight: scriptWeight)
+
+    /// Milo's voice at an exact size, for drawings that scale with their canvas (share cards, signs he holds).
+    public static func script(fixedSize: CGFloat) -> Font {
+        Font.system(size: fixedSize, weight: scriptWeight, design: design)
+    }
 
     // MARK: Tracking
 
