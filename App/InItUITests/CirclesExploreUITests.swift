@@ -10,7 +10,7 @@ final class CirclesExploreUITests: XCTestCase {
     }
 
     func testCreateCircleShowsInviteCodeAndAppearsInList() {
-        app.tabBars.buttons["Circles"].tap()
+        UITestSupport.tab("Circles", in: app).tap()
         UITestSupport.snap("20-circles-empty", in: self)
         UITestSupport.tap("circles.create", in: app)
         UITestSupport.type("Sunday Long Runs", into: app.textFields["circle.name"])
@@ -30,7 +30,7 @@ final class CirclesExploreUITests: XCTestCase {
     }
 
     func testExploreRecommendsAndJoinsCommunity() {
-        app.tabBars.buttons["Explore"].tap()
+        UITestSupport.tab("Explore", in: app).tap()
         XCTAssertTrue(app.staticTexts["Recommended for you"].waitForExistence(timeout: 8))
         UITestSupport.snap("24-explore", in: self)
         // Reading was chosen as an interest and the first goal; Couch to 5K is open and fitness-related.
@@ -40,7 +40,7 @@ final class CirclesExploreUITests: XCTestCase {
         XCTAssertTrue(app.buttons["circle.leave"].waitForExistence(timeout: 5), "joined → leave button appears")
         XCTAssertTrue(app.staticTexts["Collective progress"].exists)
         UITestSupport.snap("25-circle-detail-joined", in: self)
-        app.tabBars.buttons["Circles"].tap()
+        UITestSupport.tab("Circles", in: app).tap()
         XCTAssertTrue(app.staticTexts["Couch to 5K"].waitForExistence(timeout: 5), "joined community listed under my circles")
     }
 }
@@ -50,7 +50,7 @@ final class CircleChatUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        app.tabBars.buttons["Explore"].tap()
+        UITestSupport.tab("Explore", in: app).tap()
         XCTAssertTrue(app.staticTexts["Study Lock-In"].waitForExistence(timeout: 8))
         app.staticTexts["Study Lock-In"].firstMatch.tap()
         UITestSupport.tap("circle.join", in: app)

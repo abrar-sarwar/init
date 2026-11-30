@@ -5,7 +5,7 @@ final class ClipsUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        app.tabBars.buttons["Explore"].tap()
+        UITestSupport.tab("Explore", in: app).tap()
         UITestSupport.tap("explore.clips", in: app)
         XCTAssertTrue(app.buttons["clips.startJourney"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Sample post · no footage"].firstMatch.exists, "sample clips are labelled")
@@ -15,7 +15,7 @@ final class ClipsUITests: XCTestCase {
         UITestSupport.snap("61-clips-journey", in: self)
         UITestSupport.tap("clips.journey.confirm", in: app)
         UITestSupport.tap("clips.close", in: app)
-        app.tabBars.buttons["Today"].tap()
+        UITestSupport.tab("Today", in: app).tap()
         XCTAssertTrue(app.staticTexts["Practice 20 minutes a day"].waitForExistence(timeout: 5), "the adopted journey is a goal on Today")
         UITestSupport.snap("62-today-after-journey", in: self)
     }

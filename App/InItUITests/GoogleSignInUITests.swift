@@ -13,26 +13,37 @@ final class GoogleSignInUITests: XCTestCase {
         app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "--ui-test-google"]
         app.launch()
         UITestSupport.tap("auth.google", in: app)
+        XCTAssertTrue(
+            UITestSupport.scene("meetMilo", in: app).waitForExistence(timeout: 8),
+            "new Google user lands in onboarding, no password step"
+        )
+        UITestSupport.tap("onboarding.continue", in: app) // Meet Milo
         let name = app.textFields["onboarding.displayName"]
-        XCTAssertTrue(name.waitForExistence(timeout: 8), "new Google user lands in onboarding, no password step")
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
         XCTAssertEqual(name.value as? String, "Jordan Lee", "name prefilled from Google")
         XCTAssertEqual(app.textFields["onboarding.handle"].value as? String, "jordan.lee", "username suggested from the email")
         XCTAssertTrue(app.descendants(matching: .any)["onboarding.signedInAs"].exists)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["onboarding.handle.available"].waitForExistence(timeout: 6),
+            "the suggested username is checked before it can be used"
+        )
         UITestSupport.snap("11-google-onboarding-prefilled", in: self)
         UITestSupport.tap("onboarding.continue", in: app)
         UITestSupport.tap("onboarding.interest.music", in: app)
         UITestSupport.tap("onboarding.continue", in: app)
         UITestSupport.tap("onboarding.continue", in: app) // skip first goal
-        UITestSupport.tap("onboarding.continue", in: app) // Milo
+        UITestSupport.tap("onboarding.continue", in: app) // keep Milo as he is
+        UITestSupport.tap("onboarding.continue", in: app) // circles
         UITestSupport.tap("onboarding.participation.independently", in: app)
         UITestSupport.tap("onboarding.continue", in: app)
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 10))
+        UITestSupport.tap("onboarding.continue", in: app) // ready
+        XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
 
         // Sign out, then sign in with Google again: same account, straight to Today.
-        app.tabBars.buttons["Profile"].tap()
+        UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.signOut", in: app)
         UITestSupport.tap("auth.google", in: app)
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 10), "returning Google user skips onboarding")
+        XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10), "returning Google user skips onboarding")
         XCTAssertFalse(app.textFields["onboarding.displayName"].exists)
     }
 

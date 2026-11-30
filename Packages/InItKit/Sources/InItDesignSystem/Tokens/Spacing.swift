@@ -12,8 +12,9 @@ public enum Spacing {
     public static let xxxl: CGFloat = 48
     /// Standard horizontal screen margin.
     public static let screenMargin: CGFloat = 20
-    /// Bottom padding so the last content clears the floating tab bar.
-    public static let tabBarClearance: CGFloat = 112
+    /// Breathing room at the end of a scrolling screen. The floating tab bar itself is cleared by
+    /// the shell's safe-area inset, so this is only the gap between the last item and the bar.
+    public static let tabBarClearance: CGFloat = 28
 }
 
 public enum Radius {

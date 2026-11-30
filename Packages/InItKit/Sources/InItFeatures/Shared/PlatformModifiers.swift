@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+    import UIKit
+#endif
 
 /// iOS-only modifiers wrapped so the package still type-checks on macOS.
 extension View {
@@ -37,6 +40,20 @@ extension View {
     func hapticOnChange<V: Equatable>(_ value: V) -> some View {
         #if os(iOS)
             sensoryFeedback(.selection, trigger: value)
+        #else
+            self
+        #endif
+    }
+
+    /// Keeps `isVisible` in step with the software keyboard. Always false where there isn't one.
+    func trackingKeyboard(_ isVisible: Binding<Bool>) -> some View {
+        #if os(iOS)
+            onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                isVisible.wrappedValue = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                isVisible.wrappedValue = false
+            }
         #else
             self
         #endif

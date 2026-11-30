@@ -84,6 +84,10 @@ public struct Circle: Identifiable, Sendable, Codable, Hashable {
     /// Message of the day, shown to members. Managed by circle admins.
     public var messageOfTheDay: String?
     public var themeID: String?
+    /// The colour of the circle's pod. `nil` follows the theme. Never changes members' own Milos.
+    public var podStyleID: String?
+    /// A seasonal decoration around the pod. `nil` or an unknown id draws none.
+    public var podDecorationID: String?
     public var emoji: String?
     public var avatarURL: URL?
     public var bannerURL: URL?

@@ -5,7 +5,7 @@ final class MiloUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        app.tabBars.buttons["Milo"].tap()
+        UITestSupport.tab("Milo", in: app).tap()
         let composer = app.descendants(matching: .any)["milo.composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 8))
         UITestSupport.snap("40-milo-home", in: self)
@@ -23,7 +23,7 @@ final class MiloUITests: XCTestCase {
         UITestSupport.tap("milo.accessory.star", in: app)
         UITestSupport.snap("42-milo-customize", in: self)
         UITestSupport.tap("milo.customize.done", in: app)
-        app.tabBars.buttons["Today"].tap()
+        UITestSupport.tab("Today", in: app).tap()
         XCTAssertTrue(app.staticTexts["Practice 20 minutes a day"].waitForExistence(timeout: 5), "approved goal is on Today")
         UITestSupport.snap("43-today-with-milo-goal", in: self)
     }

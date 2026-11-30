@@ -6,7 +6,7 @@ final class ChallengeUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        app.tabBars.buttons["Explore"].tap()
+        UITestSupport.tab("Explore", in: app).tap()
         let sprint = app.buttons["challenge.row.Two-week consistency sprint"]
         var swipes = 0
         while !(sprint.waitForExistence(timeout: 3) && sprint.isHittable), swipes < 6 {
@@ -29,7 +29,7 @@ final class ChallengeUITests: XCTestCase {
         UITestSupport.snap("73-challenge-joined", in: self)
 
         // The challenge follows the user to Today.
-        app.tabBars.buttons["Today"].tap()
+        UITestSupport.tab("Today", in: app).tap()
         let onToday = app.buttons["challenge.row.Two-week consistency sprint"]
         swipes = 0
         while !onToday.waitForExistence(timeout: 3), swipes < 4 {
@@ -40,7 +40,7 @@ final class ChallengeUITests: XCTestCase {
         UITestSupport.snap("74-today-challenges", in: self)
 
         // Joining earned "Game on", which unlocks Cowboy Milo.
-        app.tabBars.buttons["Profile"].tap()
+        UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.achievements", in: app)
         XCTAssertTrue(app.staticTexts["Game on"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Unlocked: Cowboy Milo'")).firstMatch
@@ -53,7 +53,7 @@ final class ChallengeUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        app.tabBars.buttons["Circles"].tap()
+        UITestSupport.tab("Circles", in: app).tap()
         UITestSupport.tap("circles.create", in: app)
         UITestSupport.type("Book Club", into: app.textFields["circle.name"])
         UITestSupport.dismissKeyboard(app)

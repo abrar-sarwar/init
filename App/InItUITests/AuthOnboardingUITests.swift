@@ -20,8 +20,8 @@ final class AuthOnboardingUITests: XCTestCase {
         let relaunched = XCUIApplication()
         relaunched.launchArguments += ["--ui-test-local-backend"]
         relaunched.launch()
-        XCTAssertTrue(relaunched.tabBars.buttons["Today"].waitForExistence(timeout: 10), "session persisted")
-        relaunched.tabBars.buttons["Profile"].tap()
+        XCTAssertTrue(UITestSupport.tab("Today", in: relaunched).waitForExistence(timeout: 10), "session persisted")
+        UITestSupport.tab("Profile", in: relaunched).tap()
         XCTAssertTrue(relaunched.navigationBars["Profile"].waitForExistence(timeout: 5))
         UITestSupport.snap("09a-profile", in: self)
         UITestSupport.tap("profile.signOut", in: relaunched)

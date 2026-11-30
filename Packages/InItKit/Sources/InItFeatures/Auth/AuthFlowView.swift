@@ -22,47 +22,70 @@ public struct AuthFlowView: View {
         .accessibilityIdentifier("screen.auth")
     }
 
+    /// The first thing anyone sees: Milo and two example looks in a pod, the promise, and two ways in.
     private var welcome: some View {
-        ZStack {
-            LinearGradient(colors: [colors.accentSoft, colors.background], startPoint: .top, endPoint: .center).ignoresSafeArea()
-            VStack(spacing: Spacing.xl) {
-                Spacer()
-                MiloAvatarView(expression: .cheering, size: 150)
-                VStack(spacing: Spacing.sm) {
-                    Wordmark(size: 56)
-                    Text("We're in it together.")
-                        .font(Typography.title2)
-                        .foregroundStyle(colors.textSecondary)
-                    Text("Set goals. Track progress automatically. Grow alongside friends and communities, with Milo cheering you on.")
-                        .font(Typography.body)
-                        .foregroundStyle(colors.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, Spacing.xl)
-                        .padding(.top, Spacing.xs)
-                }
-                Spacer()
-                VStack(spacing: Spacing.md) {
-                    if let message = session.errorMessage, !showEmail {
-                        NoticeBanner(message, kind: .error)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: Spacing.xl) {
+                    HStack {
+                        Wordmark(size: 34)
+                        Spacer()
                     }
-                    GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
-                    Button {
-                        session.clearError()
-                        showEmail = true
-                    } label: {
-                        Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
+                    Spacer(minLength: Spacing.sm)
+                    VStack(spacing: Spacing.md) {
+                        SpeechBubble("Hi there!", tail: .bottom)
+                        PodView(
+                            members: WelcomeArt.members,
+                            mood: .welcoming(memberID: WelcomeArt.miloID),
+                            width: min(max(proxy.size.width - Spacing.screenMargin * 2, 120), 340)
+                        )
+                        .accessibilityLabel("Milo waving from a pod, with two example Milos beside him")
                     }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("auth.email.continue")
-                    Text("Free forever. No subscriptions.")
-                        .font(Typography.caption)
-                        .foregroundStyle(colors.textTertiary)
+                    VStack(spacing: Spacing.sm) {
+                        HeroTitle("We're in it together.", alignment: .center)
+                        Text("Small steps. Real growth. Pick a goal, bring your friends, and Milo will be right there with you.")
+                            .font(Typography.body)
+                            .foregroundStyle(colors.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Spacing.sm)
+                    VStack(spacing: Spacing.md) {
+                        if let message = session.errorMessage, !showEmail {
+                            NoticeBanner(message, kind: .error)
+                        }
+                        GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
+                        Button {
+                            session.clearError()
+                            showEmail = true
+                        } label: {
+                            Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .accessibilityIdentifier("auth.email.continue")
+                        Text("Free forever. No subscriptions.")
+                            .font(Typography.caption)
+                            .foregroundStyle(colors.textTertiary)
+                    }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xl)
+                .padding(.vertical, Spacing.lg)
+                .frame(minHeight: proxy.size.height)
             }
         }
+        .background(colors.background.ignoresSafeArea())
     }
+}
+
+/// The pod on the welcome screen: Milo in the middle with two example looks beside him.
+/// Illustrations, not people.
+private enum WelcomeArt {
+    static let miloID = "milo"
+    static let members: [PodMember] = [
+        PodMember(id: "example-a", name: "Example", style: MiloStyle(colorID: "peach", accessoryID: "glasses")),
+        PodMember(id: miloID, name: "Milo", style: .classic),
+        PodMember(id: "example-b", name: "Example", style: MiloStyle(colorID: "sky", hatID: "beanie")),
+    ]
 }
 
 /// "Continue with Google", following Google's sign-in branding: the standard multicolour "G" on a

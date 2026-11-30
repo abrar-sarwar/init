@@ -87,12 +87,14 @@ enum UITestSupport {
         XCTFail("button \(id) never became hittable")
     }
 
-    /// Create account → finish onboarding with a first goal. Returns the app on Today.
+    /// Create account → finish onboarding with a first goal. Returns the app on Today
+    /// (or on the tab the chosen `participation` opens).
     @discardableResult
     static func createAccountAndOnboard(
         _ app: XCUIApplication,
         test: XCTestCase,
         goalTitle: String = "Read 20 pages",
+        participation: String = "independently",
         screenshots: Bool = false
     ) -> XCUIApplication {
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
@@ -113,15 +115,70 @@ enum UITestSupport {
         }
         tap("auth.submit", in: app)
 
-        // Onboarding: profile
-        type("Sam Rivera", into: app.textFields["onboarding.displayName"])
-        type("sam\(stamp)", into: app.textFields["onboarding.handle"])
-        dismissKeyboard(app)
-        if screenshots {
-            snap("03-onboarding-profile", in: test)
+        onboard(app, test: test, goalTitle: goalTitle, handle: "sam\(stamp)", participation: participation, screenshots: screenshots)
+        return app
+    }
+
+    /// A destination in the floating tab bar, by its visible title ("Today", "Explore", ...).
+    /// The bar is the app's own, so its buttons are addressed directly rather than through the
+    /// system tab-bar query.
+    static func tab(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons["tab.\(title.lowercased())"]
+    }
+
+    static func scene(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["onboarding.scene.\(name)"]
+    }
+
+    /// Replaces whatever a field already holds (onboarding prefills from sign-in).
+    static func replaceText(_ text: String, in field: XCUIElement) {
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "missing field \(field)")
+        field.tap()
+        if let existing = field.value as? String, !existing.isEmpty, existing != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
         }
+        field.typeText(text)
+    }
+
+    /// The eight onboarding scenes, from Meet Milo to the app. Starts on Meet Milo.
+    /// - Parameter participation: `independently` lands on Today, `withFriends` on Circles, `findCommunity` on Explore.
+    static func onboard(
+        _ app: XCUIApplication,
+        test: XCTestCase,
+        goalTitle: String? = "Read 20 pages",
+        displayName: String? = "Sam Rivera",
+        handle: String?,
+        participation: String = "independently",
+        screenshots: Bool = false
+    ) {
+        func shot(_ name: String) {
+            if screenshots {
+                snap(name, in: test)
+            }
+        }
+        // 1. Meet Milo
+        XCTAssertTrue(scene("meetMilo", in: app).waitForExistence(timeout: 10), "onboarding opens with Milo")
+        shot("03-onboarding-meet-milo")
         tap("onboarding.continue", in: app)
-        // Interests
+
+        // 2. Name
+        XCTAssertTrue(scene("name", in: app).waitForExistence(timeout: 5))
+        if let displayName {
+            replaceText(displayName, in: app.textFields["onboarding.displayName"])
+        }
+        if let handle {
+            replaceText(handle, in: app.textFields["onboarding.handle"])
+        }
+        dismissKeyboard(app)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["onboarding.handle.available"].waitForExistence(timeout: 6),
+            "the username is confirmed available before continuing"
+        )
+        shot("04-onboarding-name")
+        tap("onboarding.continue", in: app)
+
+        // 3. Interests
+        XCTAssertTrue(scene("interests", in: app).waitForExistence(timeout: 5))
         tap("onboarding.interest.reading", in: app)
         tap("onboarding.interest.fitness", in: app)
         let selected = NSPredicate(format: "isSelected == true")
@@ -131,37 +188,55 @@ enum UITestSupport {
         ]
         XCTAssertEqual(XCTWaiter().wait(for: both, timeout: 4), .completed, "the tapped interests are the selected ones")
         XCTAssertFalse(app.buttons["onboarding.interest.finance"].isSelected)
-        if screenshots {
-            snap("04-onboarding-interests", in: test)
+        shot("05-onboarding-interests")
+        tap("onboarding.continue", in: app)
+
+        // 4. First goal: in the person's own words, then Milo's suggested commitment.
+        XCTAssertTrue(scene("firstGoal", in: app).waitForExistence(timeout: 5))
+        shot("06-onboarding-first-goal")
+        if let goalTitle {
+            type(goalTitle, into: app.textFields["onboarding.goal.custom"])
+            dismissKeyboard(app)
+            tap("onboarding.goal.custom.go", in: app)
+            XCTAssertTrue(app.buttons["onboarding.goal.accept"].waitForExistence(timeout: 5), "Milo proposes a commitment")
+            shot("07-onboarding-commitment")
+            tap("onboarding.goal.accept", in: app)
+            XCTAssertTrue(app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 5), "the goal is saved")
+            shot("08-onboarding-goal-saved")
         }
         tap("onboarding.continue", in: app)
-        // First goal
-        type(goalTitle, into: app.textFields["goal.title"])
-        dismissKeyboard(app)
-        app.buttons["goal.category.reading"].tap()
-        type("20", into: app.textFields["goal.target"])
-        type("pages", into: app.textFields["goal.unit"])
-        dismissKeyboard(app)
+
+        // 5. Personalise Milo
+        XCTAssertTrue(scene("personalize", in: app).waitForExistence(timeout: 5))
         if screenshots {
-            snap("05-onboarding-first-goal", in: test)
-        }
-        app.swipeUp()
-        tap("goal.save", in: app)
-        XCTAssertTrue(app.staticTexts[goalTitle].waitForExistence(timeout: 5))
-        tap("onboarding.continue", in: app)
-        // Milo
-        if screenshots {
-            snap("06-onboarding-milo", in: test)
+            tap("onboarding.look.accessory.glasses", in: app)
+            shot("09-onboarding-personalize")
         }
         tap("onboarding.continue", in: app)
-        // Participation
-        app.buttons["onboarding.participation.findCommunity"].tap()
+
+        // 6. Circles: the pod fills by itself; skipping is always allowed.
+        XCTAssertTrue(scene("circles", in: app).waitForExistence(timeout: 5))
         if screenshots {
-            snap("07-onboarding-participation", in: test)
+            shot("10-onboarding-circles-start")
+            let skip = app.buttons["onboarding.circles.skip"]
+            if skip.exists, skip.isHittable {
+                skip.tap()
+            }
+            shot("11-onboarding-circles-pod")
         }
         tap("onboarding.continue", in: app)
-        XCTAssertTrue(app.tabBars.buttons["Today"].waitForExistence(timeout: 10), "should land on Today after onboarding")
-        return app
+
+        // 7. How to grow
+        XCTAssertTrue(scene("participation", in: app).waitForExistence(timeout: 5))
+        tap("onboarding.participation.\(participation)", in: app)
+        shot("12-onboarding-participation")
+        tap("onboarding.continue", in: app)
+
+        // 8. Ready
+        XCTAssertTrue(scene("ready", in: app).waitForExistence(timeout: 5))
+        shot("13-onboarding-ready")
+        tap("onboarding.continue", in: app)
+        XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10), "the app opens after onboarding")
     }
 }
 

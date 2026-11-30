@@ -3,6 +3,9 @@ import Foundation
 /// Milo's look, chosen by the user. All options are free. Stored as ids so the catalog can grow;
 /// unknown ids fall back to the default for their slot. See `CosmeticCatalog`.
 public struct MiloAppearance: Sendable, Codable, Hashable {
+    /// The version of this descriptor's shape. Lets a newer build add slots while older builds keep
+    /// reading what they understand; unknown ids already fall back per slot.
+    public var version: Int = MiloAppearance.currentVersion
     public var colorID: String
     public var outfitID: String
     public var accessoryID: String
@@ -34,8 +37,10 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
     }
 
     public static let `default` = MiloAppearance()
+    public static let currentVersion = 1
 
     private enum CodingKeys: String, CodingKey {
+        case version
         case colorID
         case outfitID
         case accessoryID
@@ -49,6 +54,9 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
     /// Appearances saved before the wardrobe existed only carry colour, outfit and accessory.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Looks saved before versions existed are version 1. A newer version is read as far as this
+        // build understands it and written back as this build's version.
+        version = try min(c.decodeIfPresent(Int.self, forKey: .version) ?? 1, Self.currentVersion)
         colorID = try c.decodeIfPresent(String.self, forKey: .colorID) ?? "matcha"
         outfitID = try c.decodeIfPresent(String.self, forKey: .outfitID) ?? "classic"
         accessoryID = try c.decodeIfPresent(String.self, forKey: .accessoryID) ?? "none"

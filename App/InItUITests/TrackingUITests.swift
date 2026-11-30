@@ -15,7 +15,7 @@ final class TrackingUITests: XCTestCase {
     }
 
     private func createGoal(_ app: XCUIApplication, title: String, configure: () -> Void) {
-        app.tabBars.buttons["Today"].tap()
+        UITestSupport.tab("Today", in: app).tap()
         UITestSupport.tap("today.newGoal", in: app)
         UITestSupport.type(title, into: app.textFields["goal.title"])
         UITestSupport.dismissKeyboard(app)

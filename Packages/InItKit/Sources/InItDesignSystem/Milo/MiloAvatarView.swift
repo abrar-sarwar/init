@@ -273,12 +273,10 @@ struct MiloFigure: View, Equatable {
                 arm(side: -1, degrees: 156)
             }
         case .hips:
-            if front {
-                hand(x: 0.4, y: 0.2)
-                hand(x: -0.4, y: 0.2)
-            } else {
-                arm(side: 1, degrees: 112, length: 0.2)
-                arm(side: -1, degrees: 112, length: 0.2)
+            // Hands on hips: each arm is a loop behind the body, so only the elbow shows.
+            if !front {
+                akimbo(side: 1)
+                akimbo(side: -1)
             }
         }
     }
@@ -289,6 +287,14 @@ struct MiloFigure: View, Equatable {
             .frame(width: s * 0.125, height: s * length)
             .rotationEffect(.degrees(degrees * Double(side)), anchor: .bottom)
             .offset(x: side * s * 0.43, y: s * (0.06 - length / 2))
+    }
+
+    /// A bent arm with the hand on the hip: a ring tucked behind the body's edge.
+    private func akimbo(side: CGFloat) -> some View {
+        Ellipse().strokeBorder(style.body.shade.color, lineWidth: s * 0.105)
+            .frame(width: s * 0.36, height: s * 0.42)
+            .rotationEffect(.degrees(Double(side) * 14))
+            .offset(x: side * s * 0.47, y: s * 0.13)
     }
 
     /// A hand resting on the body. The darker rim keeps it from reading as a spot.

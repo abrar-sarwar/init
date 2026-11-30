@@ -148,6 +148,8 @@ public struct AppContainer: Sendable {
             save: { await store.save($0, key: "challenges") }
         )
         wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
+        wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
+        wired.blocks = LocalBlockRepository(store: store)
         wired.identityProviders = identityProviders(for: configuration)
         wired.activity = activityProvider()
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")

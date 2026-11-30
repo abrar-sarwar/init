@@ -57,6 +57,10 @@ public struct AppDependencies: Sendable {
     public var challenges: any ChallengeRepository = ChallengeLedger(access: DevelopmentFixtures.fixtureChallengeAccess)
     /// Everything Milo can wear.
     public var cosmetics: CosmeticCatalog = .standard
+    /// Unfinished onboarding answers, so an interrupted onboarding resumes where it stopped.
+    public var onboardingDrafts: any OnboardingDraftStoring = InMemoryOnboardingDraftStore()
+    /// Who has blocked whom. Applied wherever one person's Milo or progress is shown to another.
+    public var blocks: any BlockRepository = InMemoryBlockRepository()
 
     public init(
         currentUserID: UserID,

@@ -8,7 +8,7 @@ final class ChallengeTimerUITests: XCTestCase {
     func testJoinSponsoredChallengeShowsDisclosureAndAddsPrivateGoal() {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        app.tabBars.buttons["Explore"].tap()
+        UITestSupport.tab("Explore", in: app).tap()
         XCTAssertTrue(app.staticTexts["Challenges"].waitForExistence(timeout: 8))
         let card = app.staticTexts["30-Day Reading Sprint"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -20,7 +20,7 @@ final class ChallengeTimerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["challenge.redeem"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["challenge.redeem"].isEnabled, "reward locked until the challenge is complete")
         UITestSupport.snap("51-challenge-joined", in: self)
-        app.tabBars.buttons["Today"].tap()
+        UITestSupport.tab("Today", in: app).tap()
         XCTAssertTrue(app.staticTexts["30-Day Reading Sprint"].waitForExistence(timeout: 5), "challenge goal appears on Today")
     }
 
@@ -28,14 +28,14 @@ final class ChallengeTimerUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
         // Ask Milo for a duration goal, approve it, open it from Today, start the timer.
-        app.tabBars.buttons["Milo"].tap()
+        UITestSupport.tab("Milo", in: app).tap()
         let composer = app.descendants(matching: .any)["milo.composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 8))
         composer.tap()
         composer.typeText("I want to study more")
         app.buttons["milo.send"].tap()
         UITestSupport.tap("milo.approve", in: app)
-        app.tabBars.buttons["Today"].tap()
+        UITestSupport.tab("Today", in: app).tap()
         let goal = app.staticTexts["Study 45 minutes a day"].firstMatch
         XCTAssertTrue(goal.waitForExistence(timeout: 5))
         goal.tap()

@@ -122,18 +122,36 @@ public final class SessionController {
         }
     }
 
+    /// Where the app opens right after onboarding, from how the person said they want to grow.
+    /// Read once by the shell; every later launch opens on Today.
+    public private(set) var landingTab: AppTab?
+
     /// Called by onboarding once the profile is complete.
     public func completeOnboarding(with profile: UserProfile) async {
         self.profile = profile
+        landingTab = Self.landingTab(for: profile.participation)
         if case let .onboarding(session) = phase {
             phase = .ready(session)
         }
     }
 
-    public func updateProfile(_ profile: UserProfile) async throws {
+    /// Solo starts on Today with Milo. Friends start in Circles, where a circle is made or joined.
+    /// Finding people starts in Explore. Nobody is dropped anywhere empty: every tab has a next step.
+    static func landingTab(for participation: ParticipationPreference?) -> AppTab {
+        switch participation {
+        case .withFriends: .circles
+        case .findCommunity: .explore
+        case .independently, .none: .today
+        }
+    }
+
+    /// - Parameter keepingStoredMilo: profile edits made elsewhere must not overwrite a look saved
+    ///   by the wardrobe, so by default the stored look wins. Onboarding passes `false`, because
+    ///   there the look in hand is the one the person just chose.
+    public func updateProfile(_ profile: UserProfile, keepingStoredMilo: Bool = true) async throws {
         var merged = profile
         // The caller's copy may predate a wardrobe save; Milo's look is owned by `MiloLookModel`.
-        if let stored = try? await dependencies.profiles.profile(for: profile.id) {
+        if keepingStoredMilo, let stored = try? await dependencies.profiles.profile(for: profile.id) {
             merged.miloAppearance = stored.miloAppearance
         }
         try await dependencies.profiles.update(merged)

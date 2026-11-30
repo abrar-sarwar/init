@@ -22,8 +22,11 @@ public struct RootView: View {
                 AuthFlowView(session: session)
             case .onboarding:
                 OnboardingFlowView(session: session, dependencies: session.scopedDependencies)
+                    // A different account starts its own onboarding, never another account's draft.
+                    .id(session.phase.session?.userID)
             case .ready, .offline:
-                RootTabView(dependencies: session.scopedDependencies, session: session)
+                // Straight from onboarding, the app opens where the person said they want to start.
+                RootTabView(dependencies: session.scopedDependencies, session: session, initialTab: session.landingTab ?? .today)
                     .id(session.phase.session?.userID)
             }
         }
@@ -32,22 +35,12 @@ public struct RootView: View {
         .task { await session.refresh() }
     }
 
-    private var phaseKey: String {
-        switch session.phase {
-        case .loading: "loading"
-        case .signedOut: "signedOut"
-        case .onboarding: "onboarding"
-        case .ready: "ready"
-        case .offline: "offline"
-        }
-    }
-
     private var splash: some View {
         ZStack {
             colors.background.ignoresSafeArea()
             VStack(spacing: Spacing.lg) {
-                MiloAvatarView(expression: .happy, size: 96)
-                Wordmark(size: 36)
+                MiloAvatarView(state: .happy, size: 96, style: .classic)
+                Wordmark(size: 40)
             }
         }
         .accessibilityElement(children: .contain)

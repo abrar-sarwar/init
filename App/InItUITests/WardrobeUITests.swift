@@ -10,7 +10,7 @@ final class WardrobeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["today.celebration.dismiss"].waitForExistence(timeout: 8), "first goal is celebrated")
         UITestSupport.snap("50-today-achievement", in: self)
 
-        app.tabBars.buttons["Profile"].tap()
+        UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.wardrobe", in: app)
         XCTAssertTrue(app.buttons["milo.color.lilac"].waitForExistence(timeout: 8))
         UITestSupport.snap("51-wardrobe-default", in: self)
@@ -37,8 +37,8 @@ final class WardrobeUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(en)"]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Profile"].waitForExistence(timeout: 15), "still signed in after relaunch")
-        app.tabBars.buttons["Profile"].tap()
+        XCTAssertTrue(UITestSupport.tab("Profile", in: app).waitForExistence(timeout: 15), "still signed in after relaunch")
+        UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.wardrobe", in: app)
         let gamer = app.buttons["milo.outfit.gamer"]
         XCTAssertTrue(gamer.waitForExistence(timeout: 8))

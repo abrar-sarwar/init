@@ -37,6 +37,9 @@ public struct UserProfile: Identifiable, Sendable, Codable, Hashable {
     public var participation: ParticipationPreference?
     public var onboardingCompletedAt: Date?
     public var miloAppearance: MiloAppearance?
+    /// Whether this person's Milo is shown to other people (on their profile and in shared pods).
+    /// `nil` means the default, which is shown. Their own Milo is always visible to themselves.
+    public var showsMiloToOthers: Bool?
     public let joinedAt: Date
 
     public init(
@@ -69,11 +72,31 @@ public struct UserProfile: Identifiable, Sendable, Codable, Hashable {
         onboardingCompletedAt != nil
     }
 
+    /// True unless the person turned their Milo's visibility off.
+    public var sharesMilo: Bool {
+        showsMiloToOthers ?? true
+    }
+
     /// Handles are 3–20 characters: lowercase letters, digits, underscore or period, not starting with a period.
     public static func isValidHandle(_ handle: String) -> Bool {
         let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789_.")
         return (3 ... 20).contains(handle.count) && handle.allSatisfy { allowed.contains($0) } && !handle.hasPrefix(".") && !handle
             .hasSuffix(".")
+    }
+
+    /// A username to offer, made from a name or the part of an email address before the `@`.
+    /// Only ever a suggestion: availability still has to be checked.
+    public static func suggestedHandle(from source: String) -> String? {
+        let base = source.split(separator: "@").first.map(String.init) ?? source
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789_.")
+        var handle = String(base.lowercased().replacingOccurrences(of: " ", with: ".").filter { allowed.contains($0) }.prefix(20))
+        while handle.hasPrefix(".") {
+            handle.removeFirst()
+        }
+        while handle.hasSuffix(".") {
+            handle.removeLast()
+        }
+        return isValidHandle(handle) ? handle : nil
     }
 
     /// Up to two uppercase initials for avatar placeholders.
