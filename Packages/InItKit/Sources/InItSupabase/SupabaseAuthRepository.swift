@@ -13,7 +13,7 @@ public struct SupabaseAuthRepository: AuthRepository {
 
     public func currentState() async -> AuthState {
         do {
-            return .signedIn(Self.map(try await client.auth.session))
+            return try await .signedIn(Self.map(client.auth.session))
         } catch {
             return .signedOut
         }
@@ -24,7 +24,9 @@ public struct SupabaseAuthRepository: AuthRepository {
         try AuthValidation.validate(password: password)
         do {
             let response = try await client.auth.signUp(email: AuthValidation.normalize(email: email), password: password)
-            if let session = response.session { return Self.map(session) }
+            if let session = response.session {
+                return Self.map(session)
+            }
             // Email confirmation required: no session yet. Surface as a clear, non-secret message.
             throw InItCore.AuthError.unavailable(reason: "Check your email to confirm your account, then sign in.")
         } catch let error as InItCore.AuthError {
@@ -36,7 +38,7 @@ public struct SupabaseAuthRepository: AuthRepository {
 
     public func signIn(email: String, password: String) async throws -> AuthSession {
         do {
-            return Self.map(try await client.auth.signIn(email: AuthValidation.normalize(email: email), password: password))
+            return try await Self.map(client.auth.signIn(email: AuthValidation.normalize(email: email), password: password))
         } catch {
             throw Self.map(error)
         }
@@ -57,8 +59,12 @@ public struct SupabaseAuthRepository: AuthRepository {
 
     private static func map(_ error: any Error) -> InItCore.AuthError {
         let text = String(describing: error).lowercased()
-        if text.contains("already registered") || text.contains("already exists") { return .emailAlreadyRegistered }
-        if text.contains("invalid login") || text.contains("invalid credentials") { return .invalidCredentials }
+        if text.contains("already registered") || text.contains("already exists") {
+            return .emailAlreadyRegistered
+        }
+        if text.contains("invalid login") || text.contains("invalid credentials") {
+            return .invalidCredentials
+        }
         return .unavailable(reason: "The sign-in service returned an error.")
     }
 }

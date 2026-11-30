@@ -20,6 +20,7 @@ public struct ConfigurationFailureView: View {
                 message: message
             )
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.configurationFailure")
     }
 }

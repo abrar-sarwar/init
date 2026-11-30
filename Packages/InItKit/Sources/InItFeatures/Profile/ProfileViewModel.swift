@@ -33,8 +33,16 @@ public final class ProfileViewModel {
             let circles = try await dependencies.circles.circles(containing: dependencies.currentUserID)
             let auth = await dependencies.auth.currentState()
             var checkIns = 0
-            for goal in goals { checkIns += (try? await dependencies.goals.entries(for: goal.id).count) ?? 0 }
-            state = .loaded(Content(profile: profile, goalCount: goals.count, circleCount: circles.count, checkInCount: checkIns, authState: auth))
+            for goal in goals {
+                await checkIns += (try? dependencies.goals.entries(for: goal.id).count) ?? 0
+            }
+            state = .loaded(Content(
+                profile: profile,
+                goalCount: goals.count,
+                circleCount: circles.count,
+                checkInCount: checkIns,
+                authState: auth
+            ))
         } catch {
             state = .failed(message: String(describing: error))
         }

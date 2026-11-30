@@ -36,6 +36,7 @@ public struct UserProfile: Identifiable, Sendable, Codable, Hashable {
     public var interests: [GoalCategory]
     public var participation: ParticipationPreference?
     public var onboardingCompletedAt: Date?
+    public var miloAppearance: MiloAppearance?
     public let joinedAt: Date
 
     public init(
@@ -64,17 +65,20 @@ public struct UserProfile: Identifiable, Sendable, Codable, Hashable {
         self.joinedAt = joinedAt
     }
 
-    public var hasCompletedOnboarding: Bool { onboardingCompletedAt != nil }
+    public var hasCompletedOnboarding: Bool {
+        onboardingCompletedAt != nil
+    }
 
     /// Handles are 3–20 characters: lowercase letters, digits, underscore or period, not starting with a period.
     public static func isValidHandle(_ handle: String) -> Bool {
         let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789_.")
-        return (3...20).contains(handle.count) && handle.allSatisfy { allowed.contains($0) } && !handle.hasPrefix(".") && !handle.hasSuffix(".")
+        return (3 ... 20).contains(handle.count) && handle.allSatisfy { allowed.contains($0) } && !handle.hasPrefix(".") && !handle
+            .hasSuffix(".")
     }
 
     /// Up to two uppercase initials for avatar placeholders.
     public var initials: String {
-        let parts = displayName.split(separator: " ").prefix(2)
+        let parts = displayName.split(separator: " ").filter { $0.first?.isLetter ?? false }.prefix(2)
         let letters = parts.compactMap(\.first).map { String($0).uppercased() }
         return letters.isEmpty ? "?" : letters.joined()
     }

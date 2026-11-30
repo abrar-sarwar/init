@@ -13,9 +13,9 @@ struct InItApp: App {
     init() {
         // UI tests and demos can start from an empty local store. Debug builds only.
         #if DEBUG
-        if CommandLine.arguments.contains("--reset-local-store") {
-            try? FileManager.default.removeItem(at: LocalStore.defaultDirectory(namespace: "development"))
-        }
+            if CommandLine.arguments.contains("--reset-local-store") {
+                try? FileManager.default.removeItem(at: LocalStore.defaultDirectory(namespace: "development"))
+            }
         #endif
         bootstrap = AppContainer.bootstrap()
     }

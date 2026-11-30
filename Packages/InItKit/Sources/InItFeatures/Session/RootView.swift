@@ -50,6 +50,7 @@ public struct RootView: View {
                 Wordmark(size: 36)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.splash")
     }
 }

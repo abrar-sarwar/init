@@ -20,7 +20,8 @@ public actor LocalStore {
 
     /// Default location inside Application Support, namespaced per environment.
     public static func defaultDirectory(namespace: String = "development") -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default
+            .temporaryDirectory
         return base.appendingPathComponent("InIt", isDirectory: true).appendingPathComponent(namespace, isDirectory: true)
     }
 

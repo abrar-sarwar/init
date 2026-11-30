@@ -25,7 +25,9 @@ public enum AuthState: Sendable, Hashable {
     case offline
 
     public var session: AuthSession? {
-        if case let .signedIn(session) = self { return session }
+        if case let .signedIn(session) = self {
+            return session
+        }
         return nil
     }
 }
@@ -55,7 +57,8 @@ public enum AuthValidation {
 
     public static func validate(email: String) throws {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains("@"), trimmed.contains("."), !trimmed.hasPrefix("@"), !trimmed.hasSuffix(".") else { throw AuthError.invalidEmail }
+        guard trimmed.contains("@"), trimmed.contains("."), !trimmed.hasPrefix("@"),
+              !trimmed.hasSuffix(".") else { throw AuthError.invalidEmail }
     }
 
     public static func validate(password: String) throws {

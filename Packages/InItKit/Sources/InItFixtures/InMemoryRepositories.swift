@@ -80,20 +80,49 @@ public actor InMemoryProfileRepository: ProfileRepository {
 /// Auth repository for previews and tests with no backend. Reports `.offline` so the UI can say so honestly.
 public struct OfflineAuthRepository: AuthRepository {
     public init() {}
-    public func currentState() async -> AuthState { .offline }
-    public func signUp(email: String, password: String) async throws -> AuthSession { throw AuthError.unavailable(reason: "No backend configured.") }
-    public func signIn(email: String, password: String) async throws -> AuthSession { throw AuthError.unavailable(reason: "No backend configured.") }
+    public func currentState() async -> AuthState {
+        .offline
+    }
+
+    public func signUp(
+        email: String,
+        password: String
+    ) async throws -> AuthSession {
+        throw AuthError.unavailable(reason: "No backend configured.")
+    }
+
+    public func signIn(
+        email: String,
+        password: String
+    ) async throws -> AuthSession {
+        throw AuthError.unavailable(reason: "No backend configured.")
+    }
+
     public func signOut() async throws {}
-    public func deleteAccount() async throws { throw AuthError.unavailable(reason: "No backend configured.") }
+    public func deleteAccount() async throws {
+        throw AuthError.unavailable(reason: "No backend configured.")
+    }
 }
 
 /// Scriptable auth for tests and previews: a fixed signed-in session.
 public struct FixedSessionAuthRepository: AuthRepository {
     public let session: AuthSession
-    public init(session: AuthSession) { self.session = session }
-    public func currentState() async -> AuthState { .signedIn(session) }
-    public func signUp(email: String, password: String) async throws -> AuthSession { session }
-    public func signIn(email: String, password: String) async throws -> AuthSession { session }
+    public init(session: AuthSession) {
+        self.session = session
+    }
+
+    public func currentState() async -> AuthState {
+        .signedIn(session)
+    }
+
+    public func signUp(email: String, password: String) async throws -> AuthSession {
+        session
+    }
+
+    public func signIn(email: String, password: String) async throws -> AuthSession {
+        session
+    }
+
     public func signOut() async throws {}
     public func deleteAccount() async throws {}
 }
@@ -151,7 +180,6 @@ public struct FixtureMiloGuidance: MiloGuidanceProviding {
         return average >= 0.4 ? .happy : .thinking
     }
 }
-
 
 /// Media repository for previews and tests: files land in a temporary directory.
 public struct InMemoryMediaRepository: MediaRepository {

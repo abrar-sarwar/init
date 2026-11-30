@@ -32,6 +32,15 @@ public enum ProgressFormatter {
         return "\(amount) \(when)"
     }
 
+    /// "Every day", "Every week", "One-time target": how often, as opposed to the current period.
+    public static func rhythm(_ cadence: GoalCadence) -> String {
+        switch cadence {
+        case .daily: "Every day"
+        case .weekly: "Every week"
+        case .total: "One-time target"
+        }
+    }
+
     public static func cadence(_ cadence: GoalCadence) -> String {
         switch cadence {
         case .daily: "Today"

@@ -31,15 +31,25 @@ struct AppContainerTests {
     @Test("Local accounts and data persist across container relaunches")
     func localPersistence() async throws {
         let dir = tempStore()
-        guard case let .ready(first) = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: dir) else { return }
+        guard case let .ready(first) = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: dir)
+        else { return }
         let session = try await first.dependencies.auth.signUp(email: "persist@example.com", password: "password123")
-        try await first.dependencies.goals.save(Goal(ownerID: session.userID, title: "Persisted", category: .reading, target: .completion()))
-        guard case let .ready(second) = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: dir) else { return }
+        try await first.dependencies.goals.save(Goal(
+            ownerID: session.userID,
+            title: "Persisted",
+            category: .reading,
+            target: .completion()
+        ))
+        guard case let .ready(second) = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: dir)
+        else { return }
         #expect(await second.dependencies.auth.currentState() == .signedIn(session))
         #expect(try await second.dependencies.goals.goals(ownedBy: session.userID).map(\.title) == ["Persisted"])
         try await second.dependencies.auth.signOut()
         #expect(await second.dependencies.auth.currentState() == .signedOut)
-        await #expect(throws: AuthError.invalidCredentials) { try await second.dependencies.auth.signIn(email: "persist@example.com", password: "wrong") }
+        await #expect(throws: AuthError.invalidCredentials) { try await second.dependencies.auth.signIn(
+            email: "persist@example.com",
+            password: "wrong"
+        ) }
         #expect(try await second.dependencies.auth.signIn(email: "Persist@Example.com", password: "password123") == session)
     }
 
@@ -92,5 +102,22 @@ struct AppContainerTests {
         }
         #expect(container.warnings.count == 1)
         #expect(container.configuration == .offlineDevelopment)
+    }
+}
+
+@Suite("Capabilities wired by the container")
+struct CapabilityWiringTests {
+    @Test("Local development container supports circle management, entry deletion and archives")
+    func capabilities() {
+        guard case let .ready(container) = AppContainer.bootstrap(
+            values: [ConfigurationKey.environment: "development"],
+            storeDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("cap-\(UUID().uuidString)")
+        ) else {
+            Issue.record("expected ready")
+            return
+        }
+        #expect(container.dependencies.circles is any CircleManaging)
+        #expect(container.dependencies.goals is any EntryDeleting)
+        #expect(container.dependencies.goals is any ArchivedGoalsProviding)
     }
 }

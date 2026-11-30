@@ -17,16 +17,34 @@ public final class TodayViewModel {
         greeting = Self.greeting(for: dependencies.dateProvider.now())
     }
 
-    public var items: [GoalProgressItem] { state.value ?? [] }
+    public var items: [GoalProgressItem] {
+        state.value ?? []
+    }
+
     /// Commitments still open in their current period, most urgent (daily) first.
-    public var open: [GoalProgressItem] { items.filter { !$0.snapshot.isComplete } }
-    public var done: [GoalProgressItem] { items.filter(\.snapshot.isComplete) }
-    public var completedCount: Int { done.count }
-    public var dateLine: String { dependencies.dateProvider.now().formatted(.dateTime.weekday(.wide).month(.wide).day()) }
+    public var open: [GoalProgressItem] {
+        items.filter { !$0.snapshot.isComplete }
+    }
+
+    public var done: [GoalProgressItem] {
+        items.filter(\.snapshot.isComplete)
+    }
+
+    public var completedCount: Int {
+        done.count
+    }
+
+    public var dateLine: String {
+        dependencies.dateProvider.now().formatted(.dateTime.weekday(.wide).month(.wide).day())
+    }
 
     public func load() async {
-        if case .loading = state { return }
-        if case .idle = state { state = .loading }
+        if case .loading = state {
+            return
+        }
+        if case .idle = state {
+            state = .loading
+        }
         do {
             let now = dependencies.dateProvider.now()
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
@@ -39,12 +57,16 @@ public final class TodayViewModel {
                 items.append(GoalProgressItem(goal: goal, snapshot: snapshot))
             }
             items.sort { lhs, rhs in
-                if lhs.snapshot.isComplete != rhs.snapshot.isComplete { return !lhs.snapshot.isComplete }
-                if lhs.goal.target.cadence.isRecurring != rhs.goal.target.cadence.isRecurring { return lhs.goal.target.cadence.isRecurring }
+                if lhs.snapshot.isComplete != rhs.snapshot.isComplete {
+                    return !lhs.snapshot.isComplete
+                }
+                if lhs.goal.target.cadence.isRecurring != rhs.goal.target.cadence.isRecurring {
+                    return lhs.goal.target.cadence.isRecurring
+                }
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
             state = .loaded(items)
-            let suggestions = (try? await dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
+            let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
         } catch {
             state = .failed(message: String(describing: error))
@@ -70,9 +92,9 @@ public final class TodayViewModel {
 
     static func greeting(for date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         switch calendar.component(.hour, from: date) {
-        case 5..<12: "Good morning"
-        case 12..<17: "Good afternoon"
-        case 17..<22: "Good evening"
+        case 5 ..< 12: "Good morning"
+        case 12 ..< 17: "Good afternoon"
+        case 17 ..< 22: "Good evening"
         default: "Hello"
         }
     }

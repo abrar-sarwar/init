@@ -44,12 +44,16 @@ public struct OnboardingFlowView: View {
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .id(step)
+                .transition(.opacity)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
             .scrollDismissesKeyboard(.interactively)
             footer
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(colors.background.ignoresSafeArea())
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: step)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.onboarding")
         .task(id: handle) { await checkHandle() }
     }
@@ -66,7 +70,9 @@ public struct OnboardingFlowView: View {
             Spacer()
             StepDots(count: Step.allCases.count, current: step.rawValue)
             Spacer()
-            if step != .profile { Color.clear.frame(width: 20) }
+            if step != .profile {
+                Color.clear.frame(width: 20)
+            }
         }
         .padding(.horizontal, Spacing.screenMargin)
         .padding(.top, Spacing.md)
@@ -85,7 +91,9 @@ public struct OnboardingFlowView: View {
             InItTextField("Display name", text: $displayName, systemImage: "person", identifier: "onboarding.displayName")
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 InItTextField("Username", text: $handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
-                    .onChange(of: handle) { _, new in handle = new.lowercased().filter { "abcdefghijklmnopqrstuvwxyz0123456789_.".contains($0) } }
+                    .onChange(of: handle) { _, new in
+                        handle = new.lowercased().filter { "abcdefghijklmnopqrstuvwxyz0123456789_.".contains($0) }
+                    }
                 handleHint
             }
         }
@@ -97,7 +105,8 @@ public struct OnboardingFlowView: View {
         case .checking: Text("Checking…").font(Typography.caption).foregroundStyle(colors.textTertiary)
         case .available: Label("Available", systemImage: "checkmark.circle.fill").font(Typography.caption).foregroundStyle(colors.success)
         case .taken: Label("Already taken", systemImage: "xmark.circle.fill").font(Typography.caption).foregroundStyle(colors.danger)
-        case .invalid: Label("Use 3–20 letters, numbers, _ or .", systemImage: "exclamationmark.circle").font(Typography.caption).foregroundStyle(colors.warning)
+        case .invalid: Label("Use 3–20 letters, numbers, _ or .", systemImage: "exclamationmark.circle").font(Typography.caption)
+            .foregroundStyle(colors.warning)
         }
     }
 
@@ -107,7 +116,11 @@ public struct OnboardingFlowView: View {
             FlowLayout(spacing: Spacing.sm) {
                 ForEach(GoalCategory.interestOptions) { category in
                     SelectableChip(category.displayName, systemImage: category.symbolName, isSelected: interests.contains(category)) {
-                        if interests.contains(category) { interests.remove(category) } else { interests.insert(category) }
+                        if interests.contains(category) {
+                            interests.remove(category)
+                        } else {
+                            interests.insert(category)
+                        }
                     }
                     .accessibilityIdentifier("onboarding.interest.\(category.rawValue)")
                 }
@@ -118,7 +131,10 @@ public struct OnboardingFlowView: View {
 
     private var goalStep: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
-            title("Your first goal", subtitle: createdGoal == nil ? "Small, specific and yours. You can add more later." : "Nice. You can edit this any time.")
+            title(
+                "Your first goal",
+                subtitle: createdGoal == nil ? "Small, specific and yours. You can add more later." : "Nice. You can edit this any time."
+            )
             if let goal = createdGoal {
                 Card(tinted: true) {
                     HStack(spacing: Spacing.md) {
@@ -133,7 +149,10 @@ public struct OnboardingFlowView: View {
                 }
                 Button("Change it") { createdGoal = nil }.buttonStyle(.inItTertiary)
             } else {
-                GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies, category: interests.first), embedded: true) { goal in
+                GoalEditorView(
+                    viewModel: GoalEditorViewModel(dependencies: dependencies, category: interests.first),
+                    embedded: true
+                ) { goal in
                     createdGoal = goal
                 }
                 .padding(.horizontal, -Spacing.screenMargin)
@@ -145,8 +164,10 @@ public struct OnboardingFlowView: View {
         VStack(spacing: Spacing.lg) {
             MiloAvatarView(expression: .happy, size: 140).padding(.top, Spacing.lg)
             title("Meet Milo", subtitle: nil, centered: true)
-            Text("Milo notices your patterns, cheers you on, and helps you plan. Milo suggests; you decide. Nothing changes without your okay.")
-                .font(Typography.body).foregroundStyle(colors.textSecondary).multilineTextAlignment(.center)
+            Text(
+                "Milo notices your patterns, cheers you on, and helps you plan. Milo suggests; you decide. Nothing changes without your okay."
+            )
+            .font(Typography.body).foregroundStyle(colors.textSecondary).multilineTextAlignment(.center)
             HStack(spacing: Spacing.sm) {
                 Chip("Encouraging", systemImage: "hand.thumbsup")
                 Chip("Honest", systemImage: "checkmark.seal")
@@ -169,14 +190,17 @@ public struct OnboardingFlowView: View {
                                 Text(option.detail).font(Typography.footnote).foregroundStyle(colors.textSecondary)
                             }
                             Spacer()
-                            Image(systemName: participation == option ? "largecircle.fill.circle" : "circle").foregroundStyle(colors.accentStrong)
+                            Image(systemName: participation == option ? "largecircle.fill.circle" : "circle")
+                                .foregroundStyle(colors.accentStrong)
                         }
                     }
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("onboarding.participation.\(option.rawValue)")
             }
-            if let errorMessage { NoticeBanner(errorMessage, kind: .error) }
+            if let errorMessage {
+                NoticeBanner(errorMessage, kind: .error)
+            }
         }
     }
 
@@ -186,7 +210,9 @@ public struct OnboardingFlowView: View {
                 Task { await next() }
             } label: {
                 HStack {
-                    if isSaving { ProgressView().tint(colors.textOnAccent) }
+                    if isSaving {
+                        ProgressView().tint(colors.textOnAccent)
+                    }
                     Text(step == .participation ? "Let's go" : step == .firstGoal && createdGoal == nil ? "Skip for now" : "Continue")
                 }
             }
@@ -226,24 +252,30 @@ public struct OnboardingFlowView: View {
     private func title(_ text: String, subtitle: String?, centered: Bool = false) -> some View {
         VStack(alignment: centered ? .center : .leading, spacing: Spacing.xs) {
             Text(text).font(Typography.display).foregroundStyle(colors.textPrimary)
-            if let subtitle { Text(subtitle).font(Typography.subheadline).foregroundStyle(colors.textSecondary) }
+            if let subtitle {
+                Text(subtitle).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
     }
 
     private func checkHandle() async {
-        guard !handle.isEmpty else { handleStatus = .idle; return }
-        guard UserProfile.isValidHandle(handle) else { handleStatus = .invalid; return }
+        guard !handle.isEmpty else { handleStatus = .idle
+            return
+        }
+        guard UserProfile.isValidHandle(handle) else { handleStatus = .invalid
+            return
+        }
         handleStatus = .checking
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
-        let available = (try? await dependencies.profiles.isHandleAvailable(handle, excluding: dependencies.currentUserID)) ?? false
+        let available = await (try? dependencies.profiles.isHandleAvailable(handle, excluding: dependencies.currentUserID)) ?? false
         handleStatus = available ? .available : .taken
     }
 
     private func go(back: Bool) {
         guard let next = Step(rawValue: step.rawValue + (back ? -1 : 1)) else { return }
-        step = next
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { step = next }
     }
 
     private func next() async {
@@ -277,14 +309,20 @@ public struct OnboardingFlowView: View {
 /// Simple wrapping layout for chips.
 public struct FlowLayout: Layout {
     private let spacing: CGFloat
-    public init(spacing: CGFloat = 8) { self.spacing = spacing }
+    public init(spacing: CGFloat = 8) {
+        self.spacing = spacing
+    }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 320
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
-            if x + size.width > width, x > 0 { x = 0; y += rowHeight + spacing; rowHeight = 0 }
+            if x + size.width > width, x > 0 {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
@@ -295,7 +333,11 @@ public struct FlowLayout: Layout {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for view in subviews {
             let size = view.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += rowHeight + spacing; rowHeight = 0 }
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
@@ -304,7 +346,7 @@ public struct FlowLayout: Layout {
 }
 
 #if os(iOS)
-#Preview("Onboarding") {
-    OnboardingFlowView(session: SessionController(dependencies: .preview), dependencies: .preview).theme(.matcha)
-}
+    #Preview("Onboarding") {
+        OnboardingFlowView(session: SessionController(dependencies: .preview), dependencies: .preview).theme(.matcha)
+    }
 #endif

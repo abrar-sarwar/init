@@ -20,8 +20,9 @@ public struct Chip: View {
             if let systemImage {
                 Image(systemName: systemImage).imageScale(.small)
             }
-            Text(title)
+            Text(title).lineLimit(1)
         }
+        .fixedSize()
         .font(Typography.caption)
         .padding(.horizontal, Spacing.sm + Spacing.xxs)
         .padding(.vertical, Spacing.xs + Spacing.xxs)

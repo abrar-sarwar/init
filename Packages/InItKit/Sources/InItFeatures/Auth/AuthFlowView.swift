@@ -22,6 +22,7 @@ public struct AuthFlowView: View {
                     CredentialsView(session: session, mode: mode)
                 }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.auth")
     }
 
@@ -68,7 +69,9 @@ private struct CredentialsView: View {
     @State private var confirm = ""
     @Environment(\.colors) private var colors
 
-    private var isSignUp: Bool { mode == .signUp }
+    private var isSignUp: Bool {
+        mode == .signUp
+    }
 
     private var canSubmit: Bool {
         guard !email.isEmpty, password.count >= AuthValidation.minimumPasswordLength else { return false }
@@ -94,7 +97,13 @@ private struct CredentialsView: View {
                     // No .newPassword content type: iOS password AutoFill overlays the field and swallows input.
                     InItTextField("Password", text: $password, isSecure: true, systemImage: "lock", identifier: "auth.password")
                     if isSignUp {
-                        InItTextField("Confirm password", text: $confirm, isSecure: true, systemImage: "lock.rotation", identifier: "auth.confirm")
+                        InItTextField(
+                            "Confirm password",
+                            text: $confirm,
+                            isSecure: true,
+                            systemImage: "lock.rotation",
+                            identifier: "auth.confirm"
+                        )
                         Text("At least \(AuthValidation.minimumPasswordLength) characters.")
                             .font(Typography.caption)
                             .foregroundStyle(colors.textTertiary)
@@ -107,10 +116,15 @@ private struct CredentialsView: View {
                 }
 
                 Button {
-                    Task { isSignUp ? await session.signUp(email: email, password: password) : await session.signIn(email: email, password: password) }
+                    Task { isSignUp ? await session.signUp(email: email, password: password) : await session.signIn(
+                        email: email,
+                        password: password
+                    ) }
                 } label: {
                     HStack {
-                        if session.isBusy { ProgressView().tint(colors.textOnAccent) }
+                        if session.isBusy {
+                            ProgressView().tint(colors.textOnAccent)
+                        }
                         Text(isSignUp ? "Create account" : "Sign in")
                     }
                 }
@@ -135,7 +149,7 @@ private struct CredentialsView: View {
 }
 
 #if os(iOS)
-#Preview("Auth") {
-    AuthFlowView(session: SessionController(dependencies: .preview)).theme(.matcha)
-}
+    #Preview("Auth") {
+        AuthFlowView(session: SessionController(dependencies: .preview)).theme(.matcha)
+    }
 #endif

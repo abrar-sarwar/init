@@ -40,7 +40,9 @@ public struct CheckInSheet: View {
                         Text("Self-reported check-ins count fully. Evidence labels are about data, never trust.")
                             .font(Typography.caption).foregroundStyle(colors.textTertiary)
                     }
-                    if let message = viewModel.errorMessage { NoticeBanner(message, kind: .error) }
+                    if let message = viewModel.errorMessage {
+                        NoticeBanner(message, kind: .error)
+                    }
                     Button {
                         Task {
                             if let entry = await viewModel.save() {
@@ -50,7 +52,9 @@ public struct CheckInSheet: View {
                         }
                     } label: {
                         HStack {
-                            if viewModel.isSaving { ProgressView().tint(colors.textOnAccent) }
+                            if viewModel.isSaving {
+                                ProgressView().tint(colors.textOnAccent)
+                            }
                             Text("Log it")
                         }
                     }
@@ -68,12 +72,12 @@ public struct CheckInSheet: View {
         }
     }
 
-    @ViewBuilder private var valueEditor: some View {
+    private var valueEditor: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("How much?").font(Typography.headline)
             switch viewModel.goal.target.metric {
             case .count:
-                Stepper(value: $viewModel.count, in: 1...99) {
+                Stepper(value: $viewModel.count, in: 1 ... 99) {
                     Text("\(viewModel.count) \(viewModel.unitLabel)").font(Typography.numeral)
                 }
                 .accessibilityIdentifier("checkin.count")
@@ -83,7 +87,7 @@ public struct CheckInSheet: View {
                         SelectableChip("\(m)m", isSelected: viewModel.minutes == m) { viewModel.minutes = m }
                     }
                 }
-                Stepper(value: $viewModel.minutes, in: 1...600, step: 5) {
+                Stepper(value: $viewModel.minutes, in: 1 ... 600, step: 5) {
                     Text("\(viewModel.minutes) minutes").font(Typography.numeral)
                 }
             case .quantity:

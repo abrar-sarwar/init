@@ -25,12 +25,20 @@ public struct ProfileView: View {
                     LoadStateView(viewModel.state, retry: viewModel.load) { content in
                         header(content)
                         stats(content)
-                        if !content.profile.interests.isEmpty { interests(content.profile) }
+                        if !content.profile.interests.isEmpty {
+                            interests(content.profile)
+                        }
                     }
-                    if !archived.isEmpty { archivedSection }
+                    if !archived.isEmpty {
+                        archivedSection
+                    }
                     settings
-                    if session != nil { accountActions }
-                    if viewModel.buildInfo.isDevelopment { developerSection }
+                    if session != nil {
+                        accountActions
+                    }
+                    if viewModel.buildInfo.isDevelopment {
+                        developerSection
+                    }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.xxl)
@@ -60,12 +68,13 @@ public struct ProfileView: View {
             }
         }
         .task { await reload() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.profile.accessibilityIdentifier)
     }
 
     private func reload() async {
         await viewModel.load()
-        if let local = dependencies.goals as? ArchivedGoalsProviding {
+        if let local = dependencies.goalMaintenance {
             archived = await local.archivedGoals(ownedBy: dependencies.currentUserID)
         }
     }
@@ -143,7 +152,11 @@ public struct ProfileView: View {
             SectionHeader("Settings")
             Card(padding: 0) {
                 VStack(spacing: 0) {
-                    Button { showEditor = true } label: { SettingsRow(systemImage: "paintpalette", title: "Appearance & theme", detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name) }.buttonStyle(.plain)
+                    Button { showEditor = true } label: { SettingsRow(
+                        systemImage: "paintpalette",
+                        title: "Appearance & theme",
+                        detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name
+                    ) }.buttonStyle(.plain)
                     Divider().padding(.leading, Spacing.xxxl)
                     SettingsRow(systemImage: "lock.shield", title: "Privacy", detail: "Goals private by default")
                     Divider().padding(.leading, Spacing.xxxl)
@@ -229,7 +242,7 @@ private struct SettingsRow: View {
 }
 
 #if os(iOS)
-#Preview("Profile") {
-    ProfileView(viewModel: ProfileViewModel(dependencies: .preview), dependencies: .preview).theme(.matcha)
-}
+    #Preview("Profile") {
+        ProfileView(viewModel: ProfileViewModel(dependencies: .preview), dependencies: .preview).theme(.matcha)
+    }
 #endif

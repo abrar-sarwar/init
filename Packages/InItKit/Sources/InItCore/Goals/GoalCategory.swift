@@ -21,7 +21,9 @@ public enum GoalCategory: String, CaseIterable, Sendable, Codable, Identifiable 
     case relationships
     case other
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     /// Human-readable name. Localization is deferred to a later phase.
     public var displayName: String {
@@ -105,5 +107,7 @@ public enum GoalCategory: String, CaseIterable, Sendable, Codable, Identifiable 
     }
 
     /// Categories offered as interests during onboarding (everything except the catch-all).
-    public static var interestOptions: [GoalCategory] { allCases.filter { $0 != .other } }
+    public static var interestOptions: [GoalCategory] {
+        allCases.filter { $0 != .other }
+    }
 }

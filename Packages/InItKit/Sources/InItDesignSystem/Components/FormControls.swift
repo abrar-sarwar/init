@@ -46,7 +46,10 @@ public struct InItTextField: View {
         .padding(.horizontal, Spacing.lg)
         .padding(.vertical, Spacing.md + Spacing.xxs)
         .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(focused ? colors.accentStrong : colors.border, lineWidth: focused ? 1.5 : 1))
+        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+            focused ? colors.accentStrong : colors.border,
+            lineWidth: focused ? 1.5 : 1
+        ))
     }
 }
 
@@ -69,7 +72,9 @@ public struct SelectableChip: View {
     public var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
-                if let systemImage { Image(systemName: systemImage).imageScale(.small) }
+                if let systemImage {
+                    Image(systemName: systemImage).imageScale(.small)
+                }
                 Text(title)
             }
             .font(Typography.bodyEmphasis)
@@ -100,7 +105,7 @@ public struct StepDots: View {
 
     public var body: some View {
         HStack(spacing: Spacing.xs) {
-            ForEach(0..<count, id: \.self) { index in
+            ForEach(0 ..< count, id: \.self) { index in
                 Capsule()
                     .fill(index <= current ? colors.accentStrong : colors.accentSoft)
                     .frame(width: index == current ? 22 : 8, height: 8)
@@ -117,7 +122,9 @@ public struct Wordmark: View {
     private let size: CGFloat
     @Environment(\.colors) private var colors
 
-    public init(size: CGFloat = 40) { self.size = size }
+    public init(size: CGFloat = 40) {
+        self.size = size
+    }
 
     public var body: some View {
         Text("init")
@@ -148,7 +155,9 @@ public struct NoticeBanner: View {
         .padding(Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier(kind == .error ? "notice.error" : "notice")
     }
 
     private var symbol: String {

@@ -33,6 +33,14 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Milo's conversational brain. Offline rule-based by default; replaceable with a server-mediated model.
+    public var miloProvider: any MiloModelProvider = RuleBasedMiloProvider()
+    /// Circle conversations. `nil` where messaging isn't available.
+    public var messages: (any MessageRepository)?
+    /// Full circle lifecycle (create, join, roles). `nil` when the backing store can't manage circles.
+    public var circleManager: (any CircleManaging)?
+    /// Owner-side goal maintenance (delete an entry, list archived goals).
+    public var goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)?
 
     public init(
         currentUserID: UserID,
@@ -44,7 +52,10 @@ public struct AppDependencies: Sendable {
         dateProvider: any DateProviding = SystemDateProvider(),
         engine: ProgressionEngine = ProgressionEngine(),
         buildInfo: BuildInfo,
-        media: any MediaRepository = InMemoryMediaRepository()
+        media: any MediaRepository = InMemoryMediaRepository(),
+        circleManager: (any CircleManaging)? = nil,
+        goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)? = nil,
+        messages: (any MessageRepository)? = nil
     ) {
         self.currentUserID = currentUserID
         self.goals = goals
@@ -56,6 +67,9 @@ public struct AppDependencies: Sendable {
         self.engine = engine
         self.buildInfo = buildInfo
         self.media = media
+        self.circleManager = circleManager
+        self.goalMaintenance = goalMaintenance
+        self.messages = messages
     }
 
     /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.

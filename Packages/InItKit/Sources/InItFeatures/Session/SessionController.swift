@@ -25,12 +25,16 @@ public final class SessionController {
         self.dependencies = dependencies
     }
 
-    public var dependencies_: AppDependencies { dependencies }
+    public var dependencies_: AppDependencies {
+        dependencies
+    }
 
     /// Dependencies scoped to the signed-in user.
     public var scopedDependencies: AppDependencies {
         var deps = dependencies
-        if let session = phase.session { deps.currentUserID = session.userID }
+        if let session = phase.session {
+            deps.currentUserID = session.userID
+        }
         return deps
     }
 
@@ -94,7 +98,9 @@ public final class SessionController {
     /// Called by onboarding once the profile is complete.
     public func completeOnboarding(with profile: UserProfile) async {
         self.profile = profile
-        if case let .onboarding(session) = phase { phase = .ready(session) }
+        if case let .onboarding(session) = phase {
+            phase = .ready(session)
+        }
     }
 
     public func updateProfile(_ profile: UserProfile) async throws {
@@ -102,7 +108,9 @@ public final class SessionController {
         self.profile = profile
     }
 
-    public func clearError() { errorMessage = nil }
+    public func clearError() {
+        errorMessage = nil
+    }
 }
 
 public extension SessionController.Phase {

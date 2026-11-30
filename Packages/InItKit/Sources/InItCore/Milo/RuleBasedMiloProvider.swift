@@ -1,0 +1,239 @@
+import Foundation
+
+/// Milo's offline brain: deterministic intent matching over the user's own goals and progress.
+/// No network, no model, no fabricated numbers: every figure comes from `MiloContext`.
+public struct RuleBasedMiloProvider: MiloModelProvider {
+    public init() {}
+
+    public func reply(to message: String, history: [MiloChatMessage], context: MiloContext) async throws -> MiloReply {
+        let text = message.lowercased()
+        let name = context.displayName.split(separator: " ").first.map(String.init) ?? "friend"
+
+        if matches(text, ["are you human", "are you real", "are you a person", "are you an ai", "are you a bot"]) {
+            return MiloReply(
+                text: "I'm Milo, an AI companion that lives in InIt. Not a person, but I'm genuinely on your side. 🌱",
+                mood: .happy
+            )
+        }
+        if matches(text, ["diagnos", "depress", "anxiety", "suicid", "self harm", "medication", "eating disorder", "chest pain"]) {
+            return MiloReply(
+                text: "That sounds like a lot, \(name), and it matters. I'm not able to give medical or mental-health advice. Please reach out to a doctor, a counsellor, or someone you trust. If you're in danger right now, call your local emergency number. I'm still here for the small daily stuff whenever you want.",
+                mood: .thinking
+            )
+        }
+        if matches(text, ["plan my day", "what should i do", "today", "what's next", "whats next"]) {
+            return planDay(name: name, context: context)
+        }
+        if matches(text, ["week", "how am i doing", "how's it going", "progress", "reflect", "recap"]) {
+            return reflect(name: name, context: context)
+        }
+        if matches(text, ["pep talk", "motivat", "encourag", "i can't", "i cant", "give up", "tired", "behind", "missed", "failed"]) {
+            return pepTalk(name: name, context: context)
+        }
+        if let proposal = Self.proposal(for: text) {
+            return MiloReply(
+                text: "Love that, \(name). Here's a starting plan. It's small on purpose, because small is what sticks. Change anything you like before you say yes.",
+                proposal: proposal, mood: .cheering
+            )
+        }
+        if matches(text, ["new goal", "start a goal", "help me start", "want to", "i'd like to", "id like to", "learn", "get better at"]) {
+            return MiloReply(
+                text: "Tell me the thing in your own words, like \"I want to learn guitar\" or \"I want to read more\", and I'll sketch a plan you can tweak.",
+                mood: .thinking
+            )
+        }
+        if matches(text, ["hi", "hey", "hello", "yo", "sup"]) {
+            return MiloReply(text: "Hey \(name)! Want me to plan your day, look at your week, or help shape a new goal?", mood: .happy)
+        }
+        if matches(text, ["thank", "thanks", "ty"]) {
+            return MiloReply(text: "Anytime. We're in it together. 💚", mood: .happy)
+        }
+        return MiloReply(
+            text: "I can plan your day, look back at your week, or turn something you want into a goal. Try \"I want to…\" and finish the sentence.",
+            mood: .thinking
+        )
+    }
+
+    // MARK: Intents
+
+    private func planDay(name: String, context: MiloContext) -> MiloReply {
+        let open = context.goals.filter { !$0.snapshot.isComplete }
+        let done = context.goals.filter(\.snapshot.isComplete)
+        guard !context.goals.isEmpty else {
+            return MiloReply(
+                text: "Your day is a blank page, \(name). Tell me one thing you want to get better at and I'll turn it into a first goal.",
+                mood: .thinking
+            )
+        }
+        guard !open.isEmpty else {
+            return MiloReply(
+                text: "Everything's done for this period: \(done.map(\.goal.title).joined(separator: ", ")). Rest counts too. 🎉",
+                mood: .cheering
+            )
+        }
+        let lines = open.prefix(3).map { "• \($0.goal.title): \(Self.remaining($0))" }.joined(separator: "\n")
+        let extra = open.count > 3 ? "\n…and \(open.count - 3) more when you're ready." : ""
+        return MiloReply(
+            text: "Here's a gentle plan, \(name):\n\(lines)\(extra)\nStart with the smallest one. Momentum does the rest.",
+            mood: .happy
+        )
+    }
+
+    private func reflect(name: String, context: MiloContext) -> MiloReply {
+        guard !context.goals.isEmpty else {
+            return MiloReply(text: "Nothing to look back on yet, and that's fine. Want to set a first goal?", mood: .thinking)
+        }
+        let done = context.goals.filter(\.snapshot.isComplete).count
+        let streaks = context.goals.compactMap { state -> String? in
+            guard let streak = state.snapshot.currentStreak, streak >= 2 else { return nil }
+            return "\(state.goal.title) (\(streak) in a row)"
+        }
+        var text = "\(done) of \(context.goals.count) goals are done for their current period."
+        if !streaks.isEmpty {
+            text += " Streaks going: \(streaks.joined(separator: ", "))."
+        }
+        if let closest = context.goals.filter({ !$0.snapshot.isComplete })
+            .max(by: { $0.snapshot.completionFraction < $1.snapshot.completionFraction }), closest.snapshot.completionFraction > 0 {
+            text += " Closest to done: \(closest.goal.title) at \(Int((closest.snapshot.completionFraction * 100).rounded()))%."
+        }
+        return MiloReply(text: text + " Proud of you for showing up, \(name).", mood: done > 0 ? .cheering : .happy)
+    }
+
+    private func pepTalk(name: String, context: MiloContext) -> MiloReply {
+        let easiest = context.goals.filter { !$0.snapshot.isComplete }
+            .max { $0.snapshot.completionFraction < $1.snapshot.completionFraction }
+        var text = "Missing a day doesn't erase the days you showed up, \(name). Nobody's keeping score against you here."
+        if let easiest {
+            text += " If you want one tiny win: \(easiest.goal.title). Even five minutes counts."
+        }
+        return MiloReply(text: text, mood: .happy)
+    }
+
+    // MARK: Helpers
+
+    private func matches(_ text: String, _ needles: [String]) -> Bool {
+        needles.contains { needle in
+            needle.count <= 3 ? text.split(whereSeparator: { !$0.isLetter }).contains { $0 == needle } : text.contains(needle)
+        }
+    }
+
+    static func remaining(_ state: MiloContext.GoalState) -> String {
+        let left = max(0, state.snapshot.targetValue - state.snapshot.accumulatedValue)
+        switch state.goal.target.metric {
+        case .completion: return "not done yet"
+        case .duration: return "\(Int((left / 60).rounded(.up))) min to go"
+        case let .count(unit), let .quantity(unit): return "\(left.formatted(.number.precision(.fractionLength(0 ... 1)))) \(unit) to go"
+        }
+    }
+
+    /// Turns an ambition in plain words into a concrete, editable proposal. Deterministic templates.
+    public static func proposal(for text: String) -> GoalProposal? {
+        struct Template { let keys: [String]
+            let make: () -> GoalProposal
+        }
+        let templates: [Template] = [
+            Template(keys: ["guitar", "piano", "drum", "sing", "violin", "instrument", "music"]) {
+                GoalProposal(
+                    title: "Practice 20 minutes a day",
+                    category: .music,
+                    target: GoalTarget(metric: .duration, value: 20 * 60, cadence: .daily),
+                    rationale: "Short daily practice beats one long weekend session.",
+                    milestones: ["First full week", "Play one song start to finish", "30 days of practice"]
+                )
+            },
+            Template(keys: ["run", "jog", "5k", "marathon"]) {
+                GoalProposal(
+                    title: "Run 3 times a week",
+                    category: .fitness,
+                    target: GoalTarget(metric: .count(unitLabel: "runs"), value: 3, cadence: .weekly),
+                    rationale: "Three easy runs build the habit without burning you out.",
+                    milestones: ["First week complete", "Run 20 minutes without stopping", "One month of consistency"]
+                )
+            },
+            Template(keys: ["gym", "workout", "lift", "exercise", "fit", "climb", "swim", "yoga"]) {
+                GoalProposal(
+                    title: "Move 3 times a week",
+                    category: .fitness,
+                    target: GoalTarget(metric: .count(unitLabel: "sessions"), value: 3, cadence: .weekly),
+                    rationale: "Showing up matters more than how hard the session is.",
+                    milestones: ["First week complete", "Four weeks in a row", "Try one new activity"]
+                )
+            },
+            Template(keys: ["read", "book", "novel"]) {
+                GoalProposal(
+                    title: "Read 20 pages a day",
+                    category: .reading,
+                    target: GoalTarget(metric: .quantity(unitLabel: "pages"), value: 20, cadence: .daily),
+                    rationale: "Twenty pages a day is roughly a book every two weeks.",
+                    milestones: ["Finish your first book", "Seven-day streak", "Three books done"]
+                )
+            },
+            Template(keys: ["code", "coding", "program", "app", "python", "swift", "javascript", "leetcode"]) {
+                GoalProposal(
+                    title: "Code for 30 minutes a day",
+                    category: .programming,
+                    target: GoalTarget(metric: .duration, value: 30 * 60, cadence: .daily),
+                    rationale: "Daily contact with the code keeps the context in your head.",
+                    milestones: ["Ship something tiny", "Two-week streak", "Share a project with a friend"]
+                )
+            },
+            Template(keys: ["study", "exam", "class", "homework", "language", "spanish", "korean", "french", "japanese", "math"]) {
+                GoalProposal(
+                    title: "Study 45 minutes a day",
+                    category: .education,
+                    target: GoalTarget(metric: .duration, value: 45 * 60, cadence: .daily),
+                    rationale: "One focused block a day adds up to over five hours a week.",
+                    milestones: ["Five focused days", "Finish one unit", "A month of steady study"]
+                )
+            },
+            Template(keys: ["save", "saving", "money", "budget", "debt"]) {
+                GoalProposal(
+                    title: "Save 50 dollars a week",
+                    category: .finance,
+                    target: GoalTarget(metric: .quantity(unitLabel: "dollars"), value: 50, cadence: .weekly),
+                    rationale: "A small weekly amount you can actually keep. This one stays private by default.",
+                    milestones: ["First deposit", "Four weeks in a row", "First 500 saved"]
+                )
+            },
+            Template(keys: ["sleep", "bed", "wake up"]) {
+                GoalProposal(
+                    title: "In bed by 11pm",
+                    category: .sleep,
+                    target: .completion(cadence: .daily),
+                    rationale: "A steady bedtime does more than a perfect one.",
+                    milestones: [
+                        "Three nights in a row",
+                        "A full week",
+                        "Two weeks steady"
+                    ]
+                )
+            },
+            Template(keys: ["meditat", "mindful", "journal", "breath"]) {
+                GoalProposal(
+                    title: "10 mindful minutes a day",
+                    category: .wellness,
+                    target: GoalTarget(metric: .duration, value: 10 * 60, cadence: .daily),
+                    rationale: "Ten minutes is short enough to never skip.",
+                    milestones: ["Five days", "Two weeks", "Thirty days"]
+                )
+            },
+            Template(keys: ["draw", "sketch", "paint", "write", "art", "design", "photo"]) {
+                GoalProposal(
+                    title: "Create something every day",
+                    category: .creative,
+                    target: .completion(cadence: .daily),
+                    rationale: "Quantity first. Quality sneaks in on its own.",
+                    milestones: [
+                        "Seven pieces",
+                        "Share one with a circle",
+                        "Thirty pieces"
+                    ]
+                )
+            },
+        ]
+        let wantsGoal = ["want to", "i'd like", "id like", "learn", "start", "get better", "goal", "help me", "more", "practice"]
+            .contains { text.contains($0) }
+        guard wantsGoal else { return nil }
+        return templates.first { template in template.keys.contains { text.contains($0) } }?.make()
+    }
+}

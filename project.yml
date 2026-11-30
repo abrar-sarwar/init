@@ -42,15 +42,12 @@ targets:
       - path: App/InIt
         excludes:
           - "**/.DS_Store"
+    # Exactly one package product is linked, and only into the app. Linking several products (or
+    # linking them again into the test bundle) makes Xcode build some as shared frameworks and
+    # duplicates InItCore, which silently breaks `as?` casts and typed catches at runtime.
     dependencies:
       - package: InItKit
         product: InItComposition
-      - package: InItKit
-        product: InItFeatures
-      - package: InItKit
-        product: InItDesignSystem
-      - package: InItKit
-        product: InItPersistence
     configFiles:
       Debug-Development: Config/Development.xcconfig
       Release-Development: Config/Development.xcconfig
@@ -73,6 +70,11 @@ targets:
         InItSupabaseURL: $(SUPABASE_URL)
         InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
     settings:
+      configs:
+        Debug-Development:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+        Debug-Production:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
       base:
         PRODUCT_NAME: InIt
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -100,10 +102,6 @@ targets:
       - path: App/InItTests
     dependencies:
       - target: InIt
-      - package: InItKit
-        product: InItComposition
-      - package: InItKit
-        product: InItFixtures
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

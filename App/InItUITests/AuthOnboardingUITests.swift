@@ -21,9 +21,8 @@ final class AuthOnboardingUITests: XCTestCase {
         relaunched.launch()
         XCTAssertTrue(relaunched.tabBars.buttons["Today"].waitForExistence(timeout: 10), "session persisted")
         relaunched.tabBars.buttons["Profile"].tap()
-        let signOut = relaunched.buttons["profile.signOut"]
-        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
-        relaunched.swipeUp()
+        XCTAssertTrue(relaunched.navigationBars["Profile"].waitForExistence(timeout: 5))
+        UITestSupport.snap("09a-profile", in: self)
         UITestSupport.tap("profile.signOut", in: relaunched)
         XCTAssertTrue(relaunched.buttons["auth.createAccount"].waitForExistence(timeout: 5), "back at welcome after sign out")
         UITestSupport.snap("09-signed-out-welcome", in: self)
@@ -35,7 +34,9 @@ final class AuthOnboardingUITests: XCTestCase {
         UITestSupport.type("nobody@example.com", into: app.textFields["auth.email"])
         UITestSupport.typePassword("password123", id: "auth.password", in: app)
         UITestSupport.tap("auth.submit", in: app)
-        XCTAssertTrue(app.staticTexts["Email or password didn't match."].waitForExistence(timeout: 5))
+        let notice = app.descendants(matching: .any)["notice.error"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertEqual(notice.label, "Email or password didn't match.")
         UITestSupport.snap("10-sign-in-error", in: self)
     }
 }

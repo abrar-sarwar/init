@@ -5,69 +5,168 @@ import SwiftUI
 @MainActor
 public struct ExploreView: View {
     @State private var viewModel: ExploreViewModel
+    private let dependencies: AppDependencies
     @Environment(\.colors) private var colors
 
-    public init(viewModel: ExploreViewModel) {
+    public init(viewModel: ExploreViewModel, dependencies: AppDependencies) {
         _viewModel = State(initialValue: viewModel)
+        self.dependencies = dependencies
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: Spacing.md)]
-
     public var body: some View {
-        Screen("Explore", tab: .explore) {
-            SectionHeader("Find your people", subtitle: "Communities for every kind of goal")
-            LazyVGrid(columns: columns, spacing: Spacing.md) {
-                ForEach(viewModel.categories) { category in
-                    CategoryTile(category: category)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.xl) {
+                    categories
+                    LoadStateView(viewModel.state, retry: viewModel.load) { _ in
+                        if viewModel.isFiltering {
+                            resultsSection
+                        } else {
+                            recommendedSection
+                            trendingSection
+                            browseSection
+                        }
+                    }
                 }
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.bottom, Spacing.xxl)
             }
-
-            SectionHeader("Open communities", subtitle: "Public and request-to-join circles")
-            LoadStateView(viewModel.circles, retry: viewModel.load) { circles in
-                LazyVStack(spacing: Spacing.md) {
-                    ForEach(circles) { CircleRow($0) }
-                }
+            .background(colors.background)
+            .navigationTitle("Explore")
+            .largeTitleIfAvailable()
+            .searchable(text: $viewModel.query, prompt: "Search communities")
+            .navigationDestination(for: InItCore.Circle.self) { circle in
+                CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }
-
-            ComingSoonCard(
-                systemImage: "play.rectangle",
-                title: "Video discovery",
-                detail: "Short videos linked to real goals, challenges and communities you can join in one tap."
-            )
-            ComingSoonCard(
-                systemImage: "trophy",
-                title: "Sponsored challenges",
-                detail: "Optional, clearly labelled challenges from partners. Never a paywall."
-            )
+            .refreshable { await viewModel.load() }
         }
         .task { await viewModel.load() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AppTab.explore.accessibilityIdentifier)
+    }
+
+    private var categories: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.sm) {
+                SelectableChip("All", isSelected: viewModel.selectedCategory == nil) { viewModel.selectedCategory = nil }
+                ForEach(GoalCategory.interestOptions) { category in
+                    SelectableChip(
+                        category.displayName,
+                        systemImage: category.symbolName,
+                        isSelected: viewModel.selectedCategory == category
+                    ) {
+                        viewModel.selectedCategory = viewModel.selectedCategory == category ? nil : category
+                    }
+                    .accessibilityIdentifier("explore.category.\(category.rawValue)")
+                }
+            }
+            .padding(.horizontal, 1)
+        }
+        .padding(.top, Spacing.sm)
+    }
+
+    @ViewBuilder
+    private var recommendedSection: some View {
+        if !viewModel.recommendations.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                SectionHeader("Recommended for you", subtitle: "Based on your interests and goals")
+                ForEach(viewModel.recommendations.prefix(4)) { rec in
+                    NavigationLink(value: rec.circle) {
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            CircleRow(rec.circle)
+                            HStack(spacing: Spacing.xs) {
+                                Image(systemName: "sparkles").font(.caption).foregroundStyle(colors.accentStrong)
+                                Text(rec.reasons.joined(separator: " · ")).font(Typography.caption)
+                                    .foregroundStyle(colors.textSecondary)
+                            }
+                            .padding(.horizontal, Spacing.sm)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("explore.rec.\(rec.circle.id.rawValue.uuidString)")
+                }
+            }
+        }
+    }
+
+    private var trendingSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            SectionHeader("Popular", subtitle: "Largest communities")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.md) {
+                    ForEach(viewModel.trending) { circle in
+                        NavigationLink(value: circle) { TrendingTile(circle: circle, isMember: viewModel.memberIDs.contains(circle.id)) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 1)
+            }
+        }
+    }
+
+    private var browseSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            SectionHeader("All communities", subtitle: "\(viewModel.all.count) open or request-to-join")
+            LazyVStack(spacing: Spacing.md) {
+                ForEach(viewModel.all) { circle in
+                    NavigationLink(value: circle) { CircleRow(circle, isMember: viewModel.memberIDs.contains(circle.id)) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var resultsSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            SectionHeader("Results", subtitle: "\(viewModel.results.count) found")
+            if viewModel.results.isEmpty {
+                EmptyState(
+                    systemImage: "magnifyingglass",
+                    title: "Nothing yet",
+                    message: "Try another word, or start this community yourself from Circles."
+                )
+            }
+            LazyVStack(spacing: Spacing.md) {
+                ForEach(viewModel.results) { circle in
+                    NavigationLink(value: circle) { CircleRow(circle, isMember: viewModel.memberIDs.contains(circle.id)) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
 
-private struct CategoryTile: View {
-    let category: GoalCategory
+private struct TrendingTile: View {
+    let circle: InItCore.Circle
+    let isMember: Bool
     @Environment(\.colors) private var colors
 
     var body: some View {
-        Card(padding: Spacing.md, tinted: true) {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                Image(systemName: category.symbolName)
-                    .font(.title2)
-                    .foregroundStyle(colors.accentStrong)
-                Text(category.displayName)
-                    .font(Typography.bodyEmphasis)
-                    .foregroundStyle(colors.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            ZStack {
+                if let url = circle.bannerURL {
+                    RemoteImage(url: url).frame(height: 80).clipped()
+                } else {
+                    Banner(
+                        seed: circle.name.hashValue,
+                        height: 80
+                    )
+                }
             }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                Text(circle.emoji ?? "🌱").font(.title2).padding(6).background(colors.surface, in: Circle()).offset(
+                    x: Spacing.sm,
+                    y: Spacing.md
+                )
+            }
+            Text(circle.name).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary).lineLimit(1).padding(.top, Spacing.sm)
+            Text("\(circle.memberCount) members" + (isMember ? " · joined" : "")).font(Typography.caption)
+                .foregroundStyle(colors.textSecondary)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .frame(width: 170, alignment: .leading)
+        .padding(Spacing.sm)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: 1))
     }
 }
-
-#if os(iOS)
-    #Preview("Explore") {
-        ExploreView(viewModel: ExploreViewModel(dependencies: .preview)).theme(.matcha)
-    }
-#endif

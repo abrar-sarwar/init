@@ -44,6 +44,8 @@ public enum EvidenceClassification: String, Sendable, Codable, CaseIterable, Com
 /// Where a progress entry came from.
 public enum ProgressSource: Sendable, Codable, Hashable {
     case manual
+    /// An in-app focus/practice timer that ran on this device.
+    case timer
     case healthKit
     case motion
     case location
@@ -53,7 +55,7 @@ public enum ProgressSource: Sendable, Codable, Hashable {
     public var defaultEvidence: EvidenceClassification {
         switch self {
         case .manual: .selfReported
-        case .healthKit, .motion, .location: .deviceCorroborated
+        case .healthKit, .motion, .location, .timer: .deviceCorroborated
         case .integration: .inferred
         }
     }

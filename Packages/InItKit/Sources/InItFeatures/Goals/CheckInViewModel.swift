@@ -38,7 +38,9 @@ public final class CheckInViewModel {
         }
     }
 
-    public var unitLabel: String { goal.target.metric.unitLabel }
+    public var unitLabel: String {
+        goal.target.metric.unitLabel
+    }
 
     public func save() async -> ProgressEntry? {
         guard let value else {
@@ -47,7 +49,13 @@ public final class CheckInViewModel {
         }
         isSaving = true
         defer { isSaving = false }
-        let entry = ProgressEntry(goalID: goal.id, value: value, recordedAt: min(recordedAt, Date()), source: .manual, note: note.isEmpty ? nil : note)
+        let entry = ProgressEntry(
+            goalID: goal.id,
+            value: value,
+            recordedAt: min(recordedAt, Date()),
+            source: .manual,
+            note: note.isEmpty ? nil : note
+        )
         do {
             try await repository.record(entry)
             return entry

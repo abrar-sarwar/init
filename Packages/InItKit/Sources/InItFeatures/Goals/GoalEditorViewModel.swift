@@ -7,8 +7,14 @@ import Observation
 @Observable
 public final class GoalEditorViewModel {
     public enum MetricKind: String, CaseIterable, Sendable, Identifiable {
-        case count, duration, quantity, completion
-        public var id: String { rawValue }
+        case count
+        case duration
+        case quantity
+        case completion
+        public var id: String {
+            rawValue
+        }
+
         public var title: String {
             switch self {
             case .count: "Times"
@@ -17,6 +23,7 @@ public final class GoalEditorViewModel {
             case .completion: "Done / not done"
             }
         }
+
         public var hint: String {
             switch self {
             case .count: "e.g. 3 workouts"
@@ -28,8 +35,13 @@ public final class GoalEditorViewModel {
     }
 
     public enum CadenceKind: String, CaseIterable, Sendable, Identifiable {
-        case daily, weekly, total
-        public var id: String { rawValue }
+        case daily
+        case weekly
+        case total
+        public var id: String {
+            rawValue
+        }
+
         public var title: String {
             switch self {
             case .daily: "Every day"
@@ -41,13 +53,27 @@ public final class GoalEditorViewModel {
 
     public var title = ""
     public var detail = ""
-    public var category: GoalCategory = .fitness { didSet { if !userChoseVisibility { visibility = GoalVisibility.default(for: category) } } }
+    public var category: GoalCategory = .fitness {
+        didSet {
+            if !userChoseVisibility {
+                visibility = GoalVisibility.default(for: category)
+            }
+        }
+    }
+
     public var metricKind: MetricKind = .count
     public var unitLabel = ""
     public var targetText = ""
     public var cadence: CadenceKind = .weekly
-    public var deadline: Date? = nil
-    public var visibility: GoalVisibility = .private { didSet { if !suppressVisibilityTracking { userChoseVisibility = true } } }
+    public var deadline: Date?
+    public var visibility: GoalVisibility = .private {
+        didSet {
+            if !suppressVisibilityTracking {
+                userChoseVisibility = true
+            }
+        }
+    }
+
     public var tracking: TrackingPreference = .manual
     public private(set) var validationMessage: String?
     public private(set) var isSaving = false
@@ -71,16 +97,19 @@ public final class GoalEditorViewModel {
             detail = goal.detail ?? ""
             self.category = goal.category
             switch goal.target.metric {
-            case let .count(unit): metricKind = .count; unitLabel = unit
+            case let .count(unit): metricKind = .count
+                unitLabel = unit
             case .duration: metricKind = .duration
-            case let .quantity(unit): metricKind = .quantity; unitLabel = unit
+            case let .quantity(unit): metricKind = .quantity
+                unitLabel = unit
             case .completion: metricKind = .completion
             }
             targetText = Self.format(goal.target.metric == .duration ? goal.target.value / 60 : goal.target.value)
             switch goal.target.cadence {
             case .daily: cadence = .daily
             case .weekly: cadence = .weekly
-            case let .total(deadline): cadence = .total; self.deadline = deadline
+            case let .total(deadline): cadence = .total
+                self.deadline = deadline
             }
             visibility = goal.visibility
             tracking = goal.tracking
@@ -94,12 +123,18 @@ public final class GoalEditorViewModel {
         suppressVisibilityTracking = false
     }
 
-    public var isSensitive: Bool { category.isSensitiveByDefault }
+    public var isSensitive: Bool {
+        category.isSensitiveByDefault
+    }
 
-    public var needsUnit: Bool { metricKind == .count || metricKind == .quantity }
+    public var needsUnit: Bool {
+        metricKind == .count || metricKind == .quantity
+    }
 
     public var targetValue: Double? {
-        if metricKind == .completion { return 1 }
+        if metricKind == .completion {
+            return 1
+        }
         let cleaned = targetText.replacingOccurrences(of: ",", with: "")
         guard let value = Double(cleaned), value > 0 else { return nil }
         return metricKind == .duration ? value * 60 : value
@@ -107,11 +142,26 @@ public final class GoalEditorViewModel {
 
     public func validate() -> Bool {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { validationMessage = "Give your goal a name."; return false }
-        if trimmed.count > 60 { validationMessage = "Keep the name under 60 characters."; return false }
-        if targetValue == nil { validationMessage = metricKind == .duration ? "How many minutes per period?" : "Set a target greater than zero."; return false }
-        if needsUnit, unitLabel.trimmingCharacters(in: .whitespaces).isEmpty { validationMessage = "What are you counting? (runs, pages, dollars…)"; return false }
-        if cadence == .total, let deadline, deadline < now() { validationMessage = "Pick a deadline in the future."; return false }
+        if trimmed.isEmpty {
+            validationMessage = "Give your goal a name."
+            return false
+        }
+        if trimmed.count > 60 {
+            validationMessage = "Keep the name under 60 characters."
+            return false
+        }
+        if targetValue == nil {
+            validationMessage = metricKind == .duration ? "How many minutes per period?" : "Set a target greater than zero."
+            return false
+        }
+        if needsUnit, unitLabel.trimmingCharacters(in: .whitespaces).isEmpty {
+            validationMessage = "What are you counting? (runs, pages, dollars…)"
+            return false
+        }
+        if cadence == .total, let deadline, deadline < now() {
+            validationMessage = "Pick a deadline in the future."
+            return false
+        }
         validationMessage = nil
         return true
     }
@@ -139,8 +189,16 @@ public final class GoalEditorViewModel {
             goal.tracking = tracking
             return goal
         }
-        return Goal(ownerID: ownerID, title: title.trimmingCharacters(in: .whitespacesAndNewlines), detail: detail.isEmpty ? nil : detail,
-                    category: category, target: target, visibility: visibility, tracking: tracking, createdAt: now())
+        return Goal(
+            ownerID: ownerID,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            detail: detail.isEmpty ? nil : detail,
+            category: category,
+            target: target,
+            visibility: visibility,
+            tracking: tracking,
+            createdAt: now()
+        )
     }
 
     /// Saves and returns the goal, or nil when validation failed.

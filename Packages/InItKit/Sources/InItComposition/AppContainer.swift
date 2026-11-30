@@ -35,7 +35,7 @@ public struct AppContainer: Sendable {
 
     static func bootstrap(loader: ConfigurationLoader, storeDirectory: URL? = nil) -> BootstrapResult {
         do {
-            return .ready(make(configuration: try loader.load(), storeDirectory: storeDirectory))
+            return try .ready(make(configuration: loader.load(), storeDirectory: storeDirectory))
         } catch let error as ConfigurationError {
             logger.error("Configuration failed: \(error.description, privacy: .public)")
             switch error {
@@ -43,10 +43,14 @@ public struct AppContainer: Sendable {
                 return .failed(error)
             case .missingKey, .invalidURL:
                 #if DEBUG
-                let fallback = make(configuration: .offlineDevelopment, storeDirectory: storeDirectory)
-                return .ready(AppContainer(configuration: fallback.configuration, dependencies: fallback.dependencies, warnings: [error.description]))
+                    let fallback = make(configuration: .offlineDevelopment, storeDirectory: storeDirectory)
+                    return .ready(AppContainer(
+                        configuration: fallback.configuration,
+                        dependencies: fallback.dependencies,
+                        warnings: [error.description]
+                    ))
                 #else
-                return .failed(error)
+                    return .failed(error)
                 #endif
             }
         } catch {
@@ -73,38 +77,51 @@ public struct AppContainer: Sendable {
                 profiles: InMemoryProfileRepository(),
                 auth: SupabaseAuthRepository(client: client),
                 milo: FixtureMiloGuidance(),
-                buildInfo: BuildInfo(environmentName: configuration.environment.rawValue, isDevelopment: isDevelopment, version: configuration.appVersion, build: configuration.buildNumber, backendDescription: backendDescription)
+                buildInfo: BuildInfo(
+                    environmentName: configuration.environment.rawValue,
+                    isDevelopment: isDevelopment,
+                    version: configuration.appVersion,
+                    build: configuration.buildNumber,
+                    backendDescription: backendDescription
+                )
             )
         } else {
             // No backend: the full product runs on the local development store (JSON files in
             // Application Support). Accounts, goals, circles and progress persist across launches.
             let store = LocalStore(directory: storeDirectory ?? LocalStore.defaultDirectory(namespace: configuration.environment.rawValue))
-            let circles = LocalCircleRepository(store: store)
-            let profiles = LocalProfileRepository(store: store)
-            Task {
-                await circles.seedIfEmpty(circles: DevelopmentFixtures.discoverableCircles + [DevelopmentFixtures.morningRunners])
-                await profiles.seedIfEmpty([DevelopmentFixtures.currentProfile])
-            }
+            // Seeds are applied inside each repository's first load, so there is no startup race.
+            let circles = LocalCircleRepository(
+                store: store,
+                seed: (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships)
+            )
+            let profiles = LocalProfileRepository(store: store, seed: DevelopmentFixtures.sampleProfiles)
+            let goals = LocalGoalRepository(
+                store: store,
+                seed: (DevelopmentFixtures.sampleGoals, DevelopmentFixtures.sampleEntries(now: Date()))
+            )
             backendDescription = "Local development store"
             dependencies = AppDependencies(
                 currentUserID: DevelopmentFixtures.currentUserID,
-                goals: LocalGoalRepository(store: store),
+                goals: goals,
                 circles: circles,
                 profiles: profiles,
                 auth: LocalAuthRepository(store: store),
                 milo: FixtureMiloGuidance(),
-                buildInfo: BuildInfo(environmentName: configuration.environment.rawValue, isDevelopment: isDevelopment, version: configuration.appVersion, build: configuration.buildNumber, backendDescription: backendDescription),
-                media: LocalMediaRepository(store: store)
+                buildInfo: BuildInfo(
+                    environmentName: configuration.environment.rawValue,
+                    isDevelopment: isDevelopment,
+                    version: configuration.appVersion,
+                    build: configuration.buildNumber,
+                    backendDescription: backendDescription
+                ),
+                media: LocalMediaRepository(store: store),
+                circleManager: circles,
+                goalMaintenance: goals,
+                messages: LocalMessageRepository(store: store, membership: circles, seed: DevelopmentFixtures.sampleMessages(now: Date()))
             )
         }
 
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: dependencies, warnings: [])
-    }
-
-    init(configuration: AppConfiguration, dependencies: AppDependencies, warnings: [String]) {
-        self.configuration = configuration
-        self.dependencies = dependencies
-        self.warnings = warnings
     }
 }

@@ -14,6 +14,43 @@ public enum DevelopmentFixtures {
 
     public static let currentUserID = UserID(UUID(uuidString: "00000000-0000-4000-8000-000000000001")!)
     static let friendUserID = UserID(UUID(uuidString: "00000000-0000-4000-8000-000000000002")!)
+    public static let sampleMemberIDs: [UserID] = (2 ... 5).map { UserID(UUID(uuidString: "00000000-0000-4000-8000-00000000000\($0)")!) }
+
+    /// Sample people who populate starter communities. Clearly fictional.
+    public static let sampleProfiles: [UserProfile] = [
+        UserProfile(
+            id: sampleMemberIDs[0],
+            handle: "maya.runs",
+            displayName: "Maya (sample)",
+            bio: "Slow miles, big smiles.",
+            interests: [.fitness, .reading],
+            onboardingCompletedAt: referenceDate
+        ),
+        UserProfile(
+            id: sampleMemberIDs[1],
+            handle: "theo.codes",
+            displayName: "Theo (sample)",
+            bio: "Shipping one small thing a day.",
+            interests: [.programming, .music],
+            onboardingCompletedAt: referenceDate
+        ),
+        UserProfile(
+            id: sampleMemberIDs[2],
+            handle: "lin.learns",
+            displayName: "Lin (sample)",
+            bio: "Spanish, then Korean.",
+            interests: [.education, .creative],
+            onboardingCompletedAt: referenceDate
+        ),
+        UserProfile(
+            id: sampleMemberIDs[3],
+            handle: "ava.saves",
+            displayName: "Ava (sample)",
+            bio: "Debt-free by 30.",
+            interests: [.finance, .wellness],
+            onboardingCompletedAt: referenceDate
+        ),
+    ]
 
     // MARK: Profile
 
@@ -162,8 +199,165 @@ public enum DevelopmentFixtures {
         createdAt: referenceDate.addingTimeInterval(-300 * 86_400)
     )
 
+    public static let studyLockIn = Circle(
+        id: CircleID(UUID(uuidString: "20000000-0000-4000-8000-000000000005")!),
+        name: "Study Lock-In",
+        tagline: "Deep work sessions, together.",
+        about: "Daily focus blocks for students and self-learners. Post what you're working on, then go do it.",
+        visibility: .public, ownerID: friendUserID, memberCount: 268, focusCategories: [.education, .programming, .career],
+        messageOfTheDay: "Two 50-minute blocks today. Phones in the other room.", themeID: "ocean", emoji: "📚", inviteCode: "STUDY1",
+        isOfficial: true,
+        leaderboardEnabled: true,
+        createdAt: referenceDate.addingTimeInterval(-90 * 86_400)
+    )
+
+    public static let couchTo5K = Circle(
+        id: CircleID(UUID(uuidString: "20000000-0000-4000-8000-000000000006")!),
+        name: "Couch to 5K",
+        tagline: "Beginners welcome. Walk breaks encouraged.",
+        visibility: .public, ownerID: friendUserID, memberCount: 731, focusCategories: [.fitness], themeID: "sunset", emoji: "🏃",
+        inviteCode: "RUN5K1", isOfficial: true,
+        leaderboardEnabled: true,
+        createdAt: referenceDate.addingTimeInterval(-150 * 86_400)
+    )
+
+    public static let guitarClub = Circle(
+        id: CircleID(UUID(uuidString: "20000000-0000-4000-8000-000000000007")!),
+        name: "20-Minute Guitar Club",
+        tagline: "Twenty minutes a day, every day.",
+        visibility: .requestOnly, ownerID: friendUserID, memberCount: 143, focusCategories: [.music, .creative], themeID: "lavender",
+        emoji: "🎸", inviteCode: "STRUM1",
+        createdAt: referenceDate.addingTimeInterval(-60 * 86_400)
+    )
+
     /// Circles the sample user belongs to.
     public static let memberCircles: [Circle] = [morningRunners, languageLearners]
-    /// Circles surfaced in Explore.
-    public static let discoverableCircles: [Circle] = [languageLearners, debtFree, sketchDaily]
+    /// Circles surfaced in Explore (seeded into the local store on first launch).
+    public static let discoverableCircles: [Circle] = [languageLearners, debtFree, sketchDaily, studyLockIn, couchTo5K, guitarClub]
+
+    /// Sample memberships and shared goals that make seeded communities feel alive. Fictional.
+    public static let sampleMemberships: [(CircleID, UserID, CircleMembershipRole)] = [
+        (couchTo5K.id, sampleMemberIDs[0], .owner), (studyLockIn.id, sampleMemberIDs[1], .owner), (
+            languageLearners.id,
+            sampleMemberIDs[2],
+            .owner
+        ),
+        (debtFree.id, sampleMemberIDs[3], .owner), (sketchDaily.id, sampleMemberIDs[2], .member), (
+            guitarClub.id,
+            sampleMemberIDs[1],
+            .owner
+        ),
+        (studyLockIn.id, sampleMemberIDs[2], .member), (couchTo5K.id, sampleMemberIDs[1], .member),
+    ]
+
+    public static let sampleGoals: [Goal] = [
+        Goal(
+            id: GoalID(UUID(uuidString: "10000000-0000-4000-8000-000000000011")!),
+            ownerID: sampleMemberIDs[0],
+            title: "Run 3 times a week",
+            category: .fitness,
+            target: GoalTarget(metric: .count(unitLabel: "runs"), value: 3, cadence: .weekly),
+            visibility: .circles,
+            createdAt: referenceDate.addingTimeInterval(-40 * 86_400),
+            sharedWith: [couchTo5K.id]
+        ),
+        Goal(
+            id: GoalID(UUID(uuidString: "10000000-0000-4000-8000-000000000012")!),
+            ownerID: sampleMemberIDs[1],
+            title: "Two focus blocks a day",
+            category: .education,
+            target: GoalTarget(metric: .count(unitLabel: "blocks"), value: 2, cadence: .daily),
+            visibility: .circles,
+            createdAt: referenceDate.addingTimeInterval(-30 * 86_400),
+            sharedWith: [studyLockIn.id]
+        ),
+        Goal(
+            id: GoalID(UUID(uuidString: "10000000-0000-4000-8000-000000000013")!),
+            ownerID: sampleMemberIDs[2],
+            title: "25 minutes of Korean",
+            category: .education,
+            target: GoalTarget(metric: .duration, value: 25 * 60, cadence: .daily),
+            visibility: .circles,
+            createdAt: referenceDate.addingTimeInterval(-20 * 86_400),
+            sharedWith: [languageLearners.id, studyLockIn.id]
+        ),
+        Goal(
+            id: GoalID(UUID(uuidString: "10000000-0000-4000-8000-000000000014")!),
+            ownerID: sampleMemberIDs[1],
+            title: "Easy 2 km jog",
+            category: .fitness,
+            target: GoalTarget(metric: .count(unitLabel: "jogs"), value: 2, cadence: .weekly),
+            visibility: .circles,
+            createdAt: referenceDate.addingTimeInterval(-10 * 86_400),
+            sharedWith: [couchTo5K.id]
+        ),
+    ]
+
+    /// Entries for sample goals relative to *now* so communities look active on any day.
+    public static func sampleEntries(now: Date) -> [ProgressEntry] {
+        func ago(
+            _ days: Double,
+            _ hour: Double = 8
+        ) -> Date {
+            Calendar.current.startOfDay(for: now).addingTimeInterval(-days * 86_400 + hour * 3600)
+        }
+        return [
+            ProgressEntry(goalID: sampleGoals[0].id, value: 1, recordedAt: ago(0, 7), source: .healthKit),
+            ProgressEntry(goalID: sampleGoals[0].id, value: 1, recordedAt: ago(2, 7), source: .healthKit),
+            ProgressEntry(goalID: sampleGoals[1].id, value: 1, recordedAt: ago(0, 9)),
+            ProgressEntry(goalID: sampleGoals[1].id, value: 1, recordedAt: ago(0, 14)),
+            ProgressEntry(goalID: sampleGoals[2].id, value: 25 * 60, recordedAt: ago(0, 20)),
+            ProgressEntry(goalID: sampleGoals[2].id, value: 25 * 60, recordedAt: ago(1, 20)),
+            ProgressEntry(goalID: sampleGoals[3].id, value: 1, recordedAt: ago(1, 6)),
+        ]
+    }
+
+    /// Sample conversation so starter communities aren't silent. Fictional.
+    public static func sampleMessages(now: Date) -> [CircleMessage] {
+        func ago(_ minutes: Double) -> Date {
+            now.addingTimeInterval(-minutes * 60)
+        }
+        return [
+            CircleMessage(
+                circleID: couchTo5K.id,
+                authorID: couchTo5K.ownerID,
+                text: "Week 3 starts today: 90 seconds jogging, 90 walking, repeat. Slow is fine!",
+                kind: .announcement,
+                sentAt: ago(600)
+            ),
+            CircleMessage(
+                circleID: couchTo5K.id,
+                authorID: sampleMemberIDs[1],
+                text: "Did mine before class. Legs are jelly but I did it 🫠",
+                sentAt: ago(240),
+                reactions: ["💪": [sampleMemberIDs[0]]]
+            ),
+            CircleMessage(
+                circleID: couchTo5K.id,
+                authorID: sampleMemberIDs[0],
+                text: "That's the whole game. Proud of you.",
+                sentAt: ago(200)
+            ),
+            CircleMessage(
+                circleID: studyLockIn.id,
+                authorID: studyLockIn.ownerID,
+                text: "Two 50-minute blocks today. Post what you're working on, then go.",
+                kind: .announcement,
+                sentAt: ago(500)
+            ),
+            CircleMessage(
+                circleID: studyLockIn.id,
+                authorID: sampleMemberIDs[2],
+                text: "Korean vocab + one chapter of stats. Back in 50.",
+                sentAt: ago(120),
+                reactions: ["🔥": [sampleMemberIDs[1]]]
+            ),
+            CircleMessage(
+                circleID: languageLearners.id,
+                authorID: sampleMemberIDs[2],
+                text: "Anyone want to trade voice notes this week?",
+                sentAt: ago(90)
+            ),
+        ]
+    }
 }

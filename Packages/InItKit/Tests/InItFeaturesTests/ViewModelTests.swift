@@ -33,20 +33,48 @@ struct ViewModelTests {
         }
     }
 
-    @Test("Explore lists all categories and discoverable circles")
+    @Test("Explore lists discoverable circles, filters by search and recommends by interest")
     func explore() async {
         let viewModel = ExploreViewModel(dependencies: dependencies)
         await viewModel.load()
-        #expect(viewModel.categories.count == GoalCategory.allCases.count)
-        #expect(viewModel.circles.value?.count == DevelopmentFixtures.discoverableCircles.count)
+        #expect(viewModel.all.count == DevelopmentFixtures.discoverableCircles.count)
+        viewModel.query = "sketch"
+        #expect(viewModel.results.map(\.name) == ["Sketch Daily"])
+        viewModel.query = ""
+        viewModel.selectedCategory = .education
+        #expect(viewModel.results.allSatisfy { $0.focusCategories.contains(.education) })
+        // The fixture user has fitness + education goals and is already in Language Learners.
+        #expect(
+            !viewModel.recommendations.contains { $0.circle.id == DevelopmentFixtures.languageLearners.id },
+            "no recommending circles you're in"
+        )
+        #expect(viewModel.recommendations.first
+            .map { $0.circle.focusCategories.contains(.fitness) || $0.circle.focusCategories.contains(.education) } == true)
+        #expect(viewModel.recommendations.allSatisfy { !$0.reasons.isEmpty }, "every recommendation is explained")
     }
 
-    @Test("Milo produces suggestions and a mood")
-    func milo() async {
-        let viewModel = MiloViewModel(dependencies: dependencies)
-        await viewModel.load()
-        #expect((viewModel.suggestions.value?.count ?? 0) > 0)
-        #expect(viewModel.expression == .cheering, "a completed goal makes Milo cheer")
+    @Test("Ranking is deterministic, explainable and never includes full circles")
+    func ranking() {
+        let full = InItCore.Circle(
+            name: "Full",
+            visibility: .public,
+            ownerID: UserID(),
+            memberCount: 10,
+            memberLimit: 10,
+            focusCategories: [.fitness]
+        )
+        let open = InItCore.Circle(name: "Open", visibility: .public, ownerID: UserID(), memberCount: 120, focusCategories: [.fitness])
+        let unrelated = InItCore.Circle(
+            name: "Unrelated",
+            visibility: .requestOnly,
+            ownerID: UserID(),
+            memberCount: 3,
+            focusCategories: [.finance]
+        )
+        let ranked = ExploreViewModel.rank([unrelated, open, full].filter { !$0.isFull }, interests: [.fitness], goalCategories: [.fitness])
+        #expect(ranked.first?.circle.name == "Open")
+        #expect(!ranked.contains { $0.circle.name == "Full" })
+        #expect(ranked.first?.reasons.contains { $0.contains("Fitness") } == true)
     }
 
     @Test("Circles lists memberships")

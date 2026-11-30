@@ -24,9 +24,16 @@ public struct TodayView: View {
                     header
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         if items.isEmpty {
-                            EmptyState(systemImage: "target", title: "No goals yet", message: "Pick one thing that matters to you. Milo can help you shape it.", actionTitle: "Create a goal") { showEditor = true }
+                            EmptyState(
+                                systemImage: "target",
+                                title: "No goals yet",
+                                message: "Pick one thing that matters to you. Milo can help you shape it.",
+                                actionTitle: "Create a goal"
+                            ) { showEditor = true }
                         } else {
-                            if let line = viewModel.encouragement { miloCard(line) }
+                            if let line = viewModel.encouragement {
+                                miloCard(line)
+                            }
                             commitments
                             completed
                         }
@@ -58,6 +65,7 @@ public struct TodayView: View {
             CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies)) { _ in Task { await viewModel.load() } }
         }
         .task { await viewModel.load() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
         .hapticOnChange(viewModel.lastQuickCheckIn)
     }
@@ -67,7 +75,9 @@ public struct TodayView: View {
             Text(viewModel.dateLine.uppercased()).font(Typography.label).foregroundStyle(colors.textTertiary)
             Text(viewModel.greeting).font(Typography.title).foregroundStyle(colors.textPrimary)
             if !viewModel.items.isEmpty {
-                Text(viewModel.open.isEmpty ? "Everything's done for now. Nice." : "\(viewModel.completedCount) of \(viewModel.items.count) done · \(viewModel.open.count) to go")
+                Text(viewModel.open
+                    .isEmpty ? "Everything's done for now. Nice." :
+                    "\(viewModel.completedCount) of \(viewModel.items.count) done · \(viewModel.open.count) to go")
                     .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
             } else {
                 Text("We're in it together.").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
@@ -107,17 +117,16 @@ public struct TodayView: View {
         }
     }
 
+    @ViewBuilder
     private var completed: some View {
-        Group {
-            if !viewModel.done.isEmpty {
-                VStack(alignment: .leading, spacing: Spacing.md) {
-                    SectionHeader("Done", subtitle: "\(viewModel.done.count) this period", actionTitle: showDone ? "Hide" : "Show") {
-                        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showDone.toggle() }
-                    }
-                    if showDone {
-                        ForEach(viewModel.done) { item in
-                            NavigationLink(value: item.goal) { GoalCard(item) }.buttonStyle(.plain)
-                        }
+        if !viewModel.done.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                SectionHeader("Done", subtitle: "\(viewModel.done.count) this period", actionTitle: showDone ? "Hide" : "Show") {
+                    withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showDone.toggle() }
+                }
+                if showDone {
+                    ForEach(viewModel.done) { item in
+                        NavigationLink(value: item.goal) { GoalCard(item) }.buttonStyle(.plain)
                     }
                 }
             }
@@ -128,7 +137,9 @@ public struct TodayView: View {
         AnyView(
             Button {
                 Task {
-                    if await viewModel.quickCheckIn(goal) == false { checkInGoal = goal }
+                    if await viewModel.quickCheckIn(goal) == false {
+                        checkInGoal = goal
+                    }
                 }
             } label: {
                 Image(systemName: TodayViewModel.canQuickCheckIn(goal) ? "plus" : "square.and.pencil")
@@ -145,7 +156,7 @@ public struct TodayView: View {
 }
 
 #if os(iOS)
-#Preview("Today") {
-    TodayView(viewModel: TodayViewModel(dependencies: .preview), dependencies: .preview).theme(.matcha)
-}
+    #Preview("Today") {
+        TodayView(viewModel: TodayViewModel(dependencies: .preview), dependencies: .preview).theme(.matcha)
+    }
 #endif

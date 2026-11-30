@@ -43,7 +43,11 @@ public struct GoalEditorView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Spacing.sm) {
                             ForEach(GoalCategory.allCases) { category in
-                                SelectableChip(category.displayName, systemImage: category.symbolName, isSelected: viewModel.category == category) {
+                                SelectableChip(
+                                    category.displayName,
+                                    systemImage: category.symbolName,
+                                    isSelected: viewModel.category == category
+                                ) {
                                     viewModel.category = category
                                 }
                                 .accessibilityIdentifier("goal.category.\(category.rawValue)")
@@ -52,15 +56,23 @@ public struct GoalEditorView: View {
                         .padding(.horizontal, 1)
                     }
                     if viewModel.isSensitive {
-                        NoticeBanner("Goals like this stay private by default. You can share them with a circle later if you want to.", kind: .info)
+                        NoticeBanner(
+                            "Goals like this stay private by default. You can share them with a circle later if you want to.",
+                            kind: .info
+                        )
                     }
                 }
                 section("How will you measure it?") {
                     picker(GoalEditorViewModel.MetricKind.allCases, selection: $viewModel.metricKind, title: \.title)
                     if viewModel.metricKind != .completion {
                         HStack(spacing: Spacing.sm) {
-                            InItTextField(viewModel.metricKind == .duration ? "Minutes" : "Target", text: $viewModel.targetText, systemImage: "number", identifier: "goal.target")
-                                .numberPad()
+                            InItTextField(
+                                viewModel.metricKind == .duration ? "Minutes" : "Target",
+                                text: $viewModel.targetText,
+                                systemImage: "number",
+                                identifier: "goal.target"
+                            )
+                            .numberPad()
                             if viewModel.needsUnit {
                                 InItTextField("Unit (runs, pages…)", text: $viewModel.unitLabel, identifier: "goal.unit").plainTextField()
                             }
@@ -71,20 +83,32 @@ public struct GoalEditorView: View {
                 section("How often?") {
                     picker(GoalEditorViewModel.CadenceKind.allCases, selection: $viewModel.cadence, title: \.title)
                     if viewModel.cadence == .total {
-                        DatePicker("Deadline (optional)", selection: Binding(get: { viewModel.deadline ?? Date().addingTimeInterval(30 * 86_400) }, set: { viewModel.deadline = $0 }), displayedComponents: .date)
-                            .font(Typography.body)
+                        DatePicker(
+                            "Deadline (optional)",
+                            selection: Binding(
+                                get: { viewModel.deadline ?? Date().addingTimeInterval(30 * 86_400) },
+                                set: { viewModel.deadline = $0 }
+                            ),
+                            displayedComponents: .date
+                        )
+                        .font(Typography.body)
                     }
                 }
                 section("Who can see it?") {
                     picker(GoalVisibility.allCases, selection: $viewModel.visibility, title: \.displayName)
-                    Text(viewModel.visibility == .private ? "Only you. Milo still helps." : viewModel.visibility == .circles ? "Members of circles you share it with." : "Anyone on InIt.")
+                    Text(viewModel.visibility == .private ? "Only you. Milo still helps." : viewModel
+                        .visibility == .circles ? "Members of circles you share it with." : "Anyone on InIt.")
                         .font(Typography.caption).foregroundStyle(colors.textTertiary)
                 }
                 section("Tracking") {
-                    Toggle(isOn: Binding(get: { viewModel.tracking == .automaticWhenAuthorized }, set: { viewModel.tracking = $0 ? .automaticWhenAuthorized : .manual })) {
+                    Toggle(isOn: Binding(
+                        get: { viewModel.tracking == .automaticWhenAuthorized },
+                        set: { viewModel.tracking = $0 ? .automaticWhenAuthorized : .manual }
+                    )) {
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("Track automatically when possible").font(Typography.bodyEmphasis)
-                            Text("Uses Health, timers or gym check-ins you authorize later. Manual check-ins always work.").font(Typography.caption).foregroundStyle(colors.textSecondary)
+                            Text("Uses Health, timers or gym check-ins you authorize later. Manual check-ins always work.")
+                                .font(Typography.caption).foregroundStyle(colors.textSecondary)
                         }
                     }
                     .tint(colors.accentStrong)
@@ -96,12 +120,16 @@ public struct GoalEditorView: View {
                     Task {
                         if let goal = await viewModel.save() {
                             onSaved(goal)
-                            if !embedded { dismiss() }
+                            if !embedded {
+                                dismiss()
+                            }
                         }
                     }
                 } label: {
                     HStack {
-                        if viewModel.isSaving { ProgressView().tint(colors.textOnAccent) }
+                        if viewModel.isSaving {
+                            ProgressView().tint(colors.textOnAccent)
+                        }
                         Text(viewModel.isEditing ? "Save changes" : "Create goal")
                     }
                 }
@@ -133,7 +161,7 @@ public struct GoalEditorView: View {
 }
 
 #if os(iOS)
-#Preview("Goal editor") {
-    GoalEditorView(viewModel: GoalEditorViewModel(dependencies: .preview)) { _ in }.theme(.matcha)
-}
+    #Preview("Goal editor") {
+        GoalEditorView(viewModel: GoalEditorViewModel(dependencies: .preview)) { _ in }.theme(.matcha)
+    }
 #endif

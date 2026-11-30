@@ -29,7 +29,9 @@ public actor LocalAuthRepository: AuthRepository {
     }
 
     private func loaded() async -> Persisted {
-        if let state { return state }
+        if let state {
+            return state
+        }
         let value = await store.load(Persisted.self, key: Self.key) ?? Persisted()
         state = value
         return value

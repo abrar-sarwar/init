@@ -16,14 +16,21 @@ public final class GoalDetailViewModel {
         self.dependencies = dependencies
     }
 
-    public var totalValue: Double { entries.reduce(0) { $0 + $1.value } }
-    public var bestStreakHint: String? { ProgressFormatter.streak(snapshot?.currentStreak) }
+    public var totalValue: Double {
+        entries.reduce(0) { $0 + $1.value }
+    }
+
+    public var bestStreakHint: String? {
+        ProgressFormatter.streak(snapshot?.currentStreak)
+    }
 
     public func load() async {
         isLoading = entries.isEmpty
         defer { isLoading = false }
-        if let fresh = try? await dependencies.goals.goal(id: goal.id) { goal = fresh }
-        entries = ((try? await dependencies.goals.entries(for: goal.id)) ?? []).sorted { $0.recordedAt > $1.recordedAt }
+        if let fresh = try? await dependencies.goals.goal(id: goal.id) {
+            goal = fresh
+        }
+        entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).sorted { $0.recordedAt > $1.recordedAt }
         snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: dependencies.dateProvider.now())
     }
 
@@ -33,7 +40,7 @@ public final class GoalDetailViewModel {
     }
 
     public func deleteEntry(_ entry: ProgressEntry) async {
-        if let local = dependencies.goals as? EntryDeleting {
+        if let local = dependencies.goalMaintenance {
             await local.deleteEntry(id: entry.id)
         }
         await load()
@@ -53,6 +60,7 @@ public struct GoalDetailView: View {
     private let dependencies: AppDependencies
     private let onChanged: () -> Void
     @State private var showCheckIn = false
+    @State private var showTimer = false
     @State private var showEditor = false
     @State private var confirmArchive = false
     @Environment(\.colors) private var colors
@@ -83,30 +91,52 @@ public struct GoalDetailView: View {
                 Menu {
                     Button { showEditor = true } label: { Label("Edit goal", systemImage: "pencil") }
                     Button(role: viewModel.goal.isArchived ? nil : .destructive) { confirmArchive = true } label: {
-                        Label(viewModel.goal.isArchived ? "Restore goal" : "Archive goal", systemImage: viewModel.goal.isArchived ? "arrow.uturn.backward" : "archivebox")
+                        Label(
+                            viewModel.goal.isArchived ? "Restore goal" : "Archive goal",
+                            systemImage: viewModel.goal.isArchived ? "arrow.uturn.backward" : "archivebox"
+                        )
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityIdentifier("goal.menu")
+                    .accessibilityIdentifier("goal.menu")
             }
         }
         .sheet(isPresented: $showCheckIn) {
             CheckInSheet(viewModel: CheckInViewModel(goal: viewModel.goal, dependencies: dependencies)) { _ in
-                Task { await viewModel.load(); onChanged() }
+                Task { await viewModel.load()
+                    onChanged()
+                }
+            }
+        }
+        .sheet(isPresented: $showTimer) {
+            FocusTimerView(viewModel: FocusTimerViewModel(goal: viewModel.goal, dependencies: dependencies)) {
+                Task { await viewModel.load()
+                    onChanged()
+                }
             }
         }
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies, goal: viewModel.goal)) { updated in
-                Task { await viewModel.update(updated); onChanged() }
+                Task { await viewModel.update(updated)
+                    onChanged()
+                }
             }
         }
-        .confirmationDialog(viewModel.goal.isArchived ? "Restore this goal?" : "Archive this goal?", isPresented: $confirmArchive, titleVisibility: .visible) {
+        .confirmationDialog(
+            viewModel.goal.isArchived ? "Restore this goal?" : "Archive this goal?",
+            isPresented: $confirmArchive,
+            titleVisibility: .visible
+        ) {
             Button(viewModel.goal.isArchived ? "Restore" : "Archive", role: viewModel.goal.isArchived ? nil : .destructive) {
-                Task { await viewModel.setArchived(!viewModel.goal.isArchived); onChanged(); dismiss() }
+                Task { await viewModel.setArchived(!viewModel.goal.isArchived)
+                    onChanged()
+                    dismiss()
+                }
             }
         } message: {
             Text(viewModel.goal.isArchived ? "It comes back to Today." : "Your history is kept. You can restore it any time from Profile.")
         }
         .task { await viewModel.load() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.goalDetail")
     }
 
@@ -116,9 +146,13 @@ public struct GoalDetailView: View {
                 ProgressRing(progress: viewModel.snapshot?.completionFraction ?? 0, size: 84, lineWidth: 10)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if let s = viewModel.snapshot {
-                        Text(ProgressFormatter.summary(s, metric: viewModel.goal.target.metric)).font(Typography.title2).foregroundStyle(colors.textPrimary)
-                        Text(ProgressFormatter.cadence(viewModel.goal.target.cadence)).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                        if s.isComplete { Chip("Done for this period", systemImage: "checkmark", tone: .success) }
+                        Text(ProgressFormatter.summary(s, metric: viewModel.goal.target.metric)).font(Typography.title2)
+                            .foregroundStyle(colors.textPrimary)
+                        Text(ProgressFormatter.cadence(viewModel.goal.target.cadence)).font(Typography.subheadline)
+                            .foregroundStyle(colors.textSecondary)
+                        if s.isComplete {
+                            Chip("Done for this period", systemImage: "checkmark", tone: .success)
+                        }
                     }
                     HStack(spacing: Spacing.xs) {
                         Chip(viewModel.goal.category.displayName, systemImage: viewModel.goal.category.symbolName)
@@ -141,7 +175,7 @@ public struct GoalDetailView: View {
         switch viewModel.goal.target.metric {
         case .duration: "\(Int((viewModel.totalValue / 60).rounded())) min"
         case .completion: "\(Int(viewModel.totalValue))×"
-        case let .count(unit), let .quantity(unit): "\(viewModel.totalValue.formatted(.number.precision(.fractionLength(0...1)))) \(unit)"
+        case let .count(unit), let .quantity(unit): "\(viewModel.totalValue.formatted(.number.precision(.fractionLength(0 ... 1)))) \(unit)"
         }
     }
 
@@ -159,8 +193,14 @@ public struct GoalDetailView: View {
             Button { showCheckIn = true } label: { Label("Check in", systemImage: "plus.circle.fill") }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .accessibilityIdentifier("goal.checkIn")
-            Button { showEditor = true } label: { Label("Edit", systemImage: "pencil") }
-                .buttonStyle(.inItSecondary)
+            if case .duration = viewModel.goal.target.metric {
+                Button { showTimer = true } label: { Label("Timer", systemImage: "timer") }
+                    .buttonStyle(.inItSecondary)
+                    .accessibilityIdentifier("goal.timer")
+            } else {
+                Button { showEditor = true } label: { Label("Edit", systemImage: "pencil") }
+                    .buttonStyle(.inItSecondary)
+            }
         }
     }
 
@@ -175,15 +215,20 @@ public struct GoalDetailView: View {
                         HStack(spacing: Spacing.md) {
                             VStack(alignment: .leading, spacing: Spacing.xxs) {
                                 Text(entryValue(entry)).font(Typography.bodyEmphasis)
-                                Text(entry.recordedAt.formatted(date: .abbreviated, time: .shortened)).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                                if let note = entry.note { Text(note).font(Typography.footnote).foregroundStyle(colors.textSecondary) }
+                                Text(entry.recordedAt.formatted(date: .abbreviated, time: .shortened)).font(Typography.caption)
+                                    .foregroundStyle(colors.textSecondary)
+                                if let note = entry.note {
+                                    Text(note).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                                }
                             }
                             Spacer()
                             EvidenceBadge(entry.evidence)
                         }
                     }
                     .contextMenu {
-                        Button(role: .destructive) { Task { await viewModel.deleteEntry(entry); onChanged() } } label: { Label("Delete check-in", systemImage: "trash") }
+                        Button(role: .destructive) { Task { await viewModel.deleteEntry(entry)
+                            onChanged()
+                        } } label: { Label("Delete check-in", systemImage: "trash") }
                     }
                 }
             }
@@ -194,7 +239,7 @@ public struct GoalDetailView: View {
         switch viewModel.goal.target.metric {
         case .duration: "\(Int((entry.value / 60).rounded())) min"
         case .completion: "Done"
-        case let .count(unit), let .quantity(unit): "\(entry.value.formatted(.number.precision(.fractionLength(0...1)))) \(unit)"
+        case let .count(unit), let .quantity(unit): "\(entry.value.formatted(.number.precision(.fractionLength(0 ... 1)))) \(unit)"
         }
     }
 }

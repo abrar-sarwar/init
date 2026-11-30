@@ -40,9 +40,9 @@ public struct RootTabView: View {
     private func content(for tab: AppTab) -> some View {
         switch tab {
         case .today: TodayView(viewModel: today, dependencies: dependencies)
-        case .explore: ExploreView(viewModel: explore)
-        case .milo: MiloView(viewModel: milo)
-        case .circles: CirclesView(viewModel: circles)
+        case .explore: ExploreView(viewModel: explore, dependencies: dependencies)
+        case .milo: MiloView(viewModel: milo) { Task { await today.load() } }
+        case .circles: CirclesView(viewModel: circles, dependencies: dependencies)
         case .profile: ProfileView(viewModel: profile, dependencies: dependencies, session: session)
         }
     }

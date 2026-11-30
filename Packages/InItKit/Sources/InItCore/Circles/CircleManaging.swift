@@ -1,0 +1,40 @@
+import Foundation
+
+/// Full circle lifecycle. Local in development; Supabase with RLS later (roadmap 03-13, 02-01).
+public protocol CircleManaging: CircleRepository {
+    func circle(id: CircleID) async throws -> Circle
+    func create(_ circle: Circle, ownerID: UserID) async throws
+    /// Owner/admin only.
+    func update(_ circle: Circle, by actor: UserID) async throws
+    /// Invite code, visible to members of circles that accept codes.
+    func inviteCode(for circleID: CircleID, requestedBy userID: UserID) async -> String?
+    func membership(of userID: UserID, in circleID: CircleID) async -> CircleMembershipStatus
+    func members(of circleID: CircleID) async -> [UserID]
+    func join(circleID: CircleID, userID: UserID) async throws
+    func requestToJoin(circleID: CircleID, userID: UserID) async throws
+    func pendingRequests(for circleID: CircleID, requestedBy actor: UserID) async -> [UserID]
+    func resolveRequest(circleID: CircleID, userID: UserID, approve: Bool, by actor: UserID) async throws
+    func redeemInvite(code: String, userID: UserID) async throws -> Circle
+    func leave(circleID: CircleID, userID: UserID) async throws
+    func removeMember(circleID: CircleID, userID: UserID, by actor: UserID) async throws
+}
+
+public enum CircleError: Error, Sendable, Hashable, LocalizedError {
+    case invalidCode
+    case full
+    case notAllowed
+    case ownerCannotLeave
+    case limitBelowMembers
+    case noSuchRequest
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidCode: "That invite code doesn't match any circle."
+        case .full: "This circle is full."
+        case .notAllowed: "You don't have permission to do that."
+        case .ownerCannotLeave: "Transfer ownership before leaving your circle."
+        case .limitBelowMembers: "The member limit can't be lower than the current number of members."
+        case .noSuchRequest: "That request is no longer pending."
+        }
+    }
+}

@@ -1,8 +1,122 @@
 # Supabase
 
-Reserved for Phase 01: SQL migrations (profiles, goals, progress_entries, circles, memberships),
-row-level security policies, and Edge Functions. Nothing is deployed in Phase 00.
+Backend for InIt: PostgreSQL schema, row-level security (RLS) policies and, later, Edge Functions.
+Nothing in this directory is deployed automatically. Applying a migration to a hosted project is a
+deploy and needs explicit approval (see `docs/SECURITY.md`).
 
-Rules (see docs/SECURITY.md): every table gets RLS; policies are per role; the service-role key is
-used only by server-side tooling and never by the app or this repository's committed files.
-Local secrets belong in `supabase/.env` (gitignored).
+Rules (see `docs/SECURITY.md`, ADR 0006):
+
+- Every table gets RLS. Policies are written per role and granted to `authenticated` only; the
+  anon role has no table privileges at all.
+- Table privileges are explicit. Supabase's default `GRANT ALL` on new relations is revoked from
+  `public`, `anon` and `authenticated` on every table and view, and `authenticated` is granted
+  exactly the row operations its policies cover (never `TRUNCATE`, `REFERENCES` or `TRIGGER`).
+  Views that read with their owner's privileges (`public_profiles`) are `SELECT`-only, because a
+  write through such a view would skip the base table's policies.
+- The service-role key is used only by server-side tooling and never by the app or by any
+  committed file in this repository.
+- Local secrets belong in `supabase/.env` (gitignored). The local anon key printed by
+  `supabase start` goes into `Config/Secrets.xcconfig` (gitignored) if you want the app to talk
+  to the local stack.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `migrations/0001_initial_schema.sql` | Phase 01 schema: `profiles` (+ `public_profiles` view), `goals`, `progress_entries`, `circles`, `circle_members`, `circle_join_requests`, `goal_circle_shares`, helper predicates, triggers and all RLS policies. |
+
+`Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
+asserts that every table enables RLS and has policies, that table grants are explicit and match
+those policies (and that `public_profiles` is read-only), that CHECK constraints mirror the
+`InItCore` enums, that the public profile surface and circle admission rule hold, and that no
+privileged credential name appears. Run it with `make package-test`.
+
+## Schema overview
+
+- **profiles** — one row per `auth.users` row, created automatically by a trigger on sign-up
+  (names from sign-up metadata are trimmed and truncated so bad input can never fail the sign-up).
+  The table is owner-only: only the owner can read or write their row, including `theme_id` and
+  `joined_at`.
+- **public_profiles** — view over `profiles` exposing exactly `id`, `handle`, `display_name`, `bio`,
+  `avatar_url`, `banner_url`, the surface `docs/SECURITY.md` permits. Readable by any signed-in
+  user. The view is owned by the migration role and so bypasses the base table's RLS on purpose;
+  its column list is the privacy boundary and is pinned by the contract test. Clients read other
+  users' profiles from this view and their own from `profiles`.
+- **goals** — owned by a user. `visibility` is `private` (default), `circles` or `public`.
+  Enum columns (`category`, `metric_kind`, `cadence`, `visibility`, `tracking`) are `text` with
+  CHECK constraints using the snake_case form of the Swift raw values (`habit_reduction`,
+  `automatic_when_authorized`).
+- **progress_entries** — owned by the goal owner; readable by whoever can read the goal.
+  `evidence` is transparency metadata (`device_corroborated`, `inferred`, `self_reported`,
+  `unconfirmed`) and never affects how much an entry counts.
+- **circles** — `private` (default), `public` or `request_only`. Members read their circles;
+  public and request-only circles are discoverable by every signed-in user.
+- **circle_members** — roles `owner`, `admin`, `member`. The owner row is inserted by a trigger
+  when a circle is created. Admission follows one rule: a row is inserted either by the circle
+  owner, or by the user themselves (as `member`) while they hold an approved
+  `circle_join_requests` row. Only the owner changes roles; `circle_id`/`user_id` are immutable
+  (trigger). Members can leave; the owner and admins can remove members. Admins do not admit
+  members, and there is no self-service join for `public` circles yet: how public circles admit
+  members without an owner decision is a Phase 02 (`02-01`) decision.
+- **circle_join_requests** — `pending` → `approved` / `declined`, decided by the owner or admins
+  (`decided_at` is stamped by a trigger). An approval is single-use: the request row is deleted
+  when the membership row is created, and every request for the pair is deleted when the
+  membership ends. A removed member therefore needs a fresh approval to rejoin.
+- **goal_circle_shares** — which circles a `circles`-visibility goal is shared with. Only the goal
+  owner can add shares, and only into circles they belong to.
+
+Helper functions (`is_circle_owner`, `is_circle_member`, `is_circle_admin`,
+`is_goal_shared_with_me`, `can_view_goal`, `circle_member_count`) are `security definer` so
+policies can consult membership without recursing. They only answer questions about the calling
+user.
+
+## Applying the migration locally
+
+Prerequisites: Docker Desktop (or another Docker runtime) and the Supabase CLI.
+
+```bash
+brew install supabase/tap/supabase
+```
+
+From the repository root:
+
+```bash
+# 1. One-time: create supabase/config.toml for the local stack. Existing migrations are kept.
+supabase init
+
+# 2. Start the local Postgres, Auth, PostgREST and Studio containers.
+supabase start
+
+# 3. Apply every file in supabase/migrations to the local database (drops and recreates it).
+supabase db reset
+
+# Alternatively, apply only migrations that have not run yet:
+supabase migration up
+```
+
+`supabase start` prints a local API URL and a local anon key. They only work against the
+containers on your machine. If you want the app to use them, put them in the gitignored
+`Config/Secrets.xcconfig` (copy `Config/Secrets.example.xcconfig`). Never commit them.
+
+Useful checks after applying:
+
+```bash
+# Open Studio at the URL printed by `supabase start`, or query directly:
+supabase db diff            # should be empty: schema matches the migrations
+supabase stop               # tear the local stack down
+```
+
+Policies can be exercised in the SQL editor by impersonating a user:
+
+```sql
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"<a user uuid>","role":"authenticated"}', true);
+select * from public.goals;   -- only rows that user may see
+reset role;
+```
+
+## Applying to a hosted project
+
+Not done from this repository without explicit approval. When approved, the flow is
+`supabase link --project-ref <ref>` followed by `supabase db push`; both require the project's
+database password, which lives only in the local `supabase/.env` or the CLI keychain.

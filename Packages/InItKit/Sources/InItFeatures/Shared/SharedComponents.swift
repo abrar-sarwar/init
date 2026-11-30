@@ -48,11 +48,7 @@ public struct VisibilityChip: View {
 
     public init(_ visibility: CircleVisibility) {
         title = visibility.displayName
-        symbol = switch visibility {
-        case .private: "lock"
-        case .public: "globe"
-        case .requestOnly: "hand.raised"
-        }
+        symbol = visibility.symbol
     }
 
     public var body: some View {
@@ -117,24 +113,39 @@ public struct GoalCard: View {
 
 public struct CircleRow: View {
     private let circle: InItCore.Circle
+    private let isMember: Bool
     @Environment(\.colors) private var colors
 
-    public init(_ circle: InItCore.Circle) {
+    public init(_ circle: InItCore.Circle, isMember: Bool = false) {
         self.circle = circle
+        self.isMember = isMember
     }
 
     public var body: some View {
         Card(padding: Spacing.md) {
             HStack(spacing: Spacing.md) {
-                Avatar(initials: String(circle.name.prefix(1)), size: 48)
+                ZStack {
+                    if let url = circle.avatarURL {
+                        RemoteImage(url: url).frame(width: 48, height: 48).clipShape(Circle())
+                    } else {
+                        Circle().fill(colors.accentSoft).frame(width: 48, height: 48)
+                        Text(circle.emoji ?? String(circle.name.prefix(1))).font(.title3)
+                    }
+                }
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
                     if let tagline = circle.tagline {
                         Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(1)
                     }
-                    HStack(spacing: Spacing.xs) {
+                    FlowLayout(spacing: Spacing.xs) {
                         VisibilityChip(circle.visibility)
-                        Chip("\(circle.memberCount) members", systemImage: "person.2")
+                        Chip("\(circle.memberCount.formatted()) members", systemImage: "person.2")
+                        if isMember {
+                            Chip("Joined", systemImage: "checkmark", tone: .success)
+                        }
+                        if circle.isOfficial {
+                            Chip("Official", systemImage: "checkmark.seal", tone: .info)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
@@ -172,6 +183,7 @@ public struct Screen<Content: View>: View {
             .navigationTitle(title)
             .largeTitleIfAvailable()
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(tab.accessibilityIdentifier)
     }
 }

@@ -15,7 +15,10 @@ final class TabNavigationUITests: XCTestCase {
             let button = app.tabBars.buttons[title]
             XCTAssertTrue(button.waitForExistence(timeout: 5), "Missing tab \(title)")
             button.tap()
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5) || app.staticTexts[title].waitForExistence(timeout: 2), "Screen for \(title) did not appear")
+            XCTAssertTrue(
+                app.navigationBars[title].waitForExistence(timeout: 5) || app.staticTexts[title].waitForExistence(timeout: 2),
+                "Screen for \(title) did not appear"
+            )
         }
     }
 }
