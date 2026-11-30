@@ -29,7 +29,7 @@ public struct PodAssembler: Sendable {
 
     /// The most profiles loaded for one pod. A pod draws at most eight; large communities are
     /// counted from the circle's own size instead of loading everyone.
-    static let loadLimit = 24
+    static let loadLimit = PodRoster.loadLimit
 
     private let dependencies: AppDependencies
 

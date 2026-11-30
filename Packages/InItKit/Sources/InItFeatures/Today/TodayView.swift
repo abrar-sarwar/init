@@ -70,6 +70,8 @@ public struct TodayView: View {
             .background(colors.background)
             .scrollContentBackground(.hidden)
             .hidingNavigationBar()
+            .clearingFloatingTabBar()
+            .reloadingWhenPeopleChange { await viewModel.load() }
             .navigationDestination(for: Goal.self) { goal in
                 GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.progressRecorded(on: goal) } }
             }

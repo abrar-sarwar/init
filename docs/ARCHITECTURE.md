@@ -77,8 +77,15 @@ without a backend fail to start; debug builds fall back to fixtures and record a
 
 Themes are data (`Theme` → light/dark `Palette` of `ColorValue`), installed once with `.theme(_:)`.
 Views read `@Environment(\.colors)` semantic roles, never literal colors. Typography uses system
-text styles for Dynamic Type. `Motion` helpers take `reduceMotion`. `MiloAvatarView` is an explicit
-placeholder with a stable API for a future Rive-backed renderer.
+text styles for Dynamic Type. `Motion` helpers take `reduceMotion`.
+
+Milo is drawn in SwiftUI (`MiloAvatarView` → `MiloFigure`), posed by a renderer-independent
+`MiloPose` and sequenced by `MiloAnimator`; a rig-based renderer can map the same poses later.
+What he says comes from plain rules in `InItCore` (`MiloInteractionEngine`, `MiloMoments`), not a
+model call. A circle is drawn as a `PodView` of its members' Milos; `PodLayout` is pure geometry
+and `PodAssembler` (in `InItFeatures`) is the only place member looks are gathered, under the
+privacy rules in ADR 0010. The shell is a `FloatingTabBar` over kept-alive tabs; see ADR 0011 for
+how screens clear it.
 
 ## Testing
 

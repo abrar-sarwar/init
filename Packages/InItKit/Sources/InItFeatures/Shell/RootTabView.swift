@@ -18,8 +18,11 @@ public struct RootTabView: View {
     @State private var profile: ProfileViewModel
     @State private var miloLook: MiloLookModel
     @State private var keyboardVisible = false
+    @State private var bar = FloatingBarState()
+    @State private var people = PeopleSignal()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let session: SessionController?
 
@@ -41,16 +44,19 @@ public struct RootTabView: View {
         Size.tabBarHeight + Spacing.sm
     }
 
+    /// The bar steps aside for the keyboard and for screens with a bottom bar of their own.
+    private var barVisible: Bool {
+        !keyboardVisible && !bar.isHidden
+    }
+
     public var body: some View {
         ZStack {
             colors.background.ignoresSafeArea()
             ForEach(AppTab.allCases) { tab in
                 if visited.contains(tab) {
+                    // Each tab's first screen hands `floatingBarClearance` to its own navigation
+                    // stack, so every screen in the tab, pushed ones included, ends above the bar.
                     content(for: tab)
-                        // Every screen in the tab, pushed ones included, ends above the bar.
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            Color.clear.frame(height: keyboardVisible ? 0 : barClearance)
-                        }
                         .opacity(tab == selection ? 1 : 0)
                         .allowsHitTesting(tab == selection)
                         .accessibilityHidden(tab != selection)
@@ -59,9 +65,10 @@ public struct RootTabView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !keyboardVisible {
+            if barVisible {
                 FloatingTabBar(items: Self.items, selection: $selection)
                     .padding(.bottom, Spacing.xs)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     // Content dissolves into the page behind the bar instead of peeking out below it.
                     .background(alignment: .bottom) {
                         LinearGradient(
@@ -78,8 +85,19 @@ public struct RootTabView: View {
                     }
             }
         }
-        .onChange(of: selection) { _, tab in visited.insert(tab) }
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: bar.isHidden)
+        .onChange(of: selection) { _, tab in
+            // A tab seen before is kept alive, so it is refreshed as it comes back to the front:
+            // what changed elsewhere (a goal added, a circle joined, someone blocked) is there on
+            // arrival. A tab opening for the first time loads itself.
+            if !visited.insert(tab).inserted {
+                refresh(tab)
+            }
+        }
         .trackingKeyboard($keyboardVisible)
+        .environment(\.floatingBarClearance, barVisible ? barClearance : 0)
+        .environment(bar)
+        .environment(people)
         .environment(\.dependencies, dependencies)
         .environment(\.miloStyle, miloLook.style)
         .environment(miloLook)
@@ -107,6 +125,18 @@ public struct RootTabView: View {
             icon: tab == .milo ? .pea : .symbol(tab.systemImage),
             accessibilityIdentifier: "tab.\(tab.rawValue)"
         )
+    }
+
+    private func refresh(_ tab: AppTab) {
+        Task {
+            switch tab {
+            case .today: await today.load()
+            case .explore: await explore.load()
+            case .milo: await milo.load()
+            case .circles: await circles.load()
+            case .profile: await profile.load()
+            }
+        }
     }
 
     @ViewBuilder

@@ -16,6 +16,8 @@ final class WardrobeUITests: XCTestCase {
         UITestSupport.snap("51-wardrobe-default", in: self)
 
         app.buttons["milo.color.lilac"].tap()
+        // Each kind of piece has a shortcut in the bar above the list.
+        UITestSupport.tap("wardrobe.category.outfit", in: app)
         UITestSupport.tap("milo.outfit.chef", in: app)
         UITestSupport.snap("52-wardrobe-chef", in: self)
         // Locked outfits explain themselves instead of doing nothing.
@@ -26,6 +28,7 @@ final class WardrobeUITests: XCTestCase {
         // The party hat was unlocked by the first goal; the crown is still locked.
         UITestSupport.tap("wardrobe.category.hat", in: app)
         UITestSupport.tap("milo.hat.party", in: app)
+        UITestSupport.tap("wardrobe.category.outfit", in: app)
         UITestSupport.tap("milo.outfit.gamer", in: app)
         UITestSupport.tap("milo.shoes.sneakers", in: app)
         UITestSupport.tap("milo.background.sunset", in: app)
@@ -40,10 +43,12 @@ final class WardrobeUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.tab("Profile", in: app).waitForExistence(timeout: 15), "still signed in after relaunch")
         UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.wardrobe", in: app)
+        XCTAssertTrue(app.buttons["milo.color.lilac"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["milo.color.lilac"].isSelected, "the saved colour is still selected after relaunch")
+        UITestSupport.tap("wardrobe.category.outfit", in: app)
         let gamer = app.buttons["milo.outfit.gamer"]
         XCTAssertTrue(gamer.waitForExistence(timeout: 8))
         XCTAssertTrue(gamer.isSelected, "the saved outfit is still selected after relaunch")
-        XCTAssertTrue(app.buttons["milo.color.lilac"].isSelected)
         XCTAssertFalse(app.buttons["milo.outfit.chef"].isSelected)
         UITestSupport.snap("55-wardrobe-after-relaunch", in: self)
     }

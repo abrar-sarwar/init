@@ -61,6 +61,10 @@ public struct PodRoster: Sendable, Hashable {
     /// The circle's real size, for labels. Never a guess.
     public let memberCount: Int
 
+    /// The most members whose looks are ever loaded for one pod. A pod draws a handful; a large
+    /// community is counted from its size instead of loaded. The server enforces the same cap.
+    public static let loadLimit = 24
+
     public static func closed(memberCount: Int) -> PodRoster {
         PodRoster(access: .closed, seats: [], overflow: 0, memberCount: max(0, memberCount))
     }

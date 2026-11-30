@@ -34,6 +34,9 @@ public final class OnboardingViewModel {
     public var customGoalTitle = ""
     /// The goal created in the first-goal scene. A real goal in the goal repository.
     public private(set) var goal: Goal?
+    /// The person asked to replace the goal they saved; the picker is open again until they
+    /// confirm a replacement or decide to keep it.
+    public private(set) var isChangingGoal = false
     public private(set) var appearance: MiloAppearance = .default
     public private(set) var participation: ParticipationPreference?
     public private(set) var isWorking = false
@@ -415,6 +418,7 @@ public final class OnboardingViewModel {
             try await dependencies.goals.save(candidate)
             goal = candidate
             self.suggestion = nil
+            isChangingGoal = false
             customGoalTitle = ""
             errorMessage = nil
             apply(engine.handle(.goalSaved(title: candidate.title)))
@@ -429,6 +433,7 @@ public final class OnboardingViewModel {
     public func adopt(_ saved: Goal) {
         goal = saved
         suggestion = nil
+        isChangingGoal = false
         apply(engine.handle(.goalSaved(title: saved.title)))
         Task { await saveDraft() }
     }
@@ -436,7 +441,16 @@ public final class OnboardingViewModel {
     /// Lets the person pick again. The goal stays until they confirm a replacement.
     public func changeGoal() {
         suggestion = nil
+        isChangingGoal = true
         apply(engine.handle(.goalCleared))
+    }
+
+    /// Changed their mind about changing: the saved goal stands as it is.
+    public func keepGoal() {
+        guard let goal else { return }
+        suggestion = nil
+        isChangingGoal = false
+        apply(engine.handle(.goalSaved(title: goal.title)))
     }
 
     // MARK: Personalise

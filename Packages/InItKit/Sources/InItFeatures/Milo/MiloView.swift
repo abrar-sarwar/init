@@ -55,6 +55,7 @@ public struct MiloView: View {
             }
             .background(colors.background)
             .navigationTitle("Milo")
+            .clearingFloatingTabBar()
             .inlineTitle()
             .toolbar {
                 if viewModel.isTalking {

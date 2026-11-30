@@ -55,6 +55,7 @@ public struct ProfileView: View {
             }
             .background(colors.background)
             .navigationTitle("Profile")
+            .clearingFloatingTabBar()
             .largeTitleIfAvailable()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {

@@ -50,6 +50,8 @@ public struct ExploreView: View {
             }
             .background(colors.background)
             .navigationTitle("Explore")
+            .clearingFloatingTabBar()
+            .reloadingWhenPeopleChange { await viewModel.load() }
             .largeTitleIfAvailable()
             .searchable(text: $viewModel.query, prompt: "Search communities")
             .navigationDestination(for: SponsoredChallenge.self) { challenge in

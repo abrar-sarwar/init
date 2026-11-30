@@ -66,6 +66,12 @@ public struct ChallengeService: Sendable {
         public let finalRows: [LeaderboardSnapshot.Row]?
 
         public var ownStanding: ChallengeStanding?
+
+        /// Whether the viewer may see who is taking part: names, looks, standings and activity.
+        /// The same rule as a circle's pod (ADR 0010).
+        public var canSeePeople: Bool {
+            isParticipant || isCircleMember
+        }
     }
 
     public struct Summary: Sendable, Identifiable, Hashable {
@@ -149,12 +155,16 @@ public struct ChallengeService: Sendable {
         let now = dependencies.dateProvider.now()
         let challenge = try await dependencies.challenges.challenge(id: id)
         let loaded = await progress(for: challenge)
-        let profiles = await (try? dependencies.profiles.profiles(for: loaded.participants.map(\.userID))) ?? []
         var role: CircleMembershipRole?
         if let circleID = challenge.circleID, let manager = dependencies.circleManager,
            case let .member(found) = await manager.membership(of: userID, in: circleID) {
             role = found
         }
+        // Who is taking part is for people inside: someone taking part, or a member of the circle.
+        // Anyone else browsing a discoverable challenge gets totals and a count, and no profile is
+        // loaded for them at all.
+        let isInside = role != nil || loaded.participants.contains { $0.userID == userID }
+        let profiles = isInside ? await (try? dependencies.profiles.profiles(for: loaded.participants.map(\.userID))) ?? [] : []
         let goals = await (try? dependencies.goals.goals(ownedBy: userID)) ?? []
 
         // Keep one board per day so "moved up two places" has something to compare against.

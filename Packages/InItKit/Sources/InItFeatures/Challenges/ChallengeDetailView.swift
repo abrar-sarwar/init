@@ -87,6 +87,10 @@ public final class ChallengeDetailViewModel {
         if userID == dependencies.currentUserID {
             return "You"
         }
+        // Someone blocked in either direction keeps their place and their numbers, without a name.
+        if hidden.contains(userID) {
+            return "Member"
+        }
         return detail?.profiles[userID]?.displayName ?? "Member"
     }
 
@@ -105,6 +109,7 @@ public final class ChallengeDetailViewModel {
 
     /// Who is taking part, by name, with the viewer first. Capped so a big challenge stays a line.
     public func participantNames(_ detail: ChallengeService.Detail, limit: Int = 8) -> String {
+        guard detail.canSeePeople else { return "" }
         let others = detail.participants.map(\.userID)
             .filter { $0 != dependencies.currentUserID && !hidden.contains($0) }
             .map(name)
@@ -118,7 +123,7 @@ public final class ChallengeDetailViewModel {
     /// The people taking part, as a pod. Uses the same seating and privacy rules as a circle's pod:
     /// only someone inside (taking part, or a member of the circle) sees who is in it.
     public func roster(_ detail: ChallengeService.Detail) -> PodRoster {
-        guard detail.isParticipant || detail.isCircleMember else {
+        guard detail.canSeePeople else {
             return .closed(memberCount: detail.participants.count)
         }
         let candidates = detail.participants.compactMap { participant in
@@ -245,6 +250,7 @@ public struct ChallengeDetailView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(viewModel.errorMessage ?? "") }
         .task { await viewModel.load() }
+        .reloadingWhenPeopleChange { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.challenge")
     }
@@ -393,7 +399,11 @@ public struct ChallengeDetailView: View {
 
     private func board(_ detail: ChallengeService.Detail) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if detail.progress.isRanked {
+            if !detail.canSeePeople {
+                // Looking in from outside: totals and a count, never who or how each person is doing.
+                NoticeBanner("Join to see who's taking part and how everyone is doing.", kind: .info)
+                    .accessibilityIdentifier("challenge.peopleHidden")
+            } else if detail.progress.isRanked {
                 SectionHeader(
                     "Leaderboard",
                     subtitle: detail.challenge.measure.isCommitment ? "Each person against their own commitment" : "Capped, so nobody wins by overdoing it"
@@ -479,7 +489,7 @@ public struct ChallengeDetailView: View {
 
     @ViewBuilder
     private func activity(_ detail: ChallengeService.Detail) -> some View {
-        if !detail.progress.activity.isEmpty {
+        if detail.canSeePeople, !detail.progress.activity.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 SectionHeader("Activity")
                 ForEach(detail.progress.activity.prefix(8)) { item in

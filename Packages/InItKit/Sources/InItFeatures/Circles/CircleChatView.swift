@@ -8,6 +8,8 @@ public final class CircleChatViewModel {
     public private(set) var messages: [CircleMessage] = []
     public private(set) var authors: [UserID: UserProfile] = [:]
     public private(set) var errorMessage: String?
+    /// The viewer stopped being a member while the chat was open.
+    public private(set) var hasLeft = false
     public var draft = ""
     public var replyingTo: CircleMessage?
     public var composeAnnouncement = false
@@ -32,6 +34,14 @@ public final class CircleChatViewModel {
         streamTask = Task { [weak self] in
             for await batch in repo.updates(in: circleID) {
                 guard let self, !Task.isCancelled else { return }
+                // The chat belongs to current members. If this person left or was removed while it
+                // was open, what was loaded is cleared and nothing further is shown.
+                if let manager = dependencies.circleManager, await !manager.membership(of: me, in: circleID).isMember {
+                    messages = []
+                    authors = [:]
+                    hasLeft = true
+                    return
+                }
                 // People blocked in either direction are not shown here either.
                 let hidden = await dependencies.blocks.hidden(from: me)
                 messages = batch.filter { !hidden.contains($0.authorID) }
@@ -110,7 +120,15 @@ public struct CircleChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: Spacing.sm) {
-                        if viewModel.messages.isEmpty {
+                        if viewModel.hasLeft {
+                            EmptyState(
+                                .emptyPod,
+                                title: "You're no longer in this circle",
+                                message: "Its chat is for members. You can ask to join again from the circle's page."
+                            )
+                            .padding(.top, Spacing.xxl)
+                            .accessibilityIdentifier("chat.left")
+                        } else if viewModel.messages.isEmpty {
                             EmptyState(
                                 systemImage: "bubble.left.and.bubble.right",
                                 title: "Say hi",
@@ -152,13 +170,17 @@ public struct CircleChatView: View {
                     }
                 }
             }
-            composer
+            if !viewModel.hasLeft {
+                composer
+            }
         }
         .background(colors.background)
         .navigationTitle(viewModel.circle.name)
         .inlineTitle()
         .task { viewModel.start() }
         .onDisappear { viewModel.stop() }
+        // The composer is this screen's bottom bar; the tab bar steps aside until you go back.
+        .hidingFloatingTabBar()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.circleChat")
     }
@@ -257,10 +279,10 @@ private struct MessageBubble: View {
                     Spacer(minLength: 48)
                 } else {
                     // Their own picture stays their picture; their Milo rides along as a small companion.
-                    Avatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: 32)
+                    Avatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: Spacing.xxl)
                         .overlay(alignment: .bottomTrailing) {
                             if author?.sharesMilo ?? false {
-                                MemberMilo(profile: author, size: 18).offset(x: 7, y: 6)
+                                MemberMilo(profile: author, size: Size.miloInline - Spacing.sm).offset(x: Spacing.sm, y: Spacing.xs)
                             }
                         }
                 }

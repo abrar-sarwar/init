@@ -27,6 +27,20 @@
 - Circles default to `private`.
 - Profiles expose only handle, display name, bio and media the user uploaded.
 
+## Pods, Milos and blocking
+
+- A circle's pod shows its members' Milos to members only, whatever the circle's visibility.
+  Someone outside sees a closed pod and the member count; no member data is loaded for them.
+- A person's Milo is not part of their public profile. It reaches another person only through a
+  circle they share, and never if its owner turned "Show my Milo to others" off (they are still
+  counted as a member).
+- Blocking applies in both directions and everywhere another person is drawn or listed: pods,
+  member lists, chat, clips, challenge participants and leaderboards. The blocked person is never
+  told. A block can be undone by the person who made it.
+- Pods, recaps and share cards are built from recorded membership and progress only. Nothing is
+  padded, and a share card carries the sharer's own Milo and totals, never other members.
+- See ADR 0010 and `supabase/migrations/0003_pea_pod_redesign.sql`.
+
 ## Health, motion and location
 
 - Access is optional, requested per purpose, and only when a goal's `TrackingPreference` asks for it.

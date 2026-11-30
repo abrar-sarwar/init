@@ -60,29 +60,25 @@ enum UITestSupport {
         let button = app.buttons[id]
         // Controls below the fold may not be in the hierarchy yet: scroll toward them like a person would.
         var swipes = 0
-        while !button.waitForExistence(timeout: swipes == 0 ? timeout / 2 : 1.5), swipes < 5 {
-            app.swipeUp()
+        while !button.waitForExistence(timeout: swipes == 0 ? timeout / 2 : 1), swipes < 12 {
+            nudge(app, towardsEnd: true)
             swipes += 1
         }
         XCTAssertTrue(button.exists, "missing button \(id)")
         // Screens re-render as async data lands; wait until the control is settled and hittable.
-        for attempt in 0 ..< 8 {
+        for attempt in 0 ..< 14 {
             let enabled = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"),
                 object: button
             )
-            if XCTWaiter().wait(for: [enabled], timeout: attempt == 0 ? timeout / 2 : 1.5) == .completed {
+            if XCTWaiter().wait(for: [enabled], timeout: attempt == 0 ? timeout / 2 : 1) == .completed {
                 button.tap()
                 return
             }
             // Bring it into view from whichever side it is on: something scrolled past the top needs
             // the opposite gesture from something still below the fold.
             let window = app.windows.firstMatch.frame
-            if button.exists, button.frame.midY < window.height * 0.4 {
-                app.swipeDown(velocity: .slow)
-            } else {
-                app.swipeUp(velocity: .slow)
-            }
+            nudge(app, towardsEnd: !(button.exists && button.frame.midY < window.height * 0.5))
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "99-FAIL-\(id)"
@@ -91,7 +87,23 @@ enum UITestSupport {
         if let dir = screenshotDirectory {
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("FAIL-\(id).png"))
         }
-        XCTFail("button \(id) never became hittable")
+        let matches = app.buttons.matching(identifier: id).count
+        let window = app.windows.firstMatch.frame
+        XCTFail(
+            "button \(id) never became hittable: matches=\(matches) exists=\(button.exists) " +
+                "enabled=\(button.exists && button.isEnabled) hittable=\(button.exists && button.isHittable) " +
+                "frame=\(button.exists ? button.frame : .zero) window=\(window)"
+        )
+    }
+
+    /// A short, inertia-free scroll of about a fifth of the screen. A full swipe overshoots on
+    /// screens whose scrolling area is small (the wardrobe sits between a preview and a footer),
+    /// so the control being looked for jumps from below the fold to above it and back.
+    static func nudge(_ app: XCUIApplication, towardsEnd: Bool) {
+        let window = app.windows.firstMatch
+        let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsEnd ? 0.74 : 0.6))
+        let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsEnd ? 0.56 : 0.78))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
     }
 
     /// Create account → finish onboarding with a first goal. Returns the app on Today

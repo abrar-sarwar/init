@@ -226,7 +226,12 @@ public final class CircleDetailViewModel {
     public func setBlocked(_ blocked: Bool, user: UserID) async {
         await dependencies.blocks.setBlocked(blocked, user: user, by: me)
         await load()
+        blockChanges += 1
     }
+
+    /// Counts blocks and unblocks made from this screen, so the shell can tell every other open
+    /// screen that draws people to reload.
+    public private(set) var blockChanges = 0
 
     public func clearError() {
         errorMessage = nil
@@ -255,6 +260,8 @@ public struct CircleDetailView: View {
     @State private var motdDraft = ""
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Absent in previews and tests that show this screen without the shell.
+    @Environment(PeopleSignal.self) private var people: PeopleSignal?
 
     public init(circle: InItCore.Circle, dependencies: AppDependencies, onChanged: @escaping () -> Void = {}) {
         _viewModel = State(initialValue: CircleDetailViewModel(circle: circle, dependencies: dependencies))
@@ -396,6 +403,8 @@ public struct CircleDetailView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(viewModel.errorMessage ?? "") }
         .task { await viewModel.load() }
+        .onChange(of: viewModel.blockChanges) { _, _ in people?.changed() }
+        .reloadingWhenPeopleChange { await viewModel.load() }
         // A welcome or a cheer lasts a few seconds, then everyone settles.
         .task(id: viewModel.podMood) {
             guard viewModel.podMood != .calm else { return }

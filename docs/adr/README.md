@@ -11,3 +11,5 @@
 | [0007](0007-toolchain-macro-constraints.md) | Avoid Xcode-only macros where it keeps the package verifiable with plain SwiftPM |
 | [0008](0008-themes-as-data.md) | Themes are Codable data resolved through the environment |
 | [0009](0009-google-sign-in.md) | Native Google sign-in via the official SDK, exchanged with Supabase Auth |
+| [0010](0010-pods-from-real-membership.md) | Pods are members-only, block-aware and built from real membership |
+| [0011](0011-pea-pod-brand-layer.md) | The pea-pod brand layer is drawn in SwiftUI with system fonts and no new dependencies |

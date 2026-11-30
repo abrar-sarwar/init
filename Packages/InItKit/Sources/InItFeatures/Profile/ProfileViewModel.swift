@@ -26,7 +26,10 @@ public final class ProfileViewModel {
         if case .loading = state {
             return
         }
-        state = .loading
+        // Only the first load shows a spinner; coming back to the tab refreshes in place.
+        if case .idle = state {
+            state = .loading
+        }
         do {
             let profile = try await dependencies.profiles.profile(for: dependencies.currentUserID)
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)

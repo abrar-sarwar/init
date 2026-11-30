@@ -51,6 +51,8 @@ public struct CirclesView: View {
             }
             .background(colors.background)
             .hidingNavigationBar()
+            .clearingFloatingTabBar()
+            .reloadingWhenPeopleChange { await viewModel.load() }
             .navigationDestination(for: InItCore.Circle.self) { circle in
                 CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }

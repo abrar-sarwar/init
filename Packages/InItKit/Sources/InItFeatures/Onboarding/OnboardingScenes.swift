@@ -225,9 +225,15 @@ struct FirstGoalScene: View {
         PromptScene(viewModel: viewModel) {
             if let suggestion = viewModel.suggestion {
                 commitment(suggestion)
-            } else if let goal = viewModel.goal {
+            } else if let goal = viewModel.goal, !viewModel.isChangingGoal {
                 saved(goal)
             } else {
+                if let goal = viewModel.goal {
+                    // Picking again: the saved goal stays until a replacement is confirmed.
+                    Button("Keep “\(goal.title)”") { viewModel.keepGoal() }
+                        .buttonStyle(.inItTertiary)
+                        .accessibilityIdentifier("onboarding.goal.keep")
+                }
                 picker
             }
         }

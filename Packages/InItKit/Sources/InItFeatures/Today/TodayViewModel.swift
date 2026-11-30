@@ -205,9 +205,12 @@ public final class TodayViewModel {
                     .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) }
                 for goal in shared {
                     let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
-                    let snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)
-                    // Done in the current period, with something actually recorded today.
-                    if snapshot.isComplete, entries.contains(where: { $0.recordedAt >= today }) {
+                    // "Completed today" means it became complete today: done now, and still open if
+                    // today's entries are left out. A weekly goal finished yesterday is not counted
+                    // again, and an entry dated in the future never counts (the engine ignores it).
+                    guard dependencies.engine.snapshot(for: goal, entries: entries, asOf: now).isComplete else { continue }
+                    let before = dependencies.engine.snapshot(for: goal, entries: entries.filter { $0.recordedAt < today }, asOf: now)
+                    if !before.isComplete {
                         completed += 1
                     }
                 }

@@ -24,6 +24,8 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | Path | Purpose |
 | --- | --- |
 | `migrations/0001_initial_schema.sql` | Phase 01 schema: `profiles` (+ `public_profiles` view), `goals`, `progress_entries`, `circles`, `circle_members`, `circle_join_requests`, `goal_circle_shares`, helper predicates, triggers and all RLS policies. |
+| `migrations/0002_product_expansion.sql` | Additive: the `attendance_detected` evidence class and `goals.tracking_source`. |
+| `migrations/0003_pea_pod_redesign.sql` | Additive: a person's Milo and its visibility on `profiles`, a circle's pod look, the `user_blocks` table, and `circle_pod()`. **Written against the contract tests only; not yet applied to any database, local or hosted.** Run `supabase db reset` on a local stack before it goes anywhere else. |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
 asserts that every table enables RLS and has policies, that table grants are explicit and match
@@ -64,6 +66,18 @@ privileged credential name appears. Run it with `make package-test`.
   membership ends. A removed member therefore needs a fresh approval to rejoin.
 - **goal_circle_shares** — which circles a `circles`-visibility goal is shared with. Only the goal
   owner can add shares, and only into circles they belong to.
+
+- **profiles.milo_appearance / shows_milo_to_others** (0003) — the person's own Milo as bounded
+  JSON, and whether others may see it. Owner-only like the rest of the row and deliberately absent
+  from `public_profiles`.
+- **circles.pod_style_id / pod_decoration_id** (0003) — the pod's own look; short lowercase ids,
+  null to follow the circle's theme.
+- **user_blocks** (0003) — one row per block. Only the blocker can read, create or delete it;
+  there is no update. The blocked person cannot see it.
+- **circle_pod(circle, max_seats)** (0003) — the one way another person's Milo is read. Returns
+  rows only to a member of that circle, skips anyone blocked in either direction, returns no look
+  for a member who hides theirs, and never more than 24 rows. `is_blocked_with` backs it and is
+  not callable by any API role, because asking it directly would reveal a block.
 
 Helper functions (`is_circle_owner`, `is_circle_member`, `is_circle_admin`,
 `is_goal_shared_with_me`, `can_view_goal`, `circle_member_count`) are `security definer` so

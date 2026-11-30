@@ -245,11 +245,21 @@ struct OnboardingTests {
         await viewModel.confirmGoal()
         let original = try #require(viewModel.goal)
 
+        // "Change it" has to reopen the choices: the saved card alone gives no way to pick again.
+        #expect(!viewModel.isChangingGoal)
+        viewModel.changeGoal()
+        #expect(viewModel.isChangingGoal && viewModel.suggestion == nil, "the picker is open again")
+        #expect(viewModel.goal?.id == original.id, "the saved goal stays until a replacement is confirmed")
+        // Deciding to keep it after all puts things back exactly as they were.
+        viewModel.keepGoal()
+        #expect(!viewModel.isChangingGoal && viewModel.goal == original)
+
         viewModel.changeGoal()
         viewModel.customGoalTitle = "learn how to play guitar"
         await viewModel.proposeCustomGoal()
         #expect(viewModel.suggestion?.title == "learn how to play guitar", "their words are kept as the title")
         await viewModel.confirmGoal()
+        #expect(!viewModel.isChangingGoal, "confirming the replacement closes the picker")
         let stored = try await h.dependencies.goals.goals(ownedBy: h.userID)
         #expect(stored.count == 1)
         #expect(stored.first?.id == original.id)

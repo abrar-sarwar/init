@@ -10,7 +10,7 @@ import Testing
 @Suite("Supabase schema contract")
 struct SupabaseSchemaContractTests {
     private static let requiredTables: Set<String> = [
-        "profiles", "goals", "progress_entries", "circles", "circle_members", "goal_circle_shares",
+        "profiles", "goals", "progress_entries", "circles", "circle_members", "goal_circle_shares", "user_blocks",
     ]
 
     /// Packages/InItKit/Tests/InItCoreTests/<this file> → repository root.
@@ -300,5 +300,114 @@ struct SupabaseSchemaContractTests {
             in: sql
         )
         #expect(weightColumns.isEmpty, "Unexpected weighting column(s): \(weightColumns)")
+    }
+
+    // MARK: Pea-pod redesign (0003)
+
+    private static func podMigration() throws -> String {
+        try String(
+            contentsOf: migrationURL.deletingLastPathComponent().appending(path: "0003_pea_pod_redesign.sql"),
+            encoding: .utf8
+        )
+    }
+
+    /// The SQL without `--` comments, lower-cased, so prose about what is *not* done can't match.
+    private static func statements(_ sql: String) -> String {
+        sql.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in line.range(of: "--").map { String(line[..<$0.lowerBound]) } ?? String(line) }
+            .joined(separator: "\n")
+            .lowercased()
+    }
+
+    @Test("The pod migration is additive: nothing existing is dropped, rewritten or emptied")
+    func podMigrationIsAdditive() throws {
+        let sql = try Self.statements(Self.podMigration())
+        for forbidden in [
+            "drop ", "truncate", "delete from", "update public.", "alter column", "rename ", "disable row level security",
+            "create view", "create or replace view", "force row level security",
+        ] {
+            #expect(!sql.contains(forbidden), "0003 must stay additive but contains '\(forbidden)'")
+        }
+        // Every column it adds is nullable or has a default, so existing rows stay valid.
+        let added = try Self.captures(#"add\s+column\s+if\s+not\s+exists\s+([a-z_]+)"#, in: sql)
+        #expect(Set(added) == ["milo_appearance", "shows_milo_to_others", "pod_style_id", "pod_decoration_id"])
+        let required = try Self.captures(#"add\s+column\s+if\s+not\s+exists\s+([a-z_]+)\s+[a-z]+\s+not\s+null(?!\s+default)"#, in: sql)
+        #expect(required.isEmpty, "a new NOT NULL column needs a default: \(required)")
+    }
+
+    @Test("A Milo lives on its owner's profile and never joins the public profile surface")
+    func miloIsNotPublic() throws {
+        let sql = try Self.loadSQL()
+        #expect(sql.contains("add column if not exists milo_appearance jsonb"))
+        // The column default and the domain default agree: shown unless the person turns it off.
+        #expect(sql.contains("add column if not exists shows_milo_to_others boolean not null default true"))
+        #expect(UserProfile(handle: "sam", displayName: "Sam").sharesMilo)
+        // public_profiles is defined exactly once, in 0001, and its pinned column list has no Milo.
+        let views = try Self.captures(#"create\s+(?:or\s+replace\s+)?view\s+public\.([a-z_]+)"#, in: sql)
+        #expect(views == ["public_profiles"])
+        // A stored look is bounded, so a profile row can't be used to park arbitrary data.
+        #expect(sql.contains("octet_length(milo_appearance::text) <= 2048"))
+        let encoded = try JSONEncoder().encode(MiloAppearance(
+            colorID: String(repeating: "x", count: 32), outfitID: String(repeating: "x", count: 32),
+            accessoryID: String(repeating: "x", count: 32), hatID: String(repeating: "x", count: 32),
+            expressionID: String(repeating: "x", count: 32), shoesID: String(repeating: "x", count: 32),
+            backgroundID: String(repeating: "x", count: 32), decorationID: String(repeating: "x", count: 32)
+        ))
+        #expect(encoded.count < 2048, "a real look fits comfortably inside the limit")
+    }
+
+    @Test("Blocks are private to the person who made them, and the lookup is not callable by clients")
+    func blocksArePrivate() throws {
+        let sql = try Self.loadSQL()
+        #expect(try Self.createdTables(in: sql).contains("user_blocks"))
+        #expect(try Self.policyOperations(in: sql)["user_blocks"] == ["select", "insert", "delete"], "a block is never edited")
+        let conditions = try Self.captures(
+            #"create\s+policy\s+"[^"]*"\s+on\s+public\.user_blocks\s+for\s+[a-z]+\s+to\s+authenticated\s+(?:using|with\s+check)\s*\(([^;]*)\)\s*;"#,
+            in: sql
+        )
+        #expect(conditions.count == 3)
+        for condition in conditions {
+            #expect(condition.contains("blocker_id = (select auth.uid())"), "not scoped to the blocker: \(condition)")
+            #expect(!condition.contains("blocked_id"), "the blocked person must never be able to read a block: \(condition)")
+        }
+        #expect(sql.contains("constraint user_blocks_not_self check (blocker_id <> blocked_id)"))
+        // Asked directly, the lookup would tell someone they had been blocked.
+        #expect(sql.contains("revoke execute on function public.is_blocked_with(uuid) from public, anon, authenticated;"))
+        let callable = try Self.captures(#"grant\s+execute\s+on\s+function\s+public\.([a-z_]+)\("#, in: sql)
+        #expect(!callable.contains("is_blocked_with"))
+    }
+
+    @Test("circle_pod is members-only, block-aware, honours a hidden Milo and is capped")
+    func circlePodRules() throws {
+        let sql = try Self.loadSQL()
+        let regex = try Regex(#"create\s+or\s+replace\s+function\s+public\.circle_pod\((.*?)\$\$(.*?)\$\$"#)
+            .ignoresCase()
+            .dotMatchesNewlines()
+        let match = try #require(sql.firstMatch(of: regex))
+        let signature = try #require(match.output[1].substring.map { $0.lowercased() })
+        let body = try #require(match.output[2].substring.map { $0.lowercased() })
+
+        #expect(body.contains("and public.is_circle_member(target_circle_id)"), "someone outside the circle gets no rows")
+        #expect(body.contains("not public.is_blocked_with(m.user_id)"), "a block in either direction removes the row")
+        #expect(body.contains("p.shows_milo_to_others then p.milo_appearance"), "a hidden Milo is never returned")
+        #expect(body.contains("limit least(greatest(coalesce(max_seats, \(PodRoster.loadLimit)), 1), \(PodRoster.loadLimit))"))
+        #expect(signature.contains("default \(PodRoster.loadLimit)"), "the server's cap is the app's cap")
+        // It hands back a name and a look, nothing else from the owner-only profile row.
+        for column in ["handle", "bio", "avatar_url", "banner_url", "theme_id"] {
+            #expect(!body.contains("p.\(column)"), "circle_pod must not return \(column)")
+        }
+        #expect(signature.contains("security definer") && signature.contains("set search_path = ''"))
+        #expect(sql.contains("revoke execute on function public.circle_pod(uuid, integer) from public, anon;"))
+        #expect(sql.contains("grant execute on function public.circle_pod(uuid, integer) to authenticated;"))
+    }
+
+    @Test("A circle's pod look is a short lowercase id, like the ones the app ships")
+    func podLookColumns() throws {
+        let sql = try Self.loadSQL()
+        #expect(sql.contains("pod_style_id is null or pod_style_id ~ '^[a-z0-9_]{1,32}$'"))
+        #expect(sql.contains("pod_decoration_id is null or pod_decoration_id ~ '^[a-z0-9_]{1,32}$'"))
+        // Both are optional in the domain too: a circle that never chose follows its theme.
+        let circle = Circle(name: "Sunday Long Runs", ownerID: UserID())
+        #expect(circle.podStyleID == nil && circle.podDecorationID == nil)
     }
 }

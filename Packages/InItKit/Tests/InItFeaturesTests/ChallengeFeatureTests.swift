@@ -86,6 +86,7 @@ struct ChallengeFeatureTests {
         #expect(model.roster(after).overflow == 0, "no '+1 more' standing in for them")
         #expect(!model.participantNames(after).contains(otherName))
         #expect(model.boardProfile(other) == nil, "their row keeps its score but shows the default Milo")
+        #expect(model.name(other) == "Member", "and no name, on the board or in the activity list")
         #expect(model.boardProfile(deps.currentUserID) != nil)
         #expect(after.participants.count == 4, "the challenge itself is unchanged")
     }

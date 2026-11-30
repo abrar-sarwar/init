@@ -74,11 +74,17 @@ public struct WardrobeView: View {
                 .padding(.horizontal, Spacing.screenMargin)
                 .accessibilityIdentifier("wardrobe.comment")
             Button { viewModel.cyclePreview() } label: {
-                MiloAvatarView(state: viewModel.previewState, size: 124, style: viewModel.style, showsBackdrop: true, grounded: true)
-                    .miloFlourish(viewModel.flourish, trigger: viewModel.flourishCount)
-                    .frame(height: 196)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
+                MiloAvatarView(
+                    state: viewModel.previewState,
+                    size: Size.miloStage,
+                    style: viewModel.style,
+                    showsBackdrop: true,
+                    grounded: true
+                )
+                .miloFlourish(viewModel.flourish, trigger: viewModel.flourishCount)
+                .frame(height: Size.miloStage + Spacing.xxxl)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Milo preview, \(viewModel.previewState.displayName)")
