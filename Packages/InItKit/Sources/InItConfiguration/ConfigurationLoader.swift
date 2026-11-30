@@ -1,0 +1,137 @@
+import Foundation
+
+public enum ConfigurationError: Error, Sendable, Hashable, CustomStringConvertible {
+    case missingKey(String)
+    case invalidEnvironment(String)
+    case invalidURL(String)
+    /// Production builds must point at a backend; shipping a fixture-only build is a mistake.
+    case productionRequiresBackend
+    /// The key in the bundle has privileged (service-role / secret) shape. Refuse to run.
+    case privilegedKeyDetected
+
+    public var description: String {
+        switch self {
+        case let .missingKey(key): "Missing configuration key \(key)."
+        case let .invalidEnvironment(raw): "Unknown environment \(raw)."
+        case let .invalidURL(raw): "Invalid Supabase URL \(raw)."
+        case .productionRequiresBackend: "Production builds require Supabase configuration."
+        case .privilegedKeyDetected: "A privileged Supabase key was found in the app bundle. Remove it immediately."
+        }
+    }
+}
+
+/// Keys surfaced into Info.plist by project.yml / xcconfig.
+public enum ConfigurationKey {
+    public static let environment = "InItEnvironment"
+    public static let supabaseURL = "InItSupabaseURL"
+    public static let supabaseAnonKey = "InItSupabaseAnonKey"
+    public static let shortVersion = "CFBundleShortVersionString"
+    public static let buildNumber = "CFBundleVersion"
+}
+
+/// Reads configuration from a dictionary of plain values (normally `Bundle.main.infoDictionary`).
+/// Keeping the input a dictionary makes the loader fully unit-testable.
+public struct ConfigurationLoader: Sendable {
+    private let values: [String: String]
+
+    public init(values: [String: String]) {
+        self.values = values
+    }
+
+    public init(bundle: Bundle) {
+        let info = bundle.infoDictionary ?? [:]
+        var strings: [String: String] = [:]
+        for (key, value) in info {
+            if let string = value as? String {
+                strings[key] = string
+            }
+        }
+        self.init(values: strings)
+    }
+
+    public func load() throws -> AppConfiguration {
+        let environmentRaw = try require(ConfigurationKey.environment)
+        guard let environment = AppEnvironment(rawValue: environmentRaw) else {
+            throw ConfigurationError.invalidEnvironment(environmentRaw)
+        }
+
+        let supabase = try loadSupabase()
+        if environment == .production, supabase == nil {
+            throw ConfigurationError.productionRequiresBackend
+        }
+
+        return AppConfiguration(
+            environment: environment,
+            supabase: supabase,
+            appVersion: trimmed(ConfigurationKey.shortVersion) ?? "0.0.0",
+            buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0"
+        )
+    }
+
+    // MARK: - Private
+
+    private func loadSupabase() throws -> SupabaseConfiguration? {
+        let urlRaw = trimmed(ConfigurationKey.supabaseURL)
+        let keyRaw = trimmed(ConfigurationKey.supabaseAnonKey)
+
+        // Both empty: no backend configured. Only one set: a mistake worth surfacing.
+        switch (urlRaw, keyRaw) {
+        case (nil, nil):
+            return nil
+        case (nil, _):
+            throw ConfigurationError.missingKey(ConfigurationKey.supabaseURL)
+        case (_, nil):
+            throw ConfigurationError.missingKey(ConfigurationKey.supabaseAnonKey)
+        case let (urlRaw?, keyRaw?):
+            guard let url = URL(string: urlRaw), let scheme = url.scheme, scheme == "https", url.host() != nil else {
+                throw ConfigurationError.invalidURL(urlRaw)
+            }
+            if KeyInspector.looksPrivileged(keyRaw) {
+                throw ConfigurationError.privilegedKeyDetected
+            }
+            return SupabaseConfiguration(url: url, anonKey: keyRaw)
+        }
+    }
+
+    private func require(_ key: String) throws -> String {
+        guard let value = trimmed(key) else { throw ConfigurationError.missingKey(key) }
+        return value
+    }
+
+    /// Empty strings (the xcconfig default) are treated as absent.
+    private func trimmed(_ key: String) -> String? {
+        guard let raw = values[key] else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+}
+
+/// Heuristics that catch the most common catastrophic mistake: embedding a service-role key.
+public enum KeyInspector {
+    public static func looksPrivileged(_ key: String) -> Bool {
+        // New-style Supabase keys are prefixed; secret keys must never ship.
+        if key.hasPrefix("sb_secret_") {
+            return true
+        }
+        // Legacy keys are JWTs whose payload carries a "role" claim.
+        if let role = jwtRole(key) {
+            return role != "anon"
+        }
+        return false
+    }
+
+    static func jwtRole(_ token: String) -> String? {
+        let segments = token.split(separator: ".")
+        guard segments.count == 3 else { return nil }
+        var payload = String(segments[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while payload.count % 4 != 0 {
+            payload.append("=")
+        }
+        guard let data = Data(base64Encoded: payload),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return object["role"] as? String
+    }
+}

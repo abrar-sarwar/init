@@ -1,0 +1,117 @@
+{
+  "$comment": "Machine-readable roadmap executed by the development council (~/dev/council). Humans edit this file; agents must not. Phases mirror docs/DEVELOPMENT_PHASES.md. requires: xcode = needs Xcode.app; tasks without it run on a Command-Line-Tools-only Mac.",
+  "phases": [
+    {
+      "id": "01",
+      "title": "Goals & check-ins",
+      "tasks": [
+        {
+          "id": "01-01-supabase-schema",
+          "title": "Supabase schema and row-level security migration",
+          "prompt": "Create supabase/migrations/0001_initial_schema.sql defining tables profiles, goals, progress_entries, circles, circle_members with UUID primary keys, created_at/updated_at timestamps, foreign keys to auth.users(id) for ownership, and CHECK constraints mirroring InItCore enums (GoalCategory, GoalVisibility, GoalCadence/metric kinds, EvidenceClassification, CircleVisibility). Enable row level security on EVERY table and write policies: owners read/write their own rows; goals with visibility 'circles' readable by members of circles the goal is shared with (add a goal_circle_shares table); public goals readable by authenticated users; circle rows readable by members and, when visibility is public or request_only, discoverable by authenticated users; circle_members insert only via the owner or an approved request. Add helpful indexes and a supabase/README.md section explaining how to apply the migration with the Supabase CLI locally (do not apply it; do not add credentials). Add a Swift Testing test in Packages/InItKit/Tests/InItCoreTests that reads the SQL file and asserts every CREATE TABLE has a matching 'enable row level security' statement and that no 'service_role' literal appears.",
+          "acceptance": ["supabase/migrations/0001_initial_schema.sql exists", "every table has RLS enabled with policies", "SQL contract test passes", "make package-test and make lint pass"],
+          "verify": ["test -f supabase/migrations/0001_initial_schema.sql", "grep -ci 'enable row level security' supabase/migrations/0001_initial_schema.sql | awk '{exit ($1<5)}'", "! grep -qi service_role supabase/migrations/0001_initial_schema.sql", "make package-test", "make lint"],
+          "requires": [],
+          "depends_on": []
+        },
+        {
+          "id": "01-02-remote-dtos",
+          "title": "Supabase DTOs and mapping for goals, entries, profiles and circles",
+          "prompt": "In Packages/InItKit/Sources/InItSupabase add Codable DTO structs (GoalRow, ProgressEntryRow, ProfileRow, CircleRow, CircleMemberRow) matching supabase/migrations/0001_initial_schema.sql column names (snake_case via CodingKeys), plus bidirectional mapping to/from InItCore domain types. Mapping must be total: unknown enum raw values decode to a safe default and are logged, never crash. Add Swift Testing tests (new target InItSupabaseTests already exists) covering round-trips for every fixture in DevelopmentFixtures and the unknown-enum fallback. InItCore must not change except for additive, UI-free needs.",
+          "acceptance": ["DTOs cover all five tables", "round-trip tests for all fixtures pass", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-01-supabase-schema"]
+        },
+        {
+          "id": "01-03-remote-goal-repository",
+          "title": "SupabaseGoalRepository behind GoalRepository",
+          "prompt": "Implement SupabaseGoalRepository in InItSupabase conforming to InItCore.GoalRepository using supabase-swift's PostgREST client (`client.from(\"goals\")...`) and the DTOs from 01-02. Map PostgREST/auth errors to RepositoryError (unauthorized for 401/403/RLS denials, notFound, unavailable with a sanitized reason that never includes tokens). Do not implement realtime. Add unit tests that exercise the error mapping and request shaping without network (inject a small protocol around the PostgREST calls or test the pure mapping functions). Keep AppContainer unchanged in this task.",
+          "acceptance": ["SupabaseGoalRepository compiles and conforms", "error mapping tested", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-02-remote-dtos"]
+        },
+        {
+          "id": "01-04-remote-circle-profile-repositories",
+          "title": "SupabaseCircleRepository and SupabaseProfileRepository",
+          "prompt": "Implement SupabaseCircleRepository (CircleRepository) and SupabaseProfileRepository (ProfileRepository) in InItSupabase following the exact patterns and error mapping used by SupabaseGoalRepository from 01-03. discoverableCircles must only request visibility in (public, request_only). Add tests mirroring 01-03.",
+          "acceptance": ["both repositories conform and are tested", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-03-remote-goal-repository"]
+        },
+        {
+          "id": "01-05-goal-creation-flow",
+          "title": "Goal creation view model and screen",
+          "prompt": "Add a GoalCreation feature to InItFeatures: GoalCreationViewModel (@MainActor @Observable) with fields title, detail, category, metric kind + unit label, target value, cadence, visibility (defaulting via GoalVisibility.default(for:) and re-defaulting when category changes unless the user explicitly changed visibility), tracking preference; validation producing user-facing messages; save() that builds a Goal and calls GoalRepository.save. Add GoalCreationView using only design-system tokens and components (Card, Chip, InItButtonStyle, Typography, Spacing), with a sensitivity notice when the category is sensitive. Present it from TodayView's 'Create a goal' empty-state action and a toolbar '+' button, and refresh Today after saving. Write Swift Testing tests for validation, visibility defaulting rules and save. Previews under #if os(iOS).",
+          "acceptance": ["sensitive categories default to private and re-default on category change", "validation prevents empty title and non-positive targets", "Today refreshes after creation", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": []
+        },
+        {
+          "id": "01-06-manual-checkin-flow",
+          "title": "Manual check-in flow with evidence classification",
+          "prompt": "Add a CheckIn feature to InItFeatures: CheckInViewModel that records a ProgressEntry for a goal with value entry appropriate to the goal metric (count stepper, duration minutes, quantity with unit, completion toggle), an optional note, source .manual and evidence .selfReported (shown with EvidenceBadge and a neutral explanation that self-reported progress counts fully). Add CheckInView presented from GoalCard via a 'Check in' button; Today must refresh and show the updated snapshot. Tests: value conversion per metric (minutes to seconds), entry recorded with correct evidence, Today reflects the new entry.",
+          "acceptance": ["check-in records selfReported manual entries", "Today updates after check-in", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-05-goal-creation-flow"]
+        },
+        {
+          "id": "01-07-swiftdata-cache-wiring",
+          "title": "Cache-backed goal repository decorator",
+          "prompt": "In InItPersistence add CachedGoalRepository: a GoalRepository decorator that serves goals(ownedBy:) from a GoalCache when the remote throws RepositoryError.unavailable, and refreshes the cache after successful remote reads and saves. It must never serve another user's cached goals. Use InMemoryGoalCache in tests; keep the SwiftData implementation iOS-only as today. Wire it in AppContainer.make only when configuration.supabase is non-nil, composing CachedGoalRepository(remote: SupabaseGoalRepository, cache: InMemoryGoalCache on non-iOS / SwiftDataGoalCache on iOS). Development without a backend keeps fixtures. Tests cover fallback, refresh and owner scoping.",
+          "acceptance": ["decorator falls back only on unavailable", "owner scoping enforced", "AppContainer wiring covered by a test", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-03-remote-goal-repository"]
+        },
+        {
+          "id": "01-08-auth-session-flow",
+          "title": "Sign-in state machine and session-driven current user",
+          "prompt": "Add an AuthViewModel in InItFeatures that observes AuthRepository.currentState() and exposes signedOut / signedIn / offline states, plus a SignInView placeholder listing Sign in with Apple and email magic link as the planned methods (do not implement provider UI yet; Sign in with Apple needs an Xcode entitlement which is a later, Xcode-gated task). Extend AuthRepository with `func signInWithEmailOTP(email:)` and `func verifyEmailOTP(email:code:)`, implement them in SupabaseAuthRepository, and in OfflineAuthRepository make them throw RepositoryError.unavailable. Make AppDependencies.currentUserID come from the signed-in session when present (fall back to the fixture user only in development/offline). RootTabView shows SignInView when signedOut in production builds. Tests for the state machine and the currentUserID resolution.",
+          "acceptance": ["AuthRepository extended and implemented for both repos", "currentUserID follows the session", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-04-remote-circle-profile-repositories"]
+        },
+        {
+          "id": "01-09-simulator-build-and-ui-tests",
+          "title": "Build, launch and UI-test the app on an iPhone simulator",
+          "prompt": "Xcode is available. Run `make generate`, `make build` and `make test` (SIMULATOR defaults to 'iPhone 16'; pick an available iPhone from `xcrun simctl list devices available` if needed and pass SIMULATOR=...). Fix any compile errors in the iOS-only code paths (SwiftData cache, #Preview blocks, UIKit-specific modifiers), make TabNavigationUITests pass, and capture a screenshot of each of the five tabs with `xcrun simctl io booted screenshot` into docs/screenshots/. Update docs/DEVELOPMENT_PHASES.md Phase 00 status to reflect simulator verification.",
+          "acceptance": ["xcodebuild build succeeds", "unit and UI tests pass on the simulator", "five screenshots committed"],
+          "verify": ["make build", "make test", "ls docs/screenshots | grep -c png | awk '{exit ($1<5)}'"],
+          "requires": ["xcode"],
+          "depends_on": []
+        }
+      ]
+    },
+    {
+      "id": "02",
+      "title": "Circles",
+      "tasks": [
+        {
+          "id": "02-01-circle-creation",
+          "title": "Create and join circles",
+          "prompt": "Add circle creation (name, tagline, visibility private/public/request_only, focus categories) and join/request-to-join flows in InItFeatures backed by CircleRepository (extend the protocol with create, join, requestToJoin; implement in InMemory and Supabase repositories, with RLS-compatible shapes). Collective progress on the circle detail screen uses ProgressionEngine.collective. Tests for the view models and repository extensions.",
+          "acceptance": ["protocol extended and implemented twice", "circle detail shows collective snapshot", "make package-test and make lint pass"],
+          "verify": ["make package-test", "make lint"],
+          "requires": [],
+          "depends_on": ["01-04-remote-circle-profile-repositories", "01-06-manual-checkin-flow"]
+        },
+        {
+          "id": "02-02-brand-decision",
+          "title": "Final brand palette and app name confirmation",
+          "prompt": "Product decision needed from the founder: confirm the final brand palette (currently provisional matcha/cream/forest), the app display name and bundle identifier prefix before store-facing work begins.",
+          "acceptance": [],
+          "verify": [],
+          "requires": [],
+          "depends_on": [],
+          "needs_decision": true
+        }
+      ]
+    }
+  ]
+}

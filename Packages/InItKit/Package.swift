@@ -1,0 +1,120 @@
+// swift-tools-version: 6.0
+// InItKit — the modular core of the InIt iOS app.
+//
+// Module dependency graph (arrows point at dependencies):
+//
+//   InItComposition ─▶ InItFeatures ─▶ InItDesignSystem
+//         │                 │
+//         │                 └────────▶ InItFixtures ─▶ InItCore
+//         ├───────▶ InItSupabase ─▶ InItCore, InItConfiguration, supabase-swift
+//         ├───────▶ InItPersistence ─▶ InItCore (SwiftData)
+//         └───────▶ InItConfiguration
+//
+// InItCore (domain + progression engine) depends on Foundation only. It must never import
+// SwiftUI, SwiftData, Supabase, HealthKit or any AI provider.
+//
+// The package also declares macOS so the whole stack type-checks and tests with plain
+// `swift test` on a Mac without Xcode. The shipping product is the iOS app target.
+import PackageDescription
+
+let package = Package(
+    name: "InItKit",
+    defaultLocalization: "en",
+    platforms: [
+        .iOS(.v18),
+        .macOS(.v15),
+    ],
+    products: [
+        .library(name: "InItCore", targets: ["InItCore"]),
+        .library(name: "InItConfiguration", targets: ["InItConfiguration"]),
+        .library(name: "InItDesignSystem", targets: ["InItDesignSystem"]),
+        .library(name: "InItPersistence", targets: ["InItPersistence"]),
+        .library(name: "InItSupabase", targets: ["InItSupabase"]),
+        .library(name: "InItFixtures", targets: ["InItFixtures"]),
+        .library(name: "InItFeatures", targets: ["InItFeatures"]),
+        .library(name: "InItComposition", targets: ["InItComposition"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/supabase/supabase-swift.git", from: "2.0.0"),
+    ],
+    targets: [
+        // MARK: Domain
+
+        .target(
+            name: "InItCore",
+            dependencies: [],
+            swiftSettings: strictSettings
+        ),
+        .target(
+            name: "InItConfiguration",
+            dependencies: [],
+            swiftSettings: strictSettings
+        ),
+
+        // MARK: Presentation
+
+        .target(
+            name: "InItDesignSystem",
+            dependencies: [],
+            swiftSettings: strictSettings
+        ),
+        .target(
+            name: "InItFeatures",
+            dependencies: ["InItCore", "InItDesignSystem", "InItFixtures"],
+            swiftSettings: strictSettings
+        ),
+
+        // MARK: Infrastructure
+
+        .target(
+            name: "InItPersistence",
+            dependencies: ["InItCore"],
+            swiftSettings: strictSettings
+        ),
+        .target(
+            name: "InItSupabase",
+            dependencies: [
+                "InItCore",
+                "InItConfiguration",
+                .product(name: "Supabase", package: "supabase-swift"),
+            ],
+            swiftSettings: strictSettings
+        ),
+        .target(
+            name: "InItFixtures",
+            dependencies: ["InItCore"],
+            swiftSettings: strictSettings
+        ),
+
+        // MARK: Composition root
+
+        .target(
+            name: "InItComposition",
+            dependencies: [
+                "InItCore",
+                "InItConfiguration",
+                "InItFeatures",
+                "InItFixtures",
+                "InItPersistence",
+                "InItSupabase",
+            ],
+            swiftSettings: strictSettings
+        ),
+
+        // MARK: Tests
+
+        .testTarget(name: "InItCoreTests", dependencies: ["InItCore", "InItFixtures"], swiftSettings: strictSettings),
+        .testTarget(name: "InItConfigurationTests", dependencies: ["InItConfiguration"], swiftSettings: strictSettings),
+        .testTarget(name: "InItDesignSystemTests", dependencies: ["InItDesignSystem"], swiftSettings: strictSettings),
+        .testTarget(name: "InItPersistenceTests", dependencies: ["InItPersistence", "InItFixtures"], swiftSettings: strictSettings),
+        .testTarget(name: "InItSupabaseTests", dependencies: ["InItSupabase"], swiftSettings: strictSettings),
+        .testTarget(name: "InItFeaturesTests", dependencies: ["InItFeatures", "InItFixtures"], swiftSettings: strictSettings),
+        .testTarget(name: "InItCompositionTests", dependencies: ["InItComposition"], swiftSettings: strictSettings),
+    ]
+)
+
+var strictSettings: [SwiftSetting] {
+    [
+        .enableUpcomingFeature("ExistentialAny"),
+    ]
+}

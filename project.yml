@@ -1,0 +1,161 @@
+# XcodeGen project specification. Regenerate the Xcode project with `make generate`.
+# The .xcodeproj is gitignored; this file is the source of truth.
+name: InIt
+
+options:
+  bundleIdPrefix: com.initapp
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  groupSortPosition: top
+  defaultConfig: Debug-Development
+
+configs:
+  Debug-Development: debug
+  Debug-Production: debug
+  Release-Development: release
+  Release-Production: release
+
+configFiles:
+  Debug-Development: Config/Development.xcconfig
+  Release-Development: Config/Development.xcconfig
+  Debug-Production: Config/Production.xcconfig
+  Release-Production: Config/Production.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+packages:
+  InItKit:
+    path: Packages/InItKit
+
+targets:
+  InIt:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/InIt
+        excludes:
+          - "**/.DS_Store"
+    dependencies:
+      - package: InItKit
+        product: InItComposition
+      - package: InItKit
+        product: InItFeatures
+      - package: InItKit
+        product: InItDesignSystem
+    configFiles:
+      Debug-Development: Config/Development.xcconfig
+      Release-Development: Config/Development.xcconfig
+      Debug-Production: Config/Production.xcconfig
+      Release-Production: Config/Production.xcconfig
+    info:
+      path: App/InIt/Info.plist
+      properties:
+        CFBundleDisplayName: $(INIT_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIUserInterfaceStyle: Automatic
+        ITSAppUsesNonExemptEncryption: false
+        # Configuration surfaced to the app at runtime. Values come from xcconfig.
+        # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
+        InItEnvironment: $(INIT_ENVIRONMENT)
+        InItSupabaseURL: $(SUPABASE_URL)
+        InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
+    settings:
+      base:
+        PRODUCT_NAME: InIt
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        DEVELOPMENT_ASSET_PATHS: "\"App/InIt/Preview Content\""
+        ENABLE_PREVIEWS: YES
+    postCompileScripts:
+      - name: SwiftLint
+        script: |
+          if [ "${ENABLE_USER_SCRIPT_SANDBOXING}" = "YES" ]; then
+            # Sandboxed script phases cannot read the repo; lint via `make lint` instead.
+            exit 0
+          fi
+          if command -v swiftlint >/dev/null 2>&1; then
+            cd "${SRCROOT}" && swiftlint lint --quiet
+          else
+            echo "warning: SwiftLint not installed. Run 'make bootstrap'."
+          fi
+        basedOnDependencyAnalysis: false
+
+  InItTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/InItTests
+    dependencies:
+      - target: InIt
+      - package: InItKit
+        product: InItComposition
+      - package: InItKit
+        product: InItFixtures
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/InIt.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/InIt
+        BUNDLE_LOADER: $(TEST_HOST)
+
+  InItUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: App/InItUITests
+    dependencies:
+      - target: InIt
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: InIt
+
+schemes:
+  InIt-Development:
+    build:
+      targets:
+        InIt: all
+        InItTests: [test]
+        InItUITests: [test]
+    run:
+      config: Debug-Development
+    test:
+      config: Debug-Development
+      gatherCoverageData: true
+      targets:
+        - InItTests
+        - InItUITests
+    profile:
+      config: Release-Development
+    analyze:
+      config: Debug-Development
+    archive:
+      config: Release-Development
+
+  InIt-Production:
+    build:
+      targets:
+        InIt: all
+        InItTests: [test]
+    run:
+      config: Debug-Production
+    test:
+      config: Debug-Production
+      targets:
+        - InItTests
+    profile:
+      config: Release-Production
+    analyze:
+      config: Debug-Production
+    archive:
+      config: Release-Production

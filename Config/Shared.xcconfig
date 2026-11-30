@@ -1,0 +1,22 @@
+// Shared build settings for every configuration.
+// Environment-specific values live in Development.xcconfig / Production.xcconfig.
+// Secrets live in Secrets.*.xcconfig (gitignored) — see Secrets.example.xcconfig.
+
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_UPCOMING_FEATURE_EXISTENTIAL_ANY = YES
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+TARGETED_DEVICE_FAMILY = 1
+SUPPORTS_MACCATALYST = NO
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES
+CODE_SIGN_STYLE = Automatic
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Supabase values default to empty. The app treats empty as "backend not configured"
+// (offline / fixture mode in Development, hard failure in Production).
+// Only the *anon / publishable* key may ever appear here. Never the service-role key.
+SUPABASE_URL =
+SUPABASE_ANON_KEY =
+DEVELOPMENT_TEAM =

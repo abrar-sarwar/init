@@ -1,0 +1,12 @@
+# Architecture decision records
+
+| # | Decision |
+|---|---|
+| [0001](0001-xcodegen-project-generation.md) | Generate the Xcode project with XcodeGen |
+| [0002](0002-modular-swift-package.md) | Put all real code in a local SwiftPM package with strict module boundaries |
+| [0003](0003-pure-progression-engine.md) | Keep the progression engine dependency-free |
+| [0004](0004-evidence-classification.md) | Evidence classification is metadata, never a weight |
+| [0005](0005-configuration-and-credentials.md) | xcconfig → Info.plist configuration with credential guards |
+| [0006](0006-supabase-backend.md) | Supabase as the backend, accessed only with the anon key behind RLS |
+| [0007](0007-toolchain-macro-constraints.md) | Avoid Xcode-only macros where it keeps the package verifiable with plain SwiftPM |
+| [0008](0008-themes-as-data.md) | Themes are Codable data resolved through the environment |

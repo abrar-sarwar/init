@@ -1,0 +1,24 @@
+# SwiftFormat configuration for InIt.
+--swiftversion 6.0
+--exclude Packages/InItKit/.build,build,**/*.generated.swift
+
+# Formatting
+--indent 4
+--maxwidth 140
+--wraparguments before-first
+--wrapparameters before-first
+--wrapcollections before-first
+--closingparen balanced
+--commas inline
+--semicolons never
+--trimwhitespace always
+--stripunusedargs closure-only
+--self remove
+--importgrouping testable-bottom
+--header strip
+--decimalgrouping 3,5
+--hexgrouping none
+
+# Rules
+--enable isEmpty,sortImports,redundantSelf,redundantReturn,blankLinesAtStartOfScope,blankLinesAtEndOfScope,wrapEnumCases
+--disable environmentEntry,andOperator,trailingCommas,wrapMultilineStatementBraces,redundantType,preferKeyPath,hoistPatternLet,extensionAccessControl,opaqueGenericParameters,wrapSwitchCases,organizeDeclarations,enumNamespaces,unusedArguments,acronyms,redundantFileprivate

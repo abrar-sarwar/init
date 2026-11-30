@@ -1,0 +1,9 @@
+#include "Shared.xcconfig"
+// Local, gitignored overrides (Supabase URL/anon key, team ID). Optional.
+#include? "Secrets.Development.xcconfig"
+
+INIT_ENVIRONMENT = development
+INIT_BUNDLE_ID_SUFFIX = .dev
+INIT_DISPLAY_NAME = InIt Dev
+PRODUCT_BUNDLE_IDENTIFIER = com.initapp.ios$(INIT_BUNDLE_ID_SUFFIX)
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) DEVELOPMENT

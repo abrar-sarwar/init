@@ -1,0 +1,9 @@
+#include "Shared.xcconfig"
+// Local, gitignored overrides for production signing/backends. Optional.
+#include? "Secrets.Production.xcconfig"
+
+INIT_ENVIRONMENT = production
+INIT_BUNDLE_ID_SUFFIX =
+INIT_DISPLAY_NAME = InIt
+PRODUCT_BUNDLE_IDENTIFIER = com.initapp.ios$(INIT_BUNDLE_ID_SUFFIX)
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PRODUCTION
