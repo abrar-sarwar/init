@@ -36,12 +36,16 @@ public struct MiloView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: viewModel.messages.count) { _, _ in
                         if let last = viewModel.messages.last {
-                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            Task { try? await Task.sleep(for: .milliseconds(250))
+                                withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            }
                         }
                     }
                     .onChange(of: viewModel.isThinking) { _, thinking in
                         if thinking {
-                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            Task { try? await Task.sleep(for: .milliseconds(250))
+                                withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                            }
                         }
                     }
                 }
@@ -159,9 +163,11 @@ public struct MiloView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.sm) {
                 ForEach(viewModel.suggestions, id: \.self) { prompt in
-                    Button(prompt) { Task { await viewModel.send(prompt) } }
-                        .buttonStyle(.inItTertiary)
-                        .accessibilityIdentifier("milo.prompt.\(prompt)")
+                    Button(prompt) { composing = false
+                        Task { await viewModel.send(prompt) }
+                    }
+                    .buttonStyle(.inItTertiary)
+                    .accessibilityIdentifier("milo.prompt.\(prompt)")
                 }
             }
             .padding(.horizontal, Spacing.lg)
@@ -179,7 +185,9 @@ public struct MiloView: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: 1))
                 .focused($composing)
                 .accessibilityIdentifier("milo.composer")
-            Button { Task { await viewModel.send() } } label: {
+            Button { composing = false
+                Task { await viewModel.send() }
+            } label: {
                 Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(colors.textOnAccent)
                     .frame(width: 36, height: 36).background(colors.accent, in: Circle())
             }

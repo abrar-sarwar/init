@@ -44,10 +44,13 @@ enum UITestSupport {
 
     /// The software keyboard covers footers and submit buttons; dismiss it first.
     static func dismissKeyboard(_ app: XCUIApplication) {
-        if app.keyboards.firstMatch.exists {
-            app.typeText("\n")
-            if app.keyboards.firstMatch.exists {
-                app.swipeDown()
+        guard app.keyboards.firstMatch.exists else { return }
+        // Scroll views dismiss interactively; a Return key would add blank lines to multi-line composers.
+        app.swipeDown()
+        if app.keyboards.firstMatch.exists, app.keyboards.buttons["Return"].exists || app.keyboards.buttons["return"].exists {
+            let hasMultiline = app.textViews.firstMatch.exists
+            if !hasMultiline {
+                app.typeText("\n")
             }
         }
     }
@@ -73,6 +76,13 @@ enum UITestSupport {
                 return
             }
             app.swipeUp(velocity: .slow)
+        }
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "99-FAIL-\(id)"
+        shot.lifetime = .keepAlways
+        XCTContext.runActivity(named: "failure screenshot") { $0.add(shot) }
+        if let dir = screenshotDirectory {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("FAIL-\(id).png"))
         }
         XCTFail("button \(id) never became hittable")
     }
