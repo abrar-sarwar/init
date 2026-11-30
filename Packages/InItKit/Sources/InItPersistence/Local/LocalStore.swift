@@ -31,10 +31,18 @@ public actor LocalStore {
         return try? decoder.decode(T.self, from: data)
     }
 
-    public func save<T: Encodable>(_ value: T, key: String) {
-        let url = directory.appendingPathComponent("\(key).json")
+    /// - Parameter excludedFromBackup: set for data that must never leave the device, even inside
+    ///   an iCloud or computer backup (raw location visits).
+    public func save<T: Encodable>(_ value: T, key: String, excludedFromBackup: Bool = false) {
+        var url = directory.appendingPathComponent("\(key).json")
         guard let data = try? encoder.encode(value) else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        if excludedFromBackup {
+            // An atomic write replaces the file, so the flag has to be set again every time.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? url.setResourceValues(values)
+        }
     }
 
     public func remove(key: String) {

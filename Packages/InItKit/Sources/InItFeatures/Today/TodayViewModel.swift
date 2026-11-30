@@ -9,6 +9,10 @@ public final class TodayViewModel {
     public private(set) var state: LoadState<[GoalProgressItem]> = .idle
     public private(set) var encouragement: String?
     public private(set) var lastQuickCheckIn: GoalID?
+    /// Achievements earned since the last look, waiting to be celebrated.
+    public private(set) var celebration: [Achievement] = []
+    /// Bumped after every load so dependent sections (challenges) refresh with the goals.
+    public private(set) var loadCount = 0
     public let greeting: String
     private let dependencies: AppDependencies
 
@@ -47,6 +51,10 @@ public final class TodayViewModel {
         }
         do {
             let now = dependencies.dateProvider.now()
+            // Pull in anything automatic sources have seen since last time. Idempotent and quiet:
+            // sources that aren't connected are simply skipped.
+            await TrackingCoordinator(dependencies: dependencies).sync()
+            // Step goals made before a source could be chosen keep the original Health step sync.
             if let activity = dependencies.activity {
                 await StepSync(tracking: activity, goals: dependencies.goals).sync(userID: dependencies.currentUserID, now: now)
             }
@@ -69,10 +77,26 @@ public final class TodayViewModel {
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
             state = .loaded(items)
+            loadCount += 1
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
+            let summary = await AchievementCenter(dependencies: dependencies).refresh()
+            for achievement in summary.newlyEarned where !celebration.contains(achievement) {
+                celebration.append(achievement)
+            }
         } catch {
             state = .failed(message: String(describing: error))
+        }
+    }
+
+    public func dismissCelebration() {
+        celebration = []
+    }
+
+    /// Names of the free cosmetics the pending achievements unlocked.
+    public var celebrationRewards: [String] {
+        celebration.flatMap { achievement in
+            dependencies.cosmetics.items.filter { $0.unlock == .achievement(achievement.id) }.map(\.name)
         }
     }
 

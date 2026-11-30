@@ -8,6 +8,7 @@
 //         │                 └────────▶ InItFixtures ─▶ InItCore
 //         ├───────▶ InItSupabase ─▶ InItCore, InItConfiguration, supabase-swift
 //         ├───────▶ InItPersistence ─▶ InItCore (SwiftData)
+//         ├───────▶ InItTracking ─▶ InItCore (HealthKit, Core Location, MapKit; iOS only)
 //         └───────▶ InItConfiguration
 //
 // InItCore (domain + progression engine) depends on Foundation only. It must never import
@@ -87,8 +88,12 @@ let package = Package(
             dependencies: ["InItCore", .product(name: "GoogleSignIn", package: "GoogleSignIn-iOS")],
             swiftSettings: strictSettings
         ),
-        // Automatic tracking from native frameworks (HealthKit). iOS-only code behind canImport guards.
-        .target(name: "InItTracking", dependencies: ["InItCore"], swiftSettings: strictSettings),
+        // Device frameworks (HealthKit, Core Location, MapKit) behind InItCore protocols. iOS only.
+        .target(
+            name: "InItTracking",
+            dependencies: ["InItCore"],
+            swiftSettings: strictSettings
+        ),
         .target(
             name: "InItFixtures",
             dependencies: ["InItCore"],

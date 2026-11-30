@@ -5,16 +5,16 @@ import SwiftUI
 
 @MainActor
 @Observable
-public final class ChallengeDetailViewModel {
-    public let challenge: Challenge
-    public private(set) var participation: ChallengeParticipation?
+public final class SponsoredChallengeDetailViewModel {
+    public let challenge: SponsoredChallenge
+    public private(set) var participation: SponsoredParticipation?
     public private(set) var snapshot: ProgressSnapshot?
     public private(set) var participants = 0
     public private(set) var errorMessage: String?
     public private(set) var isWorking = false
     private let dependencies: AppDependencies
 
-    public init(challenge: Challenge, dependencies: AppDependencies) {
+    public init(challenge: SponsoredChallenge, dependencies: AppDependencies) {
         self.challenge = challenge
         self.dependencies = dependencies
     }
@@ -35,7 +35,7 @@ public final class ChallengeDetailViewModel {
     }
 
     public func load() async {
-        guard let repo = dependencies.challenges else { return }
+        guard let repo = dependencies.sponsoredChallenges else { return }
         participation = await repo.participation(in: challenge.id, userID: dependencies.currentUserID)
         participants = await repo.participantCount(for: challenge.id)
         if let participation, let goal = try? await dependencies.goals.goal(id: participation.goalID) {
@@ -46,14 +46,14 @@ public final class ChallengeDetailViewModel {
         }
     }
 
-    private func run(_ action: (any ChallengeRepository) async throws -> Void) async {
-        guard let repo = dependencies.challenges else { return }
+    private func run(_ action: (any SponsoredChallengeRepository) async throws -> Void) async {
+        guard let repo = dependencies.sponsoredChallenges else { return }
         isWorking = true
         defer { isWorking = false }
         do {
             try await action(repo)
             errorMessage = nil
-        } catch let error as ChallengeError {
+        } catch let error as SponsoredChallengeError {
             errorMessage = error.errorDescription
         } catch {
             errorMessage = "Something went wrong. Please try again."
@@ -83,13 +83,13 @@ public final class ChallengeDetailViewModel {
 }
 
 @MainActor
-public struct ChallengeDetailView: View {
-    @State private var viewModel: ChallengeDetailViewModel
+public struct SponsoredChallengeDetailView: View {
+    @State private var viewModel: SponsoredChallengeDetailViewModel
     private let onChanged: () -> Void
     @Environment(\.colors) private var colors
 
-    public init(challenge: Challenge, dependencies: AppDependencies, onChanged: @escaping () -> Void = {}) {
-        _viewModel = State(initialValue: ChallengeDetailViewModel(challenge: challenge, dependencies: dependencies))
+    public init(challenge: SponsoredChallenge, dependencies: AppDependencies, onChanged: @escaping () -> Void = {}) {
+        _viewModel = State(initialValue: SponsoredChallengeDetailViewModel(challenge: challenge, dependencies: dependencies))
         self.onChanged = onChanged
     }
 
@@ -141,7 +141,7 @@ public struct ChallengeDetailView: View {
             .padding(.vertical, Spacing.lg)
         }
         .background(colors.background)
-        .navigationTitle("Challenge")
+        .navigationTitle("SponsoredChallenge")
         .inlineTitle()
         .task { await viewModel.load() }
     }
@@ -168,7 +168,7 @@ public struct ChallengeDetailView: View {
             HStack(spacing: Spacing.lg) {
                 ProgressRing(progress: viewModel.snapshot?.completionFraction ?? 0, size: 72, lineWidth: 9)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(viewModel.isComplete ? "Challenge complete!" : "Your progress").font(Typography.headline)
+                    Text(viewModel.isComplete ? "SponsoredChallenge complete!" : "Your progress").font(Typography.headline)
                     if let snapshot = viewModel.snapshot {
                         Text(ProgressFormatter.summary(snapshot, metric: viewModel.challenge.metric)).font(Typography.subheadline)
                             .foregroundStyle(colors.textSecondary)
@@ -203,11 +203,11 @@ public struct ChallengeDetailView: View {
 }
 
 /// Compact card used in Explore's challenge rail.
-public struct ChallengeCard: View {
-    private let challenge: Challenge
+public struct SponsoredChallengeCard: View {
+    private let challenge: SponsoredChallenge
     @Environment(\.colors) private var colors
 
-    public init(_ challenge: Challenge) {
+    public init(_ challenge: SponsoredChallenge) {
         self.challenge = challenge
     }
 

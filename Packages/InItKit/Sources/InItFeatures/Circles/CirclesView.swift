@@ -50,6 +50,9 @@ public struct CirclesView: View {
             .navigationDestination(for: InItCore.Circle.self) { circle in
                 CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }
+            .navigationDestination(for: ChallengeID.self) { id in
+                ChallengeDetailView(challengeID: id, dependencies: dependencies) { Task { await viewModel.load() } }
+            }
             .refreshable { await viewModel.load() }
         }
         .sheet(isPresented: $showCreate) {

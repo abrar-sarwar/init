@@ -18,6 +18,7 @@ public struct EvidenceBadge: View {
     private var symbol: String {
         switch classification {
         case .deviceCorroborated: "applewatch"
+        case .attendanceDetected: "mappin.and.ellipse"
         case .inferred: "wand.and.stars"
         case .selfReported: "hand.raised"
         case .unconfirmed: "clock"
@@ -27,7 +28,7 @@ public struct EvidenceBadge: View {
     private var tone: Chip.Tone {
         switch classification {
         case .deviceCorroborated: .success
-        case .inferred: .info
+        case .inferred, .attendanceDetected: .info
         case .selfReported, .unconfirmed: .neutral
         }
     }

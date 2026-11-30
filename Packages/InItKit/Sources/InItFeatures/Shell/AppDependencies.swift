@@ -33,12 +33,12 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
-    /// Optional device step counts (Apple Health). `nil` where unsupported.
+    /// Device step counts for step goals made before a tracking source could be chosen. `nil` where unsupported.
     public var activity: (any ActivityTrackingProviding)?
     /// Short clips linked to journeys. `nil` where unavailable.
     public var videos: (any VideoRepository)?
-    /// Optional sponsored and community challenges. `nil` where unavailable.
-    public var challenges: (any ChallengeRepository)?
+    /// Opt-in challenges with a disclosed sponsor or reward. `nil` where unavailable.
+    public var sponsoredChallenges: (any SponsoredChallengeRepository)?
     /// Native identity providers offered on the welcome screen, in display order.
     public var identityProviders: [any FederatedSignInProviding] = []
     /// Milo's conversational brain. Offline rule-based by default; replaceable with a server-mediated model.
@@ -49,6 +49,14 @@ public struct AppDependencies: Sendable {
     public var circleManager: (any CircleManaging)?
     /// Owner-side goal maintenance (delete an entry, list archived goals).
     public var goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)?
+    /// Earned achievements and the cosmetics they unlock.
+    public var achievements: any AchievementRepository = InMemoryAchievementRepository()
+    /// Automatic tracking: providers, device-local store, place search.
+    public var tracking = TrackingServices(sampleProvider: SampleHealthTrackingProvider(), places: FixturePlaceSearch())
+    /// Challenges, participation and saved rankings.
+    public var challenges: any ChallengeRepository = ChallengeLedger(access: DevelopmentFixtures.fixtureChallengeAccess)
+    /// Everything Milo can wear.
+    public var cosmetics: CosmeticCatalog = .standard
 
     public init(
         currentUserID: UserID,
@@ -62,7 +70,7 @@ public struct AppDependencies: Sendable {
         buildInfo: BuildInfo,
         media: any MediaRepository = InMemoryMediaRepository(),
         videos: (any VideoRepository)? = nil,
-        challenges: (any ChallengeRepository)? = nil,
+        sponsoredChallenges: (any SponsoredChallengeRepository)? = nil,
         circleManager: (any CircleManaging)? = nil,
         goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)? = nil,
         messages: (any MessageRepository)? = nil
@@ -78,7 +86,7 @@ public struct AppDependencies: Sendable {
         self.buildInfo = buildInfo
         self.media = media
         self.videos = videos
-        self.challenges = challenges
+        self.sponsoredChallenges = sponsoredChallenges
         self.circleManager = circleManager
         self.goalMaintenance = goalMaintenance
         self.messages = messages
@@ -86,14 +94,17 @@ public struct AppDependencies: Sendable {
 
     /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.
     public static var preview: AppDependencies {
-        AppDependencies(
+        var deps = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
-            goals: InMemoryGoalRepository(goals: DevelopmentFixtures.goals, entries: DevelopmentFixtures.entries),
+            goals: InMemoryGoalRepository(
+                goals: DevelopmentFixtures.goals + DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
+                entries: DevelopmentFixtures.entries + DevelopmentFixtures.challengeSampleEntries(now: DevelopmentFixtures.referenceDate)
+            ),
             circles: InMemoryCircleRepository(
                 memberships: [DevelopmentFixtures.currentUserID: DevelopmentFixtures.memberCircles],
                 discoverable: DevelopmentFixtures.discoverableCircles
             ),
-            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile]),
+            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile] + DevelopmentFixtures.sampleProfiles),
             auth: OfflineAuthRepository(),
             milo: FixtureMiloGuidance(),
             dateProvider: FixedDateProvider(DevelopmentFixtures.referenceDate),
@@ -105,6 +116,11 @@ public struct AppDependencies: Sendable {
                 backendDescription: "Offline fixtures"
             )
         )
+        deps.challenges = ChallengeLedger(
+            seed: DevelopmentFixtures.sampleChallengeBook(now: DevelopmentFixtures.referenceDate),
+            access: DevelopmentFixtures.fixtureChallengeAccess
+        )
+        return deps
     }
 }
 

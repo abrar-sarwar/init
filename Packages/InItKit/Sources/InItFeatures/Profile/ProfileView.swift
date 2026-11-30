@@ -10,6 +10,10 @@ public struct ProfileView: View {
     @State private var showEditor = false
     @State private var confirmDelete = false
     @State private var archived: [Goal] = []
+    @State private var showWardrobe = false
+    @State private var showTracking = false
+    @State private var showAchievements = false
+    @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
 
     public init(viewModel: ProfileViewModel, dependencies: AppDependencies, session: SessionController? = nil) {
@@ -29,6 +33,8 @@ public struct ProfileView: View {
                             interests(content.profile)
                         }
                     }
+                    miloSection
+                    achievementsRow
                     if !archived.isEmpty {
                         archivedSection
                     }
@@ -66,6 +72,15 @@ public struct ProfileView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showAchievements) {
+            AchievementsView(viewModel: AchievementsViewModel(dependencies: dependencies))
+        }
+        .sheet(isPresented: $showTracking) {
+            TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
+        }
+        .sheet(isPresented: $showWardrobe) {
+            WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
         .task { await reload() }
         .accessibilityElement(children: .contain)
@@ -128,6 +143,43 @@ public struct ProfileView: View {
         }
     }
 
+    private var miloSection: some View {
+        Button { showWardrobe = true } label: {
+            Card(padding: Spacing.md, tinted: true) {
+                HStack(spacing: Spacing.md) {
+                    MiloAvatarView(state: .waving, size: 56)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Milo's wardrobe").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text("Outfits, hats, colours and more. All free.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.wardrobe")
+    }
+
+    private var achievementsRow: some View {
+        Button { showAchievements = true } label: {
+            Card(padding: Spacing.md) {
+                HStack(spacing: Spacing.md) {
+                    Image(systemName: "medal.fill").font(.title2).foregroundStyle(colors.accentStrong).frame(width: 56)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Achievements").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text("Milestones you've earned, and what they unlock.").font(Typography.footnote)
+                            .foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.achievements")
+    }
+
     private var archivedSection: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Archived goals", subtitle: "Tap to review or restore")
@@ -162,7 +214,11 @@ public struct ProfileView: View {
                     Divider().padding(.leading, Spacing.xxxl)
                     SettingsRow(systemImage: "bell", title: "Notifications", detail: "Off")
                     Divider().padding(.leading, Spacing.xxxl)
-                    SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Not connected")
+                    Button { showTracking = true } label: {
+                        SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("profile.tracking")
                 }
             }
         }

@@ -361,12 +361,12 @@ public enum DevelopmentFixtures {
         ]
     }
 
-    /// Sample challenges. Sponsors here are invented and flagged `isFictional`; no real partnership exists.
-    public static func sampleChallenges(now: Date) -> [Challenge] {
+    /// Sample sponsored and platform challenges. Sponsors here are invented and flagged `isFictional`; no real partnership exists.
+    public static func sampleSponsoredChallenges(now: Date) -> [SponsoredChallenge] {
         let start = Calendar.current.startOfDay(for: now).addingTimeInterval(-3 * 86_400)
         return [
-            Challenge(
-                id: ChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000001")!),
+            SponsoredChallenge(
+                id: SponsoredChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000001")!),
                 title: "30-Day Reading Sprint",
                 summary: "Read 300 pages in 30 days. Any book, any pace.",
                 category: .reading,
@@ -382,8 +382,8 @@ public enum DevelopmentFixtures {
                 reward: ChallengeReward(title: "15% off your next book", detail: "One code per finisher. Sample reward for development."),
                 emoji: "📚"
             ),
-            Challenge(
-                id: ChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000002")!),
+            SponsoredChallenge(
+                id: SponsoredChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000002")!),
                 title: "Ship It: 10 Coding Sessions",
                 summary: "Ten focused coding sessions in three weeks.",
                 category: .programming,
@@ -395,8 +395,8 @@ public enum DevelopmentFixtures {
                 reward: ChallengeReward(title: "3 months of Pro, free", detail: "Sample reward for development."),
                 emoji: "💻"
             ),
-            Challenge(
-                id: ChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000003")!),
+            SponsoredChallenge(
+                id: SponsoredChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000003")!),
                 title: "Campus Lock-In Week",
                 summary: "Five hours of focused study in seven days.",
                 category: .education,

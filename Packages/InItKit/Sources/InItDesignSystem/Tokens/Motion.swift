@@ -15,3 +15,10 @@ public enum Motion {
         reduceMotion ? nil : .easeInOut(duration: 2.4).repeatForever(autoreverses: true)
     }
 }
+
+public extension Motion {
+    /// A repeating back-and-forth loop of the given period. `nil` (no animation) under Reduce Motion.
+    static func loop(duration: Double, reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: duration).repeatForever(autoreverses: true)
+    }
+}

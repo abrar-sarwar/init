@@ -8,6 +8,7 @@ public struct ExploreView: View {
     private let dependencies: AppDependencies
     @State private var showClips = false
     @Environment(\.colors) private var colors
+    @State private var challengeReload = 0
 
     public init(viewModel: ExploreViewModel, dependencies: AppDependencies) {
         _viewModel = State(initialValue: viewModel)
@@ -27,7 +28,14 @@ public struct ExploreView: View {
                             resultsSection
                         } else {
                             recommendedSection
-                            challengesSection
+                            ChallengeListSection(
+                                "Challenges",
+                                subtitle: "Open to join, with or without a circle",
+                                source: .discoverable,
+                                dependencies: dependencies,
+                                reloadToken: challengeReload
+                            )
+                            sponsoredSection
                             trendingSection
                             browseSection
                         }
@@ -40,13 +48,19 @@ public struct ExploreView: View {
             .navigationTitle("Explore")
             .largeTitleIfAvailable()
             .searchable(text: $viewModel.query, prompt: "Search communities")
-            .navigationDestination(for: Challenge.self) { challenge in
-                ChallengeDetailView(challenge: challenge, dependencies: dependencies)
+            .navigationDestination(for: SponsoredChallenge.self) { challenge in
+                SponsoredChallengeDetailView(challenge: challenge, dependencies: dependencies)
             }
             .navigationDestination(for: InItCore.Circle.self) { circle in
                 CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }
-            .refreshable { await viewModel.load() }
+            .navigationDestination(for: ChallengeID.self) { id in
+                ChallengeDetailView(challengeID: id, dependencies: dependencies) { challengeReload += 1 }
+            }
+            .refreshable {
+                await viewModel.load()
+                challengeReload += 1
+            }
         }
         #if os(iOS)
         .fullScreenCover(isPresented: $showClips) {
@@ -115,14 +129,14 @@ public struct ExploreView: View {
         .accessibilityIdentifier("explore.clips")
     }
 
-    @ViewBuilder private var challengesSection: some View {
-        if !viewModel.challenges.isEmpty {
+    @ViewBuilder private var sponsoredSection: some View {
+        if !viewModel.sponsoredChallenges.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.md) {
-                SectionHeader("Challenges", subtitle: "Optional. Some are sponsored, and always say so.")
+                SectionHeader("Challenges with rewards", subtitle: "Optional. Some are sponsored, and always say so.")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.md) {
-                        ForEach(viewModel.challenges) { challenge in
-                            NavigationLink(value: challenge) { ChallengeCard(challenge) }
+                        ForEach(viewModel.sponsoredChallenges) { challenge in
+                            NavigationLink(value: challenge) { SponsoredChallengeCard(challenge) }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("explore.challenge.\(challenge.id.rawValue.uuidString)")
                         }

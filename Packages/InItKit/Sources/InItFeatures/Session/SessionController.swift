@@ -131,8 +131,13 @@ public final class SessionController {
     }
 
     public func updateProfile(_ profile: UserProfile) async throws {
-        try await dependencies.profiles.update(profile)
-        self.profile = profile
+        var merged = profile
+        // The caller's copy may predate a wardrobe save; Milo's look is owned by `MiloLookModel`.
+        if let stored = try? await dependencies.profiles.profile(for: profile.id) {
+            merged.miloAppearance = stored.miloAppearance
+        }
+        try await dependencies.profiles.update(merged)
+        self.profile = merged
     }
 
     public func clearError() {

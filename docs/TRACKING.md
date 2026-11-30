@@ -1,0 +1,87 @@
+# Automatic tracking
+
+How InIt turns device signals into progress, what is verified, and what still needs a real iPhone.
+
+## Shape
+
+```
+HealthKit / Core Location / sample data        (InItTracking, InItFixtures)
+        │  TrackingProvider.events(for:since:now:)
+        ▼
+TrackingEvent  ── upsert by source + dedupKey ──▶ TrackingStore (device-local)
+        │  TrackingImporter.entries(from:for:now:)        (InItCore, pure)
+        ▼
+ProgressEntry with an id derived from goal + source + dedupKey ──▶ GoalRepository.record
+        ▼
+ProgressionEngine (unchanged: never imports a device framework)
+```
+
+- A goal opts in with `tracking == .automaticWhenAuthorized` and a `trackingSource`. Only sources
+  that fit the goal's metric and category are offered (`TrackingImporter.suitableSources`), so a
+  reading goal never leads to a Health prompt.
+- `TrackingCoordinator.sync()` runs when Today loads, after connecting a source, and from
+  "Sync now". It is idempotent: the entry id is a pure function of goal, source and dedup key, and
+  `record` replaces by id.
+- Manual check-ins always work. A source that is unavailable, denied or empty is skipped; it never
+  produces a zero.
+
+## Evidence
+
+| Classification | Produced by |
+|---|---|
+| Device-corroborated | HealthKit readings, the focus timer, a gym visit that overlaps a recorded workout |
+| Attendance detected | A gym visit on its own (20+ minutes at a saved place) |
+| Inferred | Reserved for future integrations |
+| Self-reported | Manual check-ins |
+| Unconfirmed | Not yet classified, and all sample data |
+
+These describe available evidence, not proof. Every class counts in full (`progressWeight == 1`).
+A workout away from a saved place is simply a workout; nothing in the product reads a missing
+visit as dishonesty.
+
+## Privacy
+
+- Saved places and raw arrivals/departures live only in `TrackingStore` on the device. There is no
+  server table for them (see `supabase/migrations/0002_product_expansion.sql`).
+- An attendance event's timestamp is noon of that day, not the arrival time, and the derived
+  progress entry carries no place name or coordinates.
+- Visits older than 60 days are dropped; removing a place removes its visits.
+- Health data is read-only and never used for sponsor targeting, eligibility or analytics.
+
+## Verified in this repository
+
+| What | How |
+|---|---|
+| Dedup, unit conversion, dwell/merge rules, evidence upgrade, arrival-time privacy | `TrackingTests` |
+| Idempotent sync, denied/unavailable handling, no re-prompt after denial, editor source choice | `TrackingFeatureTests` |
+| Countdown from timestamps, relaunch survival, cancel, history, idempotent logging | `FocusTimerTests`, `TrackingFeatureTests`, `TrackingUITests` |
+| Sample-data sync end to end in the simulator | `TrackingUITests` |
+| `InItTracking` compiles against the iOS SDK | simulator build |
+
+## ⚠️ Not verified: needs a real device
+
+The simulator has an empty Health store and cannot be driven through region events from a test.
+Sample data proves the pipeline after the provider, nothing about the providers themselves.
+
+1. **HealthKit entitlement and prompt.** Build to a device with a development team that has the
+   HealthKit capability. Connect Steps on a goal; confirm the system sheet lists only that type.
+2. **Daily totals.** Compare a day's steps and walking distance with the Health app, including a day
+   the watch synced late (the two-day overlap should revise, not duplicate).
+3. **Anchored workout query.** Record two workouts, sync, record a third, sync: exactly one new entry.
+4. **Sleep.** A night tracked by both phone and watch must not double count.
+5. **Observer query.** With InIt open, add a workout in Health and confirm it appears without a
+   manual sync. Background delivery is not enabled (needs its own entitlement).
+6. **Denial and revocation.** Turn access off in Settings › Health: no new entries, no zeros,
+   existing history untouched, manual check-in still works.
+7. **Gym visits.** Save a place, stay 20+ minutes with InIt open, confirm one "Attendance detected"
+   entry; with a workout recorded during the stay it should read "Device-corroborated".
+   "While Using" authorization only sees visits while the app runs; closed-app detection needs
+   "Always" authorization and the location background mode, which are intentionally not requested.
+8. **Deleted workouts.** Removing a workout in Health does not yet remove its entry (the anchored
+   query reports deletions; applying them is not implemented).
+
+## Unsupported here, said plainly in the UI
+
+- Core Motion is not used.
+- Any source without a provider in the current build shows "Not available in this build".
+- On devices without Health (iPad without Health data), Health sources show the system's reason.

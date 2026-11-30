@@ -1,0 +1,50 @@
+import XCTest
+
+final class WardrobeUITests: XCTestCase {
+    /// Customise Milo from Profile, save, relaunch without resetting, and find the same look.
+    func testWardrobeCustomisationPersistsAcrossRelaunch() {
+        continueAfterFailure = false
+        let app = UITestSupport.launchFresh()
+        UITestSupport.createAccountAndOnboard(app, test: self)
+        // The first goal from onboarding earns "First step"; Today celebrates it without blocking.
+        XCTAssertTrue(app.buttons["today.celebration.dismiss"].waitForExistence(timeout: 8), "first goal is celebrated")
+        UITestSupport.snap("50-today-achievement", in: self)
+
+        app.tabBars.buttons["Profile"].tap()
+        UITestSupport.tap("profile.wardrobe", in: app)
+        XCTAssertTrue(app.buttons["milo.color.lilac"].waitForExistence(timeout: 8))
+        UITestSupport.snap("51-wardrobe-default", in: self)
+
+        app.buttons["milo.color.lilac"].tap()
+        UITestSupport.tap("milo.outfit.chef", in: app)
+        UITestSupport.snap("52-wardrobe-chef", in: self)
+        // Locked outfits explain themselves instead of doing nothing.
+        UITestSupport.tap("milo.outfit.astronaut", in: app)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Seven days in'")).firstMatch
+            .waitForExistence(timeout: 4))
+        UITestSupport.tap("milo.outfit.gamer", in: app)
+        // The party hat was unlocked by the first goal; the crown is still locked.
+        UITestSupport.tap("wardrobe.category.hat", in: app)
+        UITestSupport.tap("milo.hat.party", in: app)
+        UITestSupport.tap("milo.outfit.gamer", in: app)
+        UITestSupport.tap("milo.shoes.sneakers", in: app)
+        UITestSupport.tap("milo.background.sunset", in: app)
+        UITestSupport.snap("53-wardrobe-gamer-sunset", in: self)
+        UITestSupport.tap("wardrobe.save", in: app)
+        XCTAssertTrue(app.buttons["profile.wardrobe"].waitForExistence(timeout: 5), "saving closes the wardrobe")
+        UITestSupport.snap("54-profile-with-custom-milo", in: self)
+
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(en)"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Profile"].waitForExistence(timeout: 15), "still signed in after relaunch")
+        app.tabBars.buttons["Profile"].tap()
+        UITestSupport.tap("profile.wardrobe", in: app)
+        let gamer = app.buttons["milo.outfit.gamer"]
+        XCTAssertTrue(gamer.waitForExistence(timeout: 8))
+        XCTAssertTrue(gamer.isSelected, "the saved outfit is still selected after relaunch")
+        XCTAssertTrue(app.buttons["milo.color.lilac"].isSelected)
+        XCTAssertFalse(app.buttons["milo.outfit.chef"].isSelected)
+        UITestSupport.snap("55-wardrobe-after-relaunch", in: self)
+    }
+}

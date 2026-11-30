@@ -20,7 +20,8 @@ public final class ExploreViewModel {
     public private(set) var state: LoadState<[InItCore.Circle]> = .idle
     public private(set) var recommendations: [Recommendation] = []
     public private(set) var memberIDs: Set<CircleID> = []
-    public private(set) var challenges: [Challenge] = []
+    /// Opt-in challenges with a disclosed sponsor or reward. Circle and community challenges load in their own section.
+    public private(set) var sponsoredChallenges: [SponsoredChallenge] = []
     private var interests: Set<GoalCategory> = []
     private let dependencies: AppDependencies
 
@@ -66,7 +67,8 @@ public final class ExploreViewModel {
             interests = Set((profile?.interests ?? []) + goals.map(\.category))
             state = .loaded(circles)
             let now = dependencies.dateProvider.now()
-            challenges = await ((try? dependencies.challenges?.challenges()) ?? []).filter { $0.isValid && $0.isOpen(at: now) }
+            sponsoredChallenges = await ((try? dependencies.sponsoredChallenges?.challenges()) ?? [])
+                .filter { $0.isValid && $0.isOpen(at: now) }
             recommendations = Self.rank(
                 circles.filter { !memberIDs.contains($0.id) && !$0.isFull },
                 interests: interests,

@@ -5,13 +5,13 @@ import InItPersistence
 import Testing
 
 @Suite("Sponsored challenges")
-struct ChallengeTests {
-    private func make() -> (LocalChallengeRepository, LocalGoalRepository, Challenge, Date) {
+struct SponsoredChallengeTests {
+    private func make() -> (LocalSponsoredChallengeRepository, LocalGoalRepository, SponsoredChallenge, Date) {
         let store = LocalStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("ch-\(UUID().uuidString)"))
         let goals = LocalGoalRepository(store: store)
         let now = Date()
-        let seed = DevelopmentFixtures.sampleChallenges(now: now)
-        return (LocalChallengeRepository(store: store, goals: goals, seed: seed), goals, seed[1], now)
+        let seed = DevelopmentFixtures.sampleSponsoredChallenges(now: now)
+        return (LocalSponsoredChallengeRepository(store: store, goals: goals, seed: seed), goals, seed[1], now)
     }
 
     @Test("Joining is opt-in, idempotent, and creates a private personal goal")
@@ -31,14 +31,22 @@ struct ChallengeTests {
     func redemption() async throws {
         let (repo, goals, challenge, now) = make()
         let user = UserID()
-        await #expect(throws: ChallengeError.notJoined) { _ = try await repo.redeem(challengeID: challenge.id, userID: user, now: now) }
+        await #expect(throws: SponsoredChallengeError.notJoined) { _ = try await repo.redeem(
+            challengeID: challenge.id,
+            userID: user,
+            now: now
+        ) }
         let participation = try await repo.join(challengeID: challenge.id, userID: user, now: now)
-        await #expect(throws: ChallengeError.notComplete) { _ = try await repo.redeem(challengeID: challenge.id, userID: user, now: now) }
+        await #expect(throws: SponsoredChallengeError.notComplete) { _ = try await repo.redeem(
+            challengeID: challenge.id,
+            userID: user,
+            now: now
+        ) }
         try await goals.record(ProgressEntry(goalID: participation.goalID, value: 10, recordedAt: now))
         let later = now.addingTimeInterval(60)
         let redeemed = try await repo.redeem(challengeID: challenge.id, userID: user, now: later)
         #expect(redeemed.rewardCode?.hasPrefix("INIT-") == true)
-        await #expect(throws: ChallengeError.alreadyRedeemed) { _ = try await repo.redeem(
+        await #expect(throws: SponsoredChallengeError.alreadyRedeemed) { _ = try await repo.redeem(
             challengeID: challenge.id,
             userID: user,
             now: later
@@ -46,7 +54,11 @@ struct ChallengeTests {
         // Another user's completion can't be borrowed.
         let other = UserID()
         _ = try await repo.join(challengeID: challenge.id, userID: other, now: now)
-        await #expect(throws: ChallengeError.notComplete) { _ = try await repo.redeem(challengeID: challenge.id, userID: other, now: later)
+        await #expect(throws: SponsoredChallengeError.notComplete) { _ = try await repo.redeem(
+            challengeID: challenge.id,
+            userID: other,
+            now: later
+        )
         }
     }
 
@@ -54,7 +66,7 @@ struct ChallengeTests {
     func policy() async throws {
         let now = Date()
         for category in GoalCategory.allCases where category.isSensitiveByDefault {
-            let bad = Challenge(
+            let bad = SponsoredChallenge(
                 title: "x",
                 summary: "",
                 category: category,
@@ -66,7 +78,7 @@ struct ChallengeTests {
             )
             #expect(!bad.isValid)
         }
-        let samples = DevelopmentFixtures.sampleChallenges(now: now)
+        let samples = DevelopmentFixtures.sampleSponsoredChallenges(now: now)
         let allValid = samples.allSatisfy { $0.isValid }
         #expect(allValid)
         let allFictional = samples.compactMap { $0.sponsor }.allSatisfy { $0.isFictional }

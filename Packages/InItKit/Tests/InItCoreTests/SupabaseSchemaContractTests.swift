@@ -22,8 +22,13 @@ struct SupabaseSchemaContractTests {
         return url.appending(path: "supabase/migrations/0001_initial_schema.sql")
     }
 
+    /// Every migration, in order, as one script: the contract is with the schema they add up to.
     private static func loadSQL() throws -> String {
-        try String(contentsOf: migrationURL, encoding: .utf8)
+        let directory = migrationURL.deletingLastPathComponent()
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "sql" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
     }
 
     /// Lower-cased first capture group of every match of `pattern` (case-insensitive).

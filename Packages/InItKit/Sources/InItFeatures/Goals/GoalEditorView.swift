@@ -107,11 +107,18 @@ public struct GoalEditorView: View {
                     )) {
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("Track automatically when possible").font(Typography.bodyEmphasis)
-                            Text("Uses Health, timers or gym check-ins you authorize later. Manual check-ins always work.")
+                            Text("You choose the source and grant access later. Manual check-ins always work.")
                                 .font(Typography.caption).foregroundStyle(colors.textSecondary)
                         }
                     }
                     .tint(colors.accentStrong)
+                    .accessibilityIdentifier("goal.tracking.automatic")
+                    if viewModel.tracking == .automaticWhenAuthorized {
+                        trackingSources
+                    }
+                    if viewModel.asksWorkoutPlace {
+                        workoutPlace
+                    }
                 }
                 if let message = viewModel.validationMessage {
                     NoticeBanner(message, kind: .error)
@@ -142,6 +149,61 @@ public struct GoalEditorView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(colors.background)
+        .task { await viewModel.loadTrackingContext() }
+        .onChange(of: viewModel.metricKind) { _, _ in viewModel.reconcileTrackingSource() }
+        .onChange(of: viewModel.category) { _, _ in viewModel.reconcileTrackingSource() }
+        .onChange(of: viewModel.unitLabel) { _, _ in viewModel.reconcileTrackingSource() }
+    }
+
+    @ViewBuilder private var trackingSources: some View {
+        if viewModel.suitableSources.isEmpty {
+            NoticeBanner("Nothing automatic fits this goal yet, so it stays on manual check-ins. That counts just the same.", kind: .info)
+        } else {
+            VStack(spacing: Spacing.sm) {
+                ForEach(viewModel.suitableSources) { source in
+                    Button { viewModel.trackingSource = source.id } label: {
+                        HStack(spacing: Spacing.md) {
+                            Image(systemName: source.symbolName).foregroundStyle(colors.accentStrong).frame(width: 28)
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                Text(source.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                                Text(source.detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: viewModel.trackingSource == source.id ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(viewModel.trackingSource == source.id ? colors.accentStrong : colors.textTertiary)
+                        }
+                        .padding(Spacing.md)
+                        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                            viewModel.trackingSource == source.id ? colors.accentStrong : colors.border,
+                            lineWidth: viewModel.trackingSource == source.id ? 2 : 1
+                        ))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("goal.tracking.source.\(source.id.rawValue)")
+                    .accessibilityAddTraits(viewModel.trackingSource == source.id ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private var workoutPlace: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("Where do you usually work out? (optional)").font(Typography.subheadline).foregroundStyle(colors.textPrimary)
+            FlowLayout(spacing: Spacing.xs) {
+                ForEach(WorkoutPlacePreference.allCases) { place in
+                    SelectableChip(place.title, isSelected: viewModel.workoutPlace == place) {
+                        viewModel.workoutPlace = viewModel.workoutPlace == place ? nil : place
+                    }
+                    .accessibilityIdentifier("goal.workoutPlace.\(place.rawValue)")
+                }
+            }
+            Text(
+                "Only used on this device to notice gym visits. Friends, circles and sponsors never see where or when you train, and a workout anywhere else counts just the same."
+            )
+            .font(Typography.caption).foregroundStyle(colors.textTertiary)
+        }
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

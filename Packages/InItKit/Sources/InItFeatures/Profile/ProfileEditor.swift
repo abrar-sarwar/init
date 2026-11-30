@@ -80,7 +80,9 @@ public final class ProfileEditorViewModel {
         }
         isSaving = true
         defer { isSaving = false }
-        var profile = original
+        // Edit the latest stored profile, not the copy this screen opened with: fields this editor
+        // doesn't own (Milo's look) may have changed since.
+        var profile = await (try? dependencies.profiles.profile(for: original.id)) ?? original
         profile.displayName = name
         profile.handle = handle
         profile.bio = bio.isEmpty ? nil : bio

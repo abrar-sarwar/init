@@ -18,9 +18,12 @@ public protocol ActivityTrackingProviding: Sendable {
 }
 
 public enum StepGoal {
-    /// Goals this provider can fill in: a quantity counted in steps, with automatic tracking on.
+    /// Goals this provider can fill in: a quantity counted in steps, with automatic tracking on and
+    /// no explicit source. Goals that name a `trackingSource` are imported by the tracking
+    /// coordinator instead, so a step is never counted by both paths.
     public static func isTrackable(_ goal: Goal) -> Bool {
-        guard goal.tracking == .automaticWhenAuthorized, case let .quantity(unit) = goal.target.metric else { return false }
+        guard goal.trackingSource == nil, goal.tracking == .automaticWhenAuthorized,
+              case let .quantity(unit) = goal.target.metric else { return false }
         return unit.lowercased().trimmingCharacters(in: .whitespaces) == "steps"
     }
 

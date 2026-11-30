@@ -9,7 +9,6 @@ public final class MiloViewModel {
     public private(set) var messages: [MiloChatMessage] = []
     public private(set) var expression: MiloExpression = .happy
     public private(set) var isThinking = false
-    public private(set) var appearance: MiloAppearance = .default
     public var draft = ""
     private var profile: UserProfile?
     private let dependencies: AppDependencies
@@ -19,17 +18,12 @@ public final class MiloViewModel {
         self.dependencies = dependencies
     }
 
-    public var style: MiloStyle {
-        MiloStyle(colorID: appearance.colorID, outfitID: appearance.outfitID, accessoryID: appearance.accessoryID)
-    }
-
     public var suggestions: [String] {
         MiloPersonality.starterPrompts
     }
 
     public func load() async {
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
-        appearance = profile?.miloAppearance ?? .default
         guard !started else { return }
         started = true
         let context = await makeContext()
@@ -97,13 +91,5 @@ public final class MiloViewModel {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[index].proposal = nil
         messages.append(MiloChatMessage(role: .milo, text: "No problem. Tell me what you'd change and I'll take another pass."))
-    }
-
-    public func setAppearance(_ new: MiloAppearance) async {
-        appearance = new
-        guard var profile else { return }
-        profile.miloAppearance = new
-        try? await dependencies.profiles.update(profile)
-        self.profile = profile
     }
 }

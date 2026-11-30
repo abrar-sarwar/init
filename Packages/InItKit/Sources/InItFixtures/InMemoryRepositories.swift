@@ -30,6 +30,7 @@ public actor InMemoryGoalRepository: GoalRepository {
 
     public func record(_ entry: ProgressEntry) async throws {
         guard goals[entry.goalID] != nil else { throw RepositoryError.notFound }
+        // Same id = same entry: recording again replaces it, which is what makes imports idempotent.
         if let index = entries.firstIndex(where: { $0.id == entry.id }) {
             entries[index] = entry
         } else {

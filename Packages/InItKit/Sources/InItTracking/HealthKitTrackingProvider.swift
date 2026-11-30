@@ -1,0 +1,257 @@
+import Foundation
+import InItCore
+
+#if os(iOS) && canImport(HealthKit)
+    import HealthKit
+
+    /// Reads steps, workouts, walking distance and sleep from Apple Health. Read-only: InIt never
+    /// writes to Health. Access is requested per source, from an explicit user action on a goal.
+    ///
+    /// ⚠️ Needs the HealthKit entitlement and a device with Health data. The simulator has an empty
+    /// Health store, so this type is exercised there only for availability and the permission prompt.
+    /// See docs/TRACKING.md for what still has to be verified on a real iPhone.
+    public final class HealthKitTrackingProvider: TrackingProvider, TrackingChangeObserving, @unchecked Sendable {
+        private let store = HKHealthStore()
+        private let calendar: Calendar
+        /// How far back the first read goes.
+        private let lookbackDays: Int
+
+        public init(calendar: Calendar = .autoupdatingCurrent, lookbackDays: Int = 14) {
+            self.calendar = calendar
+            self.lookbackDays = lookbackDays
+        }
+
+        public var sourceIDs: [TrackingSourceID] {
+            [.healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep]
+        }
+
+        public var isFixture: Bool {
+            false
+        }
+
+        private func sampleType(for source: TrackingSourceID) -> HKSampleType? {
+            switch source {
+            case .healthSteps: HKQuantityType(.stepCount)
+            case .healthDistance: HKQuantityType(.distanceWalkingRunning)
+            case .healthWorkouts, .healthWorkoutMinutes: HKObjectType.workoutType()
+            case .healthSleep: HKCategoryType(.sleepAnalysis)
+            default: nil
+            }
+        }
+
+        public func availability(for source: TrackingSourceID) async -> TrackingAvailability {
+            guard sampleType(for: source) != nil else { return .unsupported(reason: "Not a Health source.") }
+            return HKHealthStore.isHealthDataAvailable()
+                ? .available
+                : .unsupported(reason: "Health data isn't available on this device.")
+        }
+
+        public func authorization(for source: TrackingSourceID) async -> TrackingAuthorization {
+            guard let type = sampleType(for: source), HKHealthStore.isHealthDataAvailable() else {
+                return .unavailable(reason: "Health data isn't available on this device.")
+            }
+            do {
+                // Health never tells an app whether *read* access was granted, only whether it has
+                // been asked. "Asked" is therefore the most we can honestly report.
+                switch try await store.statusForAuthorizationRequest(toShare: [], read: [type]) {
+                case .shouldRequest: return .notDetermined
+                case .unnecessary: return .requested
+                case .unknown: return .notDetermined
+                @unknown default: return .notDetermined
+                }
+            } catch {
+                return .unavailable(reason: error.localizedDescription)
+            }
+        }
+
+        public func requestAuthorization(for source: TrackingSourceID) async -> TrackingAuthorization {
+            guard let type = sampleType(for: source), HKHealthStore.isHealthDataAvailable() else {
+                return .unavailable(reason: "Health data isn't available on this device.")
+            }
+            do {
+                try await store.requestAuthorization(toShare: [], read: [type])
+                return .requested
+            } catch {
+                return .unavailable(reason: error.localizedDescription)
+            }
+        }
+
+        public func events(for source: TrackingSourceID, since anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+            guard HKHealthStore.isHealthDataAvailable() else { throw TrackingError.unsupportedSource }
+            do {
+                switch source {
+                case .healthSteps:
+                    return try await dailyTotals(
+                        source: source,
+                        type: HKQuantityType(.stepCount),
+                        unit: .count(),
+                        eventUnit: .steps,
+                        anchor: anchor,
+                        now: now
+                    )
+                case .healthDistance:
+                    return try await dailyTotals(
+                        source: source, type: HKQuantityType(.distanceWalkingRunning), unit: .meter(), eventUnit: .meters, anchor: anchor,
+                        now: now
+                    )
+                case .healthWorkouts, .healthWorkoutMinutes:
+                    return try await workouts(source: source, anchor: anchor, now: now)
+                case .healthSleep:
+                    return try await sleep(anchor: anchor, now: now)
+                default:
+                    throw TrackingError.unsupportedSource
+                }
+            } catch let error as TrackingError {
+                throw error
+            } catch {
+                throw TrackingError.readFailed(reason: error.localizedDescription)
+            }
+        }
+
+        private func windowStart(anchor: TrackingAnchor?, now: Date) -> Date {
+            let today = calendar.startOfDay(for: now)
+            let earliest = calendar.date(byAdding: .day, value: -lookbackDays, to: today) ?? today
+            guard let anchor else { return earliest }
+            // Re-read the two days before the last sync: Health backfills (a watch syncing late).
+            let overlap = calendar.date(byAdding: .day, value: -2, to: calendar.startOfDay(for: anchor.lastSync)) ?? earliest
+            return max(earliest, overlap)
+        }
+
+        /// One event per day that has data. A day with no samples produces no event: "no data" is
+        /// not "zero steps".
+        private func dailyTotals(
+            source: TrackingSourceID,
+            type: HKQuantityType,
+            unit: HKUnit,
+            eventUnit: TrackingUnit,
+            anchor: TrackingAnchor?,
+            now: Date
+        ) async throws -> TrackingBatch {
+            let start = windowStart(anchor: anchor, now: now)
+            let predicate = HKQuery.predicateForSamples(withStart: start, end: now)
+            let descriptor = HKStatisticsCollectionQueryDescriptor(
+                predicate: .quantitySample(type: type, predicate: predicate),
+                options: .cumulativeSum,
+                anchorDate: calendar.startOfDay(for: now),
+                intervalComponents: DateComponents(day: 1)
+            )
+            let collection = try await descriptor.result(for: store)
+            var events: [TrackingEvent] = []
+            collection.enumerateStatistics(from: start, to: now) { statistics, _ in
+                guard let sum = statistics.sumQuantity() else { return }
+                let value = sum.doubleValue(for: unit)
+                guard value > 0 else { return }
+                let key = "day-\(Int(statistics.startDate.timeIntervalSince1970))"
+                events.append(TrackingEvent(
+                    id: StableID.uuid("\(source.rawValue)|\(key)"),
+                    sourceID: source,
+                    dedupKey: key,
+                    measurement: value.rounded(),
+                    unit: eventUnit,
+                    timestamp: TrackingEvent.dayStamp(statistics.startDate, now: now),
+                    periodStart: statistics.startDate,
+                    periodEnd: statistics.endDate,
+                    evidence: .deviceCorroborated
+                ))
+            }
+            return TrackingBatch(events: events, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        /// Anchored query: only workouts added since the stored anchor come back.
+        private func workouts(source: TrackingSourceID, anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+            let queryAnchor = anchor?.token.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+            let earliest = calendar.date(byAdding: .day, value: -lookbackDays, to: calendar.startOfDay(for: now)) ?? now
+            let descriptor = HKAnchoredObjectQueryDescriptor(
+                predicates: [.workout(HKQuery.predicateForSamples(withStart: earliest, end: nil))],
+                anchor: queryAnchor
+            )
+            let result = try await descriptor.result(for: store)
+            let events = result.addedSamples.filter { $0.endDate <= now && $0.duration > 0 }.map { workout in
+                TrackingEvent(
+                    id: StableID.uuid("\(source.rawValue)|\(workout.uuid.uuidString)"),
+                    sourceID: source,
+                    dedupKey: workout.uuid.uuidString,
+                    measurement: source == .healthWorkouts ? 1 : workout.duration.rounded(),
+                    unit: source == .healthWorkouts ? .count : .seconds,
+                    timestamp: workout.endDate,
+                    periodStart: workout.startDate,
+                    periodEnd: workout.endDate,
+                    evidence: .deviceCorroborated
+                )
+            }
+            let token = try? NSKeyedArchiver.archivedData(withRootObject: result.newAnchor, requiringSecureCoding: true)
+            return TrackingBatch(events: events, anchor: TrackingAnchor(lastSync: now, token: token ?? anchor?.token))
+        }
+
+        /// Time asleep per night, attributed to the day the sleep ended. Overlapping samples from
+        /// several sources (phone and watch) are merged so the same hour is not counted twice.
+        private func sleep(anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+            let start = windowStart(anchor: anchor, now: now)
+            let descriptor = HKSampleQueryDescriptor(
+                predicates: [.categorySample(
+                    type: HKCategoryType(.sleepAnalysis),
+                    predicate: HKQuery.predicateForSamples(withStart: start, end: now)
+                )],
+                sortDescriptors: [SortDescriptor(\.startDate)]
+            )
+            let asleep = Set(HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue))
+            let samples = try await descriptor.result(for: store).filter { asleep.contains($0.value) }
+            // Merge overlapping samples from every source first, then give each resulting stretch of
+            // sleep to the day it ended on. Grouping by day first would count an overlap twice when
+            // the two samples end on different sides of midnight.
+            let episodes = Self
+                .merged(samples.filter { $0.endDate > $0.startDate }.map { DateInterval(start: $0.startDate, end: $0.endDate) })
+            var byDay: [Date: [DateInterval]] = [:]
+            for episode in episodes {
+                byDay[calendar.startOfDay(for: episode.end), default: []].append(episode)
+            }
+            let events = byDay.map { day, intervals -> TrackingEvent in
+                let key = "night-\(Int(day.timeIntervalSince1970))"
+                return TrackingEvent(
+                    id: StableID.uuid("\(TrackingSourceID.healthSleep.rawValue)|\(key)"),
+                    sourceID: .healthSleep,
+                    dedupKey: key,
+                    measurement: intervals.reduce(0) { $0 + $1.duration }.rounded(),
+                    unit: .seconds,
+                    timestamp: TrackingEvent.dayStamp(day, now: now),
+                    periodStart: intervals.map(\.start).min() ?? day,
+                    periodEnd: intervals.map(\.end).max() ?? day,
+                    evidence: .deviceCorroborated
+                )
+            }
+            return TrackingBatch(events: events.sorted { $0.timestamp < $1.timestamp }, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        /// Overlapping or touching intervals joined into disjoint ones, in time order.
+        static func merged(_ intervals: [DateInterval]) -> [DateInterval] {
+            var result: [DateInterval] = []
+            for interval in intervals.sorted(by: { $0.start < $1.start }) {
+                if let last = result.last, interval.start <= last.end {
+                    result[result.count - 1] = DateInterval(start: last.start, end: max(last.end, interval.end))
+                } else {
+                    result.append(interval)
+                }
+            }
+            return result
+        }
+
+        /// Observer query: fires while the app is running when Health has new samples.
+        /// Background delivery is not enabled; it needs its own entitlement and device verification.
+        public func changes(for source: TrackingSourceID) -> AsyncStream<Void> {
+            AsyncStream { continuation in
+                guard let type = sampleType(for: source), HKHealthStore.isHealthDataAvailable() else {
+                    continuation.finish()
+                    return
+                }
+                let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
+                    if error == nil {
+                        continuation.yield()
+                    }
+                    completion()
+                }
+                store.execute(query)
+                continuation.onTermination = { [store] _ in store.stop(query) }
+            }
+        }
+    }
+#endif

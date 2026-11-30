@@ -156,6 +156,9 @@ public struct CircleDetailView: View {
     private let onChanged: () -> Void
     @State private var showEditor = false
     @State private var showMOTD = false
+    @State private var showChallengeEditor = false
+    @State private var showLeaderboard = false
+    @State private var challengeReload = 0
     @State private var motdDraft = ""
     @Environment(\.colors) private var colors
 
@@ -202,6 +205,23 @@ public struct CircleDetailView: View {
                     collectiveCard
                     if LeaderboardEngine.isActive(for: viewModel.circle) {
                         leaderboardCard
+                        Button { showLeaderboard = true } label: { Label("Weekly, monthly and past results", systemImage: "chart.bar") }
+                            .buttonStyle(.inIt(.tertiary, fullWidth: true))
+                            .accessibilityIdentifier("circle.leaderboard.more")
+                    }
+                    ChallengeListSection(
+                        "Challenges",
+                        subtitle: "Shared efforts in this circle",
+                        source: .circle(viewModel.circle.id),
+                        dependencies: dependencies,
+                        emptyMessage: viewModel
+                            .isOwnerOrAdmin ? "No challenges yet. Start one for the circle." : "No challenges yet. Admins can start one.",
+                        reloadToken: challengeReload
+                    )
+                    if viewModel.isOwnerOrAdmin {
+                        Button { showChallengeEditor = true } label: { Label("New challenge", systemImage: "plus") }
+                            .buttonStyle(.inIt(.secondary, fullWidth: true))
+                            .accessibilityIdentifier("circle.newChallenge")
                     }
                     membersSection
                 }
@@ -233,6 +253,14 @@ public struct CircleDetailView: View {
                         .accessibilityIdentifier("circle.menu")
                 }
             }
+        }
+        .sheet(isPresented: $showChallengeEditor) {
+            ChallengeEditorView(viewModel: ChallengeEditorViewModel(dependencies: dependencies, circle: viewModel.circle)) { _ in
+                challengeReload += 1
+            }
+        }
+        .sheet(isPresented: $showLeaderboard) {
+            CircleLeaderboardView(viewModel: CircleLeaderboardViewModel(circle: viewModel.circle, dependencies: dependencies))
         }
         .sheet(isPresented: $showEditor) {
             CircleEditorView(viewModel: CircleEditorViewModel(dependencies: dependencies, circle: viewModel.circle)) { updated in

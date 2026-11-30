@@ -1,0 +1,243 @@
+import Foundation
+import InItCore
+import InItFixtures
+
+/// The tracking pieces the app was assembled with. Concrete providers are chosen in `AppContainer`.
+public struct TrackingServices: Sendable {
+    public var store: any TrackingStore
+    public var providers: [any TrackingProvider]
+    /// ⚠️ Development only: clearly labelled sample readings for when Health has nothing to read.
+    public var sampleProvider: (any TrackingProvider)?
+    public var gymMonitor: (any GymAttendanceMonitoring)?
+    public var places: (any PlaceSearching)?
+    /// One sync at a time for everyone sharing these services, so an older read can't overwrite a newer one.
+    public let gate = SerialGate()
+
+    public init(
+        store: any TrackingStore = InMemoryTrackingStore(),
+        providers: [any TrackingProvider] = [],
+        sampleProvider: (any TrackingProvider)? = nil,
+        gymMonitor: (any GymAttendanceMonitoring)? = nil,
+        places: (any PlaceSearching)? = nil
+    ) {
+        self.store = store
+        self.providers = providers
+        self.sampleProvider = sampleProvider
+        self.gymMonitor = gymMonitor
+        self.places = places
+    }
+
+    public func provider(for source: TrackingSourceID, sample: Bool) -> (any TrackingProvider)? {
+        if sample, let sampleProvider, sampleProvider.sourceIDs.contains(source) {
+            return sampleProvider
+        }
+        return providers.first { $0.sourceIDs.contains(source) }
+    }
+}
+
+/// Pulls new observations from the sources goals are connected to and records them as progress.
+/// Running it twice in a row changes nothing the second time.
+public struct TrackingCoordinator: Sendable {
+    public struct SourceStatus: Sendable, Hashable, Identifiable {
+        public let source: TrackingSource
+        public let availability: TrackingAvailability
+        public let authorization: TrackingAuthorization
+        public let usingSampleData: Bool
+        public let lastSync: Date?
+        public var id: TrackingSourceID {
+            source.id
+        }
+
+        /// One honest line about where this source stands.
+        public var summary: String {
+            if usingSampleData {
+                return "Using sample data (development)"
+            }
+            if case let .unsupported(reason) = availability {
+                return reason
+            }
+            switch authorization {
+            case .notDetermined: return "Not connected"
+            case .authorized: return "Connected"
+            case .requested: return "Access requested"
+            case .denied: return "Access is off in Settings"
+            case .restricted: return "Restricted on this device"
+            case let .unavailable(reason): return reason
+            }
+        }
+
+        public var canConnect: Bool {
+            !usingSampleData && availability.isAvailable && authorization.canAsk
+        }
+
+        public var isActive: Bool {
+            usingSampleData || (availability.isAvailable && authorization.mayHaveAccess)
+        }
+    }
+
+    public struct Report: Sendable, Hashable {
+        public var recorded = 0
+        public var notes: [String] = []
+        public var syncedAt: Date
+    }
+
+    private let dependencies: AppDependencies
+
+    public init(dependencies: AppDependencies) {
+        self.dependencies = dependencies
+    }
+
+    private var services: TrackingServices {
+        dependencies.tracking
+    }
+
+    private func usesSample(_ source: TrackingSourceID) async -> Bool {
+        guard dependencies.buildInfo.isDevelopment, await services.store.usesSampleData() else { return false }
+        return services.sampleProvider?.sourceIDs.contains(source) ?? false
+    }
+
+    private func anchorKey(_ source: TrackingSourceID, sample: Bool) -> TrackingSourceID {
+        sample ? TrackingSourceID("\(source.rawValue)#sample") : source
+    }
+
+    public func status(for sourceID: TrackingSourceID) async -> SourceStatus? {
+        guard let source = TrackingSource.source(sourceID) else { return nil }
+        if sourceID == .focusTimer {
+            return SourceStatus(source: source, availability: .available, authorization: .authorized, usingSampleData: false, lastSync: nil)
+        }
+        let sample = await usesSample(sourceID)
+        guard let provider = services.provider(for: sourceID, sample: sample) else {
+            return SourceStatus(
+                source: source,
+                availability: .unsupported(reason: "Not available in this build"),
+                authorization: .unavailable(reason: "Not available in this build"),
+                usingSampleData: false,
+                lastSync: nil
+            )
+        }
+        return await SourceStatus(
+            source: source,
+            availability: provider.availability(for: sourceID),
+            authorization: provider.authorization(for: sourceID),
+            usingSampleData: sample,
+            lastSync: services.store.anchor(for: anchorKey(sourceID, sample: sample))?.lastSync
+        )
+    }
+
+    /// Asks the system for access to one source. Only ever called from a button the user tapped.
+    @discardableResult
+    public func connect(_ sourceID: TrackingSourceID) async -> TrackingAuthorization {
+        guard let provider = services.provider(for: sourceID, sample: false) else {
+            return .unavailable(reason: "Not available in this build")
+        }
+        let current = await provider.authorization(for: sourceID)
+        // Never re-prompt after a decision; the UI points at Settings instead.
+        guard current.canAsk else { return current }
+        return await provider.requestAuthorization(for: sourceID)
+    }
+
+    private func trackedGoals() async -> [Goal] {
+        let goals = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID)) ?? []
+        return goals.filter { goal in
+            guard goal.tracking == .automaticWhenAuthorized, let source = goal.trackingSource, source != .focusTimer else { return false }
+            return TrackingImporter.isSuitable(source, for: goal)
+        }
+    }
+
+    @discardableResult
+    public func sync() async -> Report {
+        await services.gate.run { await performSync() }
+    }
+
+    /// Yields whenever a connected source says it has something new (while the app is running).
+    /// The caller syncs in response; nothing is read here.
+    public func changes() -> AsyncStream<Void> {
+        let services = services
+        let coordinator = self
+        return AsyncStream { continuation in
+            let task = Task {
+                let sources = await Set(coordinator.trackedGoals().compactMap(\.trackingSource))
+                await withTaskGroup(of: Void.self) { group in
+                    for provider in services.providers {
+                        guard let observing = provider as? any TrackingChangeObserving else { continue }
+                        for source in provider.sourceIDs where sources.contains(source) {
+                            group.addTask {
+                                for await _ in observing.changes(for: source) {
+                                    continuation.yield()
+                                }
+                            }
+                        }
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Re-checks saved places against where the device is now, so a missed exit is closed out.
+    public func reconcilePlaces() async {
+        guard let monitor = services.gymMonitor, await monitor.authorization().mayHaveAccess else { return }
+        await monitor.monitor(services.store.gymSettings().locations)
+    }
+
+    private func performSync() async -> Report {
+        let now = dependencies.dateProvider.now()
+        var report = Report(syncedAt: now)
+        let goals = await trackedGoals()
+        for sourceID in Set(goals.compactMap(\.trackingSource)).sorted(by: { $0.rawValue < $1.rawValue }) {
+            let title = TrackingSource.source(sourceID)?.title ?? sourceID.rawValue
+            let sample = await usesSample(sourceID)
+            guard let provider = services.provider(for: sourceID, sample: sample) else {
+                report.notes.append("\(title) isn't available in this build.")
+                continue
+            }
+            if case let .unsupported(reason) = await provider.availability(for: sourceID) {
+                report.notes.append("\(title): \(reason)")
+                continue
+            }
+            guard await provider.authorization(for: sourceID).mayHaveAccess else {
+                report.notes.append("\(title) isn't connected. Manual check-ins still work.")
+                continue
+            }
+            let key = anchorKey(sourceID, sample: sample)
+            do {
+                let batch = try await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now)
+                await services.store.upsert(batch.events)
+                await services.store.setAnchor(batch.anchor, for: key)
+            } catch {
+                // Offline or a failed read: keep what we have and try again next time.
+                report.notes.append("\(title): \((error as? any LocalizedError)?.errorDescription ?? "Couldn't read new data.")")
+            }
+            let events = await services.store.events(source: sourceID).filter { $0.isSample == sample }
+            for goal in goals where goal.trackingSource == sourceID {
+                let existing = await Dictionary(
+                    ((try? dependencies.goals.entries(for: goal.id)) ?? []).map { ($0.id, $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                // Read the goal again: it may have been edited (or switched source) while we were reading.
+                guard let fresh = try? await dependencies.goals.goal(id: goal.id), fresh.trackingSource == sourceID,
+                      fresh.tracking == .automaticWhenAuthorized, !fresh.isArchived else { continue }
+                let imported = TrackingImporter.entries(from: events, for: fresh, now: now, calendar: dependencies.engine.calendar)
+                for entry in imported where existing[entry.id] != entry {
+                    if await (try? dependencies.goals.record(entry)) != nil {
+                        report.recorded += 1
+                    }
+                }
+            }
+        }
+        return report
+    }
+
+    /// Turning sample data off removes the progress it created, so nothing fake lingers.
+    public func removeSampleProgress() async {
+        guard let maintenance = dependencies.goalMaintenance else { return }
+        let goals = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID)) ?? []
+        for goal in goals {
+            let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            for entry in entries where entry.note == "Sample data (development)" && entry.evidence == .unconfirmed {
+                await maintenance.deleteEntry(id: entry.id)
+            }
+        }
+    }
+}

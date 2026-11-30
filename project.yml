@@ -68,7 +68,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
-        NSHealthShareUsageDescription: InIt reads your step count to fill in step goals you choose to track automatically. It is never used for advertising.
+        NSHealthShareUsageDescription: "InIt reads the activity you choose (steps, workouts, distance or sleep) to update the goals you connected. It is never used for ads or shared with sponsors."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
@@ -83,6 +83,8 @@ targets:
             CFBundleURLName: google-sign-in
             CFBundleURLSchemes:
               - $(GOOGLE_REVERSED_CLIENT_ID)
+        # Permission prompts. Each is requested only from an explicit action on a goal that uses it.
+        NSLocationWhenInUseUsageDescription: "InIt notices visits to gyms you saved so it can count them toward your goal. Places and visit times stay on this device."
     settings:
       configs:
         Debug-Development:

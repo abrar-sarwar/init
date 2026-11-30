@@ -89,7 +89,10 @@ public struct AppContainer: Sendable {
         let profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
         let goals = LocalGoalRepository(
             store: store,
-            seed: isDevelopment ? (DevelopmentFixtures.sampleGoals, DevelopmentFixtures.sampleEntries(now: Date())) : nil
+            seed: isDevelopment ? (
+                DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
+                DevelopmentFixtures.sampleEntries(now: Date()) + DevelopmentFixtures.challengeSampleEntries(now: Date())
+            ) : nil
         )
 
         // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
@@ -103,7 +106,12 @@ public struct AppContainer: Sendable {
             backendDescription = "Local development store"
         }
 
-        let dependencies = AppDependencies(
+        let sponsored = LocalSponsoredChallengeRepository(
+            store: store,
+            goals: goals,
+            seed: isDevelopment ? DevelopmentFixtures.sampleSponsoredChallenges(now: Date()) : []
+        )
+        var wired = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
             goals: goals,
             circles: circles,
@@ -119,11 +127,7 @@ public struct AppContainer: Sendable {
             ),
             media: LocalMediaRepository(store: store),
             videos: LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : []),
-            challenges: LocalChallengeRepository(
-                store: store,
-                goals: goals,
-                seed: isDevelopment ? DevelopmentFixtures.sampleChallenges(now: Date()) : []
-            ),
+            sponsoredChallenges: sponsored,
             circleManager: circles,
             goalMaintenance: goals,
             messages: LocalMessageRepository(
@@ -132,8 +136,18 @@ public struct AppContainer: Sendable {
                 seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
             )
         )
-
-        var wired = dependencies
+        wired.achievements = LocalAchievementRepository(store: store)
+        wired.challenges = ChallengeLedger(
+            seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
+            access: ChallengeLedger.access(from: circles),
+            load: {
+                // Sponsored challenges used this file name first; let them carry their data over before it is reused.
+                await sponsored.prepare()
+                return await store.load(ChallengeBook.self, key: "challenges")
+            },
+            save: { await store.save($0, key: "challenges") }
+        )
+        wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
         wired.identityProviders = identityProviders(for: configuration)
         wired.activity = activityProvider()
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
@@ -171,6 +185,7 @@ public struct AppContainer: Sendable {
         #endif
     }
 
+    /// Step counts for step goals that predate selectable tracking sources.
     private static func activityProvider() -> (any ActivityTrackingProviding)? {
         #if DEBUG
             // UI tests use a labelled scripted source; the system Health sheet can't be driven reliably.
@@ -183,5 +198,19 @@ public struct AppContainer: Sendable {
         #else
             return nil
         #endif
+    }
+
+    /// Real device frameworks on iOS; nothing on other platforms. Sample data is a development-only extra.
+    private static func makeTracking(store: any TrackingStore, isDevelopment: Bool) -> TrackingServices {
+        var services = TrackingServices(store: store, sampleProvider: isDevelopment ? SampleHealthTrackingProvider() : nil)
+        #if os(iOS)
+            let monitor = GymRegionMonitor(store: store)
+            services.gymMonitor = monitor
+            services.providers = [HealthKitTrackingProvider(), GymAttendanceProvider(store: store, monitor: monitor)]
+            services.places = MapKitPlaceSearch()
+        #else
+            services.places = FixturePlaceSearch()
+        #endif
+        return services
     }
 }
