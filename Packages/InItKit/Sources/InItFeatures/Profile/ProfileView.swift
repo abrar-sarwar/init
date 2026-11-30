@@ -10,6 +10,8 @@ public struct ProfileView: View {
     @State private var showEditor = false
     @State private var confirmDelete = false
     @State private var archived: [Goal] = []
+    @State private var showWardrobe = false
+    @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
 
     public init(viewModel: ProfileViewModel, dependencies: AppDependencies, session: SessionController? = nil) {
@@ -29,6 +31,7 @@ public struct ProfileView: View {
                             interests(content.profile)
                         }
                     }
+                    miloSection
                     if !archived.isEmpty {
                         archivedSection
                     }
@@ -66,6 +69,9 @@ public struct ProfileView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showWardrobe) {
+            WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
         .task { await reload() }
         .accessibilityElement(children: .contain)
@@ -126,6 +132,24 @@ public struct ProfileView: View {
                 ForEach(profile.interests) { Chip($0.displayName, systemImage: $0.symbolName) }
             }
         }
+    }
+
+    private var miloSection: some View {
+        Button { showWardrobe = true } label: {
+            Card(padding: Spacing.md, tinted: true) {
+                HStack(spacing: Spacing.md) {
+                    MiloAvatarView(state: .waving, size: 56)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Milo's wardrobe").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text("Outfits, hats, colours and more. All free.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.wardrobe")
     }
 
     private var archivedSection: some View {

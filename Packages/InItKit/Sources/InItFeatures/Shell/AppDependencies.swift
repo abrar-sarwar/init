@@ -41,6 +41,10 @@ public struct AppDependencies: Sendable {
     public var circleManager: (any CircleManaging)?
     /// Owner-side goal maintenance (delete an entry, list archived goals).
     public var goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)?
+    /// Earned achievements and the cosmetics they unlock.
+    public var achievements: any AchievementRepository = InMemoryAchievementRepository()
+    /// Everything Milo can wear.
+    public var cosmetics: CosmeticCatalog = .standard
 
     public init(
         currentUserID: UserID,

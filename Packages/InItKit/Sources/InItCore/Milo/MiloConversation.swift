@@ -1,18 +1,90 @@
 import Foundation
 
-/// Milo's look, chosen by the user. All options are free. Stored as ids so the catalog can grow.
+/// Milo's look, chosen by the user. All options are free. Stored as ids so the catalog can grow;
+/// unknown ids fall back to the default for their slot. See `CosmeticCatalog`.
 public struct MiloAppearance: Sendable, Codable, Hashable {
     public var colorID: String
     public var outfitID: String
     public var accessoryID: String
+    public var hatID: String
+    /// Resting face. `"auto"` lets the app pick an expression from context.
+    public var expressionID: String
+    public var shoesID: String
+    public var backgroundID: String
+    public var decorationID: String
 
-    public init(colorID: String = "matcha", outfitID: String = "classic", accessoryID: String = "none") {
+    public init(
+        colorID: String = "matcha",
+        outfitID: String = "classic",
+        accessoryID: String = "none",
+        hatID: String = "none",
+        expressionID: String = "auto",
+        shoesID: String = "none",
+        backgroundID: String = "none",
+        decorationID: String = "none"
+    ) {
         self.colorID = colorID
         self.outfitID = outfitID
         self.accessoryID = accessoryID
+        self.hatID = hatID
+        self.expressionID = expressionID
+        self.shoesID = shoesID
+        self.backgroundID = backgroundID
+        self.decorationID = decorationID
     }
 
     public static let `default` = MiloAppearance()
+
+    private enum CodingKeys: String, CodingKey {
+        case colorID
+        case outfitID
+        case accessoryID
+        case hatID
+        case expressionID
+        case shoesID
+        case backgroundID
+        case decorationID
+    }
+
+    /// Appearances saved before the wardrobe existed only carry colour, outfit and accessory.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        colorID = try c.decodeIfPresent(String.self, forKey: .colorID) ?? "matcha"
+        outfitID = try c.decodeIfPresent(String.self, forKey: .outfitID) ?? "classic"
+        accessoryID = try c.decodeIfPresent(String.self, forKey: .accessoryID) ?? "none"
+        hatID = try c.decodeIfPresent(String.self, forKey: .hatID) ?? "none"
+        expressionID = try c.decodeIfPresent(String.self, forKey: .expressionID) ?? "auto"
+        shoesID = try c.decodeIfPresent(String.self, forKey: .shoesID) ?? "none"
+        backgroundID = try c.decodeIfPresent(String.self, forKey: .backgroundID) ?? "none"
+        decorationID = try c.decodeIfPresent(String.self, forKey: .decorationID) ?? "none"
+    }
+
+    public subscript(slot: CosmeticSlot) -> String {
+        get {
+            switch slot {
+            case .bodyColor: colorID
+            case .outfit: outfitID
+            case .hat: hatID
+            case .accessory: accessoryID
+            case .expression: expressionID
+            case .shoes: shoesID
+            case .background: backgroundID
+            case .decoration: decorationID
+            }
+        }
+        set {
+            switch slot {
+            case .bodyColor: colorID = newValue
+            case .outfit: outfitID = newValue
+            case .hat: hatID = newValue
+            case .accessory: accessoryID = newValue
+            case .expression: expressionID = newValue
+            case .shoes: shoesID = newValue
+            case .background: backgroundID = newValue
+            case .decoration: decorationID = newValue
+            }
+        }
+    }
 }
 
 /// A goal Milo suggests. Nothing is created until the user approves it.

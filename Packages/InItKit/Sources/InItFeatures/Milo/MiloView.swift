@@ -9,6 +9,8 @@ public struct MiloView: View {
     @State private var showCustomize = false
     @FocusState private var composing: Bool
     @Environment(\.colors) private var colors
+    @Environment(\.dependencies) private var dependencies
+    @Environment(MiloLookModel.self) private var look: MiloLookModel?
 
     public init(viewModel: MiloViewModel, onGoalCreated: @escaping () -> Void = {}) {
         _viewModel = State(initialValue: viewModel)
@@ -61,7 +63,7 @@ public struct MiloView: View {
             }
         }
         .sheet(isPresented: $showCustomize) {
-            MiloCustomizeView(appearance: viewModel.appearance) { new in Task { await viewModel.setAppearance(new) } }
+            WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)
@@ -70,7 +72,11 @@ public struct MiloView: View {
 
     private var hero: some View {
         VStack(spacing: Spacing.xs) {
-            MiloAvatarView(expression: viewModel.expression, size: 104, style: viewModel.style)
+            Button { showCustomize = true } label: {
+                MiloAvatarView(expression: viewModel.expression, size: 104)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens Milo's wardrobe")
             Text(MiloPersonality.tagline).font(Typography.caption).foregroundStyle(colors.textTertiary)
         }
         .frame(maxWidth: .infinity)
@@ -85,7 +91,7 @@ public struct MiloView: View {
                 if mine {
                     Spacer(minLength: 48)
                 } else {
-                    MiloAvatarView(expression: .happy, size: 26, style: viewModel.style)
+                    MiloAvatarView(expression: .happy, size: 26)
                 }
                 Text(message.text)
                     .font(Typography.body)
@@ -148,7 +154,7 @@ public struct MiloView: View {
 
     private var typing: some View {
         HStack(spacing: Spacing.sm) {
-            MiloAvatarView(expression: .thinking, size: 26, style: viewModel.style)
+            MiloAvatarView(expression: .thinking, size: 26)
             Text("Milo is thinking…").font(Typography.footnote).foregroundStyle(colors.textTertiary)
             Spacer()
         }
@@ -190,93 +196,6 @@ public struct MiloView: View {
         .padding(.horizontal, Spacing.lg)
         .padding(.vertical, Spacing.sm)
         .background(colors.background)
-    }
-}
-
-/// Free Milo looks: colour, outfit, accessory. Nothing here costs anything.
-@MainActor
-struct MiloCustomizeView: View {
-    @State private var appearance: MiloAppearance
-    let onChange: (MiloAppearance) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colors) private var colors
-
-    init(appearance: MiloAppearance, onChange: @escaping (MiloAppearance) -> Void) {
-        _appearance = State(initialValue: appearance)
-        self.onChange = onChange
-    }
-
-    private var style: MiloStyle {
-        MiloStyle(colorID: appearance.colorID, outfitID: appearance.outfitID, accessoryID: appearance.accessoryID)
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
-                    MiloAvatarView(expression: .cheering, size: 150, style: style).frame(maxWidth: .infinity).padding(.top, Spacing.lg)
-                    Text("Every look is free. Always.").font(Typography.caption).foregroundStyle(colors.textTertiary)
-                        .frame(maxWidth: .infinity)
-                    section("Colour") {
-                        HStack(spacing: Spacing.md) {
-                            ForEach(MiloStyle.bodyColors) { color in
-                                Button { appearance.colorID = color.id } label: {
-                                    Circle().fill(LinearGradient(
-                                        colors: [color.top.color, color.bottom.color],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ))
-                                    .frame(width: 40, height: 40)
-                                    .overlay(Circle().strokeBorder(
-                                        appearance.colorID == color.id ? colors.textPrimary : Color.clear,
-                                        lineWidth: 3
-                                    ))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(color.name)
-                                .accessibilityIdentifier("milo.color.\(color.id)")
-                            }
-                        }
-                    }
-                    section("Outfit") {
-                        FlowLayout(spacing: Spacing.sm) {
-                            ForEach(MiloStyle.Outfit.allCases) { outfit in
-                                SelectableChip(outfit.name, isSelected: appearance.outfitID == outfit.rawValue) {
-                                    appearance.outfitID = outfit.rawValue
-                                }
-                                .accessibilityIdentifier("milo.outfit.\(outfit.rawValue)")
-                            }
-                        }
-                    }
-                    section("Accessory") {
-                        FlowLayout(spacing: Spacing.sm) {
-                            ForEach(MiloStyle.Accessory.allCases) { accessory in
-                                SelectableChip(accessory.name, isSelected: appearance.accessoryID == accessory.rawValue) {
-                                    appearance.accessoryID = accessory.rawValue
-                                }
-                                .accessibilityIdentifier("milo.accessory.\(accessory.rawValue)")
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xxl)
-            }
-            .background(colors.background)
-            .navigationTitle("Customize Milo")
-            .inlineTitle()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("milo.customize.done") }
-            }
-            .onChange(of: appearance) { _, new in onChange(new) }
-        }
-    }
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-            content()
-        }
     }
 }
 

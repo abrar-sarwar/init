@@ -1,0 +1,146 @@
+import Foundation
+import InItCore
+import InItDesignSystem
+import Observation
+
+@MainActor
+@Observable
+public final class WardrobeViewModel {
+    public struct Entry: Identifiable, Sendable, Hashable {
+        public let item: CosmeticItem
+        public let state: CosmeticState
+        public var id: CosmeticRef {
+            item.ref
+        }
+    }
+
+    public private(set) var draft: MiloAppearance
+    public private(set) var saved: MiloAppearance
+    public private(set) var notice: String?
+    public private(set) var isSaving = false
+    public private(set) var isLoaded = false
+    public private(set) var previewState: MiloAnimationState = .waving
+    private var owned: Set<CosmeticRef> = []
+    private var earned: Set<AchievementID> = []
+    private let dependencies: AppDependencies
+    private let look: MiloLookModel
+
+    public init(dependencies: AppDependencies, look: MiloLookModel) {
+        self.dependencies = dependencies
+        self.look = look
+        draft = look.appearance
+        saved = look.appearance
+    }
+
+    private var catalog: CosmeticCatalog {
+        dependencies.cosmetics
+    }
+
+    public var style: MiloStyle {
+        MiloStyle(draft)
+    }
+
+    public var hasChanges: Bool {
+        draft != saved
+    }
+
+    public var isDefault: Bool {
+        draft == .default
+    }
+
+    public var slots: [CosmeticSlot] {
+        CosmeticSlot.allCases
+    }
+
+    public func load() async {
+        // Pick up anything earned since the last visit before deciding what is locked.
+        let summary = await AchievementCenter(dependencies: dependencies).refresh()
+        earned = Set(summary.earned.map(\.achievementID))
+        owned = await dependencies.achievements.ownedCosmetics(for: dependencies.currentUserID)
+        await look.load()
+        if !hasChanges {
+            draft = look.appearance
+        }
+        saved = look.appearance
+        isLoaded = true
+    }
+
+    public func entries(in slot: CosmeticSlot) -> [Entry] {
+        let now = dependencies.dateProvider.now()
+        return catalog.items(in: slot).map {
+            Entry(item: $0, state: catalog.state(of: $0, owned: owned, earned: earned, now: now, calendar: dependencies.engine.calendar))
+        }
+    }
+
+    public func isSelected(_ item: CosmeticItem) -> Bool {
+        draft[item.slot] == item.id
+    }
+
+    /// What Milo would look like wearing only this piece, for the picker tile.
+    public func tileStyle(for item: CosmeticItem) -> MiloStyle {
+        var appearance = MiloAppearance(colorID: draft.colorID)
+        appearance[item.slot] = item.id
+        return MiloStyle(appearance)
+    }
+
+    public func select(_ entry: Entry) {
+        guard entry.state.isSelectable else {
+            if case let .locked(requirement) = entry.state {
+                notice = "\(entry.item.name) is locked. \(requirement)"
+            }
+            previewState = .curious
+            return
+        }
+        // Tapping what's already on takes it off (except colour and face, which always have a value).
+        if isSelected(entry.item), !entry.item.isDefault, entry.item.slot != .bodyColor {
+            draft[entry.item.slot] = entry.item.slot.defaultID
+            notice = nil
+            previewState = .happy
+            return
+        }
+        let removed = catalog.equip(entry.item, on: &draft)
+        notice = removed.isEmpty ? nil : "Took off \(removed.map(\.name).joined(separator: " and ")) to make room for \(entry.item.name)."
+        previewState = entry.item.slot == .expression ? .idle : .excited
+    }
+
+    public func reset() {
+        draft = .default
+        notice = nil
+        previewState = .waving
+    }
+
+    public func cyclePreview() {
+        let all = MiloAnimationState.allCases
+        let index = all.firstIndex(of: previewState) ?? 0
+        previewState = all[(index + 1) % all.count]
+    }
+
+    /// Persists the look. In-season pieces being worn become the user's to keep.
+    public func save() async -> Bool {
+        isSaving = true
+        defer { isSaving = false }
+        let now = dependencies.dateProvider.now()
+        let calendar = dependencies.engine.calendar
+        var claimed: Set<CosmeticRef> = []
+        for slot in CosmeticSlot.allCases {
+            guard let item = catalog.item(slot, draft[slot]) else { continue }
+            if case .available = catalog.state(of: item, owned: owned, earned: earned, now: now, calendar: calendar) {
+                claimed.insert(item.ref)
+            }
+        }
+        if !claimed.isEmpty {
+            await dependencies.achievements.grant(claimed, to: dependencies.currentUserID)
+            owned.formUnion(claimed)
+        }
+        let clean = catalog.sanitized(draft, owned: owned, earned: earned, now: now, calendar: calendar)
+        guard await look.save(clean) else {
+            notice = "Couldn't save Milo's look. Your changes are still here; try again."
+            return false
+        }
+        draft = clean
+        saved = clean
+        notice = nil
+        previewState = .celebrating
+        return true
+    }
+}

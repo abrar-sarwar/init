@@ -11,6 +11,7 @@ public struct RootTabView: View {
     @State private var milo: MiloViewModel
     @State private var circles: CirclesViewModel
     @State private var profile: ProfileViewModel
+    @State private var miloLook: MiloLookModel
 
     private let session: SessionController?
 
@@ -23,6 +24,7 @@ public struct RootTabView: View {
         _milo = State(initialValue: MiloViewModel(dependencies: dependencies))
         _circles = State(initialValue: CirclesViewModel(dependencies: dependencies))
         _profile = State(initialValue: ProfileViewModel(dependencies: dependencies))
+        _miloLook = State(initialValue: MiloLookModel(dependencies: dependencies))
     }
 
     public var body: some View {
@@ -34,6 +36,9 @@ public struct RootTabView: View {
             }
         }
         .environment(\.dependencies, dependencies)
+        .environment(\.miloStyle, miloLook.style)
+        .environment(miloLook)
+        .task { await miloLook.load() }
     }
 
     @ViewBuilder

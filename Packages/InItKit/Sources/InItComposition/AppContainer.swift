@@ -100,7 +100,7 @@ public struct AppContainer: Sendable {
                 seed: (DevelopmentFixtures.sampleGoals, DevelopmentFixtures.sampleEntries(now: Date()))
             )
             backendDescription = "Local development store"
-            dependencies = AppDependencies(
+            var local = AppDependencies(
                 currentUserID: DevelopmentFixtures.currentUserID,
                 goals: goals,
                 circles: circles,
@@ -119,6 +119,8 @@ public struct AppContainer: Sendable {
                 goalMaintenance: goals,
                 messages: LocalMessageRepository(store: store, membership: circles, seed: DevelopmentFixtures.sampleMessages(now: Date()))
             )
+            local.achievements = LocalAchievementRepository(store: store)
+            dependencies = local
         }
 
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")

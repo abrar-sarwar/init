@@ -44,12 +44,15 @@ enum UITestSupport {
 
     /// The software keyboard covers footers and submit buttons; dismiss it first.
     static func dismissKeyboard(_ app: XCUIApplication) {
-        if !app.keyboards.isEmpty {
+        // XCUIElementQuery has `count` but no `isEmpty`.
+        // swiftformat:disable isEmpty
+        if app.keyboards.count > 0 {
             app.typeText("\n")
-            if !app.keyboards.isEmpty {
+            if app.keyboards.count > 0 {
                 app.swipeDown()
             }
         }
+        // swiftformat:enable isEmpty
     }
 
     static func tap(_ id: String, in app: XCUIApplication, timeout: TimeInterval = 8) {

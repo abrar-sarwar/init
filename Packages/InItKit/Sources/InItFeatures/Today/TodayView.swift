@@ -9,6 +9,8 @@ public struct TodayView: View {
     @State private var showEditor = false
     @State private var checkInGoal: Goal?
     @State private var showDone = true
+    @State private var showWardrobe = false
+    @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,8 +24,12 @@ public struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     header
+                    if !viewModel.celebration.isEmpty {
+                        celebrationCard
+                    }
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         if items.isEmpty {
+                            MiloAvatarView(state: .curious, size: 88).frame(maxWidth: .infinity)
                             EmptyState(
                                 systemImage: "target",
                                 title: "No goals yet",
@@ -64,6 +70,9 @@ public struct TodayView: View {
         .sheet(item: $checkInGoal) { goal in
             CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies)) { _ in Task { await viewModel.load() } }
         }
+        .sheet(isPresented: $showWardrobe) {
+            WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
+        }
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
@@ -84,6 +93,45 @@ public struct TodayView: View {
             }
         }
         .padding(.top, Spacing.sm)
+    }
+
+    private var celebrationCard: some View {
+        Card(tinted: true) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                HStack(alignment: .center, spacing: Spacing.md) {
+                    MiloAvatarView(state: .celebrating, size: 64)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(viewModel.celebration.count == 1 ? "Achievement earned" : "\(viewModel.celebration.count) achievements earned")
+                            .font(Typography.label).foregroundStyle(colors.textTertiary)
+                        ForEach(viewModel.celebration) { achievement in
+                            Label(achievement.title, systemImage: achievement.symbolName)
+                                .font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        }
+                        if !viewModel.celebrationRewards.isEmpty {
+                            Text("Unlocked for Milo: \(viewModel.celebrationRewards.joined(separator: ", "))")
+                                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                        }
+                    }
+                }
+                HStack(spacing: Spacing.sm) {
+                    if !viewModel.celebrationRewards.isEmpty {
+                        Button("Open wardrobe") {
+                            showWardrobe = true
+                            viewModel.dismissCelebration()
+                        }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .accessibilityIdentifier("today.celebration.wardrobe")
+                    }
+                    Button("Nice") {
+                        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.dismissCelebration() }
+                    }
+                    .buttonStyle(.inItTertiary)
+                    .accessibilityIdentifier("today.celebration.dismiss")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.celebration")
     }
 
     private func miloCard(_ line: String) -> some View {

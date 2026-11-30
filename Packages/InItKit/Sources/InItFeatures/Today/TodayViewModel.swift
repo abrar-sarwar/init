@@ -9,6 +9,8 @@ public final class TodayViewModel {
     public private(set) var state: LoadState<[GoalProgressItem]> = .idle
     public private(set) var encouragement: String?
     public private(set) var lastQuickCheckIn: GoalID?
+    /// Achievements earned since the last look, waiting to be celebrated.
+    public private(set) var celebration: [Achievement] = []
     public let greeting: String
     private let dependencies: AppDependencies
 
@@ -68,8 +70,23 @@ public final class TodayViewModel {
             state = .loaded(items)
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
+            let summary = await AchievementCenter(dependencies: dependencies).refresh()
+            for achievement in summary.newlyEarned where !celebration.contains(achievement) {
+                celebration.append(achievement)
+            }
         } catch {
             state = .failed(message: String(describing: error))
+        }
+    }
+
+    public func dismissCelebration() {
+        celebration = []
+    }
+
+    /// Names of the free cosmetics the pending achievements unlocked.
+    public var celebrationRewards: [String] {
+        celebration.flatMap { achievement in
+            dependencies.cosmetics.items.filter { $0.unlock == .achievement(achievement.id) }.map(\.name)
         }
     }
 
