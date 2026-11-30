@@ -14,6 +14,11 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
     public var tracking: TrackingPreference
     /// Which automatic source feeds this goal when `tracking` is automatic. `nil` = none chosen.
     public var trackingSource: TrackingSourceID?
+    /// When the current `trackingSource` was chosen. Observations that ended before this are not
+    /// imported, so switching source can't count the same activity a second time.
+    public var trackingSince: Date?
+    /// The journey this goal was started from (for example from a reel). `nil` for goals made from scratch.
+    public var journeyID: UUID?
     public let createdAt: Date
     public var startDate: Date
     public var isArchived: Bool
@@ -32,6 +37,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         visibility: GoalVisibility? = nil,
         tracking: TrackingPreference = .manual,
         trackingSource: TrackingSourceID? = nil,
+        journeyID: UUID? = nil,
         createdAt: Date = Date(),
         startDate: Date? = nil,
         isArchived: Bool = false,
@@ -46,6 +52,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         self.visibility = visibility ?? GoalVisibility.default(for: category)
         self.tracking = tracking
         self.trackingSource = trackingSource
+        self.journeyID = journeyID
         self.createdAt = createdAt
         self.startDate = startDate ?? createdAt
         self.isArchived = isArchived
@@ -62,6 +69,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         case visibility
         case tracking
         case trackingSource
+        case trackingSince
+        case journeyID
         case createdAt
         case startDate
         case isArchived
@@ -79,6 +88,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         visibility = try c.decode(GoalVisibility.self, forKey: .visibility)
         tracking = try c.decode(TrackingPreference.self, forKey: .tracking)
         trackingSource = try c.decodeIfPresent(TrackingSourceID.self, forKey: .trackingSource)
+        trackingSince = try c.decodeIfPresent(Date.self, forKey: .trackingSince)
+        journeyID = try c.decodeIfPresent(UUID.self, forKey: .journeyID)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         startDate = try c.decode(Date.self, forKey: .startDate)
         isArchived = try c.decode(Bool.self, forKey: .isArchived)

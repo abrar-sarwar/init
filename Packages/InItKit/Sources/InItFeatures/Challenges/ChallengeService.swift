@@ -59,6 +59,9 @@ public struct ChallengeService: Sendable {
         /// The viewer's goals that could count here.
         public let eligibleGoals: [Goal]
         public let history: [LeaderboardSnapshot]
+        /// The board as it was sealed when the challenge ended. Shown instead of live standings, so
+        /// the result can't drift afterwards.
+        public let finalRows: [LeaderboardSnapshot.Row]?
 
         public var ownStanding: ChallengeStanding?
     }
@@ -99,6 +102,10 @@ public struct ChallengeService: Sendable {
         for participant in participants {
             var entries: [ProgressEntry] = []
             for commitment in participant.commitments {
+                // If the goal now measures something else, its entries are in a different unit from
+                // the commitment that was frozen. They are left out rather than misread.
+                guard let goal = try? await dependencies.goals.goal(id: commitment.goalID), goal.ownerID == participant.userID,
+                      goal.target.metric == commitment.metric else { continue }
                 entries += await (try? dependencies.goals.entries(for: commitment.goalID)) ?? []
             }
             result.append(ChallengeEngine.Input(participant: participant, entries: entries))
@@ -174,6 +181,7 @@ public struct ChallengeService: Sendable {
             rankChanges: changes,
             eligibleGoals: ChallengePolicy.eligibleGoals(goals, for: challenge, circle: loaded.circle),
             history: dependencies.challenges.snapshots(for: scope),
+            finalRows: dependencies.challenges.snapshots(for: scope).last(where: \.isFinal)?.rows,
             ownStanding: loaded.progress.standing(of: userID)
         )
     }
@@ -196,7 +204,7 @@ public struct ChallengeService: Sendable {
     }
 
     public func leave(_ challenge: Challenge) async {
-        await dependencies.challenges.leave(challenge.id, userID: dependencies.currentUserID)
+        await dependencies.challenges.leave(challenge.id, userID: dependencies.currentUserID, now: dependencies.dateProvider.now())
     }
 
     /// Counts for achievements: joined, finished, and contributed to a shared total.

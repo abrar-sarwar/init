@@ -103,6 +103,41 @@ struct TrackingTests {
         #expect(ProgressionEngine(calendar: calendar).snapshot(for: goal, entries: entries, asOf: late).accumulatedValue == 4000)
     }
 
+    @Test("Switching a goal's source never counts the same activity twice")
+    func sourceSwitch() {
+        var goal = goal(.count(unitLabel: "workouts"), .fitness, source: .healthWorkouts)
+        let yesterdayWorkout = event(.healthWorkouts, "w1", 1, .count, daysAgo: 1)
+        #expect(TrackingImporter.entries(from: [yesterdayWorkout], for: goal, now: now).count == 1)
+        // The user switches to gym visits now. Yesterday's visit (the same session) must not be imported.
+        goal.trackingSource = .gymAttendance
+        goal.trackingSince = now
+        let yesterdayVisit = event(.gymAttendance, "v1", 1, .count, daysAgo: 1)
+        var todayVisit = event(.gymAttendance, "v2", 1, .count, daysAgo: 0)
+        todayVisit.timestamp = now
+        todayVisit.periodStart = calendar.startOfDay(for: now)
+        todayVisit.periodEnd = calendar.startOfDay(for: now).addingTimeInterval(86_400)
+        let entries = TrackingImporter.entries(from: [yesterdayVisit, todayVisit], for: goal, now: now, calendar: calendar)
+        #expect(entries.count == 1, "only what the new source sees from the switch onward")
+    }
+
+    @Test("A yes/no day is one entry however many workouts happened, keyed by the day")
+    func completionPerPeriod() {
+        let done = goal(.completion, .fitness, source: .healthWorkouts)
+        var morning = event(.healthWorkouts, "am", 1, .count, daysAgo: 1)
+        var evening = event(.healthWorkouts, "pm", 1, .count, daysAgo: 1)
+        let day = calendar.startOfDay(for: morning.timestamp)
+        morning.timestamp = day.addingTimeInterval(8 * 3600)
+        morning.periodStart = morning.timestamp
+        morning.periodEnd = morning.timestamp.addingTimeInterval(1800)
+        evening.timestamp = day.addingTimeInterval(17 * 3600)
+        evening.periodStart = evening.timestamp
+        evening.periodEnd = evening.timestamp.addingTimeInterval(1800)
+        let both = TrackingImporter.entries(from: [morning, evening], for: done, now: now, calendar: calendar)
+        #expect(both.count == 1)
+        // A backfill that arrives later (only the evening workout known at first) keeps the same entry.
+        #expect(TrackingImporter.entries(from: [evening], for: done, now: now, calendar: calendar).first?.id == both.first?.id)
+    }
+
     @Test("Units are converted or dropped, never coerced; zero and future readings are ignored")
     func conversion() {
         let km = Goal(
@@ -118,7 +153,10 @@ struct TrackingTests {
         #expect(TrackingImporter.entries(from: [future], for: km, now: now).isEmpty)
         let done = goal(.completion, .fitness, source: .healthWorkouts)
         let twoWorkouts = [event(.healthWorkouts, "w1", 1, .count), event(.healthWorkouts, "w2", 1, .count)]
-        #expect(TrackingImporter.entries(from: twoWorkouts, for: done, now: now).count == 1, "a yes/no day is done once")
+        #expect(
+            TrackingImporter.entries(from: twoWorkouts, for: done, now: now, calendar: calendar).count == 1,
+            "a yes/no day is done once"
+        )
     }
 
     @Test("Sample data is labelled and never called device-corroborated")
@@ -156,10 +194,13 @@ struct TrackingTests {
         #expect(stays.count == 1)
         let merged: TimeInterval = 3000
         #expect(stays.first?.end.timeIntervalSince(start) == merged)
-        // A visit with no recorded departure is capped rather than running forever.
-        let open = AttendanceEvaluator.stays(from: [RegionVisit(locationID: gym, arrivedAt: now.addingTimeInterval(-40 * 3600))], now: now)
-        #expect(open.first.map { $0.end.timeIntervalSince($0.start) } == AttendanceEvaluator.maximumStay)
-        #expect(AttendanceEvaluator.stays(from: [RegionVisit(locationID: gym, arrivedAt: now.addingTimeInterval(-600))], now: now).isEmpty)
+        // An arrival with no recorded departure earns nothing: the exit may simply have been missed.
+        #expect(AttendanceEvaluator.stays(from: [RegionVisit(locationID: gym, arrivedAt: now.addingTimeInterval(-40 * 3600))], now: now)
+            .isEmpty)
+        // A very long recorded stay is capped.
+        let long = RegionVisit(locationID: gym, arrivedAt: now.addingTimeInterval(-40 * 3600), departedAt: now.addingTimeInterval(-3600))
+        #expect(AttendanceEvaluator.stays(from: [long], now: now).first.map { $0.end.timeIntervalSince($0.start) } == AttendanceEvaluator
+            .maximumStay)
     }
 
     @Test("Attendance is its own evidence class, upgraded by an overlapping workout, and hides arrival times")
@@ -206,6 +247,11 @@ struct TrackingTests {
         #expect(data.visits.count == 1)
         data.recordDeparture(locationID: gym.id, at: now.addingTimeInterval(1800))
         #expect(data.visits[0].departedAt != nil)
+        // A missed exit discovered later is closed at the arrival time, so it can't become a visit.
+        data.recordArrival(locationID: gym.id, at: now.addingTimeInterval(7200))
+        data.closeUncertainVisit(locationID: gym.id)
+        #expect(data.visits.last?.departedAt == data.visits.last?.arrivedAt)
+        #expect(AttendanceEvaluator.stays(from: [data.visits[1]], now: now.addingTimeInterval(86_400)).isEmpty)
         data.setGym(GymSettings(preference: .preferNotToSay, locations: []))
         #expect(data.visits.isEmpty, "removing a place removes its history")
         #expect(data.gym.preference == .preferNotToSay)

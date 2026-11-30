@@ -105,6 +105,8 @@ public final class FocusTimerViewModel {
     public private(set) var savedEntry: ProgressEntry?
     public private(set) var errorMessage: String?
     public private(set) var history: [FocusSession] = []
+    /// True while a finish or cancel is being written. Other actions wait for it.
+    public private(set) var isSaving = false
     /// Mode for the next session. Fixed once a session has started.
     public var selectedMode: FocusSession.Mode = .stopwatch
     private let store: any FocusTimerStoring
@@ -209,6 +211,11 @@ public final class FocusTimerViewModel {
         store.save(next, goalID: goal.id)
     }
 
+    /// One id per session (goal + start), so history is updated rather than appended on a retry.
+    static func sessionID(_ goalID: GoalID, _ started: Date) -> UUID {
+        StableID.uuid("focus-session|\(goalID.rawValue.uuidString)|\(Int(started.timeIntervalSince1970))")
+    }
+
     /// Clears the session without recording anything.
     public func discard() {
         state = nil
@@ -218,12 +225,15 @@ public final class FocusTimerViewModel {
     /// Ends the session without logging progress. It is kept in the history as cancelled.
     public func cancel() async {
         now = clock()
-        guard let current = state else { return }
+        guard let current = state, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
         let seconds = elapsed
         discard()
         errorMessage = nil
         if seconds >= 1 {
             await trackingStore.append(FocusSession(
+                id: Self.sessionID(goal.id, current.startedAt ?? now),
                 goalID: goal.id, mode: current.mode, startedAt: current.startedAt ?? now.addingTimeInterval(-seconds),
                 endedAt: now, seconds: seconds.rounded(), outcome: .cancelled
             ))
@@ -234,7 +244,9 @@ public final class FocusTimerViewModel {
     /// Ends the session and logs it. Sessions under a minute aren't logged.
     public func finish() async {
         now = clock()
-        guard let current = state else { return }
+        guard let current = state, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
         let seconds = elapsed
         guard seconds >= Self.minimumSeconds else {
             errorMessage = "Sessions under a minute aren't logged. Keep going or cancel."
@@ -247,7 +259,9 @@ public final class FocusTimerViewModel {
             id: ProgressEntryID(StableID.uuid("focus|\(goal.id.rawValue.uuidString)|\(Int(started.timeIntervalSince1970))")),
             goalID: goal.id,
             value: seconds.rounded(),
-            recordedAt: now,
+            // A countdown that ran out while the app was closed happened when it ended, not when the
+            // app was next opened (which could be the following day).
+            recordedAt: isCountdownComplete ? min(now, current.countdownEndsAt ?? now) : now,
             source: .timer,
             note: "Focus session"
         )
@@ -257,6 +271,7 @@ public final class FocusTimerViewModel {
             discard()
             errorMessage = nil
             await trackingStore.append(FocusSession(
+                id: Self.sessionID(goal.id, started),
                 goalID: goal.id, mode: current.mode, startedAt: started, endedAt: now,
                 seconds: seconds.rounded(), outcome: .logged, entryID: entry.id
             ))

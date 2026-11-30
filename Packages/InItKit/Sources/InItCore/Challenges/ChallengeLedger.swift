@@ -20,6 +20,8 @@ public actor ChallengeLedger: ChallengeRepository {
     private let seed: ChallengeBook
     private let load: @Sendable () async -> ChallengeBook?
     private let save: @Sendable (ChallengeBook) async -> Void
+    /// Saves go to storage one at a time and in order, so an older state can never land last.
+    private let saves = SerialGate()
     private let access: AccessProvider
 
     public init(
@@ -56,14 +58,16 @@ public actor ChallengeLedger: ChallengeRepository {
         let value = stored ?? seed
         book = value
         if stored == nil, !seed.challenges.isEmpty {
-            await save(value)
+            let save = save
+            await saves.run { await save(value) }
         }
         return value
     }
 
     private func commit(_ value: ChallengeBook) async {
         book = value
-        await save(value)
+        let save = save
+        await saves.run { await save(value) }
     }
 
     private func access(_ userID: UserID, _ circleID: CircleID?) async -> CircleAccess {
@@ -81,7 +85,7 @@ public actor ChallengeLedger: ChallengeRepository {
 
     public func challenges(joinedBy userID: UserID) async -> [Challenge] {
         let value = await current()
-        let ids = Set(value.participants.filter { $0.userID == userID }.map(\.challengeID))
+        let ids = Set(value.participants.filter { $0.userID == userID && $0.isActive }.map(\.challengeID))
         return value.challenges.filter { ids.contains($0.id) }.sorted { $0.endDate < $1.endDate }
     }
 
@@ -127,10 +131,10 @@ public actor ChallengeLedger: ChallengeRepository {
         }
     }
 
-    public func leave(_ id: ChallengeID, userID: UserID) async {
+    public func leave(_ id: ChallengeID, userID: UserID, now: Date) async {
         var value = await current()
         let before = value
-        value.leave(id, userID: userID)
+        value.leave(id, userID: userID, now: now)
         if value != before {
             await commit(value)
         }

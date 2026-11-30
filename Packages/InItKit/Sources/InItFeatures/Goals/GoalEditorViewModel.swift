@@ -236,6 +236,10 @@ public final class GoalEditorViewModel {
             goal.target = target
             goal.visibility = visibility
             goal.tracking = tracking
+            if goal.trackingSource != resolvedTrackingSource {
+                // A different source starts from now: what the old one already counted stays counted once.
+                goal.trackingSince = resolvedTrackingSource == nil ? nil : now()
+            }
             goal.trackingSource = resolvedTrackingSource
             return goal
         }

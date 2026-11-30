@@ -196,12 +196,14 @@ import InItCore
             )
             let asleep = Set(HKCategoryValueSleepAnalysis.allAsleepValues.map(\.rawValue))
             let samples = try await descriptor.result(for: store).filter { asleep.contains($0.value) }
+            // Merge overlapping samples from every source first, then give each resulting stretch of
+            // sleep to the day it ended on. Grouping by day first would count an overlap twice when
+            // the two samples end on different sides of midnight.
+            let episodes = Self
+                .merged(samples.filter { $0.endDate > $0.startDate }.map { DateInterval(start: $0.startDate, end: $0.endDate) })
             var byDay: [Date: [DateInterval]] = [:]
-            for sample in samples where sample.endDate > sample.startDate {
-                byDay[calendar.startOfDay(for: sample.endDate), default: []].append(DateInterval(
-                    start: sample.startDate,
-                    end: sample.endDate
-                ))
+            for episode in episodes {
+                byDay[calendar.startOfDay(for: episode.end), default: []].append(episode)
             }
             let events = byDay.map { day, intervals -> TrackingEvent in
                 let key = "night-\(Int(day.timeIntervalSince1970))"
@@ -209,7 +211,7 @@ import InItCore
                     id: StableID.uuid("\(TrackingSourceID.healthSleep.rawValue)|\(key)"),
                     sourceID: .healthSleep,
                     dedupKey: key,
-                    measurement: Self.unionLength(intervals).rounded(),
+                    measurement: intervals.reduce(0) { $0 + $1.duration }.rounded(),
                     unit: .seconds,
                     timestamp: TrackingEvent.dayStamp(day, now: now),
                     periodStart: intervals.map(\.start).min() ?? day,
@@ -220,18 +222,17 @@ import InItCore
             return TrackingBatch(events: events.sorted { $0.timestamp < $1.timestamp }, anchor: TrackingAnchor(lastSync: now))
         }
 
-        static func unionLength(_ intervals: [DateInterval]) -> TimeInterval {
-            var total: TimeInterval = 0
-            var current: DateInterval?
+        /// Overlapping or touching intervals joined into disjoint ones, in time order.
+        static func merged(_ intervals: [DateInterval]) -> [DateInterval] {
+            var result: [DateInterval] = []
             for interval in intervals.sorted(by: { $0.start < $1.start }) {
-                if let open = current, interval.start <= open.end {
-                    current = DateInterval(start: open.start, end: max(open.end, interval.end))
+                if let last = result.last, interval.start <= last.end {
+                    result[result.count - 1] = DateInterval(start: last.start, end: max(last.end, interval.end))
                 } else {
-                    total += current?.duration ?? 0
-                    current = interval
+                    result.append(interval)
                 }
             }
-            return total + (current?.duration ?? 0)
+            return result
         }
 
         /// Observer query: fires while the app is running when Health has new samples.

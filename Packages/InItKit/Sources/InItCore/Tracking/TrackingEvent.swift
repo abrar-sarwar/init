@@ -283,6 +283,8 @@ public protocol TrackingStore: Sendable {
     func visits() async -> [RegionVisit]
     func recordArrival(locationID: UUID, at date: Date) async
     func recordDeparture(locationID: UUID, at date: Date) async
+    /// Closes an open visit whose departure time is unknown. It earns no attendance.
+    func closeUncertainVisit(locationID: UUID) async
     func focusSessions(goalID: GoalID?) async -> [FocusSession]
     func append(_ session: FocusSession) async
     /// Development switch: read clearly labelled sample data instead of the real provider.

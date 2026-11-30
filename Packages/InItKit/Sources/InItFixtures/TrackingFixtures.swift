@@ -43,12 +43,16 @@ public actor InMemoryTrackingStore: TrackingStore {
         data.recordDeparture(locationID: locationID, at: date)
     }
 
+    public func closeUncertainVisit(locationID: UUID) async {
+        data.closeUncertainVisit(locationID: locationID)
+    }
+
     public func focusSessions(goalID: GoalID?) async -> [FocusSession] {
         data.focusSessions.filter { goalID == nil || $0.goalID == goalID }.sorted { $0.endedAt > $1.endedAt }
     }
 
     public func append(_ session: FocusSession) async {
-        data.focusSessions.append(session)
+        data.upsert(session)
     }
 
     public func usesSampleData() async -> Bool {

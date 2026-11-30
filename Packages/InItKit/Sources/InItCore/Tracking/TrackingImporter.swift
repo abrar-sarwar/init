@@ -104,26 +104,41 @@ public enum TrackingImporter {
 
     /// Progress entries for `events`, with ids derived from goal + source + dedup key. Recording the
     /// result twice (or after the source revised a value) leaves exactly one entry per observation.
-    public static func entries(from events: [TrackingEvent], for goal: Goal, now: Date) -> [ProgressEntry] {
+    /// Yes/no goals get one entry per commitment period, however many observations fell inside it.
+    public static func entries(
+        from events: [TrackingEvent],
+        for goal: Goal,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> [ProgressEntry] {
         guard let sourceID = goal.trackingSource, let source = TrackingSource.source(sourceID) else { return [] }
+        let since = max(goal.startDate, goal.trackingSince ?? goal.startDate)
         var seen = Set<String>()
-        var completionDays = Set<Date>()
+        var completionPeriods = Set<Date>()
         return events
             // An observation counts when its period reaches into the goal's life: today's step total
             // belongs to a goal created this evening even though the total is stamped at midday.
-            .filter { $0.sourceID == sourceID && $0.periodEnd > goal.startDate && $0.timestamp <= now }
+            .filter { $0.sourceID == sourceID && $0.periodEnd > since && $0.timestamp <= now }
             .sorted { ($0.timestamp, $0.dedupKey) < ($1.timestamp, $1.dedupKey) }
             .compactMap { event in
                 guard seen.insert(event.dedupIdentity).inserted, let value = value(of: event, for: goal) else { return nil }
-                // A yes/no goal is done once per period however many workouts happened.
-                if goal.target.metric == .completion, !completionDays.insert(event.periodStart).inserted {
-                    return nil
+                let recordedAt = max(event.timestamp, goal.startDate)
+                var identity = event.dedupIdentity
+                if goal.target.metric == .completion {
+                    let period: Date = switch goal.target.cadence {
+                    case .daily: calendar.startOfDay(for: recordedAt)
+                    case .weekly: calendar.dateInterval(of: .weekOfYear, for: recordedAt)?.start ?? calendar.startOfDay(for: recordedAt)
+                    case .total: goal.startDate
+                    }
+                    guard completionPeriods.insert(period).inserted else { return nil }
+                    // Keyed by the period, so a later backfill revises this entry instead of adding one.
+                    identity = "\(sourceID.rawValue)|completion|\(Int(period.timeIntervalSince1970))"
                 }
                 return ProgressEntry(
-                    id: ProgressEntryID(StableID.uuid("\(goal.id.rawValue.uuidString)|\(event.dedupIdentity)")),
+                    id: ProgressEntryID(StableID.uuid("\(goal.id.rawValue.uuidString)|\(identity)")),
                     goalID: goal.id,
                     value: value,
-                    recordedAt: max(event.timestamp, goal.startDate),
+                    recordedAt: recordedAt,
                     source: source.progressSource,
                     evidence: event.isSample ? .unconfirmed : event.evidence,
                     note: event.isSample ? "Sample data (development)" : source.title

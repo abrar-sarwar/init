@@ -75,6 +75,22 @@ public struct TrackingStoreData: Sendable, Codable, Hashable {
         visits[index].departedAt = max(date, visits[index].arrivedAt)
     }
 
+    /// Closes an open visit whose real departure time is unknown (the device only learned later that
+    /// the person is no longer there). It is closed at its arrival, so it earns no attendance.
+    public mutating func closeUncertainVisit(locationID: UUID) {
+        guard let index = visits.lastIndex(where: { $0.locationID == locationID && $0.departedAt == nil }) else { return }
+        visits[index].departedAt = visits[index].arrivedAt
+    }
+
+    /// Adds or replaces a focus session by id, so a retried save never lists it twice.
+    public mutating func upsert(_ session: FocusSession) {
+        if let index = focusSessions.firstIndex(where: { $0.id == session.id }) {
+            focusSessions[index] = session
+        } else {
+            focusSessions.append(session)
+        }
+    }
+
     /// Removing a saved place also removes its visit history.
     public mutating func setGym(_ settings: GymSettings) {
         var settings = settings

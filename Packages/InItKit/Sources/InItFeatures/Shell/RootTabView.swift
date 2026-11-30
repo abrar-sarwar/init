@@ -12,6 +12,7 @@ public struct RootTabView: View {
     @State private var circles: CirclesViewModel
     @State private var profile: ProfileViewModel
     @State private var miloLook: MiloLookModel
+    @Environment(\.scenePhase) private var scenePhase
 
     private let session: SessionController?
 
@@ -39,6 +40,19 @@ public struct RootTabView: View {
         .environment(\.miloStyle, miloLook.style)
         .environment(miloLook)
         .task { await miloLook.load() }
+        .task {
+            // While the app is open, new Health data refreshes Today on its own.
+            for await _ in TrackingCoordinator(dependencies: dependencies).changes() {
+                await today.load()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task {
+                await TrackingCoordinator(dependencies: dependencies).reconcilePlaces()
+                await today.load()
+            }
+        }
     }
 
     @ViewBuilder

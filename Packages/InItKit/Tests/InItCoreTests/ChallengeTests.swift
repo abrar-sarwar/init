@@ -284,6 +284,66 @@ struct ChallengeTests {
         )
     }
 
+    @Test("A sensitive goal that got in before a board was enabled still never feeds the board")
+    func sensitiveAtScoringTime() {
+        // Uncategorised collective challenge; the contributor board is switched on after people joined.
+        let challenge = challenge(.collective, .sessions(unitLabel: "check-ins"), target: 10, leaderboard: true)
+        let money = goal(ana, .quantity(unitLabel: "dollars"), target: 10, category: .finance)
+        let study = goal(ben)
+        let progress = engine.progress(
+            for: challenge,
+            inputs: [input(challenge, money, entries: [(0, 5), (1, 5)]), input(challenge, study, entries: [(0, 1800)])],
+            circle: circle(), now: day(2)
+        )
+        #expect(progress.standing(of: ana)?.rank == nil && progress.standing(of: ana)?.contribution == 0)
+        #expect(progress.standing(of: ben)?.rank == 1)
+        // And where sensitive goals take part without a board, nobody's individual activity is listed.
+        let quiet = self.challenge(.collective, .sessions(unitLabel: "check-ins"), target: 10, categories: [.sleep])
+        let sleep = goal(ana, .duration, target: 8 * 3600, category: .sleep)
+        let supportive = engine.progress(for: quiet, inputs: [input(quiet, sleep, entries: [(0, 7 * 3600)])], circle: circle(), now: day(1))
+        #expect(supportive.total == 1 && !supportive.showsIndividuals)
+        #expect(!supportive.activity.contains {
+            if case .contributed = $0.kind {
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    @Test("Near-ties are ranked consistently and the last partial day of a challenge still counts")
+    func edges() {
+        let ids = [ana, ben, cy]
+        let scores: [(userID: UserID, score: Double)] = [(ana, 0), (ben, 0.000_000_75), (cy, 0.000_001_5)]
+        var orders = Set<[UserID]>()
+        for rotation in 0 ..< 3 {
+            let rotated = Array(scores[rotation...] + scores[..<rotation])
+            orders.insert(ChallengeEngine.rank(rotated).map(\.userID))
+        }
+        #expect(orders.count == 1, "the same scores give the same order whatever order they arrive in")
+        #expect(ids.count == 3)
+
+        // A challenge that ends at midday Wednesday: Wednesday's half day is a unit once the challenge is over.
+        let goal = goal(ana, target: 1800)
+        let window = DateInterval(start: monday, end: day(2, hour: 12))
+        let ratio = engine.commitmentRatio(
+            commitments: [ChallengeCommitment(goal: goal)],
+            entries: [
+                ProgressEntry(goalID: goal.id, value: 1800, recordedAt: day(0)),
+                ProgressEntry(goalID: goal.id, value: 1800, recordedAt: day(1))
+            ],
+            window: window, restDaysPerWeek: 0, now: day(5)
+        )
+        #expect(ratio.planned == 3 && ratio.completed == 2)
+        // A one-day stub of a week gets no rest allowance, so a met day is never thrown away.
+        let stub = engine.commitmentRatio(
+            commitments: [ChallengeCommitment(goal: goal)],
+            entries: [ProgressEntry(goalID: goal.id, value: 1800, recordedAt: day(0))],
+            window: DateInterval(start: monday, end: day(1, hour: 0)), restDaysPerWeek: 1, now: day(3)
+        )
+        #expect(stub.planned == 1 && stub.completed == 1)
+    }
+
     @Test("Only goals that measure the same thing are eligible")
     func eligibility() {
         let steps = challenge(.collective, .count(unitLabel: "steps"), target: 1_000_000)
@@ -363,7 +423,29 @@ struct ChallengeTests {
             isCircleMember: true,
             now: day(1)
         ) }
-        book.leave(challenge.id, userID: ana)
+        // Leaving keeps the enrolment: coming back restores the original join date and commitments,
+        // so nobody resets a score by leaving and rejoining with an easier goal.
+        book.leave(challenge.id, userID: ana, now: day(6))
+        #expect(book.participants(of: challenge.id).isEmpty)
+        let easier = [ChallengeCommitment(goalID: GoalID(), category: .education, metric: .duration, cadence: .daily, targetValue: 1)]
+        try book.join(challenge.id, userID: ana, commitments: easier, isCircleMember: true, now: day(10))
+        #expect(book.participants(of: challenge.id).first?.joinedAt == day(1))
+        #expect(book.participants(of: challenge.id).first?.commitments == commitment)
+        book.leave(challenge.id, userID: ana, now: day(11))
+        // The same goal twice is one commitment, and a competition takes at most three goals.
+        var contest = self.challenge(.competitive, .commitment)
+        contest.title = "Contest"
+        try book.create(contest, actor: admin, role: .owner, circle: circle())
+        let four = (0 ..< 4).map { _ in ChallengeCommitment(goal: goal(ben)) }
+        #expect(throws: ChallengeError.tooManyGoals) { try book.join(
+            contest.id,
+            userID: ben,
+            commitments: four,
+            isCircleMember: true,
+            now: day(1)
+        ) }
+        try book.join(contest.id, userID: ben, commitments: [four[0], four[0], four[1]], isCircleMember: true, now: day(1))
+        #expect(book.participants(of: contest.id).first?.commitments.count == 2)
         #expect(throws: ChallengeError.ended) { try book.join(
             challenge.id,
             userID: ben,

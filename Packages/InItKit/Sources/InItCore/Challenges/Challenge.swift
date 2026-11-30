@@ -237,16 +237,24 @@ public struct ChallengeParticipant: Sendable, Codable, Hashable, Identifiable {
     public var joinedAt: Date
     /// The goals this person brought, frozen at join time.
     public var commitments: [ChallengeCommitment]
+    /// Set when the person leaves. The enrolment is kept so coming back restores the original join
+    /// date and commitments: leaving and rejoining can't reset a score.
+    public var leftAt: Date?
 
     public var id: String {
         "\(challengeID)|\(userID)"
     }
 
-    public init(challengeID: ChallengeID, userID: UserID, joinedAt: Date, commitments: [ChallengeCommitment]) {
+    public var isActive: Bool {
+        leftAt == nil
+    }
+
+    public init(challengeID: ChallengeID, userID: UserID, joinedAt: Date, commitments: [ChallengeCommitment], leftAt: Date? = nil) {
         self.challengeID = challengeID
         self.userID = userID
         self.joinedAt = joinedAt
         self.commitments = commitments
+        self.leftAt = leftAt
     }
 }
 
@@ -262,6 +270,7 @@ public enum ChallengeError: Error, Sendable, Hashable, LocalizedError {
     case notMember
     case ended
     case noEligibleGoals
+    case tooManyGoals
 
     public var errorDescription: String? {
         switch self {
@@ -277,12 +286,16 @@ public enum ChallengeError: Error, Sendable, Hashable, LocalizedError {
         case .notMember: "Join the circle to take part in its challenges."
         case .ended: "This challenge has ended."
         case .noEligibleGoals: "Pick at least one goal that fits this challenge."
+        case .tooManyGoals: "Bring up to \(ChallengePolicy.maxRankedGoals) goals to a competition."
         }
     }
 }
 
 /// The rules that keep challenges safe and fair. Pure, so every rule has a test.
 public enum ChallengePolicy {
+    /// The most goals one person can bring to a ranked challenge.
+    public static let maxRankedGoals = 3
+
     /// Ranking people is never offered when sensitive goals or a sensitive circle are involved.
     public static func allowsRanking(categories: [GoalCategory], circle: Circle?) -> Bool {
         !categories.contains(where: \.isSensitiveByDefault) && !(circle?.focusCategories.contains(where: \.isSensitiveByDefault) ?? false)
@@ -434,8 +447,12 @@ public struct ChallengeBook: Sendable, Codable, Hashable {
         snapshots = try c.decodeIfPresent([LeaderboardSnapshot].self, forKey: .snapshots) ?? []
     }
 
+    /// People currently taking part.
     public func participants(of id: ChallengeID) -> [ChallengeParticipant] {
-        participants.filter { $0.challengeID == id }.sorted { ($0.joinedAt, $0.userID.description) < ($1.joinedAt, $1.userID.description) }
+        participants.filter { $0.challengeID == id && $0.isActive }.sorted { ($0.joinedAt, $0.userID.description) < (
+            $1.joinedAt,
+            $1.userID.description
+        ) }
     }
 
     public mutating func create(_ challenge: Challenge, actor: UserID, role: CircleMembershipRole?, circle: Circle?) throws {
@@ -486,7 +503,14 @@ public struct ChallengeBook: Sendable, Codable, Hashable {
         now: Date
     ) throws {
         guard let challenge = challenges.first(where: { $0.id == id }) else { throw RepositoryError.notFound }
-        if participants.contains(where: { $0.challengeID == id && $0.userID == userID }) {
+        if let index = participants.firstIndex(where: { $0.challengeID == id && $0.userID == userID }) {
+            // Already in: nothing changes. Coming back after leaving restores the original enrolment.
+            if participants[index].leftAt != nil, !challenge.hasEnded(now) {
+                if let limit = challenge.memberLimit, participants(of: id).count >= limit {
+                    throw ChallengeError.full
+                }
+                participants[index].leftAt = nil
+            }
             return
         }
         guard !challenge.hasEnded(now) else { throw ChallengeError.ended }
@@ -496,12 +520,20 @@ public struct ChallengeBook: Sendable, Codable, Hashable {
         if let limit = challenge.memberLimit, participants(of: id).count >= limit {
             throw ChallengeError.full
         }
-        guard !commitments.isEmpty else { throw ChallengeError.noEligibleGoals }
-        participants.append(ChallengeParticipant(challengeID: id, userID: userID, joinedAt: now, commitments: commitments))
+        // One commitment per goal, and a cap on how many goals can feed a ranking, so nobody
+        // improves a score by bringing the same goal twice or padding with easy ones.
+        var seen = Set<GoalID>()
+        let unique = commitments.filter { seen.insert($0.goalID).inserted }
+        guard !unique.isEmpty else { throw ChallengeError.noEligibleGoals }
+        if challenge.kind == .competitive, unique.count > ChallengePolicy.maxRankedGoals {
+            throw ChallengeError.tooManyGoals
+        }
+        participants.append(ChallengeParticipant(challengeID: id, userID: userID, joinedAt: now, commitments: unique))
     }
 
-    public mutating func leave(_ id: ChallengeID, userID: UserID) {
-        participants.removeAll { $0.challengeID == id && $0.userID == userID }
+    public mutating func leave(_ id: ChallengeID, userID: UserID, now: Date) {
+        guard let index = participants.firstIndex(where: { $0.challengeID == id && $0.userID == userID && $0.isActive }) else { return }
+        participants[index].leftAt = now
     }
 
     /// One snapshot per scope per day; a final snapshot is never overwritten.
@@ -532,7 +564,7 @@ public protocol ChallengeRepository: Sendable {
     func delete(_ id: ChallengeID, by actor: UserID) async throws
     func participants(of id: ChallengeID) async -> [ChallengeParticipant]
     func join(_ id: ChallengeID, userID: UserID, commitments: [ChallengeCommitment], now: Date) async throws
-    func leave(_ id: ChallengeID, userID: UserID) async
+    func leave(_ id: ChallengeID, userID: UserID, now: Date) async
     func snapshots(for scope: LeaderboardScope) async -> [LeaderboardSnapshot]
     func save(_ snapshot: LeaderboardSnapshot) async
 }

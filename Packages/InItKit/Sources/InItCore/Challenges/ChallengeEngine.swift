@@ -14,6 +14,13 @@ public struct ChallengeStanding: Identifiable, Sendable, Hashable {
     public var id: UserID {
         userID
     }
+
+    public init(userID: UserID, contribution: Double, score: Double, rank: Int?) {
+        self.userID = userID
+        self.contribution = contribution
+        self.score = score
+        self.rank = rank
+    }
 }
 
 public struct ChallengeMilestone: Sendable, Hashable, Identifiable {
@@ -53,6 +60,8 @@ public struct ChallengeProgress: Sendable, Hashable {
     public let milestones: [ChallengeMilestone]
     public let activity: [ChallengeActivity]
     public let isRanked: Bool
+    /// False when sensitive goals take part: only group progress and milestones are shown then.
+    public let showsIndividuals: Bool
 
     public func standing(of userID: UserID) -> ChallengeStanding? {
         standings.first { $0.userID == userID }
@@ -76,6 +85,8 @@ public struct ChallengeProgress: Sendable, Hashable {
 ///   period never makes up for another or scores above 1. Each week, `restDaysPerWeek` daily units
 ///   are dropped from the plan, lowest first. An unfinished current period is not planned yet: it
 ///   starts counting once it is met or once it is over.
+/// - **Rest days** scale with how much of a week lies inside the window: `restDaysPerWeek × days / 7`,
+///   rounded down. A unit is "over" when its part inside the window is over.
 /// - **Ranking score**: competitive challenges cap the contribution at `target`; commitment ratios
 ///   are already capped at 1. Ties share a rank.
 public struct ChallengeEngine: Sendable {
@@ -152,28 +163,38 @@ public struct ChallengeEngine: Sendable {
             }
             switch commitment.cadence {
             case .daily:
-                var weeks: [Date: [Double]] = [:]
+                var weeks: [Date: (credits: [Double], daysInWindow: Int)] = [:]
                 var day = calendar.startOfDay(for: window.start)
-                while day < end {
+                while day < window.end {
                     guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-                    let value = credit(DateInterval(start: max(day, window.start), end: min(next, window.end)))
-                    // Today only joins the plan once it's met; it is never held against anyone.
-                    if next <= end || value >= 1 {
-                        let week = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? day
-                        weeks[week, default: []].append(value)
+                    let week = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? day
+                    weeks[week, default: ([], 0)].daysInWindow += 1
+                    if day < end {
+                        // A unit is over when its part inside the window is over, so the last (possibly
+                        // partial) day of a challenge still counts once the challenge has ended.
+                        let unitEnd = min(next, window.end)
+                        let value = credit(DateInterval(start: max(day, window.start), end: unitEnd))
+                        // Today only joins the plan once it's met; it is never held against anyone.
+                        if unitEnd <= end || value >= 1 {
+                            weeks[week, default: ([], 0)].credits.append(value)
+                        }
                     }
                     day = next
                 }
-                for credits in weeks.values {
-                    let required = max(0, credits.count - max(0, restDaysPerWeek))
+                for week in weeks.values {
+                    // Rest days scale with how much of the week is inside the window: a full week gets
+                    // them all, a one-day stub gets none (so a met day is never thrown away).
+                    let allowance = max(0, restDaysPerWeek) * week.daysInWindow / 7
+                    let required = max(0, min(week.credits.count, week.daysInWindow - allowance))
                     planned += Double(required)
-                    completed += credits.sorted(by: >).prefix(required).reduce(0, +)
+                    completed += week.credits.sorted(by: >).prefix(required).reduce(0, +)
                 }
             case .weekly:
                 var week = calendar.dateInterval(of: .weekOfYear, for: window.start)
                 while let interval = week, interval.start < end {
-                    let value = credit(DateInterval(start: max(interval.start, window.start), end: min(interval.end, window.end)))
-                    if interval.end <= end || value >= 1 {
+                    let unitEnd = min(interval.end, window.end)
+                    let value = credit(DateInterval(start: max(interval.start, window.start), end: unitEnd))
+                    if unitEnd <= end || value >= 1 {
                         planned += 1
                         completed += value
                     }
@@ -192,15 +213,17 @@ public struct ChallengeEngine: Sendable {
     /// Standard competition ranking (1, 1, 3), highest score first. Order within a tie is by user id
     /// so the result is the same every time.
     public static func rank(_ scores: [(userID: UserID, score: Double)]) -> [(userID: UserID, score: Double, rank: Int)] {
+        /// Scores are compared after rounding to six decimal places. One key for both ordering and
+        /// ties keeps the comparison consistent: "close enough" pairwise checks are not transitive.
+        func key(_ score: Double) -> Int64 {
+            Int64((score * 1_000_000).rounded())
+        }
         let sorted = scores.sorted { lhs, rhs in
-            if abs(lhs.score - rhs.score) > 0.000_001 {
-                return lhs.score > rhs.score
-            }
-            return lhs.userID.description < rhs.userID.description
+            key(lhs.score) != key(rhs.score) ? key(lhs.score) > key(rhs.score) : lhs.userID.description < rhs.userID.description
         }
         var result: [(userID: UserID, score: Double, rank: Int)] = []
         for (index, item) in sorted.enumerated() {
-            let rank = index > 0 && abs(result[index - 1].score - item.score) <= 0.000_001 ? result[index - 1].rank : index + 1
+            let rank = index > 0 && key(result[index - 1].score) == key(item.score) ? result[index - 1].rank : index + 1
             result.append((item.userID, item.score, rank))
         }
         return result
@@ -210,6 +233,17 @@ public struct ChallengeEngine: Sendable {
 
     public func progress(for challenge: Challenge, inputs: [Input], circle: Circle?, now: Date) -> ChallengeProgress {
         let ranked = ChallengePolicy.showsLeaderboard(challenge, circle: circle)
+        // Checked again here, at scoring time, whatever was true when people joined: a sensitive goal
+        // never feeds a board, and where sensitive goals take part nobody's individual activity is shown.
+        let inputs = inputs.map { input -> Input in
+            guard ranked else { return input }
+            var participant = input.participant
+            participant.commitments.removeAll { $0.category.isSensitiveByDefault }
+            return Input(participant: participant, entries: input.entries)
+        }
+        let showsIndividuals = !challenge.touchesSensitiveGoals
+            && !(circle?.focusCategories.contains(where: \.isSensitiveByDefault) ?? false)
+            && !inputs.contains { $0.participant.commitments.contains { $0.category.isSensitiveByDefault } }
         var contributions: [(userID: UserID, contribution: Double, score: Double?)] = []
         var timeline: [(date: Date, userID: UserID, amount: Double)] = []
 
@@ -294,7 +328,9 @@ public struct ChallengeEngine: Sendable {
             let key = "\(event.userID)|\(day.timeIntervalSince1970)"
             perDay[key] = (event.userID, max(perDay[key]?.1 ?? event.date, event.date), (perDay[key]?.2 ?? 0) + event.amount)
         }
-        activity += perDay.values.map { ChallengeActivity(kind: .contributed($0.0, amount: $0.2), date: $0.1) }
+        if showsIndividuals {
+            activity += perDay.values.map { ChallengeActivity(kind: .contributed($0.0, amount: $0.2), date: $0.1) }
+        }
         activity.sort { ($0.date, $0.id) > ($1.date, $1.id) }
 
         return ChallengeProgress(
@@ -305,7 +341,8 @@ public struct ChallengeEngine: Sendable {
             standings: standings,
             milestones: milestones,
             activity: Array(activity.prefix(30)),
-            isRanked: ranked
+            isRanked: ranked,
+            showsIndividuals: showsIndividuals
         )
     }
 

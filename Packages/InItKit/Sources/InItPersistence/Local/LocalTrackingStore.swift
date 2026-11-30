@@ -2,7 +2,7 @@ import Foundation
 import InItCore
 
 /// Tracking state in the local development store. Includes the raw visit log, which is why this
-/// file is written with complete file protection and is never part of any sync.
+/// file is written with complete file protection, excluded from device backups, and never synced.
 public actor LocalTrackingStore: TrackingStore {
     private static let key = "tracking"
     private let store: LocalStore
@@ -34,7 +34,7 @@ public actor LocalTrackingStore: TrackingStore {
         let result = change(&value)
         if value != before {
             cache = value
-            await store.save(value, key: Self.key)
+            await store.save(value, key: Self.key, excludedFromBackup: true)
         }
         return result
     }
@@ -75,12 +75,16 @@ public actor LocalTrackingStore: TrackingStore {
         await mutate { $0.recordDeparture(locationID: locationID, at: date) }
     }
 
+    public func closeUncertainVisit(locationID: UUID) async {
+        await mutate { $0.closeUncertainVisit(locationID: locationID) }
+    }
+
     public func focusSessions(goalID: GoalID?) async -> [FocusSession] {
         await loaded().focusSessions.filter { goalID == nil || $0.goalID == goalID }.sorted { $0.endedAt > $1.endedAt }
     }
 
     public func append(_ session: FocusSession) async {
-        await mutate { $0.focusSessions.append(session) }
+        await mutate { $0.upsert(session) }
     }
 
     public func usesSampleData() async -> Bool {

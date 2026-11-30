@@ -108,7 +108,7 @@ public enum AttendanceEvaluator {
     public static let minimumDwell: TimeInterval = 20 * 60
     /// Stepping out briefly doesn't split a visit in two.
     public static let mergeGap: TimeInterval = 30 * 60
-    /// A stay that never recorded a departure is capped, so a missed exit can't run forever.
+    /// No single stay counts for longer than this.
     public static let maximumStay: TimeInterval = 6 * 3600
 
     public struct Stay: Sendable, Hashable {
@@ -118,10 +118,11 @@ public enum AttendanceEvaluator {
     }
 
     public static func stays(from visits: [RegionVisit], now: Date) -> [Stay] {
+        // Only visits with a recorded departure count. An arrival with no departure might be someone
+        // still there, or an exit the device never saw; guessing would invent attendance.
         let closed: [Stay] = visits.compactMap { visit in
-            guard visit.arrivedAt <= now else { return nil }
-            let rawEnd = visit.departedAt ?? now
-            let end = min(max(rawEnd, visit.arrivedAt), visit.arrivedAt.addingTimeInterval(maximumStay), now)
+            guard let departedAt = visit.departedAt, visit.arrivedAt <= now else { return nil }
+            let end = min(max(departedAt, visit.arrivedAt), visit.arrivedAt.addingTimeInterval(maximumStay), now)
             return Stay(locationID: visit.locationID, start: visit.arrivedAt, end: end)
         }
         var merged: [Stay] = []

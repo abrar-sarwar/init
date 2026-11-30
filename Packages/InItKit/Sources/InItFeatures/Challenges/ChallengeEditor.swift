@@ -76,7 +76,8 @@ public final class ChallengeEditorViewModel {
         isEditing = challenge != nil
         let today = dependencies.engine.calendar.startOfDay(for: dependencies.dateProvider.now())
         startDate = today
-        endDate = today.addingTimeInterval(14 * 86_400)
+        // Calendar days, not seconds: fourteen days later is still midnight across a clock change.
+        endDate = dependencies.engine.calendar.date(byAdding: .day, value: 14, to: today) ?? today.addingTimeInterval(14 * 86_400)
         if let challenge {
             title = challenge.title
             detail = challenge.detail

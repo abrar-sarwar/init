@@ -10,6 +10,8 @@ public struct TrackingServices: Sendable {
     public var sampleProvider: (any TrackingProvider)?
     public var gymMonitor: (any GymAttendanceMonitoring)?
     public var places: (any PlaceSearching)?
+    /// One sync at a time for everyone sharing these services, so an older read can't overwrite a newer one.
+    public let gate = SerialGate()
 
     public init(
         store: any TrackingStore = InMemoryTrackingStore(),
@@ -144,6 +146,42 @@ public struct TrackingCoordinator: Sendable {
 
     @discardableResult
     public func sync() async -> Report {
+        await services.gate.run { await performSync() }
+    }
+
+    /// Yields whenever a connected source says it has something new (while the app is running).
+    /// The caller syncs in response; nothing is read here.
+    public func changes() -> AsyncStream<Void> {
+        let services = services
+        let coordinator = self
+        return AsyncStream { continuation in
+            let task = Task {
+                let sources = await Set(coordinator.trackedGoals().compactMap(\.trackingSource))
+                await withTaskGroup(of: Void.self) { group in
+                    for provider in services.providers {
+                        guard let observing = provider as? any TrackingChangeObserving else { continue }
+                        for source in provider.sourceIDs where sources.contains(source) {
+                            group.addTask {
+                                for await _ in observing.changes(for: source) {
+                                    continuation.yield()
+                                }
+                            }
+                        }
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Re-checks saved places against where the device is now, so a missed exit is closed out.
+    public func reconcilePlaces() async {
+        guard let monitor = services.gymMonitor, await monitor.authorization().mayHaveAccess else { return }
+        await monitor.monitor(services.store.gymSettings().locations)
+    }
+
+    private func performSync() async -> Report {
         let now = dependencies.dateProvider.now()
         var report = Report(syncedAt: now)
         let goals = await trackedGoals()
@@ -177,7 +215,11 @@ public struct TrackingCoordinator: Sendable {
                     ((try? dependencies.goals.entries(for: goal.id)) ?? []).map { ($0.id, $0) },
                     uniquingKeysWith: { first, _ in first }
                 )
-                for entry in TrackingImporter.entries(from: events, for: goal, now: now) where existing[entry.id] != entry {
+                // Read the goal again: it may have been edited (or switched source) while we were reading.
+                guard let fresh = try? await dependencies.goals.goal(id: goal.id), fresh.trackingSource == sourceID,
+                      fresh.tracking == .automaticWhenAuthorized, !fresh.isArchived else { continue }
+                let imported = TrackingImporter.entries(from: events, for: fresh, now: now, calendar: dependencies.engine.calendar)
+                for entry in imported where existing[entry.id] != entry {
                     if await (try? dependencies.goals.record(entry)) != nil {
                         report.recorded += 1
                     }

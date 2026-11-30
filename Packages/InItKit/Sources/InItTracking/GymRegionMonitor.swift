@@ -16,6 +16,7 @@ import InItCore
         private let store: any TrackingStore
         private var manager: CLLocationManager?
         private var waiting: [CheckedContinuation<TrackingAuthorization, Never>] = []
+        private var pending: Task<Void, Never>?
         private static let prefix = "init.gym."
 
         public nonisolated init(store: any TrackingStore) {
@@ -91,12 +92,27 @@ import InItCore
 
         fileprivate func arrived(_ identifier: String, at date: Date) {
             guard let id = locationID(identifier) else { return }
-            Task { await store.recordArrival(locationID: id, at: date) }
+            enqueue { store in await store.recordArrival(locationID: id, at: date) }
         }
 
         fileprivate func departed(_ identifier: String, at date: Date) {
             guard let id = locationID(identifier) else { return }
-            Task { await store.recordDeparture(locationID: id, at: date) }
+            enqueue { store in await store.recordDeparture(locationID: id, at: date) }
+        }
+
+        fileprivate func leftAtUnknownTime(_ identifier: String) {
+            guard let id = locationID(identifier) else { return }
+            enqueue { store in await store.closeUncertainVisit(locationID: id) }
+        }
+
+        /// Arrivals and departures are applied one at a time, in the order the system reported them.
+        private func enqueue(_ work: @escaping @Sendable (any TrackingStore) async -> Void) {
+            let previous = pending
+            let store = store
+            pending = Task {
+                await previous?.value
+                await work(store)
+            }
         }
 
         fileprivate func authorizationChanged(_ status: CLAuthorizationStatus) {
@@ -130,10 +146,19 @@ import InItCore
             didDetermineState state: CLRegionState,
             for region: CLRegion
         ) {
-            guard state == .inside else { return }
             let identifier = region.identifier
             let date = Date()
-            Task { @MainActor in self.arrived(identifier, at: date) }
+            switch state {
+            case .inside:
+                Task { @MainActor in self.arrived(identifier, at: date) }
+            case .outside:
+                // We missed the exit, so we don't know when it happened: close without credit.
+                Task { @MainActor in self.leftAtUnknownTime(identifier) }
+            case .unknown:
+                break
+            @unknown default:
+                break
+            }
         }
     }
 #endif

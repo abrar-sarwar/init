@@ -268,10 +268,18 @@ public struct ChallengeDetailView: View {
                 MiloAvatarView(state: (standing?.contribution ?? 0) > 0 ? .encouraging : .waving, size: 44)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text("Your part").font(Typography.label).foregroundStyle(colors.textTertiary)
-                    Text(ChallengeFormatter.amount(standing?.contribution ?? 0, measure: detail.challenge.measure))
-                        .font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    // A commitment score needs a finished (or met) period first. Until then there is no
+                    // number, and showing 0% would read as a miss.
+                    let unscored = detail.challenge.measure.isCommitment && (standing?.contribution ?? 0) == 0
+                    Text(unscored ? "Not scored yet" : ChallengeFormatter.amount(
+                        standing?.contribution ?? 0,
+                        measure: detail.challenge.measure
+                    ))
+                    .font(Typography.headline).foregroundStyle(colors.textPrimary)
                     if (standing?.contribution ?? 0) == 0 {
-                        Text("Check in on a goal you brought and it shows up here.").font(Typography.caption)
+                        Text(unscored ? "Your score starts with your first check-in or first full day." :
+                            "Check in on a goal you brought and it shows up here.")
+                            .font(Typography.caption)
                             .foregroundStyle(colors.textSecondary)
                     }
                 }
@@ -341,7 +349,13 @@ public struct ChallengeDetailView: View {
                     "Leaderboard",
                     subtitle: detail.challenge.measure.isCommitment ? "Each person against their own commitment" : "Capped, so nobody wins by overdoing it"
                 )
-                let ranked = detail.progress.standings.filter { $0.rank != nil }
+                // Once a challenge has ended, the sealed result is what's shown.
+                let ranked: [ChallengeStanding] = detail.finalRows.map { rows in
+                    rows.map { ChallengeStanding(userID: $0.userID, contribution: $0.score, score: $0.score, rank: $0.rank) }
+                } ?? detail.progress.standings.filter { $0.rank != nil }
+                if detail.finalRows != nil {
+                    Chip("Final result", systemImage: "flag.checkered")
+                }
                 if ranked.isEmpty {
                     Text("Nobody has logged anything yet. First one in sets the pace.").font(Typography.footnote)
                         .foregroundStyle(colors.textSecondary)
