@@ -33,6 +33,8 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Optional sponsored and community challenges. `nil` where unavailable.
+    public var challenges: (any ChallengeRepository)?
     /// Native identity providers offered on the welcome screen, in display order.
     public var identityProviders: [any FederatedSignInProviding] = []
     /// Milo's conversational brain. Offline rule-based by default; replaceable with a server-mediated model.
@@ -55,6 +57,7 @@ public struct AppDependencies: Sendable {
         engine: ProgressionEngine = ProgressionEngine(),
         buildInfo: BuildInfo,
         media: any MediaRepository = InMemoryMediaRepository(),
+        challenges: (any ChallengeRepository)? = nil,
         circleManager: (any CircleManaging)? = nil,
         goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)? = nil,
         messages: (any MessageRepository)? = nil
@@ -69,6 +72,7 @@ public struct AppDependencies: Sendable {
         self.engine = engine
         self.buildInfo = buildInfo
         self.media = media
+        self.challenges = challenges
         self.circleManager = circleManager
         self.goalMaintenance = goalMaintenance
         self.messages = messages

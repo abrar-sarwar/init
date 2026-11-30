@@ -23,6 +23,7 @@ public struct ExploreView: View {
                             resultsSection
                         } else {
                             recommendedSection
+                            challengesSection
                             trendingSection
                             browseSection
                         }
@@ -35,6 +36,9 @@ public struct ExploreView: View {
             .navigationTitle("Explore")
             .largeTitleIfAvailable()
             .searchable(text: $viewModel.query, prompt: "Search communities")
+            .navigationDestination(for: Challenge.self) { challenge in
+                ChallengeDetailView(challenge: challenge, dependencies: dependencies)
+            }
             .navigationDestination(for: InItCore.Circle.self) { circle in
                 CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }
@@ -84,6 +88,25 @@ public struct ExploreView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("explore.rec.\(rec.circle.id.rawValue.uuidString)")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var challengesSection: some View {
+        if !viewModel.challenges.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                SectionHeader("Challenges", subtitle: "Optional. Some are sponsored, and always say so.")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.md) {
+                        ForEach(viewModel.challenges) { challenge in
+                            NavigationLink(value: challenge) { ChallengeCard(challenge) }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("explore.challenge.\(challenge.id.rawValue.uuidString)")
+                        }
+                    }
+                    .padding(.horizontal, 1)
                 }
             }
         }

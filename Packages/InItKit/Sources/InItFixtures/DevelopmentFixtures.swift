@@ -360,4 +360,52 @@ public enum DevelopmentFixtures {
             ),
         ]
     }
+
+    /// Sample challenges. Sponsors here are invented and flagged `isFictional`; no real partnership exists.
+    public static func sampleChallenges(now: Date) -> [Challenge] {
+        let start = Calendar.current.startOfDay(for: now).addingTimeInterval(-3 * 86_400)
+        return [
+            Challenge(
+                id: ChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000001")!),
+                title: "30-Day Reading Sprint",
+                summary: "Read 300 pages in 30 days. Any book, any pace.",
+                category: .reading,
+                metric: .quantity(unitLabel: "pages"),
+                targetValue: 300,
+                startsAt: start,
+                endsAt: start.addingTimeInterval(30 * 86_400),
+                sponsor: Sponsor(
+                    name: "Paper Lantern Books",
+                    blurb: "An independent bookshop that loves a dog-eared page.",
+                    isFictional: true
+                ),
+                reward: ChallengeReward(title: "15% off your next book", detail: "One code per finisher. Sample reward for development."),
+                emoji: "📚"
+            ),
+            Challenge(
+                id: ChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000002")!),
+                title: "Ship It: 10 Coding Sessions",
+                summary: "Ten focused coding sessions in three weeks.",
+                category: .programming,
+                metric: .count(unitLabel: "sessions"),
+                targetValue: 10,
+                startsAt: start,
+                endsAt: start.addingTimeInterval(21 * 86_400),
+                sponsor: Sponsor(name: "Northwind Dev Tools", blurb: "Editor plugins for people who ship.", isFictional: true),
+                reward: ChallengeReward(title: "3 months of Pro, free", detail: "Sample reward for development."),
+                emoji: "💻"
+            ),
+            Challenge(
+                id: ChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000003")!),
+                title: "Campus Lock-In Week",
+                summary: "Five hours of focused study in seven days.",
+                category: .education,
+                metric: .duration,
+                targetValue: 5 * 3600,
+                startsAt: start,
+                endsAt: start.addingTimeInterval(10 * 86_400),
+                emoji: "🎓"
+            ),
+        ]
+    }
 }

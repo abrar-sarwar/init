@@ -116,6 +116,7 @@ public struct AppContainer: Sendable {
                     backendDescription: backendDescription
                 ),
                 media: LocalMediaRepository(store: store),
+                challenges: LocalChallengeRepository(store: store, goals: goals, seed: DevelopmentFixtures.sampleChallenges(now: Date())),
                 circleManager: circles,
                 goalMaintenance: goals,
                 messages: LocalMessageRepository(store: store, membership: circles, seed: DevelopmentFixtures.sampleMessages(now: Date()))
