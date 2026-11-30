@@ -67,4 +67,5 @@ decision was made.
 `.council/roadmap.json` is the machine-readable roadmap executed by the orchestrator in
 `~/dev/council` (see its README). Agents acting as council seats must never edit `.council/`,
 never commit (the orchestrator commits), and must end their final message with the
-`COUNCIL_RESULT` block the orchestrator asks for.
+`COUNCIL_RESULT` block the orchestrator asks for. Product scope and process rules: `docs/MASTER_SPEC.md`,
+`docs/AUTONOMY_POLICY.md`. Never edit `.council/`, secrets, CI or lint policy; never disable or delete tests.

@@ -2,18 +2,28 @@
 
 Each phase ends with a buildable, tested app. Later phases must not be started early.
 
+The authoritative, full roadmap (Phases 00–15) is the founder's master specification,
+`docs/MASTER_SPEC.md` §37, executed task by task from `.council/roadmap.json` by the autonomous
+council (see `docs/AUTONOMY_POLICY.md`). The table below is the short form.
+
 | Phase | Theme | Key outcomes |
 |---|---|---|
 | **00** | **Project foundation** *(this phase)* | XcodeGen project, modular package, DI, configs, secure config loading, design tokens, five-tab shell, placeholders, test infra, lint, docs |
-| 01 | Goals & check-ins | Supabase schema + RLS for profiles/goals/entries, auth (Sign in with Apple, email), goal creation flow, manual check-ins, remote repositories, SwiftData cache, Today screen live |
-| 02 | Circles | Create/join private, public and request-only circles, membership, collective progress, Realtime updates |
-| 03 | Social surface | Group messaging, announcements, message of the day, profile editing, media upload (Storage), themes |
-| 04 | Automatic tracking | HealthKit, Core Motion, Core Location visits; purpose-specific permission flows; evidence classification wired end-to-end; widgets & App Intents |
-| 05 | Leaderboards & challenges (unsponsored) | Opt-in configurable leaderboards, challenge primitives, Swift Charts insights |
-| 06 | Milo intelligence | Edge Function–mediated AI guidance, pgvector matchmaking, on-device Core ML signals; strict advisory contract |
-| 07 | Milo expression | Rive mascot, moods, free customisation, achievement unlocks |
-| 08 | Video discovery | AVFoundation capture/playback, vertical feed, moderation tooling, reporting & blocking |
-| 09 | Sponsored challenges | Sponsor tooling, disclosure UI, revenue instrumentation; no paywalls |
+| 01 | Auth, goals & check-ins | Supabase schema + RLS for profiles/goals/entries, auth (Sign in with Apple, email), goal creation flow, manual check-ins, remote repositories, SwiftData cache, Today screen live |
+| 02 | Automatic tracking | Tracking providers, HealthKit, location attendance, motion, timers, evidence engine, dedup |
+| 03 | Social infrastructure | Friends, circles with roles/invites/requests, visibility, reporting, blocking, messaging |
+| 04 | Discovery & matchmaking | Search, deterministic recommendation engine, eligibility filters, starter communities, evaluation |
+| 05 | Milo foundation | Mascot architecture, provider-independent intelligence, typed tools, OpenAI adapter (server-side), safety tests |
+| 06 | Adaptive intelligence | Structured memory, routine analysis, reflections, adjustment proposals, provider routing, evals |
+| 07 | Community progression | Collective/parallel/competitive goals, challenges, leaderboards, recaps, support mechanics |
+| 08 | Personalization | Profile/circle media and themes, Milo customization, achievement cosmetics, accessibility |
+| 09 | Reels & actionable content | Video architecture, feed, journey adoption, moderation |
+| 10 | Sponsored challenges | Sponsor models, internal admin, optional participation, privacy-separated analytics |
+| 11 | Native integrations | Widgets, Live Activities, App Intents, notifications, deep links |
+| 12 | Production readiness | Security/authorization/privacy/AI-safety audits, performance, account deletion |
+| 13 | Private beta | TestFlight prep, demo accounts, feedback, crash reporting (founder approval to distribute) |
+| 14 | Investor & sponsor readiness | Demo environment, architecture and business documentation, labelled projections |
+| 15 | Public release preparation | Final brand/icon/mascot approval, store assets, guidelines, launch review (founder approval) |
 
 ## Phase 00 status
 
@@ -23,6 +33,6 @@ Done and verified on this machine (SwiftPM, macOS SDK, Swift 6.4 toolchain):
 - `xcodegen generate` produces `InIt.xcodeproj` with `InIt-Development` and `InIt-Production` schemes.
 - `swiftformat --lint` passes.
 
-Not verifiable on this machine (no Xcode installed): iOS simulator build and launch, app-target
-XCTest/XCUITest runs, SwiftLint, SwiftData implementation compile. See README "Known limitations"
-in the Phase 00 report and `docs/DEVELOPMENT_SETUP.md`.
+Verified later the same day with Xcode 27.2 on an iPhone 17 (iOS 27.2) simulator: `xcodebuild build`
+succeeded, 3 app unit tests and 2 UI tests (all five tabs reachable, Today shows fixture goals)
+passed, and the app launched (screenshot kept by the council). SwiftLint remains uninstalled.

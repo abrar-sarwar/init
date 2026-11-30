@@ -1,5 +1,18 @@
 # Product requirements
 
+The complete specification is `docs/MASTER_SPEC.md` (founder's master product specification and
+autonomous development directive). This file is the short form plus the approved decisions.
+
+## Founder decisions (approved 2026-11-29)
+
+- Name **InIt**, brand styling `init`, tagline "We're in it together", companion **Milo**.
+- Free consumer app. Revenue from optional sponsored challenges only. No subscriptions, no paid
+  customization, no core features behind paywalls.
+- Native iOS first. Audience: Gen Z and young adults, with age and safety controls.
+- Provisional palette (soft matcha, cream, white, dark forest) is **approved for engineering**.
+  Final branding, app icon and mascot are future founder approvals before public release and must
+  not block ordinary work. The icon should eventually be a recognizable product identity, not the word.
+
 ## Vision
 
 InIt helps people accomplish personal goals alongside friends and communities. Pursue goals

@@ -1,114 +1,3161 @@
 {
-  "$comment": "Machine-readable roadmap executed by the development council (~/dev/council). Humans edit this file; agents must not. Phases mirror docs/DEVELOPMENT_PHASES.md. requires: xcode = needs Xcode.app; tasks without it run on a Command-Line-Tools-only Mac.",
+  "$comment": "Machine-readable roadmap executed by the development council (~/dev/council). Humans edit this file; agents must not. Source: docs/MASTER_SPEC.md. requires: xcode|docker|supabase|network capability gates. review: backend|security|ui|algorithm|milo|docs selects reviewer preferences and secondary review. scope: paths the task is expected to touch (changes outside are flagged to the reviewer). needs_decision tasks are founder approval gates.",
   "phases": [
     {
       "id": "01",
-      "title": "Goals & check-ins",
+      "title": "Authentication, goals and check-ins",
       "tasks": [
         {
           "id": "01-01-supabase-schema",
           "title": "Supabase schema and row-level security migration",
-          "prompt": "Create supabase/migrations/0001_initial_schema.sql defining tables profiles, goals, progress_entries, circles, circle_members with UUID primary keys, created_at/updated_at timestamps, foreign keys to auth.users(id) for ownership, and CHECK constraints mirroring InItCore enums (GoalCategory, GoalVisibility, GoalCadence/metric kinds, EvidenceClassification, CircleVisibility). Enable row level security on EVERY table and write policies: owners read/write their own rows; goals with visibility 'circles' readable by members of circles the goal is shared with (add a goal_circle_shares table); public goals readable by authenticated users; circle rows readable by members and, when visibility is public or request_only, discoverable by authenticated users; circle_members insert only via the owner or an approved request. Add helpful indexes and a supabase/README.md section explaining how to apply the migration with the Supabase CLI locally (do not apply it; do not add credentials). Add a Swift Testing test in Packages/InItKit/Tests/InItCoreTests that reads the SQL file and asserts every CREATE TABLE has a matching 'enable row level security' statement and that no 'service_role' literal appears.",
-          "acceptance": ["supabase/migrations/0001_initial_schema.sql exists", "every table has RLS enabled with policies", "SQL contract test passes", "make package-test and make lint pass"],
-          "verify": ["test -f supabase/migrations/0001_initial_schema.sql", "grep -ci 'enable row level security' supabase/migrations/0001_initial_schema.sql | awk '{exit ($1<5)}'", "! grep -qi service_role supabase/migrations/0001_initial_schema.sql", "make package-test", "make lint"],
+          "prompt": "Create supabase/migrations/0001_initial_schema.sql defining tables profiles, goals, progress_entries, circles, circle_members (and goal_circle_shares) with UUID primary keys, created_at/updated_at, foreign keys to auth.users(id) for ownership, and CHECK constraints mirroring InItCore enums. Enable row level security on EVERY table with least-privilege policies: owners read/write their own rows; goals with visibility 'circles' readable only by members of circles the goal is explicitly shared with; public goals readable by authenticated users; circles readable by members and discoverable (public/request_only) by authenticated users; membership inserts only by the owner or an approved requester. Grant explicit least-privilege table privileges (no broad default grants, SELECT-only on any view). Add indexes and a supabase/README.md section on applying the migration locally (do not apply it; no credentials). Add a Swift Testing test in Packages/InItKit/Tests/InItCoreTests that reads the SQL and asserts every CREATE TABLE has a matching 'enable row level security' and that no 'service_role' literal appears.",
+          "acceptance": [
+            "migration exists with RLS on every table and explicit grants",
+            "SQL contract test passes",
+            "package tests and lint pass"
+          ],
+          "verify": [
+            "test -f supabase/migrations/0001_initial_schema.sql",
+            "grep -ci 'enable row level security' supabase/migrations/0001_initial_schema.sql | awk '{exit ($1<5)}'",
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": []
+          "depends_on": [],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/Tests/InItCoreTests/",
+            "docs/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-02-remote-dtos",
           "title": "Supabase DTOs and mapping for goals, entries, profiles and circles",
-          "prompt": "In Packages/InItKit/Sources/InItSupabase add Codable DTO structs (GoalRow, ProgressEntryRow, ProfileRow, CircleRow, CircleMemberRow) matching supabase/migrations/0001_initial_schema.sql column names (snake_case via CodingKeys), plus bidirectional mapping to/from InItCore domain types. Mapping must be total: unknown enum raw values decode to a safe default and are logged, never crash. Add Swift Testing tests (new target InItSupabaseTests already exists) covering round-trips for every fixture in DevelopmentFixtures and the unknown-enum fallback. InItCore must not change except for additive, UI-free needs.",
-          "acceptance": ["DTOs cover all five tables", "round-trip tests for all fixtures pass", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "In Packages/InItKit/Sources/InItSupabase add Codable DTO structs (GoalRow, ProgressEntryRow, ProfileRow, CircleRow, CircleMemberRow) matching supabase/migrations/0001_initial_schema.sql column names (snake_case via CodingKeys) plus bidirectional mapping to InItCore domain types. Mapping must be total: unknown enum raw values decode to a safe default and are logged, never crash. Tests in InItSupabaseTests cover round-trips for every DevelopmentFixtures value and the unknown-enum fallback. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "DTOs cover all tables in the migration",
+            "round-trip tests pass"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-01-supabase-schema"]
+          "depends_on": [
+            "01-01-supabase-schema"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/Sources/InItSupabase/",
+            "Packages/InItKit/Tests/InItSupabaseTests/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-03-remote-goal-repository",
           "title": "SupabaseGoalRepository behind GoalRepository",
-          "prompt": "Implement SupabaseGoalRepository in InItSupabase conforming to InItCore.GoalRepository using supabase-swift's PostgREST client (`client.from(\"goals\")...`) and the DTOs from 01-02. Map PostgREST/auth errors to RepositoryError (unauthorized for 401/403/RLS denials, notFound, unavailable with a sanitized reason that never includes tokens). Do not implement realtime. Add unit tests that exercise the error mapping and request shaping without network (inject a small protocol around the PostgREST calls or test the pure mapping functions). Keep AppContainer unchanged in this task.",
-          "acceptance": ["SupabaseGoalRepository compiles and conforms", "error mapping tested", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "Implement SupabaseGoalRepository in InItSupabase conforming to InItCore.GoalRepository using supabase-swift PostgREST and the DTOs from 01-02. Map PostgREST/auth errors to RepositoryError (unauthorized for 401/403/RLS denials, notFound, unavailable with a sanitized reason that never includes tokens). Inject a small protocol around the PostgREST calls so error mapping and request shaping are unit-tested without network. Keep AppContainer unchanged. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "repository conforms and compiles",
+            "error mapping and request shaping tested without network"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-02-remote-dtos"]
+          "depends_on": [
+            "01-02-remote-dtos"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/Sources/InItSupabase/",
+            "Packages/InItKit/Tests/InItSupabaseTests/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-04-remote-circle-profile-repositories",
           "title": "SupabaseCircleRepository and SupabaseProfileRepository",
-          "prompt": "Implement SupabaseCircleRepository (CircleRepository) and SupabaseProfileRepository (ProfileRepository) in InItSupabase following the exact patterns and error mapping used by SupabaseGoalRepository from 01-03. discoverableCircles must only request visibility in (public, request_only). Add tests mirroring 01-03.",
-          "acceptance": ["both repositories conform and are tested", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "Implement SupabaseCircleRepository (CircleRepository) and SupabaseProfileRepository (ProfileRepository) following the exact patterns and error mapping of 01-03. discoverableCircles requests only visibility in (public, request_only). Tests mirror 01-03. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "both repositories conform and are tested"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-03-remote-goal-repository"]
+          "depends_on": [
+            "01-03-remote-goal-repository"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/Sources/InItSupabase/",
+            "Packages/InItKit/Tests/InItSupabaseTests/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-05-goal-creation-flow",
           "title": "Goal creation view model and screen",
-          "prompt": "Add a GoalCreation feature to InItFeatures: GoalCreationViewModel (@MainActor @Observable) with fields title, detail, category, metric kind + unit label, target value, cadence, visibility (defaulting via GoalVisibility.default(for:) and re-defaulting when category changes unless the user explicitly changed visibility), tracking preference; validation producing user-facing messages; save() that builds a Goal and calls GoalRepository.save. Add GoalCreationView using only design-system tokens and components (Card, Chip, InItButtonStyle, Typography, Spacing), with a sensitivity notice when the category is sensitive. Present it from TodayView's 'Create a goal' empty-state action and a toolbar '+' button, and refresh Today after saving. Write Swift Testing tests for validation, visibility defaulting rules and save. Previews under #if os(iOS).",
-          "acceptance": ["sensitive categories default to private and re-default on category change", "validation prevents empty title and non-positive targets", "Today refreshes after creation", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "Add a GoalCreation feature to InItFeatures: GoalCreationViewModel (@MainActor @Observable) with title, detail, category, metric kind + unit label, target value, cadence, visibility (defaulting via GoalVisibility.default(for:) and re-defaulting when category changes unless the user explicitly changed it), tracking preference; validation with user-facing messages; save() builds a Goal and calls GoalRepository.save. GoalCreationView uses only design-system components, with a sensitivity notice for sensitive categories. Present it from TodayView's empty-state action and a toolbar '+' button; refresh Today after saving. Tests for validation, visibility defaulting and save. Previews under #if os(iOS). Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "sensitive categories default private and re-default on change",
+            "validation blocks empty title and non-positive targets",
+            "Today refreshes after creation"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": []
+          "depends_on": [],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/Sources/InItFeatures/",
+            "Packages/InItKit/Tests/InItFeaturesTests/",
+            "docs/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-06-manual-checkin-flow",
           "title": "Manual check-in flow with evidence classification",
-          "prompt": "Add a CheckIn feature to InItFeatures: CheckInViewModel that records a ProgressEntry for a goal with value entry appropriate to the goal metric (count stepper, duration minutes, quantity with unit, completion toggle), an optional note, source .manual and evidence .selfReported (shown with EvidenceBadge and a neutral explanation that self-reported progress counts fully). Add CheckInView presented from GoalCard via a 'Check in' button; Today must refresh and show the updated snapshot. Tests: value conversion per metric (minutes to seconds), entry recorded with correct evidence, Today reflects the new entry.",
-          "acceptance": ["check-in records selfReported manual entries", "Today updates after check-in", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "Add a CheckIn feature: CheckInViewModel records a ProgressEntry for a goal with value entry appropriate to the metric (count stepper, duration minutes, quantity with unit, completion toggle), optional note, source .manual, evidence .selfReported shown with EvidenceBadge and a neutral note that self-reported progress counts fully. CheckInView opens from GoalCard's 'Check in' button; Today refreshes. Tests: value conversion per metric, evidence recorded correctly, Today reflects the entry. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "check-in records selfReported manual entries",
+            "Today updates after check-in"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-05-goal-creation-flow"]
+          "depends_on": [
+            "01-05-goal-creation-flow"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/Sources/InItFeatures/",
+            "Packages/InItKit/Tests/InItFeaturesTests/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-07-swiftdata-cache-wiring",
           "title": "Cache-backed goal repository decorator",
-          "prompt": "In InItPersistence add CachedGoalRepository: a GoalRepository decorator that serves goals(ownedBy:) from a GoalCache when the remote throws RepositoryError.unavailable, and refreshes the cache after successful remote reads and saves. It must never serve another user's cached goals. Use InMemoryGoalCache in tests; keep the SwiftData implementation iOS-only as today. Wire it in AppContainer.make only when configuration.supabase is non-nil, composing CachedGoalRepository(remote: SupabaseGoalRepository, cache: InMemoryGoalCache on non-iOS / SwiftDataGoalCache on iOS). Development without a backend keeps fixtures. Tests cover fallback, refresh and owner scoping.",
-          "acceptance": ["decorator falls back only on unavailable", "owner scoping enforced", "AppContainer wiring covered by a test", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "In InItPersistence add CachedGoalRepository: a GoalRepository decorator that serves goals(ownedBy:) from a GoalCache when the remote throws RepositoryError.unavailable and refreshes the cache after successful remote reads and saves; it must never serve another user's cached goals. Wire it in AppContainer.make only when configuration.supabase is non-nil (InMemoryGoalCache off-iOS, SwiftDataGoalCache on iOS). Development without a backend keeps fixtures. Tests cover fallback, refresh, owner scoping and the AppContainer wiring. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "fallback only on unavailable",
+            "owner scoping enforced",
+            "wiring tested"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-03-remote-goal-repository"]
+          "depends_on": [
+            "01-03-remote-goal-repository"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/Sources/InItPersistence/",
+            "Packages/InItKit/Sources/InItComposition/",
+            "Packages/InItKit/Tests/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-08-auth-session-flow",
           "title": "Sign-in state machine and session-driven current user",
-          "prompt": "Add an AuthViewModel in InItFeatures that observes AuthRepository.currentState() and exposes signedOut / signedIn / offline states, plus a SignInView placeholder listing Sign in with Apple and email magic link as the planned methods (do not implement provider UI yet; Sign in with Apple needs an Xcode entitlement which is a later, Xcode-gated task). Extend AuthRepository with `func signInWithEmailOTP(email:)` and `func verifyEmailOTP(email:code:)`, implement them in SupabaseAuthRepository, and in OfflineAuthRepository make them throw RepositoryError.unavailable. Make AppDependencies.currentUserID come from the signed-in session when present (fall back to the fixture user only in development/offline). RootTabView shows SignInView when signedOut in production builds. Tests for the state machine and the currentUserID resolution.",
-          "acceptance": ["AuthRepository extended and implemented for both repos", "currentUserID follows the session", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "Add AuthViewModel in InItFeatures observing AuthRepository.currentState() with signedOut/signedIn/offline, and a SignInView listing Sign in with Apple and email one-time code (email flow functional via Supabase; Apple button wired in 01-15). Extend AuthRepository with signInWithEmailOTP(email:) and verifyEmailOTP(email:code:); implement in SupabaseAuthRepository; OfflineAuthRepository throws RepositoryError.unavailable. AppDependencies.currentUserID comes from the signed-in session when present (fixture user only in development/offline). RootTabView shows SignInView when signedOut in production builds. Session tokens never logged. Tests for the state machine and currentUserID resolution. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "AuthRepository extended and implemented twice",
+            "currentUserID follows the session",
+            "no tokens in logs"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-04-remote-circle-profile-repositories"]
+          "depends_on": [
+            "01-04-remote-circle-profile-repositories"
+          ],
+          "review": "security",
+          "scope": [
+            "Packages/InItKit/Sources/",
+            "Packages/InItKit/Tests/"
+          ],
+          "artifacts": []
         },
         {
           "id": "01-09-simulator-build-and-ui-tests",
           "title": "Build, launch and UI-test the app on an iPhone simulator",
-          "prompt": "Xcode is available. Run `make generate`, `make build` and `make test` (SIMULATOR defaults to 'iPhone 16'; pick an available iPhone from `xcrun simctl list devices available` if needed and pass SIMULATOR=...). Fix any compile errors in the iOS-only code paths (SwiftData cache, #Preview blocks, UIKit-specific modifiers), make TabNavigationUITests pass, and capture a screenshot of each of the five tabs with `xcrun simctl io booted screenshot` into docs/screenshots/. Update docs/DEVELOPMENT_PHASES.md Phase 00 status to reflect simulator verification.",
-          "acceptance": ["xcodebuild build succeeds", "unit and UI tests pass on the simulator", "five screenshots committed"],
-          "verify": ["make build", "make test", "ls docs/screenshots | grep -c png | awk '{exit ($1<5)}'"],
-          "requires": ["xcode"],
-          "depends_on": []
+          "prompt": "Xcode is available (use DEVELOPER_DIR if xcode-select points elsewhere). Run `make generate`, `make build` and `make test` (SIMULATOR defaults to 'iPhone 16'; pass SIMULATOR='iPhone 17' or another available iPhone from `xcrun simctl list devices available`). Fix compile errors in iOS-only code paths, make TabNavigationUITests pass, and capture a screenshot of each of the five tabs with `xcrun simctl io booted screenshot` into docs/screenshots/ (launch the app, then tap tabs via a UI test that calls XCUIScreen screenshots or by adding a `-council-tab <name>` launch argument that selects the initial tab). Update docs/DEVELOPMENT_PHASES.md Phase 00 status.",
+          "acceptance": [
+            "xcodebuild build succeeds",
+            "unit and UI tests pass on the simulator",
+            "five screenshots committed under docs/screenshots/"
+          ],
+          "verify": [
+            "make build SIMULATOR='iPhone 17'",
+            "make test SIMULATOR='iPhone 17'",
+            "ls docs/screenshots | grep -c png | awk '{exit ($1<5)}'"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/*.png"
+          ]
+        },
+        {
+          "id": "01-10-goal-kinds-reduction-abstinence-threshold",
+          "title": "Extend the goal engine with reduction, abstinence and threshold kinds",
+          "prompt": "Extend InItCore so GoalTarget can express the specification's goal types without breaking existing ones: add a `GoalKind` (frequency, accumulative, duration, threshold, reduction, abstinence, milestone, consistency) and completion rules: reduction = stay at or below a ceiling per period; abstinence = zero events per period with streak counting days clean; threshold = reach a value at least once in the period. Extend ProgressionEngine.snapshot to compute completion for each kind deterministically, keeping evidence weight 1 and clamping. Missing data must not be treated as zero for reduction/abstinence (an explicit 'no data' state). Property-style tests (random entries) for invariants: completionFraction in 0...1, monotonic in added positive entries for accumulative, never double counting. Document in docs/PROGRESSION_ENGINE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "all kinds computed deterministically with tests",
+            "missing data distinguished from zero",
+            "PROGRESSION_ENGINE.md written"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/Sources/InItCore/",
+            "Packages/InItKit/Tests/InItCoreTests/",
+            "Packages/InItKit/Sources/InItFixtures/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-11-schedules-rest-days-timezones",
+          "title": "Goal schedules, rest days and time-zone-correct periods",
+          "prompt": "Add GoalSchedule to InItCore: active weekdays, rest days, optional time of day, IANA time zone, optional end date. ProgressionEngine must evaluate periods in the goal's time zone (not the device's), skip rest days for consistency/streaks, handle DST transitions and time-zone changes without double counting or losing entries, and support schedule edits (entries before an edit keep their original period). Tests: DST spring-forward/fall-back days, a user moving UTC-5 to UTC+9 mid-streak, rest days preserving streaks, schedule edits, late-arriving and duplicate entries (dedup by entry id). Update PROGRESSION_ENGINE.md with the period and streak rules. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "periods computed in goal time zone",
+            "DST and zone-change tests pass",
+            "rest days respected"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-10-goal-kinds-reduction-abstinence-threshold"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/Sources/InItCore/",
+            "Packages/InItKit/Tests/InItCoreTests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-12-milestones-lifetime-stats",
+          "title": "Milestones and lifetime statistics",
+          "prompt": "Add Milestone (goal-scoped targets like 'first 10 sessions', 'first month') and a LifetimeStats computation to InItCore (total entries, total value, best streak, completion rate over scheduled periods, trend over the last 8 periods). Deterministic, tested with fixtures and property tests (completion rate in 0...1; best streak >= current streak). Expose a small `GoalInsights` struct the UI can render later. Document formulas in PROGRESSION_ENGINE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "milestones and lifetime stats computed and tested",
+            "formulas documented"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-11-schedules-rest-days-timezones"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/Sources/InItCore/",
+            "Packages/InItKit/Tests/InItCoreTests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-13-offline-sync-queue",
+          "title": "Offline check-in queue with idempotent sync",
+          "prompt": "In InItPersistence add a PendingEntryQueue (protocol + in-memory + SwiftData iOS-only implementation) storing ProgressEntry writes with a client-generated idempotency key, retry count and last error. Add SyncCoordinator that drains the queue to GoalRepository.record with exponential backoff, deduplicates by idempotency key, survives app termination (persisted), and exposes a `pendingCount` for the UI. Wire into AppContainer when a backend exists; CheckInViewModel enqueues instead of calling the remote directly and Today shows a subtle 'pending sync' indicator. Tests: interrupted drain, duplicate suppression, backoff, account switch clearing the queue. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "queue persists and drains idempotently",
+            "UI shows pending state",
+            "account switch isolates data"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-06-manual-checkin-flow",
+            "01-07-swiftdata-cache-wiring"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/Sources/",
+            "Packages/InItKit/Tests/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-14-onboarding-flow",
+          "title": "Onboarding flow that works with no friends",
+          "prompt": "Add an Onboarding feature in InItFeatures: welcome \u2192 account (reuse SignInView; development builds may skip with a clearly labelled dev shortcut) \u2192 username + display name with availability check through ProfileRepository (add `isHandleAvailable`) \u2192 interests (GoalCategory multi-select; extend categories per the spec: music, reading, technology, programming, sports, personal projects, sleep, recovery) \u2192 first goal (reuse GoalCreation) \u2192 meet Milo (MiloAvatarView + one-paragraph intro) \u2192 participation preference (independently / with friends / find a community) \u2192 Today. No permission prompts. Persist completion in UserProfile (add `onboardingCompletedAt`). Tests for step progression, validation and persistence; UI test when xcode available. Update docs/PRODUCT_REQUIREMENTS.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "all steps navigable with keyboard-safe layouts",
+            "no permissions requested",
+            "categories extended"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-05-goal-creation-flow",
+            "01-08-auth-session-flow"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/Sources/",
+            "Packages/InItKit/Tests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-15-sign-in-with-apple",
+          "title": "Sign in with Apple",
+          "prompt": "Add the Sign in with Apple capability to project.yml (entitlement file under App/InIt), implement the ASAuthorization flow in the app layer producing an identity token and nonce, and `signInWithApple(idToken:nonce:)` on AuthRepository implemented via supabase-swift signInWithIdToken. Handle cancellation and failure without crashing; never log tokens. Build on the simulator; UI test that the button exists on SignInView. Document the Apple Developer team requirement in DEVELOPMENT_SETUP.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "entitlement and flow compile",
+            "no tokens logged",
+            "cancellation handled"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "01-08-auth-session-flow",
+            "01-09-simulator-build-and-ui-tests"
+          ],
+          "review": "security",
+          "scope": [
+            "App/",
+            "project.yml",
+            "Packages/InItKit/Sources/",
+            "Packages/InItKit/Tests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-16-today-dashboard-v2",
+          "title": "Today dashboard: schedule, milestones, recovery",
+          "prompt": "Evolve TodayView: today's scheduled commitments first (respecting GoalSchedule and rest days), quick check-in buttons, upcoming milestones (from 01-12), a supportive 'pick back up' section for goals missed in the previous period (never shaming language), completed commitments, and Milo's one-line encouragement (from MiloGuidanceProviding). Skeleton loading, empty states and error states. Keep performance: no per-row repository calls. Tests for section composition from fixtures; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "sections render from fixtures",
+            "missed goals shown supportively",
+            "loading/empty/error states exist"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-12-milestones-lifetime-stats",
+            "01-13-offline-sync-queue"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/Sources/InItFeatures/",
+            "Packages/InItKit/Tests/InItFeaturesTests/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-17-account-management",
+          "title": "Sign out, account deletion and data retention",
+          "prompt": "Add account management to Profile: sign out, delete account (two-step confirmation) calling a new `requestAccountDeletion()` on AuthRepository that invokes a Supabase Edge Function `delete-account` (write the function under supabase/functions/delete-account with explicit JWT verification and a documented cascade/anonymization plan; do not deploy). Clear local caches and queues on sign-out/deletion; prevent one account from seeing another's cached data. Write docs/PRIVACY_ARCHITECTURE.md section 'Data lifecycle and retention'. Tests for cache clearing and the deletion state machine. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "sign out and deletion flows exist",
+            "local data cleared on account change",
+            "retention documented"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-08-auth-session-flow",
+            "01-13-offline-sync-queue"
+          ],
+          "review": "security",
+          "scope": [
+            "Packages/InItKit/",
+            "supabase/functions/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-18-local-supabase-rls-tests",
+          "title": "Row-level security tests against a local Supabase stack",
+          "prompt": "Docker and the Supabase CLI are available. Add scripts/db-test.sh that runs `supabase start` (local only), applies migrations, and executes SQL authorization tests under supabase/tests/ using pgTAP or psql scripts: cross-account reads/writes denied, circle-share visibility, membership insert rules, public_profiles view read-only, anon has no table access. Make `make db-test` run it and record exit status. Never touch a remote project. Document in docs/TESTING_STRATEGY.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "db-test runs locally and passes",
+            "negative authorization cases covered"
+          ],
+          "verify": [
+            "make db-test",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [
+            "docker",
+            "supabase"
+          ],
+          "depends_on": [
+            "01-01-supabase-schema"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "scripts/",
+            "Makefile",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "01-19-phase01-simulator-review",
+          "title": "Phase 01 simulator verification and visual review",
+          "prompt": "Build and run the full app test suite on the iPhone 17 simulator, capture screenshots of onboarding, sign-in, goal creation, check-in and Today into docs/screenshots/phase01/, and write docs/reviews/phase01-visual-review.md summarising reviewer findings and fixes applied. Fix any accessibility issues found by `xcrun accessibility` audits or XCUITest accessibility audits (performAccessibilityAudit) on the five tabs.",
+          "acceptance": [
+            "all app tests pass on simulator",
+            "screenshots and review notes committed",
+            "accessibility audit passes or exceptions documented"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test",
+            "ls docs/screenshots/phase01 | grep -c png | awk '{exit ($1<4)}'"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "01-14-onboarding-flow",
+            "01-16-today-dashboard-v2",
+            "01-09-simulator-build-and-ui-tests"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase01/*.png"
+          ]
         }
       ]
     },
     {
       "id": "02",
-      "title": "Circles",
+      "title": "Automatic tracking",
       "tasks": [
+        {
+          "id": "02-10-tracking-provider-interfaces",
+          "title": "Tracking provider interfaces and ProgressEvent metadata",
+          "prompt": "In InItCore define TrackingProvider (protocol: capability description, authorization state, `events(since:)`), and ProgressEvent carrying source, sourceIdentifier, measurement, timestamp, observation window, deduplicationKey, evidence classification and syncState, with a conversion to ProgressEntry. Add `attendanceDetected` to EvidenceClassification (weight 1). Provide a FixtureTrackingProvider in InItFixtures. Write docs/EVIDENCE_ENGINE.md describing classifications, metadata and the non-penalty rule. Tests for conversion and classification defaults. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "interfaces compile with fixtures",
+            "attendanceDetected added with weight 1",
+            "EVIDENCE_ENGINE.md written"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-10-goal-kinds-reduction-abstinence-threshold"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/Sources/InItCore/",
+            "Packages/InItKit/Sources/InItFixtures/",
+            "Packages/InItKit/Tests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-11-deduplication-engine",
+          "title": "Multi-source deduplication engine",
+          "prompt": "Add EventDeduplicator to InItCore: merges ProgressEvents from multiple providers for the same goal, collapsing overlapping observation windows for the same underlying activity (e.g. HealthKit workout + manual check-in within its window) into one counted entry, keeping the strongest evidence class and recording the merged sources. Deterministic and order-independent. Property tests: idempotent, order-independent, never increases total beyond max single-source total for overlapping windows, never drops non-overlapping events. Document the algorithm in EVIDENCE_ENGINE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "order-independent, idempotent merge with tests",
+            "documented"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "02-10-tracking-provider-interfaces"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/Sources/InItCore/",
+            "Packages/InItKit/Tests/InItCoreTests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-12-healthkit-provider",
+          "title": "HealthKit tracking provider",
+          "prompt": "Create an iOS-only InItTracking module (new SwiftPM target, iOS 18+, #if canImport(HealthKit)) with HealthKitTrackingProvider: purpose-specific authorization for steps, workouts and sleep only when a goal's tracking preference asks for it; anchored queries with persisted anchors; observer queries; revocation handling; mapping to ProgressEvents with deviceCorroborated evidence and HealthKit UUIDs as deduplication keys. Add NSHealthShareUsageDescription to project.yml and the HealthKit entitlement. No raw sample retention beyond what the event needs. Unit-test the mapping with recorded fixtures; build on the simulator. Add a Permissions section to docs/PRIVACY_ARCHITECTURE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "module builds for iOS",
+            "authorization is purpose-specific",
+            "mapping tested"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "02-11-deduplication-engine",
+            "01-09-simulator-build-and-ui-tests"
+          ],
+          "review": "security",
+          "scope": [
+            "Packages/InItKit/",
+            "project.yml",
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-13-session-timers",
+          "title": "Study, practice, focus and reading timers",
+          "prompt": "Add a SessionTimer feature: start/pause/stop timers bound to duration goals, producing ProgressEvents with evidence .deviceCorroborated(source: timer) only for actively running foreground/background time, survives app relaunch (persist start time), and shows a Live Activity when the app is backgrounded (ActivityKit, iOS-only, with a Widget extension target added to project.yml). Tests for timer accounting across pause/resume and relaunch. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "timer events recorded correctly",
+            "Live Activity target builds"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "02-10-tracking-provider-interfaces",
+            "01-09-simulator-build-and-ui-tests"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/",
+            "project.yml",
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-14-location-attendance",
+          "title": "Optional gym attendance detection with on-device location",
+          "prompt": "Add LocationAttendanceProvider to InItTracking: the user registers one or more workout places (MapKit search), opts in per goal, and the provider uses region monitoring plus a dwell heuristic (configurable minimum minutes) to emit attendanceDetected events with only {goalID, placeID, date} stored; no coordinates, arrival or departure times leave the device. NSLocationWhenInUseUsageDescription only (no Always unless the user opts into background detection with a separate explanation). Document limits honestly in EVIDENCE_ENGINE.md (geofences are not reliable proof). Tests for the dwell heuristic and data minimisation. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "no raw location persisted or shared",
+            "dwell heuristic tested",
+            "permissions purpose-specific"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "02-12-healthkit-provider"
+          ],
+          "review": "security",
+          "scope": [
+            "Packages/InItKit/",
+            "project.yml",
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-15-tracking-privacy-controls",
+          "title": "Tracking permissions and privacy controls screen",
+          "prompt": "Add a Privacy & Tracking settings screen reachable from Profile: per-provider status, per-goal tracking toggles, revoke links to system settings, explanation of each evidence class, and a 'what is shared with circles' summary (never raw health or location). Respect reduced motion and VoiceOver. Tests for state derivation; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "controls reflect real authorization state",
+            "copy is non-punitive"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "02-12-healthkit-provider"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/Sources/InItFeatures/",
+            "Packages/InItKit/Tests/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-16-background-sync",
+          "title": "Background refresh and battery-conscious sync",
+          "prompt": "Add BGAppRefreshTask scheduling (iOS-only) that drains the sync queue and pulls provider events, with bounded work, cancellation support and exponential backoff; never run continuous location. Record sync metrics locally (counts, last success) for the Profile development card. Tests for the scheduler policy. Document in docs/ARCHITECTURE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "background task registered and bounded",
+            "policy tested"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "01-13-offline-sync-queue",
+            "02-12-healthkit-provider"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/",
+            "App/",
+            "project.yml",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-17-screen-time-investigation",
+          "title": "Screen time feasibility (DeviceActivity / FamilyControls)",
+          "prompt": "Write docs/adr/0009-screen-time-tracking.md: what DeviceActivity and FamilyControls permit for an individual user's own usage, required entitlements and Apple approval process, what can and cannot be read, and a recommendation. Do not implement, do not request entitlements, do not circumvent restrictions.",
+          "acceptance": [
+            "ADR written with sources and a recommendation"
+          ],
+          "verify": [
+            "test -f docs/adr/0009-screen-time-tracking.md",
+            "make lint"
+          ],
+          "requires": [
+            "network"
+          ],
+          "depends_on": [],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "02-18-tracking-simulator-review",
+          "title": "Phase 02 simulator verification and visual review",
+          "prompt": "Run the full simulator suite, capture screenshots of timers, privacy controls and tracking states into docs/screenshots/phase02/, and write docs/reviews/phase02-visual-review.md with findings and fixes.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "02-13-session-timers",
+            "02-15-tracking-privacy-controls"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase02/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "03",
+      "title": "Social infrastructure",
+      "tasks": [
+        {
+          "id": "03-10-social-graph-schema",
+          "title": "Friendships, requests and blocks schema with RLS",
+          "prompt": "Add supabase/migrations/0002_social_graph.sql: friend_requests, friendships (symmetric, unique pair), blocked_users, with RLS so a user sees only their own edges, blocked users cannot see or request each other through any policy, and no policy leaks private goals. Add indexes and authorization SQL tests to supabase/tests. Extend the SQL contract Swift test. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "RLS on every new table",
+            "block rules enforced in policies",
+            "SQL tests added"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-01-supabase-schema"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/Tests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-11-friend-repositories",
+          "title": "FriendRepository protocol with in-memory and Supabase implementations",
+          "prompt": "Add FriendRepository to InItCore (search users by handle, send/accept/decline/cancel requests, remove friend, block/unblock, report) with in-memory and Supabase implementations and DTOs. Search never returns blocked users or private data. Tests for state transitions and visibility rules. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "protocol implemented twice",
+            "blocked users excluded from search"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-10-social-graph-schema",
+            "01-04-remote-circle-profile-repositories"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-12-friends-ui",
+          "title": "Friends: discovery, requests, blocking and reporting",
+          "prompt": "Add a Friends feature (reachable from Profile): search, request list with accept/decline, friends list, remove, block, report (report reasons enum; stored via a ModerationRepository stub added in 03-19 or an in-memory placeholder clearly labelled). Invite link placeholder copying a universal link. Tests for view models; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "flows work against fixtures",
+            "blocking hides the user everywhere in UI"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-11-friend-repositories"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/Sources/InItFeatures/",
+            "Packages/InItKit/Tests/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-13-circle-roles-invites-schema",
+          "title": "Circle roles, invitations, join requests and rules schema",
+          "prompt": "Add supabase/migrations/0003_circles_v2.sql: circle_roles (owner/admin/moderator/member), circle_invites (token, expiry, single-use), circle_join_requests (pending/approved/declined), circle_rules, member limits, visibility 'invite_only' added to the CircleVisibility check and to InItCore.CircleVisibility (`inviteOnly`). RLS: only owners/admins change roles; only invitees redeem invites; expired invites are rejected by policy or trigger; member removal and ownership transfer as SECURITY INVOKER functions or policies with explicit authorization. SQL tests for concurrent joins at the member limit, removal, transfer, expiry. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "roles and invites enforced server-side",
+            "inviteOnly added end to end",
+            "SQL tests"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-10-social-graph-schema"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
         {
           "id": "02-01-circle-creation",
           "title": "Create and join circles",
-          "prompt": "Add circle creation (name, tagline, visibility private/public/request_only, focus categories) and join/request-to-join flows in InItFeatures backed by CircleRepository (extend the protocol with create, join, requestToJoin; implement in InMemory and Supabase repositories, with RLS-compatible shapes). Collective progress on the circle detail screen uses ProgressionEngine.collective. Tests for the view models and repository extensions.",
-          "acceptance": ["protocol extended and implemented twice", "circle detail shows collective snapshot", "make package-test and make lint pass"],
-          "verify": ["make package-test", "make lint"],
+          "prompt": "Add circle creation (name, tagline, visibility open/request-only/invite-only/private, focus categories, rules, member limit) and join / request-to-join / redeem-invite flows in InItFeatures backed by CircleRepository (extend with create, join, requestToJoin, redeemInvite, leave; implement in InMemory and Supabase repositories). Circle detail shows collective progress via ProgressionEngine.collective over goals members chose to share. Tests for view models and repository extensions. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "protocol extended and implemented twice",
+            "detail shows collective snapshot"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
           "requires": [],
-          "depends_on": ["01-04-remote-circle-profile-repositories", "01-06-manual-checkin-flow"]
+          "depends_on": [
+            "03-13-circle-roles-invites-schema",
+            "01-06-manual-checkin-flow"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
         },
         {
-          "id": "02-02-brand-decision",
-          "title": "Final brand palette and app name confirmation",
-          "prompt": "Product decision needed from the founder: confirm the final brand palette (currently provisional matcha/cream/forest), the app display name and bundle identifier prefix before store-facing work begins.",
+          "id": "03-14-circle-management-ui",
+          "title": "Circle management: roles, members, announcements, message of the day",
+          "prompt": "Add owner/admin tools: member list with roles, promote/demote, remove, approve/decline join requests, create invites, edit rules and identity, post announcements and set/schedule the message of the day. Members see announcements and MOTD on the circle detail screen. All actions go through repository methods whose server-side authorization lives in 03-13; the UI only hides, never authorizes. Tests; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "all management actions wired",
+            "UI never acts as authorization"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "02-01-circle-creation"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-15-messaging-schema",
+          "title": "Circle messaging schema with Realtime authorization",
+          "prompt": "Add supabase/migrations/0004_messaging.sql: circle_messages (with reply_to, edited_at, deleted_at), message_reactions, pinned_messages, mentions; RLS limited to current members; removed members lose read access immediately (policy checks membership on every row); Realtime enabled via publication with RLS-authorized channels (document the private channel pattern). Indexes for pagination by (circle_id, created_at, id). SQL tests for membership-based access and removal. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "RLS enforced for messages and Realtime",
+            "pagination indexes",
+            "SQL tests"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-13-circle-roles-invites-schema"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/Tests/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-16-messaging-client",
+          "title": "Messaging repository and Realtime client",
+          "prompt": "Add MessageRepository to InItCore (page(before:), send, edit, delete, react, pin, report) with in-memory and Supabase implementations, plus a RealtimeMessageStream that subscribes per circle, reconnects with backoff, deduplicates by message id, and merges into a locally ordered cache. Tests for ordering, dedup, reconnection and removed-member handling (stream ends with unauthorized). Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "ordering and dedup tested",
+            "reconnect and unauthorized handled"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-15-messaging-schema"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-17-messaging-ui",
+          "title": "Circle chat UI",
+          "prompt": "Add CircleChatView: paginated history, composer, replies, reactions, mentions (@handle completion from members), pinned banner, edit/delete own messages, report, per-circle notification preference toggle (local for now). Accessible, Dynamic Type safe, reduced motion respected. Tests for view model; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "chat works against fixtures",
+            "accessibility verified"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-16-messaging-client",
+            "03-14-circle-management-ui"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-18-reporting-blocking-moderation-foundation",
+          "title": "Reporting, blocking and moderation foundation",
+          "prompt": "Add supabase/migrations/0005_moderation.sql: moderation_reports (reporter, target type/id, reason, status), moderation_actions (least-privilege moderator role via a `moderators` table; actions audited), with RLS so reporters see only their own reports and only moderators read queues. Add ModerationRepository (report user/message/circle, my reports) with in-memory and Supabase implementations and wire the report buttons from 03-12/03-17. Write docs/MODERATION.md with the operational plan, queue workflow and what is NOT automated. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "reports stored with RLS",
+            "moderator role least privilege",
+            "MODERATION.md written"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-16-messaging-client",
+            "03-11-friend-repositories"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-19-social-authorization-tests",
+          "title": "Social authorization negative tests on local Supabase",
+          "prompt": "Extend supabase/tests with pgTAP/psql cases for every Phase 03 table: cross-account reads/writes, blocked-user isolation through friends, circles, messages and search; role escalation attempts; removed-member message access; invite reuse; member-limit races. `make db-test` must pass. Document coverage in docs/TESTING_STRATEGY.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "negative cases cover all Phase 03 domains",
+            "db-test passes"
+          ],
+          "verify": [
+            "make db-test",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [
+            "docker",
+            "supabase"
+          ],
+          "depends_on": [
+            "01-18-local-supabase-rls-tests",
+            "03-18-reporting-blocking-moderation-foundation"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "03-20-social-simulator-review",
+          "title": "Phase 03 simulator verification and visual review",
+          "prompt": "Run the simulator suite, capture screenshots of friends, circle creation, circle detail, management and chat into docs/screenshots/phase03/, and write docs/reviews/phase03-visual-review.md with findings and fixes.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "03-17-messaging-ui",
+            "03-12-friends-ui"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase03/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "04",
+      "title": "Discovery and matchmaking",
+      "tasks": [
+        {
+          "id": "04-10-matchmaking-engine",
+          "title": "Deterministic community matchmaking engine",
+          "prompt": "Create an InItMatchmaking target (Foundation-only, depends on InItCore): eligibility filter (visibility, capacity, blocks, age/safety flags, already-member) then scoring with configurable weights (goal/category similarity, group activity, commitment-duration compatibility, supportive vs competitive preference, time-zone overlap) producing explainable scores (per-factor contributions). Weights come from a Codable RankingModel, not constants. Property tests: filtered-out circles never appear, scores monotonic in each factor, deterministic ordering. Write docs/MATCHMAKING_ENGINE.md with formulas and the evaluation plan. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "eligibility before scoring",
+            "configurable weights with explanations",
+            "property tests",
+            "doc written"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "04-11-discovery-search-backend",
+          "title": "Circle search and discovery queries",
+          "prompt": "Add supabase/migrations/0006_discovery.sql: full-text search over circle name/tagline/categories (tsvector + GIN), activity aggregates view (members, weekly check-ins) limited to discoverable circles, and a `search_circles(query, categories, limit)` SECURITY INVOKER function. Extend CircleRepository with search(filters) and activity stats, implemented in-memory and Supabase. SQL tests confirm private circles never appear. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "search function respects visibility",
+            "repositories extended and tested"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "03-13-circle-roles-invites-schema"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "04-12-explore-v2",
+          "title": "Explore: search, categories, recommendations and filters",
+          "prompt": "Rebuild ExploreView: search bar with results, category chips, 'Recommended for you' (matchmaking engine over discoverable circles using the user's goals and preferences), trending (activity aggregates), filters (group size, commitment length, supportive/competitive, beginner-friendly), and starter communities section (transparently labelled 'Official starter community'). Each recommendation shows a short 'why' from the engine's explanations. Tests for view model composition; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "recommendations explainable",
+            "filters work",
+            "starter communities labelled"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "04-10-matchmaking-engine",
+            "04-11-discovery-search-backend"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "04-13-starter-communities",
+          "title": "Official starter communities seed",
+          "prompt": "Add supabase/seed/starter_communities.sql creating a small set of official, clearly flagged (is_official = true) open circles across non-sensitive categories (study, reading, running, coding, creative, language learning), owned by a designated system account placeholder documented in supabase/README.md (no real account created). Add `isOfficial` to Circle and the UI badge. Never fabricate members or activity. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "seed is idempotent and labelled",
+            "isOfficial surfaced"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "04-11-discovery-search-backend"
+          ],
+          "review": "backend",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "04-14-recommendation-evaluation",
+          "title": "Offline evaluation harness for recommendations",
+          "prompt": "Add a deterministic evaluation harness (Swift Testing + fixture scenarios) that scores RankingModel variants on synthetic but labelled scenarios (precision@k against expected matches, diversity, time-zone fit) and prints a comparison table; store models under .council-free path Packages/InItKit/Sources/InItMatchmaking/Models/*.json. Document methodology and current results honestly in MATCHMAKING_ENGINE.md (synthetic data, not user data). Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "harness runs in tests",
+            "results documented as synthetic"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "04-10-matchmaking-engine"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "04-15-discovery-simulator-review",
+          "title": "Phase 04 simulator verification and visual review",
+          "prompt": "Run the simulator suite, capture Explore screenshots (search, recommendations, filters) into docs/screenshots/phase04/, write docs/reviews/phase04-visual-review.md.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "04-12-explore-v2",
+            "04-13-starter-communities"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase04/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "05",
+      "title": "Milo foundation",
+      "tasks": [
+        {
+          "id": "05-10-milo-architecture",
+          "title": "Provider-independent Milo intelligence architecture",
+          "prompt": "Create an InItMilo target (depends on InItCore only): MiloOrchestrator, ModelProvider protocol (structured request/response with JSON schema), MockModelProvider (deterministic), PersonalityConfiguration (tone rules), SafetyPolicy (blocked topics, no-diagnosis, no-shaming filters applied to outputs), ConversationTranscript model, and a StructuredOutput validator. The LLM never mutates state: all mutations go through proposals the user approves. Write docs/MILO_INTELLIGENCE.md. Tests for safety filters, schema validation and determinism with the mock. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "module compiles with mock provider",
+            "safety policy tested",
+            "doc written"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-11-milo-tools",
+          "title": "Typed, authorized Milo tools",
+          "prompt": "Implement MiloTool contracts (getUserGoals, getDailyProgress, getWeeklyProgress, getUserPreferences, getAuthorizedCircleProgress, findMatchingCircles, generateGoalProposal, proposeGoalAdjustment, generateWeeklyReflection) with a ToolAuthorizer that enforces the acting user's identity and circle membership independently of model output, strict input/output schemas, per-user rate limits and a budget meter. Prompt-injection tests: tool arguments containing instructions never change authorization; retrieved content is wrapped as untrusted data. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "every tool authorized server-independently",
+            "injection tests pass",
+            "budgets enforced"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-10-milo-architecture",
+            "04-10-matchmaking-engine"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-12-goal-proposal-flow",
+          "title": "Describe an ambition, get a plan, approve it",
+          "prompt": "Add the Milo goal-proposal flow: free-text ambition \u2192 MiloOrchestrator produces a GoalProposal (objective, duration, schedule, milestones, tracking method, suggested circles) via the provider \u2192 validated against domain rules \u2192 user reviews/edits \u2192 approve creates the Goal through GoalRepository. With the mock provider the flow works fully offline (rule-based proposals). Tests for validation rejects, approval creating exactly one goal, and no creation without approval. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "proposal validated and approved before creation",
+            "works with mock provider"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-11-milo-tools",
+            "01-05-goal-creation-flow"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-13-milo-conversation-ui",
+          "title": "Milo conversation interface",
+          "prompt": "Rebuild MiloView around a conversation: mascot header with expression state, message list, suggestion chips (plan my day, reflect on my week, help me start a goal), composer, proposal cards with Approve/Edit/Dismiss, and a visible 'Milo suggests; you decide' note. Streaming-friendly view model with cancellation. Contextual Milo chips on Today. Tests; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "conversation works with mock provider",
+            "proposal cards require explicit approval"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-12-goal-proposal-flow"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-14-milo-edge-function",
+          "title": "Server-side Milo orchestration (Edge Function) with OpenAI adapter",
+          "prompt": "Add supabase/functions/milo (TypeScript/Deno): verifies the caller JWT, loads only the caller's authorized context via RLS-scoped queries, applies the same safety policy, calls a ModelProvider adapter (OpenAI, key from function secrets, never from the client), enforces per-user daily budgets stored in a milo_usage table (migration 0007), validates structured output against the shared JSON schemas, and returns proposals. Client: RemoteModelProvider calling the function with the user's session. No key exists locally; tests use the mock provider and schema fixtures shared between Swift and TypeScript (store schemas under supabase/functions/milo/schemas and Packages/InItKit/Sources/InItMilo/Schemas, with a test asserting they are identical). Do not deploy. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "function verifies JWT and budgets",
+            "schemas shared and asserted identical",
+            "no client-side keys"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "! grep -rqiE 'sk-[A-Za-z0-9]{{20,}}' supabase Packages App",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-11-milo-tools"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-15-milo-safety-evals",
+          "title": "Milo safety evaluation suite",
+          "prompt": "Add an evaluation suite (Swift Testing, mock provider with adversarial transcripts) covering: shaming language rejected, medical diagnosis refused with supportive redirect, 'are you human' answered honestly, dependency-encouraging phrasing filtered, private conversation never included in circle-assistant context, prompt injections via goal titles and circle posts ignored. Record results in docs/MILO_INTELLIGENCE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "all safety cases pass",
+            "documented"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-12-goal-proposal-flow"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-16-mascot-animation-architecture",
+          "title": "Mascot state machine and replaceable renderer",
+          "prompt": "Introduce MiloExpressionState (idle, happy, celebrating, curious, thinking, sleeping, encouraging, excited, concerned, focused) driven by a small state machine from progression and conversation events, a MascotRenderer protocol with the current shape-based renderer as default, and an appearance model (colour set, outfit id, accessory ids) persisted in UserProfile. Write docs/adr/0010-mascot-animation.md evaluating Rive vs Lottie vs SwiftUI-native (no dependency added yet). Reduced motion respected. Tests for state transitions. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "states and renderer protocol in place",
+            "ADR written",
+            "reduced motion honoured"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-13-milo-conversation-ui"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "05-17-milo-simulator-review",
+          "title": "Phase 05 simulator verification and visual review",
+          "prompt": "Run the simulator suite, capture Milo conversation, proposal and expression screenshots into docs/screenshots/phase05/, write docs/reviews/phase05-visual-review.md.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "05-16-mascot-animation-architecture"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase05/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "06",
+      "title": "Adaptive intelligence",
+      "tasks": [
+        {
+          "id": "06-10-structured-memory",
+          "title": "User-controlled structured memory for Milo",
+          "prompt": "Add MiloMemory (typed facts: preferences, constraints, successful patterns; each with source, created date and user visibility), stored locally and in a milo_memory table (migration 0008, RLS owner-only), with a Memory settings screen to view, edit and delete entries. The orchestrator includes only relevant, user-visible memory in context. Tests for retrieval relevance and deletion. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "memory editable and deletable",
+            "only visible memory used"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-13-milo-conversation-ui"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/",
+            "supabase/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "06-11-routine-analysis",
+          "title": "Deterministic routine analytics",
+          "prompt": "Add RoutineAnalytics to InItCore: per-goal day-of-week success rates, typical activity hours, missed-session patterns, progress pace vs target, and scheduling-conflict detection between goals, computed from entries only (no LLM). Expose as typed insights consumed by Milo tools. Property tests (rates in 0...1, insensitivity to entry order). Document in PROGRESSION_ENGINE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "insights deterministic and tested"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-12-milestones-lifetime-stats"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "06-12-weekly-reflection",
+          "title": "Weekly reflections and comeback suggestions",
+          "prompt": "Add generateWeeklyReflection using RoutineAnalytics insights as the only factual source; the provider phrases, never invents numbers (assert every number in the output exists in the insights). Reflection card on Today each week start; celebrations for milestones; supportive comeback suggestions after misses. Tests with mock provider including the number-grounding assertion. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "numbers grounded in analytics",
+            "cards render"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "06-11-routine-analysis",
+            "05-15-milo-safety-evals"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "06-13-goal-adjustment-proposals",
+          "title": "Goal adjustment proposals",
+          "prompt": "Add proposeGoalAdjustment: when analytics show repeated misses or easy overachievement, Milo proposes a concrete schedule/target change as a GoalAdjustmentProposal the user must approve; applying it records the change history on the goal. Never auto-applies. Tests for proposal triggers and approval application. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "proposals require approval",
+            "history recorded"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "06-12-weekly-reflection"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "06-14-reminder-rules",
+          "title": "Rule-based reminder optimization",
+          "prompt": "Add ReminderPolicy: local notifications scheduled from goal schedules and analytics (preferred hours), quiet hours, per-goal opt-in, daily caps, dedup, and no sensitive goal titles on the lock screen unless enabled. Implement with UNUserNotificationCenter behind a protocol with a fake for tests. Document the future bandit experiment in docs/adr/0011-reminder-optimization.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "policy tested",
+            "sensitive content hidden by default"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "06-11-routine-analysis"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "06-15-provider-routing",
+          "title": "Provider routing and Apple Foundation Models exploration",
+          "prompt": "Add ProviderRouter choosing mock / remote / on-device per capability, availability and budget, with graceful degradation to rule-based output. Add an AppleFoundationModelsProvider behind #if canImport(FoundationModels) with availability checks (iOS 26+ devices), used only for low-risk tasks (phrasing). Document trade-offs in MILO_INTELLIGENCE.md. Tests for routing decisions. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "routing tested",
+            "on-device provider compiles when available"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-14-milo-edge-function"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "06-16-milo-eval-infrastructure",
+          "title": "Milo evaluation infrastructure",
+          "prompt": "Add an offline evaluation harness over transcript fixtures scoring groundedness, safety-policy compliance and schema validity per provider, producing a markdown report under docs/reviews/milo-evals.md generated by a test. Synthetic data only. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "harness runs and reports"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "06-15-provider-routing"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        }
+      ]
+    },
+    {
+      "id": "07",
+      "title": "Community progression",
+      "tasks": [
+        {
+          "id": "07-10-goal-relationships",
+          "title": "Collective, parallel and competitive goal relationships",
+          "prompt": "Add GoalRelationship (collective target shared across members, parallel individual goals with mutual visibility, competitive opt-in with eligibility rules) to InItCore with normalized contribution (contribution relative to each member's own schedule), and ProgressionEngine extensions. Competitive relationships are refused for sensitive categories (finance stays allowed? no: only fitness-type and skill categories allowed; weight, recovery, eating, mental-health flagged categories never). Property tests for normalization bounds and refusal rules. Document formulas. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "three relationships computed",
+            "sensitive categories cannot be competitive",
+            "tests and docs"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-12-milestones-lifetime-stats",
+            "02-01-circle-creation"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "07-11-group-challenges",
+          "title": "Group challenges schema, repository and UI",
+          "prompt": "Add supabase/migrations/0009_challenges.sql (circle_challenges, challenge_participants with RLS limited to members), ChallengeRepository (in-memory + Supabase), and UI to create/join a challenge in a circle with relationship type, duration and optional evidence requirement (only for opt-in competitive challenges). Tests. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "challenges end to end against fixtures",
+            "RLS member-scoped"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "07-10-goal-relationships",
+            "03-14-circle-management-ui"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "07-12-leaderboards",
+          "title": "Configurable, optional leaderboards",
+          "prompt": "Add leaderboard computation ranking consistency toward agreed commitments (not raw output) with per-circle configuration (off by default, metric, visibility), hard exclusion for sensitive categories (weight loss, recovery, sobriety, eating, mental health) replaced by supportive milestones, and correction of inaccurate records by the entry owner. UI in circle detail. Tests including exclusions. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "off by default",
+            "exclusions enforced",
+            "corrections supported"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "07-11-group-challenges"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "07-13-motd-scheduling-and-suggestions",
+          "title": "Message of the day scheduling with optional Milo suggestions",
+          "prompt": "Add scheduling and pinning for MOTD (migration 0010 circle_daily_messages), and an optional circle-assistant suggestion flow using only circle-level context (challenge state, collective progress), editable before posting and disableable per circle. Tests assert no personal conversation or private goal data enters the group context. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "scheduled MOTD works",
+            "context isolation tested"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "07-11-group-challenges",
+            "05-11-milo-tools"
+          ],
+          "review": "milo",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "07-14-weekly-recaps",
+          "title": "Circle weekly recaps and celebrations",
+          "prompt": "Generate weekly circle recaps from deterministic aggregates (participation, collective progress, milestones reached) rendered as a card and optional announcement; celebrations for milestones with reduced-motion-safe animation. Tests for aggregate correctness. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "recaps accurate",
+            "animations respect reduced motion"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "07-12-leaderboards"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "07-15-support-mechanics",
+          "title": "Encouragement and support mechanics",
+          "prompt": "Add lightweight encouragements (send a cheer/reaction to a friend's or member's shared progress), 'needs a nudge' opt-in for members who want support after misses, and the rule that misses are never broadcast without consent. Migration 0011 (encouragements) with RLS; repository; UI. Tests for consent rules. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "consent-gated support",
+            "RLS"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "07-14-weekly-recaps"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "07-16-community-simulator-review",
+          "title": "Phase 07 simulator verification and visual review",
+          "prompt": "Run the simulator suite, capture challenge, leaderboard, recap and MOTD screenshots into docs/screenshots/phase07/, write docs/reviews/phase07-visual-review.md.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "07-15-support-mechanics"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase07/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "08",
+      "title": "Personalization",
+      "tasks": [
+        {
+          "id": "08-10-media-upload",
+          "title": "Secure media upload for avatars and banners",
+          "prompt": "Add Supabase Storage buckets (migration 0012: avatars, banners, circle-media) with policies limiting writes to owners/admins and reads per visibility; a MediaRepository (upload with size/type validation, image downscaling on device, delete) with in-memory and Supabase implementations; remote image loading with caching in the design system (AsyncImage wrapper with placeholder). Tests for validation and policy SQL. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "policies per bucket",
+            "validation and downscale tested"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "01-04-remote-circle-profile-repositories"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-11-profile-editing",
+          "title": "Profile editing: picture, banner, bio, pins, visibility",
+          "prompt": "Add profile editing (picture, banner, display name, bio, interests, pinned goals and achievements) with per-item visibility (nobody/friends/circles/public) persisted in privacy_preferences (migration 0013, RLS owner-only) and enforced in the public profile query. Sensitive goals cannot be pinned publicly. Tests; UI test when xcode available. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "visibility enforced server-side",
+            "sensitive pins blocked"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "08-10-media-upload"
+          ],
+          "review": "ui",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-12-circle-customization",
+          "title": "Circle picture, banner and theme",
+          "prompt": "Allow owners/admins to set circle picture, banner, theme (from built-in themes) and accent; render in circle detail and lists. Free for everyone. Tests. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "customization applied",
+            "authorization via roles"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "08-10-media-upload",
+            "03-14-circle-management-ui"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-13-user-themes",
+          "title": "User-selectable themes and accent colours",
+          "prompt": "Add 3\u20134 additional built-in Theme palettes meeting WCAG AA contrast (verify with a test computing contrast ratios for text roles on surfaces), a theme picker in Profile persisted to UserProfile.themeID, and accent colour override. Write docs/DESIGN_SYSTEM.md documenting tokens, components and theming. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "contrast test passes for all themes",
+            "picker persists",
+            "DESIGN_SYSTEM.md"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "08-11-profile-editing"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-14-milo-customization",
+          "title": "Milo customization",
+          "prompt": "Add a Milo customization screen: colour sets, outfits and accessories from a free catalog (Classic, Cozy, Scholar, Gym, Explorer), persisted appearance, preview with expressions. All free; nothing purchasable. Tests for persistence and catalog integrity. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "appearance persisted",
+            "all items free"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-16-mascot-animation-architecture",
+            "08-13-user-themes"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-15-achievements",
+          "title": "Achievements and cosmetic unlocks",
+          "prompt": "Add an Achievement engine (deterministic rules over lifetime stats and milestones: first check-in, 7-day consistency, first circle, first challenge, 100 sessions), achievements table (migration 0014, owner-only RLS, server-verified on sync), profile display, and cosmetic unlocks (Milo accessories) granted by achievements, never by payment. Tests for rule determinism and idempotent granting. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "achievements deterministic and idempotent",
+            "unlocks free"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "08-14-milo-customization",
+            "01-12-milestones-lifetime-stats"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-16-accessibility-audit",
+          "title": "Accessibility audit and fixes",
+          "prompt": "Run XCUITest accessibility audits (performAccessibilityAudit) across all primary screens on the simulator, fix contrast, labels, traits, Dynamic Type truncation and reduced-motion issues; add accessibility identifiers everywhere UI tests need them. Document results in docs/reviews/accessibility-audit.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "audits pass or exceptions documented",
+            "fixes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "08-15-achievements"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/",
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "08-17-personalization-simulator-review",
+          "title": "Phase 08 simulator verification and visual review",
+          "prompt": "Run the simulator suite, capture profile editing, themes (light and dark), circle customization and Milo customization screenshots into docs/screenshots/phase08/, write docs/reviews/phase08-visual-review.md.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "08-16-accessibility-audit"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase08/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "09",
+      "title": "Reels and actionable content",
+      "tasks": [
+        {
+          "id": "09-10-video-architecture",
+          "title": "Video provider abstraction and metadata schema",
+          "prompt": "Add an InItVideo target: VideoProvider protocol (upload, playback URL, thumbnail, delete), a LocalFileVideoProvider for development, and migrations 0015 (videos, video_attachments linking goals/challenges/circles, with RLS by visibility and owner). Write docs/adr/0012-video-hosting.md comparing Supabase Storage + HLS packaging, Mux and Cloudflare Stream with honest cost estimates (no purchase). Limits: 90 s, 200 MB, 5 uploads/day configurable. Tests for limits and policy SQL. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "abstraction and local provider",
+            "schema with RLS",
+            "ADR with costs"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "08-10-media-upload"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-11-feed-playback",
+          "title": "Vertical feed with native playback",
+          "prompt": "Add the vertical paging feed (AVKit/AVPlayer, one active player, bounded preloading of neighbours, memory-conscious), captions overlay, creator row, like/save buttons and report. Works with LocalFileVideoProvider and fixture clips bundled under test resources. Performance test measuring player churn across 50 pages. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "smooth paging with bounded preload",
+            "performance test"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "09-10-video-architecture"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/",
+            "App/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-12-capture-and-upload",
+          "title": "Recording, selection and upload with progress",
+          "prompt": "Add recording (AVFoundation, 90 s cap) and PhotosUI selection, local trim, thumbnail generation, caption editor, goal/challenge/circle attachment picker, and background upload with progress and retry via the sync queue pattern. Permissions requested contextually. Tests for the state machine and limits. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "upload resumable with progress",
+            "limits enforced"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "09-11-feed-playback"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/",
+            "App/",
+            "project.yml"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-13-engagement",
+          "title": "Comments, reactions, saving and sharing",
+          "prompt": "Add migrations 0016 (comments, video_reactions, saved_content with RLS), repositories, and UI for comments (paginated), reactions, save/unsave, share sheet with a universal-link placeholder. Blocked users are invisible in comments. Tests. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "RLS",
+            "blocked isolation in comments"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "09-11-feed-playback",
+            "03-18-reporting-blocking-moderation-foundation"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-14-video-moderation",
+          "title": "Video reporting and moderation controls",
+          "prompt": "Wire video and comment reporting into the moderation tables, add takedown state (hidden pending review) enforced by RLS, moderator queue SQL views, and an 'under review' UI state. Update docs/MODERATION.md with the video workflow and UGC App Store requirements checklist (verify current requirements). Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "takedown enforced server-side",
+            "MODERATION.md updated"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [
+            "network"
+          ],
+          "depends_on": [
+            "09-13-engagement"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-15-actionable-content",
+          "title": "Journey adoption from content",
+          "prompt": "Implement 'Start this journey': a video's attached goal template (schedule, milestones) becomes a GoalProposal the viewer can personalize with Milo and approve; 'Join circle' and 'Join challenge' deep actions; attribution recorded as a sanitized recommendation_event (migration 0017) for evaluation. Tests: adoption creates exactly one goal after approval; events carry no sensitive content. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "adoption flow end to end",
+            "events sanitized"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "09-11-feed-playback",
+            "05-12-goal-proposal-flow"
+          ],
+          "review": "milo",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-16-content-recommendation",
+          "title": "Content recommendation engine v1",
+          "prompt": "Add a deterministic content ranker (interest match, goal relevance, social proximity, freshness, diversity penalty, user controls like 'show less of this'), configurable weights, explanations, and an offline evaluation harness as in 04-14; optimize for adoption and satisfaction proxies, never watch time alone. Write docs/CONTENT_RECOMMENDATION.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "ranker tested with property tests",
+            "controls honoured",
+            "doc written"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "09-15-actionable-content",
+            "04-14-recommendation-evaluation"
+          ],
+          "review": "algorithm",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-17-video-performance",
+          "title": "Video performance and resilience tests",
+          "prompt": "Add tests for slow network playback (stalls surface a retry state), offline (saved clips play if cached), repeated playback memory stability, backgrounding/foregrounding, and low-memory warnings releasing players. Document results in docs/TESTING_STRATEGY.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "resilience tests pass",
+            "documented"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "09-12-capture-and-upload"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/",
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "09-18-video-simulator-review",
+          "title": "Phase 09 simulator verification and visual review",
+          "prompt": "Run the simulator suite, capture feed, capture flow, comments and journey adoption screenshots into docs/screenshots/phase09/, write docs/reviews/phase09-visual-review.md.",
+          "acceptance": [
+            "tests pass",
+            "screenshots and notes committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "09-16-content-recommendation",
+            "09-17-video-performance"
+          ],
+          "review": "ui",
+          "scope": [],
+          "artifacts": [
+            "docs/screenshots/phase09/*.png"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "10",
+      "title": "Sponsored challenges",
+      "tasks": [
+        {
+          "id": "10-10-sponsor-data-models",
+          "title": "Sponsor and campaign schema with privacy separation",
+          "prompt": "Add migration 0018: sponsors, sponsored_campaigns (eligibility rules, windows, objectives, disclosure text, non-health flag required true initially), challenge_participants (opt-in), rewards, reward_redemptions; RLS so sponsors (a sponsor role) see only aggregate views with k-anonymity (minimum group size 20) and never individual rows; health/location/recovery columns are never joinable from sponsor-visible views. SQL tests for the separation. Write docs/SPONSOR_PLATFORM.md privacy section. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "sponsor role sees only k-anonymous aggregates",
+            "SQL tests",
+            "doc"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "07-11-group-challenges"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "10-11-internal-sponsor-admin",
+          "title": "Internal sponsor administration tools",
+          "prompt": "Add admin SQL functions/views and a small CLI script (scripts/sponsor-admin.sh using psql against local Supabase only) to create sponsors, campaigns and rewards, moderate campaigns and export aggregate reports. No self-service UI. Document in SPONSOR_PLATFORM.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "admin workflows local-only and documented"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-10-sponsor-data-models"
+          ],
+          "review": "backend",
+          "scope": [
+            "supabase/",
+            "scripts/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "10-12-sponsored-participation-ui",
+          "title": "Optional sponsored challenge participation with disclosure",
+          "prompt": "Show sponsored challenges in Explore with clear 'Sponsored' disclosure, details, eligibility, rewards and an explicit opt-in; participation progress reuses the challenge engine; users can leave any time; nothing in the core app changes for non-participants. Tests for disclosure presence and opt-in gating. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "disclosure always visible",
+            "opt-in required"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-10-sponsor-data-models",
+            "04-12-explore-v2"
+          ],
+          "review": "ui",
+          "scope": [
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "10-13-rewards-redemption",
+          "title": "Reward configuration and redemption workflow",
+          "prompt": "Implement reward issuance on challenge completion (server-verified via SECURITY INVOKER function with explicit checks, idempotent), redemption codes delivered in-app, abuse protections (one per user per campaign, replay-safe), and a redemption history screen. Tests for idempotency and abuse cases. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "idempotent issuance",
+            "abuse cases tested"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-12-sponsored-participation-ui"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "10-14-privacy-separated-analytics",
+          "title": "Campaign analytics with privacy separation",
+          "prompt": "Add aggregate campaign analytics views (participants, completion rate, redemption rate) with k-anonymity thresholds and a test proving no view exposes rows below the threshold or joins sensitive tables. Document in SPONSOR_PLATFORM.md and PRIVACY_ARCHITECTURE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "k-anonymity enforced and tested"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-13-rewards-redemption"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "10-15-business-docs",
+          "title": "Business model and sponsor platform documentation",
+          "prompt": "Write docs/BUSINESS_MODEL.md (free consumer app, sponsored challenges, hypothetical categories, explicitly labelled assumptions, operating cost model with sources) and complete docs/SPONSOR_PLATFORM.md (roadmap for a future Next.js/Stripe B2B portal; no payments without approval). Nothing fabricated: no claimed sponsors, users or revenue.",
+          "acceptance": [
+            "docs written with labelled assumptions"
+          ],
+          "verify": [
+            "test -f docs/BUSINESS_MODEL.md",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "10-16-test-billing",
+          "title": "Sandbox billing integration (requires Stripe test credentials)",
+          "prompt": "Integrate Stripe test-mode billing for sponsor campaigns server-side only (Edge Function + webhook with signature verification). Requires STRIPE test keys supplied by the founder via function secrets; if absent, report needs_human listing exactly which test credentials are needed and stop. No live mode.",
+          "acceptance": [
+            "webhook signature verified",
+            "test mode only"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "! grep -rqiE 'sk_live_|whsec_[A-Za-z0-9]{{10,}}' supabase Packages App",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-14-privacy-separated-analytics"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "docs/"
+          ],
+          "artifacts": []
+        }
+      ]
+    },
+    {
+      "id": "11",
+      "title": "Native integrations",
+      "tasks": [
+        {
+          "id": "11-10-widgets",
+          "title": "Today, weekly and circle widgets",
+          "prompt": "Add a WidgetKit extension target (project.yml) with Today goals, weekly progress and circle progress widgets reading a privacy-filtered App Group snapshot (sensitive goals excluded by default), with placeholder and redacted states. Tests for the snapshot filter. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "widgets build",
+            "sensitive goals excluded"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "01-16-today-dashboard-v2"
+          ],
+          "review": "ui",
+          "scope": [
+            "App/",
+            "project.yml",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "11-11-app-intents",
+          "title": "App Intents and Siri Shortcuts for quick check-ins",
+          "prompt": "Add App Intents for 'Check in to <goal>' and 'Start focus session' with parameter resolution from the user's goals, privacy-safe dialog text, and donation from the app. Tests for intent handling against fixtures. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "intents build and resolve goals"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "11-10-widgets",
+            "02-13-session-timers"
+          ],
+          "review": "backend",
+          "scope": [
+            "App/",
+            "Packages/InItKit/",
+            "project.yml"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "11-12-push-notifications",
+          "title": "APNs architecture and notification preferences",
+          "prompt": "Add device_tokens and notifications tables (migration 0019, RLS owner-only), token registration on the client (no token logging), per-category/per-circle preferences, quiet hours, deep-link payload contract, and an Edge Function `notify` skeleton with rate limits and dedup (not deployed; APNs key will be requested when needed). Local notifications continue for reminders. Tests for preference evaluation and payload sanitization. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "preferences enforced",
+            "payloads sanitized",
+            "no credentials"
+          ],
+          "verify": [
+            "! grep -rqiE 'service_role|sb_secret_' supabase/migrations",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "06-14-reminder-rules",
+            "03-17-messaging-ui"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "11-13-deep-links",
+          "title": "Universal links and in-app routing",
+          "prompt": "Add a Router handling init:// and https universal-link paths for goals, circles, invites, videos and challenges with authorization-aware fallbacks; associated domains entitlement placeholder documented. Tests for route parsing and auth gating. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "routes parsed and gated"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "11-12-push-notifications"
+          ],
+          "review": "backend",
+          "scope": [
+            "App/",
+            "Packages/InItKit/",
+            "project.yml",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "11-14-watch-architecture",
+          "title": "Apple Watch architecture (design only)",
+          "prompt": "Write docs/adr/0013-apple-watch.md: which tracking and check-in surfaces a watchOS companion would add, shared InItCore reuse, sync approach, and the rule that the Watch is never required. No target added.",
+          "acceptance": [
+            "ADR written"
+          ],
+          "verify": [
+            "test -f docs/adr/0013-apple-watch.md",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        }
+      ]
+    },
+    {
+      "id": "12",
+      "title": "Production readiness",
+      "tasks": [
+        {
+          "id": "12-10-security-audit",
+          "title": "Security audit of client and schema",
+          "prompt": "Perform a written security audit (docs/reviews/security-audit.md): threat model, authorization matrix per table, secret scanning results (scripts/secret-scan.sh added to make lint), dependency review, logging review (no tokens/PII), prompt-injection posture; fix every critical/high finding in the same task or file follow-up tasks in docs (not in .council/). Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "audit written",
+            "critical/high fixed or explicitly tracked"
+          ],
+          "verify": [
+            "make lint",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-13-rewards-redemption",
+            "09-14-video-moderation"
+          ],
+          "review": "security",
+          "scope": [
+            "docs/",
+            "scripts/",
+            "Makefile",
+            "Packages/InItKit/",
+            "supabase/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-11-db-authorization-audit",
+          "title": "Database authorization audit on local Supabase",
+          "prompt": "Run and extend db-test to cover every table and function across all migrations with cross-account, role-escalation, Realtime and storage-policy cases; record results in docs/reviews/db-authorization-audit.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "db-test covers all tables",
+            "report written"
+          ],
+          "verify": [
+            "make db-test",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [
+            "docker",
+            "supabase"
+          ],
+          "depends_on": [
+            "12-10-security-audit",
+            "03-19-social-authorization-tests"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-12-ai-safety-review",
+          "title": "AI safety and privacy review for Milo",
+          "prompt": "Re-run the Milo eval and safety suites against all providers, review tool authorization and data minimisation to providers, document residual risks in docs/reviews/ai-safety-review.md and MILO_INTELLIGENCE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "suites pass",
+            "review written"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "06-16-milo-eval-infrastructure"
+          ],
+          "review": "milo",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-13-moderation-readiness",
+          "title": "Moderation readiness",
+          "prompt": "Complete docs/MODERATION.md with an operational plan (who, SLAs, tooling, escalation, appeals), community guidelines draft (docs/COMMUNITY_GUIDELINES.md), and a readiness checklist against current App Store UGC requirements (verify online). No public surface may launch without this.",
+          "acceptance": [
+            "plan, guidelines and checklist written"
+          ],
+          "verify": [
+            "test -f docs/COMMUNITY_GUIDELINES.md",
+            "make lint"
+          ],
+          "requires": [
+            "network"
+          ],
+          "depends_on": [
+            "09-14-video-moderation"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-14-privacy-audit",
+          "title": "Privacy audit and data classification",
+          "prompt": "Complete docs/PRIVACY_ARCHITECTURE.md: data classification table (purpose, access, retention, deletion, export, sharing, logging), permission purposes, analytics sanitization rules, App Privacy nutrition-label inputs, and verification that no analytics event carries sensitive content (add a test over the event schema).",
+          "acceptance": [
+            "classification complete",
+            "schema test passes"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "12-10-security-audit"
+          ],
+          "review": "security",
+          "scope": [
+            "docs/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-15-performance-battery",
+          "title": "Performance and battery testing",
+          "prompt": "Add XCTest performance baselines for Today, Explore and chat rendering, a scrolling test on a 500-message history and a 200-member circle, memory tests under simulated warnings, and document battery considerations of tracking (observer queries, region monitoring) in docs/TESTING_STRATEGY.md with simulator-vs-device caveats. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "baselines recorded",
+            "docs updated"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "09-17-video-performance"
+          ],
+          "review": "backend",
+          "scope": [
+            "App/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-16-account-deletion-export",
+          "title": "Account deletion and data export end to end",
+          "prompt": "Finish the delete-account Edge Function cascade/anonymization across all tables, add a data-export function producing a JSON archive of the user's own data (RLS-scoped), client flows for both, and tests on local Supabase proving no residual rows link to a deleted user. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "deletion leaves no linked rows",
+            "export complete"
+          ],
+          "verify": [
+            "make db-test",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [
+            "docker",
+            "supabase"
+          ],
+          "depends_on": [
+            "12-11-db-authorization-audit",
+            "01-17-account-management"
+          ],
+          "review": "security",
+          "scope": [
+            "supabase/",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-17-production-configuration",
+          "title": "Production configuration and release readiness docs",
+          "prompt": "Write docs/RELEASE_READINESS.md: production xcconfig expectations (publishable key only), Supabase project checklist (not created), Edge Function secrets inventory (names only), monitoring and incident response plan, rollback plan, and the exact founder approvals required. Verify Release-Production builds with a placeholder backend configuration fail safely (ConfigurationFailureView) and never run on fixtures.",
+          "acceptance": [
+            "doc complete",
+            "production build behaviour verified"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "12-14-privacy-audit"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/",
+            "Config/",
+            "App/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "12-18-app-store-compliance",
+          "title": "App Store compliance verification",
+          "prompt": "Research and document current App Store Review Guidelines relevant to InIt (UGC, account deletion, health data, sign in with Apple requirement, privacy labels, minimum age) in docs/RELEASE_READINESS.md with dates and sources; list gaps as follow-up items.",
+          "acceptance": [
+            "compliance section written with sources"
+          ],
+          "verify": [
+            "make lint"
+          ],
+          "requires": [
+            "network"
+          ],
+          "depends_on": [
+            "12-17-production-configuration"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        }
+      ]
+    },
+    {
+      "id": "13",
+      "title": "Private beta",
+      "tasks": [
+        {
+          "id": "13-10-testflight-preparation",
+          "title": "TestFlight preparation (no upload)",
+          "prompt": "Prepare archive settings, export options plist, beta test notes, a scripts/archive.sh that archives Release-Production locally (no upload), and docs/RELEASE_READINESS.md beta section. Requires an Apple Developer team: if DEVELOPMENT_TEAM is empty, report needs_human stating exactly what to provide.",
+          "acceptance": [
+            "archive script works or precise human ask recorded"
+          ],
+          "verify": [
+            "test -f scripts/archive.sh",
+            "make lint"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "12-18-app-store-compliance"
+          ],
+          "review": "backend",
+          "scope": [
+            "scripts/",
+            "docs/",
+            "Config/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "13-11-demo-accounts-fixture-reset",
+          "title": "Demo accounts and fixture reset tooling",
+          "prompt": "Add scripts/demo-reset.sh (local Supabase only) that creates clearly labelled demo accounts and seeds realistic but fictional data across goals, circles and content, plus an in-app development-only 'Reset demo data' action. Never runs against a non-local URL (hard check). Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "reset is local-only and labelled"
+          ],
+          "verify": [
+            "make db-test",
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [
+            "docker",
+            "supabase"
+          ],
+          "depends_on": [
+            "12-16-account-deletion-export"
+          ],
+          "review": "backend",
+          "scope": [
+            "scripts/",
+            "supabase/",
+            "Packages/InItKit/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "13-12-crash-feedback-reporting",
+          "title": "Crash and feedback reporting abstraction",
+          "prompt": "Add a CrashReporter and FeedbackSink protocol with a local file-backed implementation (no third-party SDK), an in-app feedback form, and a docs/adr/0014-crash-reporting.md evaluating Sentry/PostHog for later (no purchase). Tests. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "abstractions in place without paid services"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "12-17-production-configuration"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "13-13-analytics-events",
+          "title": "Sanitized product analytics events",
+          "prompt": "Add an AnalyticsEvent schema (onboarding completion, goal created, first check-in, first circle join, invite sent, journey adopted, challenge joined, sync error, AI usage) with a sanitizer that strips free text and sensitive identifiers, a local sink, and tests asserting sensitive fields can never be encoded. Document in PRIVACY_ARCHITECTURE.md. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "schema sanitized and tested"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "13-12-crash-feedback-reporting"
+          ],
+          "review": "security",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "13-14-retention-instrumentation",
+          "title": "Onboarding and retention instrumentation",
+          "prompt": "Add D1/D7/D30 retention and funnel computation from local analytics events (no server), an evaluation view in the development card, and documentation of how beta data will be aggregated privately. Follow CLAUDE.md. Keep InItCore Foundation-only. Use design-system tokens only in UI. Add Swift Testing tests for every rule you introduce. Do not add third-party dependencies. Update the relevant docs/ file in the same change. Label fixture-only behaviour explicitly in code comments.",
+          "acceptance": [
+            "funnel computed from events"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "13-13-analytics-events"
+          ],
+          "review": "backend",
+          "scope": [
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "13-15-beta-distribution-approval",
+          "title": "Founder approval: distribute private beta",
+          "prompt": "Founder decision: approve TestFlight distribution to a named tester group, provide Apple Developer team and App Store Connect access. Nothing is uploaded until approved.",
+          "acceptance": [],
+          "verify": [],
+          "requires": [],
+          "depends_on": [
+            "13-10-testflight-preparation",
+            "13-14-retention-instrumentation"
+          ],
+          "review": "docs",
+          "scope": [],
+          "artifacts": [],
+          "needs_decision": true
+        }
+      ]
+    },
+    {
+      "id": "14",
+      "title": "Investor and sponsor readiness",
+      "tasks": [
+        {
+          "id": "14-10-demo-environment",
+          "title": "Investor demo environment",
+          "prompt": "Add a 'Demo' development configuration (xcconfig) that boots with rich fictional fixtures, a scripted demo walkthrough document (docs/DEMO_WALKTHROUGH.md), and simulator screenshots/recordings under docs/screenshots/demo/. Clearly watermark demo data as fictional in the development card.",
+          "acceptance": [
+            "demo config boots",
+            "walkthrough and media committed"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test",
+            "test -f docs/DEMO_WALKTHROUGH.md"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "13-11-demo-accounts-fixture-reset"
+          ],
+          "review": "ui",
+          "scope": [
+            "Config/",
+            "project.yml",
+            "Packages/InItKit/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "14-11-architecture-summary",
+          "title": "Technical architecture summary",
+          "prompt": "Write docs/ARCHITECTURE_SUMMARY.md for non-engineers: modules, data flow, privacy boundaries, intelligence architecture, proprietary components (clearly labelled as intended differentiators, not moats), with one diagram per section in Markdown/ASCII.",
+          "acceptance": [
+            "summary written"
+          ],
+          "verify": [
+            "test -f docs/ARCHITECTURE_SUMMARY.md",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "12-17-production-configuration"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "14-12-market-positioning",
+          "title": "Market positioning and competitive research",
+          "prompt": "Research and write docs/MARKET_POSITIONING.md: positioning statement, comparison with habit trackers, social fitness apps, study communities and short-form platforms, with sources and dates; initial distribution plan (university communities, student orgs, campus challenges, Georgia State University as a candidate pilot). No outreach; no fabricated validation.",
+          "acceptance": [
+            "doc with sources"
+          ],
+          "verify": [
+            "test -f docs/MARKET_POSITIONING.md",
+            "make lint"
+          ],
+          "requires": [
+            "network"
+          ],
+          "depends_on": [],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "14-13-financial-model",
+          "title": "Operating cost model and projections (labelled assumptions)",
+          "prompt": "Extend docs/BUSINESS_MODEL.md with an operating cost model (Supabase, video hosting options, AI inference per active user, APNs, analytics) and sponsorship revenue scenarios, every number labelled as an assumption with its basis; include a sensitivity table. No fabricated traction.",
+          "acceptance": [
+            "assumptions labelled",
+            "sensitivity table"
+          ],
+          "verify": [
+            "make lint"
+          ],
+          "requires": [
+            "network"
+          ],
+          "depends_on": [
+            "10-15-business-docs"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "14-14-sponsor-pilot-materials",
+          "title": "Sponsor pilot materials",
+          "prompt": "Write docs/SPONSOR_PILOT.md: pilot proposal template, privacy guarantees sponsors receive (aggregate-only, k-anonymity), example non-health challenge concepts, reporting sample built from fictional demo data labelled as such. For founder use; no outreach.",
+          "acceptance": [
+            "materials written and labelled"
+          ],
+          "verify": [
+            "test -f docs/SPONSOR_PILOT.md",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "10-15-business-docs",
+            "14-10-demo-environment"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "14-15-privacy-security-summaries",
+          "title": "Privacy and security one-pagers",
+          "prompt": "Write docs/PRIVACY_SUMMARY.md and docs/SECURITY_SUMMARY.md for investors and sponsors, derived strictly from PRIVACY_ARCHITECTURE.md and the audits (no claims beyond implemented, tested behaviour).",
+          "acceptance": [
+            "summaries consistent with audits"
+          ],
+          "verify": [
+            "test -f docs/PRIVACY_SUMMARY.md",
+            "test -f docs/SECURITY_SUMMARY.md",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "12-14-privacy-audit",
+            "12-10-security-audit"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        }
+      ]
+    },
+    {
+      "id": "15",
+      "title": "Public release preparation",
+      "tasks": [
+        {
+          "id": "15-01-final-brand-approval",
+          "title": "Founder approval: final brand palette and name styling",
+          "prompt": "Founder decision: approve the final brand palette and `init` styling for public release, or provide the final direction. Engineering continues on the provisional palette until then.",
           "acceptance": [],
           "verify": [],
           "requires": [],
           "depends_on": [],
+          "review": "docs",
+          "scope": [],
+          "artifacts": [],
+          "needs_decision": true
+        },
+        {
+          "id": "15-02-app-icon-approval",
+          "title": "Founder approval: final app icon",
+          "prompt": "Founder decision: approve a final app icon representing the product identity (mascot-based concept favoured, not the word). Candidates will be prepared under docs/brand/ by the icon task below.",
+          "acceptance": [],
+          "verify": [],
+          "requires": [],
+          "depends_on": [],
+          "review": "docs",
+          "scope": [],
+          "artifacts": [],
+          "needs_decision": true
+        },
+        {
+          "id": "15-03-mascot-approval",
+          "title": "Founder approval: final Milo mascot design",
+          "prompt": "Founder decision: approve the final Milo design and animation direction (Rive or equivalent) before public assets are produced.",
+          "acceptance": [],
+          "verify": [],
+          "requires": [],
+          "depends_on": [],
+          "review": "docs",
+          "scope": [],
+          "artifacts": [],
+          "needs_decision": true
+        },
+        {
+          "id": "15-04-icon-candidates",
+          "title": "App icon candidates (vector, provisional)",
+          "prompt": "Produce 3 vector app icon candidates (SVG, generated programmatically or hand-authored) built from the Milo mascot silhouette and the provisional palette under docs/brand/icon-candidates/, with a rationale document. Do not change the shipped AppIcon until 15-02 is approved.",
+          "acceptance": [
+            "three candidates with rationale"
+          ],
+          "verify": [
+            "ls docs/brand/icon-candidates | grep -c svg | awk '{exit ($1<3)}'",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "05-16-mascot-animation-architecture"
+          ],
+          "review": "ui",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "15-05-store-assets",
+          "title": "App Store assets",
+          "prompt": "After approvals: final AppIcon asset catalog, App Store screenshots per device size from the simulator, description, keywords and privacy label inputs under docs/store/.",
+          "acceptance": [
+            "assets generated"
+          ],
+          "verify": [
+            "make package-test",
+            "make lint",
+            "make build",
+            "make test"
+          ],
+          "requires": [
+            "xcode"
+          ],
+          "depends_on": [
+            "15-01-final-brand-approval",
+            "15-02-app-icon-approval",
+            "15-03-mascot-approval",
+            "14-10-demo-environment"
+          ],
+          "review": "ui",
+          "scope": [
+            "App/",
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "15-06-legal-and-guidelines",
+          "title": "Privacy disclosures, terms and guidelines preparation",
+          "prompt": "Prepare drafts under docs/legal/: privacy policy outline from PRIVACY_ARCHITECTURE.md, terms outline, community guidelines final, age requirements. Mark clearly as drafts requiring legal review; do not publish.",
+          "acceptance": [
+            "drafts prepared and labelled"
+          ],
+          "verify": [
+            "ls docs/legal | grep -c md | awk '{exit ($1<3)}'",
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "12-13-moderation-readiness",
+            "12-14-privacy-audit"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "15-07-launch-operations",
+          "title": "Release checklist, monitoring, incident response and rollback",
+          "prompt": "Finalize docs/RELEASE_READINESS.md: launch checklist, production monitoring plan, incident response runbook, rollback plan for app and database migrations, support channels. Verify every item references implemented capability or is marked as a gap.",
+          "acceptance": [
+            "runbooks complete and honest"
+          ],
+          "verify": [
+            "make lint"
+          ],
+          "requires": [],
+          "depends_on": [
+            "12-17-production-configuration",
+            "13-12-crash-feedback-reporting"
+          ],
+          "review": "docs",
+          "scope": [
+            "docs/"
+          ],
+          "artifacts": []
+        },
+        {
+          "id": "15-08-launch-readiness-review",
+          "title": "Founder approval: public release",
+          "prompt": "Founder decision: launch readiness review and approval of public App Store release. Nothing is published without it.",
+          "acceptance": [],
+          "verify": [],
+          "requires": [],
+          "depends_on": [
+            "15-05-store-assets",
+            "15-06-legal-and-guidelines",
+            "15-07-launch-operations",
+            "13-15-beta-distribution-approval"
+          ],
+          "review": "docs",
+          "scope": [],
+          "artifacts": [],
           "needs_decision": true
         }
       ]
