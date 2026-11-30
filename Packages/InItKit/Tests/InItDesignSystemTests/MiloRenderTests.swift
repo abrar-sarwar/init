@@ -10,7 +10,7 @@ struct MiloRenderTests {
     func poses() {
         let poses = MiloAnimationState.allCases.map { MiloPose($0) }
         #expect(Set(poses).count == MiloAnimationState.allCases.count)
-        #expect(MiloAnimationState.allCases.count == 12)
+        #expect(MiloAnimationState.allCases.count == 16)
         #expect(MiloPose(.celebrating).isLively)
         #expect(MiloPose(.waving).isLively)
         #expect(!MiloPose(.focused).isLively)

@@ -20,11 +20,23 @@ public enum MiloExpression: String, Sendable, CaseIterable {
 
 /// Free looks for Milo. Ids are stored in the user's profile; unknown ids fall back to the default.
 public struct MiloStyle: Sendable, Hashable {
+    /// A flat three-tone body: the main fill, a darker shade for the underside, feet and arms, and a
+    /// lighter tone for the highlight. No gradients.
     public struct BodyColor: Sendable, Hashable, Identifiable {
         public let id: String
         public let name: String
-        public let top: ColorValue
-        public let bottom: ColorValue
+        public let fill: ColorValue
+        public let shade: ColorValue
+        public let light: ColorValue
+
+        /// Kept for swatches drawn before the body went flat.
+        public var top: ColorValue {
+            light
+        }
+
+        public var bottom: ColorValue {
+            shade
+        }
     }
 
     public enum Outfit: String, Sendable, CaseIterable, Identifiable {
@@ -120,15 +132,61 @@ public struct MiloStyle: Sendable, Hashable {
         }
     }
 
+    /// Ids are stable: they are stored on profiles and shared with other members' devices.
     public static let bodyColors: [BodyColor] = [
-        BodyColor(id: "matcha", name: "Matcha", top: ColorValue(hex: 0xA9D1A6), bottom: ColorValue(hex: 0x6FA06E)),
-        BodyColor(id: "peach", name: "Peach", top: ColorValue(hex: 0xF7C4A5), bottom: ColorValue(hex: 0xE2926E)),
-        BodyColor(id: "lilac", name: "Lilac", top: ColorValue(hex: 0xCFC0F0), bottom: ColorValue(hex: 0x9A84D6)),
-        BodyColor(id: "sky", name: "Sky", top: ColorValue(hex: 0xA9D8E6), bottom: ColorValue(hex: 0x5FA8BE)),
-        BodyColor(id: "butter", name: "Butter", top: ColorValue(hex: 0xF6E3A1), bottom: ColorValue(hex: 0xE0BE55)),
-        BodyColor(id: "berry", name: "Berry", top: ColorValue(hex: 0xF0A9C0), bottom: ColorValue(hex: 0xD06A8E)),
-        BodyColor(id: "oat", name: "Oat", top: ColorValue(hex: 0xF1E4CF), bottom: ColorValue(hex: 0xCDB48E)),
-        BodyColor(id: "cocoa", name: "Cocoa", top: ColorValue(hex: 0xC9A27E), bottom: ColorValue(hex: 0x94694A)),
+        BodyColor(
+            id: "matcha", name: "Pea green",
+            fill: ColorValue(hex: 0xA9D56B), shade: ColorValue(hex: 0x86BE4F), light: ColorValue(hex: 0xCDE89B)
+        ),
+        BodyColor(
+            id: "peach",
+            name: "Peach",
+            fill: ColorValue(hex: 0xF5B48E),
+            shade: ColorValue(hex: 0xE2926E),
+            light: ColorValue(hex: 0xFBD3BC)
+        ),
+        BodyColor(
+            id: "lilac",
+            name: "Lilac",
+            fill: ColorValue(hex: 0xC4B2EE),
+            shade: ColorValue(hex: 0x9F8ADB),
+            light: ColorValue(hex: 0xDED3F7)
+        ),
+        BodyColor(
+            id: "sky",
+            name: "Sky",
+            fill: ColorValue(hex: 0x9FD3EA),
+            shade: ColorValue(hex: 0x6DB3CF),
+            light: ColorValue(hex: 0xC9E8F4)
+        ),
+        BodyColor(
+            id: "butter",
+            name: "Butter",
+            fill: ColorValue(hex: 0xF2DA7E),
+            shade: ColorValue(hex: 0xDDBE4F),
+            light: ColorValue(hex: 0xF9EBB3)
+        ),
+        BodyColor(
+            id: "berry",
+            name: "Berry",
+            fill: ColorValue(hex: 0xF0A0BC),
+            shade: ColorValue(hex: 0xD7719A),
+            light: ColorValue(hex: 0xF8C9D9)
+        ),
+        BodyColor(
+            id: "oat",
+            name: "Oat",
+            fill: ColorValue(hex: 0xEBDCC3),
+            shade: ColorValue(hex: 0xCDB48E),
+            light: ColorValue(hex: 0xF6EEDF)
+        ),
+        BodyColor(
+            id: "cocoa",
+            name: "Cocoa",
+            fill: ColorValue(hex: 0xC19A76),
+            shade: ColorValue(hex: 0x96704F),
+            light: ColorValue(hex: 0xDDBE9F)
+        ),
     ]
 
     public var body: BodyColor

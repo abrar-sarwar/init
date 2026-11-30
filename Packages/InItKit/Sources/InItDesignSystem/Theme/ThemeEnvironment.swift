@@ -75,6 +75,74 @@ public struct ResolvedColors: Sendable, Hashable {
     public var shadow: Color {
         palette.shadow.color
     }
+
+    public var backgroundSoft: Color {
+        palette.backgroundSoft.color
+    }
+
+    public var selected: Color {
+        palette.selected.color
+    }
+
+    public var textOnSelected: Color {
+        palette.textOnSelected.color
+    }
+
+    public var progress: Color {
+        palette.progress.color
+    }
+
+    public var progressTrack: Color {
+        palette.progressTrack.color
+    }
+
+    public var navigation: Color {
+        palette.navigation.color
+    }
+
+    public var navigationContent: Color {
+        palette.navigationContent.color
+    }
+
+    public var navigationSelected: Color {
+        palette.navigationSelected.color
+    }
+
+    public var navigationSelectedContent: Color {
+        palette.navigationSelectedContent.color
+    }
+
+    public var disabled: Color {
+        palette.disabled.color
+    }
+
+    public var textDisabled: Color {
+        palette.textDisabled.color
+    }
+
+    public var highlight: Color {
+        palette.highlight.color
+    }
+
+    public var highlightSoft: Color {
+        palette.highlightSoft.color
+    }
+
+    public var butter: Color {
+        palette.butter.color
+    }
+
+    public var sky: Color {
+        palette.sky.color
+    }
+
+    public var coral: Color {
+        palette.coral.color
+    }
+
+    public var lavender: Color {
+        palette.lavender.color
+    }
 }
 
 /// Classic EnvironmentKey declarations (rather than `@Entry`) so the module also compiles with a

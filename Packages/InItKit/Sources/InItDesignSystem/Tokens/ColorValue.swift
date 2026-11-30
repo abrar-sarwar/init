@@ -35,3 +35,33 @@ public struct ColorValue: Sendable, Hashable, Codable {
         return copy
     }
 }
+
+// MARK: - Contrast
+
+public extension ColorValue {
+    /// WCAG 2 relative luminance of the opaque colour (opacity is ignored).
+    var relativeLuminance: Double {
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    }
+
+    /// WCAG 2 contrast ratio between two opaque colours, from 1 (identical) to 21 (black on white).
+    func contrastRatio(with other: ColorValue) -> Double {
+        let lighter = max(relativeLuminance, other.relativeLuminance)
+        let darker = min(relativeLuminance, other.relativeLuminance)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /// A flat mix toward another colour: `0` is this colour, `1` is the other.
+    func mixed(with other: ColorValue, by amount: Double) -> ColorValue {
+        let t = min(max(amount, 0), 1)
+        return ColorValue(
+            red: red + (other.red - red) * t,
+            green: green + (other.green - green) * t,
+            blue: blue + (other.blue - blue) * t,
+            opacity: opacity + (other.opacity - opacity) * t
+        )
+    }
+}

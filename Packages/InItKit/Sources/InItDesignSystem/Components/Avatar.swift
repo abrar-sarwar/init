@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Initials-based avatar placeholder. Remote images arrive with the media phase.
+/// A person's picture, or their initials on a flat pea-green disc when they haven't chosen one.
+/// A person's Milo never replaces this: the photo is theirs to set.
 public struct Avatar: View {
     private let initials: String
     private let url: URL?
@@ -19,21 +20,19 @@ public struct Avatar: View {
                 RemoteImage(url: url).frame(width: size, height: size).clipShape(Circle())
             } else {
                 Text(initials)
-                    .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
-                    .foregroundStyle(colors.textOnAccent)
+                    .font(.system(size: size * 0.38, weight: .heavy, design: .rounded))
+                    .foregroundStyle(colors.textOnSelected)
                     .frame(width: size, height: size)
-                    .background(
-                        LinearGradient(colors: [colors.accent, colors.accentStrong], startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: Circle()
-                    )
+                    .background(colors.selected, in: Circle())
             }
         }
         .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
-        .accessibilityLabel("Avatar")
+        .accessibilityLabel("Profile picture")
     }
 }
 
-/// Decorative banner placeholder. Seeded so each profile/circle gets a stable gradient.
+/// Decorative banner used when a profile or circle has no picture of its own. Flat colour blocks
+/// with a few pea shapes, picked by a stable seed so each owner keeps the same one.
 public struct Banner: View {
     private let seed: Int
     private let height: CGFloat
@@ -45,12 +44,25 @@ public struct Banner: View {
     }
 
     public var body: some View {
-        let hue = Double(abs(seed) % 360) / 360
-        LinearGradient(
-            colors: [colors.accent, Color(hue: hue, saturation: 0.35, brightness: 0.85)],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
+        let index = abs(seed % 5)
+        let grounds = [colors.highlightSoft, colors.butter, colors.sky, colors.lavender, colors.surfaceTinted]
+        let peas = [colors.highlight, colors.coral, colors.accent, colors.highlight, colors.selected]
+        GeometryReader { proxy in
+            ZStack {
+                grounds[index]
+                PeaBodyShape().fill(peas[index].opacity(0.9))
+                    .frame(width: height * 0.9, height: height * 0.84)
+                    .position(x: proxy.size.width * 0.82, y: height * 0.74)
+                PeaBodyShape().fill(peas[(index + 2) % 5].opacity(0.55))
+                    .frame(width: height * 0.46, height: height * 0.42)
+                    .position(x: proxy.size.width * 0.6, y: height * 0.14)
+                PeaBodyShape().fill(colors.surface.opacity(0.5))
+                    .frame(width: height * 0.3, height: height * 0.28)
+                    .position(x: proxy.size.width * 0.16, y: height * 0.86)
+            }
+        }
         .frame(height: height)
+        .clipped()
         .accessibilityHidden(true)
     }
 }

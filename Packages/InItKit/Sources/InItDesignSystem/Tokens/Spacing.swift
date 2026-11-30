@@ -13,18 +13,36 @@ public enum Spacing {
     /// Standard horizontal screen margin.
     public static let screenMargin: CGFloat = 20
     /// Bottom padding so the last content clears the floating tab bar.
-    public static let tabBarClearance: CGFloat = 104
+    public static let tabBarClearance: CGFloat = 112
 }
 
 public enum Radius {
     public static let sm: CGFloat = 10
     public static let md: CGFloat = 16
     public static let lg: CGFloat = 22
-    public static let xl: CGFloat = 28
+    public static let xl: CGFloat = 30
     public static let pill: CGFloat = 999
 }
 
 public enum Elevation {
     public static let cardShadowRadius: CGFloat = 14
     public static let cardShadowY: CGFloat = 6
+    /// Floating chrome (the tab bar) sits a little higher than a card.
+    public static let floatingShadowRadius: CGFloat = 18
+    public static let floatingShadowY: CGFloat = 8
+}
+
+/// Sizes that recur across screens. Touch targets never go below `minimumTouchTarget`.
+public enum Size {
+    public static let minimumTouchTarget: CGFloat = 44
+    public static let hairline: CGFloat = 1
+    public static let progressBarHeight: CGFloat = 8
+    public static let iconBadge: CGFloat = 44
+    public static let tabBarHeight: CGFloat = 64
+    /// Milo at the sizes he most often appears.
+    public static let miloHero: CGFloat = 168
+    public static let miloStage: CGFloat = 120
+    public static let miloCompanion: CGFloat = 84
+    public static let miloRow: CGFloat = 40
+    public static let miloInline: CGFloat = 26
 }

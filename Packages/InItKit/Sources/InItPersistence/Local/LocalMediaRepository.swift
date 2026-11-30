@@ -22,7 +22,7 @@ public struct LocalMediaRepository: MediaRepository {
         let name = "\(ownerID.rawValue.uuidString.prefix(8))-\(kind.rawValue)-\(UUID().uuidString.prefix(8)).\(safeExt)"
         let url = directory.appendingPathComponent(name)
         do {
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            try data.write(to: url, options: LocalStore.writeOptions)
         } catch {
             throw MediaError.storageFailed
         }

@@ -37,6 +37,7 @@ public struct InItTextField: View {
             if isSecure {
                 Button { revealed.toggle() } label: {
                     Image(systemName: revealed ? "eye.slash" : "eye").foregroundStyle(colors.textTertiary)
+                        .frame(width: Size.minimumTouchTarget, height: 28)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(revealed ? "Hide password" : "Show password")
@@ -47,8 +48,8 @@ public struct InItTextField: View {
         .padding(.vertical, Spacing.md + Spacing.xxs)
         .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-            focused ? colors.accentStrong : colors.border,
-            lineWidth: focused ? 1.5 : 1
+            focused ? colors.accent : colors.border,
+            lineWidth: focused ? 2 : Size.hairline
         ))
     }
 }
@@ -75,14 +76,16 @@ public struct SelectableChip: View {
                 if let systemImage {
                     Image(systemName: systemImage).imageScale(.small)
                 }
-                Text(title)
+                Text(title).lineLimit(1)
             }
+            .fixedSize()
             .font(Typography.bodyEmphasis)
-            .padding(.horizontal, Spacing.md)
+            .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.sm + Spacing.xxs)
-            .foregroundStyle(isSelected ? colors.textOnAccent : colors.textPrimary)
-            .background(isSelected ? colors.accent : colors.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(isSelected ? Color.clear : colors.border, lineWidth: 1))
+            .frame(minHeight: 40)
+            .foregroundStyle(isSelected ? colors.textOnSelected : colors.textPrimary)
+            .background(isSelected ? colors.selected : colors.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(isSelected ? Color.clear : colors.border, lineWidth: Size.hairline))
             .scaleEffect(isSelected && !reduceMotion ? 1.03 : 1)
             .animation(Motion.snappy(reduceMotion: reduceMotion), value: isSelected)
         }
@@ -91,7 +94,7 @@ public struct SelectableChip: View {
     }
 }
 
-/// Step indicator for multi-step flows.
+/// Step indicator for multi-step flows: a row of peas that fill in as you go.
 public struct StepDots: View {
     private let count: Int
     private let current: Int
@@ -104,33 +107,42 @@ public struct StepDots: View {
     }
 
     public var body: some View {
-        HStack(spacing: Spacing.xs) {
+        HStack(spacing: Spacing.xs + Spacing.xxs) {
             ForEach(0 ..< count, id: \.self) { index in
-                Capsule()
-                    .fill(index <= current ? colors.accentStrong : colors.accentSoft)
-                    .frame(width: index == current ? 22 : 8, height: 8)
+                PeaBodyShape()
+                    .fill(index <= current ? colors.highlight : colors.progressTrack)
+                    .overlay {
+                        if index == current {
+                            PeaBodyShape().strokeBorder(colors.accentStrong, lineWidth: 2)
+                        }
+                    }
+                    .frame(width: index == current ? 16 : 10, height: index == current ? 15 : 9)
                     .animation(Motion.standard(reduceMotion: reduceMotion), value: current)
             }
         }
+        .frame(height: 16)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(current + 1) of \(count)")
     }
 }
 
-/// The provisional wordmark. Branding is not final; swap here, not in views.
+/// The wordmark: `init.` set heavy and tight, with the full stop in fresh green.
+/// Provisional pending final brand approval; swap here, not in views.
 public struct Wordmark: View {
     private let size: CGFloat
+    private let onDark: Bool
     @Environment(\.colors) private var colors
 
-    public init(size: CGFloat = 40) {
+    public init(size: CGFloat = 40, onDark: Bool = false) {
         self.size = size
+        self.onDark = onDark
     }
 
     public var body: some View {
-        Text("init")
-            .font(.system(size: size, weight: .heavy, design: .rounded))
-            .kerning(-size * 0.04)
-            .foregroundStyle(colors.textPrimary)
+        (Text("init").foregroundStyle(onDark ? colors.navigationContent : colors.textPrimary)
+            + Text(".").foregroundStyle(onDark ? colors.navigationSelected : colors.highlight))
+            .font(.system(size: size, weight: .black, design: .rounded))
+            .kerning(-size * 0.045)
             .accessibilityLabel("InIt")
     }
 }
@@ -154,7 +166,7 @@ public struct NoticeBanner: View {
         }
         .padding(Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityIdentifier(kind == .error ? "notice.error" : "notice")

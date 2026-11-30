@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Everything Milo can wear, drawn in units of Milo's size `s` around the centre of the body.
-// The body spans x ±0.5, y −0.46…+0.46; eyes sit at y −0.06 and the mouth at y +0.16.
+// The pea spans x ±0.5, y −0.46…+0.46; eyes sit at x ±0.15, y −0.07 and the mouth at y +0.11.
 // Colours are literal here on purpose: these are illustration inks, not theme roles.
 
 extension View {
@@ -73,6 +73,8 @@ struct MiloWardrobeLayer: View {
     let layer: Layer
     let style: MiloStyle
     let s: CGFloat
+    /// A Milo seated in a pod has its feet tucked out of sight.
+    var hidesShoes = false
 
     private var line: Color {
         ink(0x1F2A22)
@@ -183,23 +185,24 @@ struct MiloWardrobeLayer: View {
         hat
         headAccessory
         handheld
-        shoes
+        if !hidesShoes {
+            shoes
+        }
     }
 
     @ViewBuilder private var face: some View {
         if style.outfit == .scholar || style.accessory == .glasses {
-            HStack(spacing: s * 0.04) {
-                Circle().strokeBorder(line, lineWidth: s * 0.022).frame(width: s * 0.2)
-                Circle().strokeBorder(line, lineWidth: s * 0.022).frame(width: s * 0.2)
-            }
-            .miloAt(0, -0.06, s)
+            // Lenses are centred on the eyes (x ±0.15, y −0.07), joined by a short bridge.
+            Circle().strokeBorder(line, lineWidth: s * 0.022).frame(width: s * 0.22).miloAt(-0.15, -0.07, s)
+            Circle().strokeBorder(line, lineWidth: s * 0.022).frame(width: s * 0.22).miloAt(0.15, -0.07, s)
+            Capsule().fill(line).frame(width: s * 0.1, height: s * 0.022).miloAt(0, -0.085, s)
         }
         if style.accessory == .sunglasses {
-            RoundedRectangle(cornerRadius: s * 0.045).fill(line).frame(width: s * 0.21, height: s * 0.13).miloAt(-0.125, -0.06, s)
-            RoundedRectangle(cornerRadius: s * 0.045).fill(line).frame(width: s * 0.21, height: s * 0.13).miloAt(0.125, -0.06, s)
-            Rectangle().fill(line).frame(width: s * 0.08, height: s * 0.025).miloAt(0, -0.09, s)
+            RoundedRectangle(cornerRadius: s * 0.05).fill(line).frame(width: s * 0.23, height: s * 0.15).miloAt(-0.15, -0.065, s)
+            RoundedRectangle(cornerRadius: s * 0.05).fill(line).frame(width: s * 0.23, height: s * 0.15).miloAt(0.15, -0.065, s)
+            Rectangle().fill(line).frame(width: s * 0.1, height: s * 0.025).miloAt(0, -0.1, s)
             Capsule().fill(Color.white.opacity(0.5)).frame(width: s * 0.06, height: s * 0.018).rotationEffect(.degrees(-30))
-                .miloAt(-0.16, -0.08, s)
+                .miloAt(-0.19, -0.09, s)
         }
     }
 

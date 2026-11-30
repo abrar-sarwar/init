@@ -1,45 +1,60 @@
 import SwiftUI
 
-/// ⚠️ PROVISIONAL MASCOT ⚠️
+/// Milo: one expressive pea.
 ///
-/// A shape-based Milo: rounded body, expressive eyes, small feet, simple face, and a wardrobe drawn
-/// on top of the same silhouette. The final mascot (likely a Rive animation) replaces the drawing
-/// in this file and `MiloWardrobeLayers.swift` without touching call sites: everything a renderer
-/// needs is in `MiloStyle` (what Milo wears) and `MiloPose` (what Milo is doing).
+/// This is the single renderer for the character. Every surface (onboarding, Today, a pod, a
+/// leaderboard row, a share card) draws Milo through this view, so a personalised Milo looks the
+/// same everywhere and at every size. The drawing is layered:
+///
+///     backdrop → wardrobe (behind) → feet → arms → body → garment → face → wardrobe (front) → effects
+///
+/// What Milo wears comes from `MiloStyle`; what Milo is doing comes from `MiloPose`. Movement is
+/// sampled from a clock (`MiloPose.motion(at:)`), so it is identical for any renderer and stops
+/// completely under Reduce Motion while the expression itself is kept.
+///
+/// The artwork is provisional pending founder approval of the final mascot; replacing it means
+/// replacing this file and `MiloWardrobeLayers.swift`, not the call sites.
 public struct MiloAvatarView: View {
     private let state: MiloAnimationState
     private let size: CGFloat
     private let explicitStyle: MiloStyle?
     private let showsBackdrop: Bool
     private let animated: Bool
+    private let seed: Int
+    private let grounded: Bool
+    private let seated: Bool
     @Environment(\.miloStyle) private var environmentStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var breathing = false
-    @State private var moving = false
-    @State private var blink = false
+    @State private var pop = false
 
     /// - Parameter style: `nil` wears the signed-in user's Milo from the environment.
     public init(expression: MiloExpression = .happy, size: CGFloat = 120, style: MiloStyle? = nil) {
-        state = expression.animationState
-        self.size = size
-        explicitStyle = style
-        showsBackdrop = false
-        animated = true
+        self.init(state: expression.animationState, size: size, style: style)
     }
 
-    /// - Parameter animated: pass `false` for grids of many small Milos (wardrobe tiles, lists).
+    /// - Parameters:
+    ///   - animated: pass `false` for grids and lists of many small Milos.
+    ///   - seed: any stable number (a hash of the member's id). Keeps several Milos from moving in unison.
+    ///   - grounded: draws a small shadow under Milo so he stands on something.
+    ///   - seated: tucks the feet away, for a Milo sitting in a pod.
     public init(
         state: MiloAnimationState,
         size: CGFloat = 120,
         style: MiloStyle? = nil,
         showsBackdrop: Bool = false,
-        animated: Bool = true
+        animated: Bool = true,
+        seed: Int = 0,
+        grounded: Bool = false,
+        seated: Bool = false
     ) {
         self.state = state
         self.size = size
         explicitStyle = style
         self.showsBackdrop = showsBackdrop
         self.animated = animated
+        self.seed = seed
+        self.grounded = grounded
+        self.seated = seated
     }
 
     private var still: Bool {
@@ -55,267 +70,421 @@ public struct MiloAvatarView: View {
         (state.isNeutral ? style.resting : nil) ?? state
     }
 
-    private var ink: Color {
-        ColorValue(hex: 0x1F2A22).color
-    }
-
-    private struct LoopKey: Hashable {
-        let state: MiloAnimationState
-        let reduceMotion: Bool
-    }
-
     public var body: some View {
         let style = style
         let pose = MiloPose(shownState)
         let side = size * (showsBackdrop && style.backdrop != .none ? 1.6 : 1.15)
-        ZStack {
-            if showsBackdrop {
-                MiloBackdropView(backdrop: style.backdrop, s: size)
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: still)) { context in
+            let sample = pose.motion(at: context.date.timeIntervalSinceReferenceDate, seed: seed, still: still)
+            ZStack {
+                if showsBackdrop {
+                    MiloBackdropView(backdrop: style.backdrop, s: size)
+                }
+                if grounded {
+                    Ellipse()
+                        .fill(MiloInk.line.opacity(0.10))
+                        .frame(width: size * (0.62 - 0.9 * sample.lift), height: size * 0.09)
+                        .offset(y: size * 0.52)
+                }
+                MiloFigure(
+                    style: style,
+                    pose: pose,
+                    size: size,
+                    seated: seated,
+                    blink: sample.isBlinking,
+                    waveAngle: (sample.waveAngle / 2).rounded() * 2,
+                    effectPhase: pose.effect == .none ? 0 : (sample.breath * 5).rounded() / 5
+                )
+                .equatable()
+                .scaleEffect(
+                    x: 1 + sample.squash - sample.breath * 0.006,
+                    y: 1 - sample.squash + sample.breath * 0.014,
+                    anchor: .bottom
+                )
+                .rotationEffect(.degrees(sample.rotation), anchor: .bottom)
+                .offset(y: -sample.lift * size)
+                .scaleEffect(pop ? 1.08 : 1, anchor: .bottom)
+                MiloDecorationView(decoration: style.decoration, s: size, drifting: sample.breath > 0)
             }
-            figure(style: style, pose: pose)
-                .scaleEffect(breathing && !still ? 1.03 : 1)
-                .rotationEffect(.degrees(pose.tilt + (still ? 0 : (moving ? pose.sway : -pose.sway))))
-                .offset(y: moving && !still ? -pose.bounce * size : 0)
-            MiloDecorationView(decoration: style.decoration, s: size, drifting: breathing && !still)
+            .frame(width: side, height: side)
         }
         .frame(width: side, height: side)
-        .task(id: LoopKey(state: shownState, reduceMotion: still)) {
-            var frozen = Transaction()
-            frozen.disablesAnimations = true
-            withTransaction(frozen) {
-                moving = false
-                breathing = false
-                blink = false
-            }
+        .onChange(of: shownState) { _, _ in
+            // A quick squish sells the change of expression. Skipped when nothing should move.
             guard !still else { return }
-            // Let the reset render so the new loop starts from rest with its own period.
-            try? await Task.sleep(for: .milliseconds(40))
-            // A cancelled task (state or Reduce Motion changed mid-wait) must not start anything.
-            guard !Task.isCancelled else { return }
-            withAnimation(Motion.loop(duration: pose.period > 1 ? pose.period : 2.4, reduceMotion: reduceMotion)) { breathing = true }
-            if pose.isLively {
-                withAnimation(Motion.loop(duration: pose.period, reduceMotion: reduceMotion)) { moving = true }
-            }
-            guard pose.blinks else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3.4))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeInOut(duration: 0.12)) { blink = true }
-                try? await Task.sleep(for: .milliseconds(140))
-                withAnimation(.easeInOut(duration: 0.12)) { blink = false }
-            }
+            pop = true
+            withAnimation(Motion.bouncy(reduceMotion: reduceMotion)) { pop = false }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Milo, your companion")
-        .accessibilityValue(shownState.rawValue)
+        .accessibilityLabel("Milo")
+        .accessibilityValue(shownState.displayName)
+    }
+}
+
+// MARK: - Figure
+
+/// The drawing itself, with everything that changes it. Equatable so a clock tick that changes
+/// nothing visible (most of them) costs nothing.
+struct MiloFigure: View, Equatable {
+    let style: MiloStyle
+    let pose: MiloPose
+    let size: CGFloat
+    let seated: Bool
+    let blink: Bool
+    let waveAngle: Double
+    let effectPhase: Double
+    /// Marks around Milo (a question mark, sleepy z's) follow the theme so they read on dark surfaces.
+    /// His own face and body never change with the theme.
+    @Environment(\.colors) private var colors
+
+    /// Compares only what changes the drawing, so the environment value above doesn't defeat it.
+    nonisolated static func == (lhs: MiloFigure, rhs: MiloFigure) -> Bool {
+        lhs.style == rhs.style && lhs.pose == rhs.pose && lhs.size == rhs.size && lhs.seated == rhs.seated
+            && lhs.blink == rhs.blink && lhs.waveAngle == rhs.waveAngle && lhs.effectPhase == rhs.effectPhase
     }
 
-    // MARK: Figure
+    /// Tiny Milos drop the parts that would turn to noise.
+    private var detail: Detail {
+        size < 22 ? .minimal : (size < 34 ? .reduced : .full)
+    }
 
-    private func figure(style: MiloStyle, pose: MiloPose) -> some View {
-        let s = size
-        return ZStack {
+    private enum Detail { case minimal, reduced, full }
+
+    private var s: CGFloat {
+        size
+    }
+
+    private var bodyWidth: CGFloat {
+        s
+    }
+
+    private var bodyHeight: CGFloat {
+        s * 0.92
+    }
+
+    var body: some View {
+        ZStack {
             MiloWardrobeLayer(layer: .back, style: style, s: s)
-            feet(style)
-            arms(style, pose)
-            RoundedRectangle(cornerRadius: s * 0.42, style: .continuous)
-                .fill(LinearGradient(colors: [style.body.top.color, style.body.bottom.color], startPoint: .top, endPoint: .bottom))
-                .frame(width: s, height: s * 0.92)
-                .overlay(alignment: .top) {
-                    Ellipse().fill(Color.white.opacity(0.28)).frame(width: s * 0.5, height: s * 0.16).offset(y: s * 0.07)
-                }
+            if !seated {
+                feet
+            }
+            if detail != .minimal {
+                arms(front: false)
+            }
+            bodyShape
             MiloWardrobeLayer(layer: .garment, style: style, s: s)
-                .frame(width: s * 1.15, height: s * 1.15)
-                .mask(RoundedRectangle(cornerRadius: s * 0.42, style: .continuous).frame(width: s, height: s * 0.92))
-            HStack(spacing: s * 0.42) {
-                Circle().fill(Color.pink.opacity(0.35)).frame(width: s * 0.14)
-                Circle().fill(Color.pink.opacity(0.35)).frame(width: s * 0.14)
+                .mask(PeaBodyShape().frame(width: bodyWidth, height: bodyHeight))
+            if pose.cheeks, detail == .full {
+                cheeks
             }
-            .offset(y: s * 0.12)
-            HStack(spacing: s * 0.22) {
-                eye(pose.eyes)
-                eye(pose.eyes)
+            eyes
+            if detail != .minimal {
+                brows
             }
-            .frame(height: s * 0.14)
-            .offset(y: -s * 0.06)
-            brows(pose.brows)
-            mouth(pose.mouth).offset(y: s * 0.16)
-            MiloWardrobeLayer(layer: .front, style: style, s: s)
-            effect(pose.effect)
+            mouth
+            MiloWardrobeLayer(layer: .front, style: style, s: s, hidesShoes: seated)
+            if detail != .minimal {
+                arms(front: true)
+            }
+            if detail == .full {
+                effect
+            }
         }
         .frame(width: s * 1.15, height: s * 1.15)
     }
 
-    private func feet(_ style: MiloStyle) -> some View {
-        HStack(spacing: size * 0.16) {
-            ForEach(0 ..< 2, id: \.self) { _ in
-                Ellipse().fill(style.body.bottom.color)
-                    .overlay(Ellipse().fill(Color.black.opacity(0.14)))
-                    .frame(width: size * 0.22, height: size * 0.13)
+    // MARK: Body
+
+    private var bodyShape: some View {
+        ZStack {
+            PeaBodyShape().fill(style.body.shade.color)
+            // The main tone sits up and to the left, leaving a crescent of shade underneath.
+            PeaBodyShape().fill(style.body.fill.color)
+                .frame(width: bodyWidth * 0.95, height: bodyHeight * 0.94)
+                .offset(x: -s * 0.022, y: -s * 0.028)
+            if detail != .minimal {
+                Ellipse().fill(style.body.light.color)
+                    .frame(width: s * 0.17, height: s * 0.085)
+                    .rotationEffect(.degrees(-38))
+                    .offset(x: -s * 0.25, y: -s * 0.27)
+                Circle().fill(style.body.light.color)
+                    .frame(width: s * 0.04)
+                    .offset(x: -s * 0.36, y: -s * 0.14)
             }
         }
-        .offset(y: size * 0.455)
+        .frame(width: bodyWidth, height: bodyHeight)
+        .clipShape(PeaBodyShape())
     }
 
+    private var feet: some View {
+        ForEach([-1.0, 1.0], id: \.self) { side in
+            Ellipse().fill(style.body.shade.color)
+                .frame(width: s * 0.2, height: s * 0.115)
+                .offset(x: CGFloat(side) * s * 0.19, y: s * 0.462)
+        }
+    }
+
+    private var cheeks: some View {
+        ForEach([-1.0, 1.0], id: \.self) { side in
+            Ellipse().fill(style.body.shade.color.opacity(0.75))
+                .frame(width: s * 0.11, height: s * 0.065)
+                .offset(x: CGFloat(side) * s * 0.285, y: s * 0.055)
+        }
+    }
+
+    // MARK: Arms
+
+    /// Arms are short rounded limbs in the body's shade. Most sit behind the body and peek out at
+    /// the sides; a few poses bring a hand in front.
     @ViewBuilder
-    private func arms(_ style: MiloStyle, _ pose: MiloPose) -> some View {
+    private func arms(front: Bool) -> some View {
         switch pose.arms {
         case .hidden:
             EmptyView()
+        case .rest:
+            if !front {
+                arm(side: 1, degrees: 156)
+                arm(side: -1, degrees: 156)
+            }
+        case .open:
+            if !front {
+                arm(side: 1, degrees: 118)
+                arm(side: -1, degrees: 118)
+            }
         case .bothUp:
-            arm(style, side: 1, degrees: 38)
-            arm(style, side: -1, degrees: 38)
+            if !front {
+                arm(side: 1, degrees: 34)
+                arm(side: -1, degrees: 34)
+            }
         case .oneUp:
-            arm(style, side: 1, degrees: 30)
+            if !front {
+                arm(side: 1, degrees: 28)
+                arm(side: -1, degrees: 156)
+            }
         case .wave:
-            arm(style, side: 1, degrees: still ? 45 : (moving ? 68 : 32))
+            if !front {
+                arm(side: 1, degrees: waveAngle)
+                arm(side: -1, degrees: 156)
+            }
+        case .chin:
+            if front {
+                hand(x: 0.17, y: 0.2)
+            } else {
+                arm(side: -1, degrees: 156)
+            }
+        case .hips:
+            if front {
+                hand(x: 0.4, y: 0.2)
+                hand(x: -0.4, y: 0.2)
+            } else {
+                arm(side: 1, degrees: 112, length: 0.2)
+                arm(side: -1, degrees: 112, length: 0.2)
+            }
         }
     }
 
-    /// A small rounded arm anchored at the shoulder; mostly hidden behind the body.
-    private func arm(_ style: MiloStyle, side: CGFloat, degrees: Double) -> some View {
-        Capsule().fill(style.body.bottom.color)
-            .frame(width: size * 0.15, height: size * 0.32)
-            .rotationEffect(.degrees(degrees * side), anchor: .bottom)
-            .offset(x: side * size * 0.46, y: size * (0.08 - 0.16))
+    /// A limb anchored at the shoulder. `degrees` is measured from straight up, opening outward.
+    private func arm(side: CGFloat, degrees: Double, length: CGFloat = 0.27) -> some View {
+        Capsule().fill(style.body.shade.color)
+            .frame(width: s * 0.125, height: s * length)
+            .rotationEffect(.degrees(degrees * Double(side)), anchor: .bottom)
+            .offset(x: side * s * 0.43, y: s * (0.06 - length / 2))
+    }
+
+    /// A hand resting on the body. The darker rim keeps it from reading as a spot.
+    private func hand(x: CGFloat, y: CGFloat) -> some View {
+        Circle().fill(style.body.shade.color)
+            .overlay(Circle().strokeBorder(style.body.shade.mixed(with: ColorValue(hex: 0x222622), by: 0.22).color, lineWidth: s * 0.014))
+            .frame(width: s * 0.15)
+            .offset(x: x * s, y: y * s)
     }
 
     // MARK: Face
 
-    @ViewBuilder
-    private func eye(_ eyes: MiloPose.Eyes) -> some View {
-        let s = size
-        switch eyes {
-        case .line:
-            Capsule().fill(ink).frame(width: s * 0.12, height: s * 0.03)
-        case .closed:
-            Capsule().fill(ink).frame(width: s * 0.11, height: s * 0.02)
-        case .sparkle:
-            Image(systemName: "sparkle").font(.system(size: s * 0.13, weight: .bold)).foregroundStyle(ink)
-        case .arcs:
-            Smile().stroke(ink, style: StrokeStyle(lineWidth: s * 0.03, lineCap: .round))
-                .frame(width: s * 0.11, height: s * 0.04)
-                .scaleEffect(y: -1)
-        case .wide:
-            ZStack {
-                Circle().fill(ink).frame(width: s * 0.135, height: blink ? s * 0.015 : s * 0.135)
-                if !blink {
-                    Circle().fill(Color.white).frame(width: s * 0.045).offset(x: s * 0.022, y: -s * 0.025)
-                    Circle().fill(Color.white).frame(width: s * 0.022).offset(x: -s * 0.025, y: s * 0.025)
-                }
-            }
-        case .determined:
-            ZStack {
-                Circle().fill(ink).frame(width: s * 0.11, height: blink ? s * 0.015 : s * 0.11)
-                if !blink {
-                    Circle().fill(Color.white).frame(width: s * 0.03).offset(x: s * 0.018, y: s * 0.005)
-                }
-            }
-            .mask(Rectangle().frame(width: s * 0.14, height: s * 0.11).offset(y: blink ? 0 : s * 0.035))
-        case .open, .lookUp, .lookSide:
-            ZStack {
-                Circle().fill(ink).frame(width: s * 0.11, height: blink ? s * 0.015 : s * 0.11)
-                if !blink {
-                    Circle().fill(Color.white).frame(width: s * 0.035).offset(x: s * 0.018, y: -s * 0.02)
-                }
-            }
-            .offset(
-                x: eyes == .lookUp ? s * 0.015 : (eyes == .lookSide ? -s * 0.02 : 0),
-                y: eyes == .lookUp ? -s * 0.015 : 0
-            )
+    private var eyeY: CGFloat {
+        -s * 0.07
+    }
+
+    private var eyes: some View {
+        ForEach([-1.0, 1.0], id: \.self) { side in
+            eye(side: CGFloat(side))
+                .offset(x: CGFloat(side) * s * 0.15 + gaze.width, y: eyeY + gaze.height)
+        }
+    }
+
+    private var gaze: CGSize {
+        switch pose.eyes {
+        case .lookUp: CGSize(width: s * 0.012, height: -s * 0.022)
+        case .lookSide: CGSize(width: -s * 0.024, height: 0)
+        default: .zero
+        }
+    }
+
+    private var resolvedEyes: MiloPose.Eyes {
+        guard blink else { return pose.eyes }
+        switch pose.eyes {
+        case .open, .wide, .lookUp, .lookSide, .determined: return .closed
+        default: return pose.eyes
         }
     }
 
     @ViewBuilder
-    private func brows(_ brows: MiloPose.Brows) -> some View {
-        let s = size
-        let brow = Capsule().fill(ink).frame(width: s * 0.1, height: s * 0.025)
-        switch brows {
+    private func eye(side: CGFloat) -> some View {
+        let line = MiloInk.line
+        switch resolvedEyes {
+        case .closed:
+            Smile().stroke(line, style: StrokeStyle(lineWidth: s * 0.028, lineCap: .round))
+                .frame(width: s * 0.095, height: s * 0.018)
+        case .sleepy:
+            Capsule().fill(line).frame(width: s * 0.105, height: s * 0.028)
+                .rotationEffect(.degrees(Double(side) * 7))
+        case .arcs:
+            Smile().stroke(line, style: StrokeStyle(lineWidth: s * 0.032, lineCap: .round))
+                .frame(width: s * 0.105, height: s * 0.045)
+                .scaleEffect(y: -1)
+        case .stars:
+            TwinkleShape().fill(line).frame(width: s * 0.16, height: s * 0.16)
+        case .wide:
+            ZStack {
+                Circle().fill(line).frame(width: s * 0.14)
+                if detail != .minimal {
+                    Circle().fill(MiloInk.glint).frame(width: s * 0.046).offset(x: s * 0.024, y: -s * 0.03)
+                    Circle().fill(MiloInk.glint).frame(width: s * 0.02).offset(x: -s * 0.028, y: s * 0.032)
+                }
+            }
+        case .determined:
+            openEye(width: 0.086, height: 0.112)
+                .mask(Rectangle().frame(width: s * 0.14, height: s * 0.112).offset(y: s * 0.034))
+        case .open, .lookUp, .lookSide:
+            openEye(width: 0.084, height: 0.122)
+        }
+    }
+
+    private func openEye(width: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            Ellipse().fill(MiloInk.line).frame(width: s * width, height: s * height)
+            if detail != .minimal {
+                Circle().fill(MiloInk.glint).frame(width: s * 0.032)
+                    .offset(x: s * 0.014 + gaze.width * 0.4, y: -s * 0.03 + gaze.height * 0.4)
+            }
+        }
+    }
+
+    @ViewBuilder private var brows: some View {
+        let brow = Capsule().fill(MiloInk.line).frame(width: s * 0.09, height: s * 0.024)
+        switch pose.brows {
         case .none:
             EmptyView()
         case .raised:
-            brow.offset(x: s * 0.165, y: -s * 0.19)
+            brow.offset(x: -s * 0.15, y: -s * 0.19)
+            brow.rotationEffect(.degrees(-8)).offset(x: s * 0.155, y: -s * 0.225)
+        case .lifted:
+            brow.rotationEffect(.degrees(-9)).offset(x: -s * 0.155, y: -s * 0.215)
+            brow.rotationEffect(.degrees(9)).offset(x: s * 0.155, y: -s * 0.215)
         case .worried:
-            brow.rotationEffect(.degrees(-16)).offset(x: -s * 0.165, y: -s * 0.165)
-            brow.rotationEffect(.degrees(16)).offset(x: s * 0.165, y: -s * 0.165)
+            brow.rotationEffect(.degrees(-15)).offset(x: -s * 0.155, y: -s * 0.2)
+            brow.rotationEffect(.degrees(15)).offset(x: s * 0.155, y: -s * 0.2)
         case .determined:
-            brow.rotationEffect(.degrees(14)).offset(x: -s * 0.165, y: -s * 0.15)
-            brow.rotationEffect(.degrees(-14)).offset(x: s * 0.165, y: -s * 0.15)
+            brow.rotationEffect(.degrees(5)).offset(x: -s * 0.15, y: -s * 0.168)
+            brow.rotationEffect(.degrees(-5)).offset(x: s * 0.15, y: -s * 0.168)
         }
     }
 
-    @ViewBuilder
-    private func mouth(_ mouth: MiloPose.Mouth) -> some View {
-        let s = size
-        switch mouth {
-        case .smile:
-            Smile().stroke(ink, style: StrokeStyle(lineWidth: s * 0.035, lineCap: .round)).frame(width: s * 0.2, height: s * 0.09)
+    @ViewBuilder private var mouth: some View {
+        let line = MiloInk.line
+        let stroke = StrokeStyle(lineWidth: s * 0.032, lineCap: .round)
+        let y = s * 0.105
+        switch pose.mouth {
         case .soft:
-            Smile().stroke(ink, style: StrokeStyle(lineWidth: s * 0.035, lineCap: .round)).frame(width: s * 0.14, height: s * 0.06)
+            Smile().stroke(line, style: stroke).frame(width: s * 0.11, height: s * 0.038).offset(y: y)
+        case .smile:
+            Smile().stroke(line, style: stroke).frame(width: s * 0.17, height: s * 0.065).offset(y: y)
+        case .grin:
+            Smile().stroke(line, style: stroke).frame(width: s * 0.24, height: s * 0.085).offset(y: y)
         case .openSmile:
-            Smile().fill(ink).frame(width: s * 0.2, height: s * 0.11)
+            OpenMouth().fill(line)
+                .frame(width: s * 0.2, height: s * 0.1)
+                .overlay(alignment: .bottom) {
+                    if detail == .full {
+                        Ellipse().fill(MiloInk.tongue).frame(width: s * 0.11, height: s * 0.06).offset(y: s * 0.022)
+                    }
+                }
+                .clipShape(OpenMouth())
+                .offset(y: y + s * 0.02)
         case .flat:
-            Capsule().fill(ink).frame(width: s * 0.1, height: s * 0.035)
+            Capsule().fill(line).frame(width: s * 0.09, height: s * 0.03).offset(y: y + s * 0.01)
         case .sideFlat:
-            Capsule().fill(ink).frame(width: s * 0.1, height: s * 0.035).offset(x: s * 0.05)
+            Capsule().fill(line).frame(width: s * 0.085, height: s * 0.03).rotationEffect(.degrees(-9))
+                .offset(x: s * 0.045, y: y + s * 0.012)
         case .smallO:
-            Circle().fill(ink).frame(width: s * 0.06)
-        case .frown:
-            Smile().stroke(ink, style: StrokeStyle(lineWidth: s * 0.035, lineCap: .round)).frame(width: s * 0.15, height: s * 0.06)
-                .scaleEffect(y: -1)
-                .offset(y: s * 0.03)
+            Ellipse().fill(line).frame(width: s * 0.06, height: s * 0.072).offset(y: y + s * 0.015)
+        case .wobble:
+            Wobble().stroke(line, style: stroke).frame(width: s * 0.12, height: s * 0.03).offset(y: y + s * 0.015)
         }
     }
 
-    @ViewBuilder
-    private func effect(_ effect: MiloPose.Effect) -> some View {
-        let s = size
-        let gold = ColorValue(hex: 0xE5B65A).color
-        switch effect {
+    // MARK: Effects
+
+    private func glyph(_ text: String, size glyphSize: CGFloat) -> some View {
+        Text(text).font(.custom(Typography.scriptFace, fixedSize: max(6, s * glyphSize))).foregroundStyle(colors.textSecondary)
+    }
+
+    @ViewBuilder private var effect: some View {
+        // `effectPhase` runs −1…1 with Milo's breathing; effects drift with it.
+        let drift = CGFloat(effectPhase) * s * 0.02
+        switch pose.effect {
         case .none:
             EmptyView()
         case .zzz:
-            Image(systemName: "zzz").font(.system(size: s * 0.2, weight: .bold)).foregroundStyle(ink.opacity(0.5))
-                .offset(x: s * 0.5, y: s * (breathing ? -0.56 : -0.5))
+            glyph("z", size: 0.2).offset(x: s * 0.44, y: -s * 0.46 - drift)
+            glyph("z", size: 0.15).offset(x: s * 0.57, y: -s * 0.6 - drift * 1.4)
+            glyph("z", size: 0.11).offset(x: s * 0.66, y: -s * 0.71 - drift * 1.8)
         case .question:
-            Image(systemName: "questionmark").font(.system(size: s * 0.2, weight: .heavy)).foregroundStyle(ink.opacity(0.6))
-                .offset(x: s * 0.52, y: -s * 0.52)
+            glyph("?", size: 0.3).rotationEffect(.degrees(12)).offset(x: s * 0.52, y: -s * 0.5 - drift)
+        case .exclaim:
+            glyph("!", size: 0.3).rotationEffect(.degrees(10)).offset(x: s * 0.54, y: -s * 0.5 - drift)
+            Capsule().fill(colors.textTertiary).frame(width: s * 0.025, height: s * 0.08)
+                .rotationEffect(.degrees(-38)).offset(x: -s * 0.5, y: -s * 0.46)
+            Capsule().fill(colors.textTertiary).frame(width: s * 0.025, height: s * 0.06)
+                .rotationEffect(.degrees(-62)).offset(x: -s * 0.58, y: -s * 0.34)
         case .dots:
-            Image(systemName: "ellipsis").font(.system(size: s * 0.2, weight: .heavy)).foregroundStyle(ink.opacity(0.5))
-                .offset(x: s * 0.5, y: -s * 0.54)
+            Circle().fill(colors.textTertiary.opacity(0.6)).frame(width: s * 0.05).offset(x: s * 0.4, y: -s * 0.47)
+            Circle().fill(colors.textTertiary.opacity(0.8)).frame(width: s * 0.07).offset(x: s * 0.5, y: -s * 0.57 - drift)
+            Circle().fill(colors.textTertiary).frame(width: s * 0.1).offset(x: s * 0.63, y: -s * 0.68 - drift * 1.5)
         case .sparkles:
-            Group {
-                Image(systemName: "sparkle").font(.system(size: s * 0.16, weight: .bold)).offset(x: -s * 0.66, y: -s * 0.36)
-                Image(systemName: "sparkle").font(.system(size: s * 0.11, weight: .bold)).offset(x: s * 0.7, y: -s * 0.2)
-                Image(systemName: "sparkle").font(.system(size: s * 0.13, weight: .bold)).offset(x: s * 0.56, y: -s * 0.6)
+            let pulse = 1 + CGFloat(effectPhase) * 0.12
+            TwinkleShape().fill(MiloInk.spark).frame(width: s * 0.2, height: s * 0.2).scaleEffect(pulse)
+                .offset(x: -s * 0.62, y: -s * 0.4)
+            TwinkleShape().fill(MiloInk.sparkDeep).frame(width: s * 0.12, height: s * 0.12).scaleEffect(2 - pulse)
+                .offset(x: s * 0.66, y: -s * 0.22)
+            TwinkleShape().fill(MiloInk.spark).frame(width: s * 0.15, height: s * 0.15).scaleEffect(pulse)
+                .offset(x: s * 0.52, y: -s * 0.6)
+        case .soundWaves:
+            ForEach(0 ..< 2, id: \.self) { index in
+                Smile().stroke(
+                    colors.textTertiary.opacity(1 - Double(index) * 0.35),
+                    style: StrokeStyle(lineWidth: s * 0.028, lineCap: .round)
+                )
+                .frame(width: s * (0.16 + CGFloat(index) * 0.1), height: s * (0.035 + CGFloat(index) * 0.02))
+                .rotationEffect(.degrees(-90))
+                .offset(x: s * (0.6 + CGFloat(index) * 0.09) + drift, y: -s * 0.12)
             }
-            .foregroundStyle(gold)
-            .scaleEffect(moving ? 1.12 : 0.9)
+        case .shine:
+            TwinkleShape().fill(MiloInk.spark).frame(width: s * 0.17, height: s * 0.17)
+                .scaleEffect(1 + CGFloat(effectPhase) * 0.1)
+                .offset(x: s * 0.5, y: -s * 0.46)
+            TwinkleShape().fill(MiloInk.sparkDeep).frame(width: s * 0.08, height: s * 0.08).offset(x: s * 0.64, y: -s * 0.3)
         }
-    }
-}
-
-struct Smile: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.midX, y: rect.maxY * 2))
-        return path
     }
 }
 
 #if os(iOS)
-    #Preview("Milo looks") {
+    #Preview("Milo") {
         ScrollView {
-            VStack(spacing: Spacing.lg) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: Spacing.xl) {
-                    ForEach(MiloAnimationState.allCases) { MiloAvatarView(state: $0, size: 56) }
-                    ForEach(MiloStyle.Outfit.allCases) {
-                        MiloAvatarView(size: 56, style: MiloStyle(colorID: "peach", outfitID: $0.rawValue))
-                    }
-                    ForEach(MiloStyle.Hat.allCases) { MiloAvatarView(size: 56, style: MiloStyle(colorID: "lilac", hatID: $0.rawValue)) }
-                    ForEach(MiloStyle.Accessory.allCases) { MiloAvatarView(size: 56, style: MiloStyle(accessoryID: $0.rawValue)) }
-                }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: Spacing.xl) {
+                ForEach(MiloAnimationState.allCases) { MiloAvatarView(state: $0, size: 64) }
+                ForEach(MiloStyle.bodyColors) { MiloAvatarView(size: 64, style: MiloStyle(colorID: $0.id)) }
+                ForEach(MiloStyle.Hat.allCases) { MiloAvatarView(size: 64, style: MiloStyle(hatID: $0.rawValue)) }
             }
             .padding()
         }

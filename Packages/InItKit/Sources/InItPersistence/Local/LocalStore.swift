@@ -25,6 +25,17 @@ public actor LocalStore {
         return base.appendingPathComponent("InIt", isDirectory: true).appendingPathComponent(namespace, isDirectory: true)
     }
 
+    /// Files are encrypted at rest with the strongest protection class on a device. That class is an
+    /// iOS-device feature: on a Mac (package tests) and in the simulator it makes every write fail
+    /// while the Mac's screen is locked, so there the write is only atomic.
+    public static var writeOptions: Data.WritingOptions {
+        #if os(iOS) && !targetEnvironment(simulator)
+            [.atomic, .completeFileProtection]
+        #else
+            [.atomic]
+        #endif
+    }
+
     public func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
         let url = directory.appendingPathComponent("\(key).json")
         guard let data = try? Data(contentsOf: url) else { return nil }
@@ -36,7 +47,7 @@ public actor LocalStore {
     public func save<T: Encodable>(_ value: T, key: String, excludedFromBackup: Bool = false) {
         var url = directory.appendingPathComponent("\(key).json")
         guard let data = try? encoder.encode(value) else { return }
-        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        try? data.write(to: url, options: Self.writeOptions)
         if excludedFromBackup {
             // An atomic write replaces the file, so the flag has to be set again every time.
             var values = URLResourceValues()

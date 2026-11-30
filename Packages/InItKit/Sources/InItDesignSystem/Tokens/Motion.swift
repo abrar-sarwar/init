@@ -21,4 +21,19 @@ public extension Motion {
     static func loop(duration: Double, reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .easeInOut(duration: duration).repeatForever(autoreverses: true)
     }
+
+    /// A springy arrival with a little overshoot: Milo popping in, a pea landing in a pod.
+    static func bouncy(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.62)
+    }
+
+    /// A slow settle for scene changes in onboarding.
+    static func scene(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.45)
+    }
+
+    /// How long a one-shot reaction (a hop, a nod) is held before Milo settles. Zero under Reduce Motion.
+    static func reactionHold(reduceMotion: Bool) -> Duration {
+        reduceMotion ? .zero : .milliseconds(1400)
+    }
 }
