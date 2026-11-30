@@ -3,7 +3,7 @@ import SwiftUI
 /// Type ramp built on system text styles so Dynamic Type works everywhere for free.
 ///
 /// Headlines are heavy and rounded: confident, editorial, a little soft. Body text is the same
-/// family at a comfortable weight. Milo speaks in a handwritten face that ships with the system;
+/// family at a comfortable weight. Milo speaks in a hand-drawn face that ships with the system;
 /// it is reserved for short lines (speech bubbles, celebrations, share cards), never for
 /// paragraphs or controls. No font files are bundled.
 public enum Typography {
@@ -36,15 +36,17 @@ public enum Typography {
 
     // MARK: Milo's voice
 
-    /// The handwritten face. Ships with iOS and macOS; falls back to the system font if absent.
-    static let scriptFace = "Noteworthy-Bold"
+    /// The hand-drawn face: Chalkboard SE Bold. Ships with iOS and macOS, so nothing is bundled or
+    /// licensed separately; falls back to the system font if absent. Chosen for open, upright
+    /// letterforms that stay legible at bubble size. Changing Milo's voice is this one line.
+    static let scriptFace = "ChalkboardSE-Bold"
 
     /// Speech bubbles.
-    public static let script = Font.custom(scriptFace, size: 19, relativeTo: .body)
+    public static let script = Font.custom(scriptFace, size: 18, relativeTo: .body)
     /// Celebration lines and share-card accents.
-    public static let scriptLarge = Font.custom(scriptFace, size: 28, relativeTo: .title2)
+    public static let scriptLarge = Font.custom(scriptFace, size: 26, relativeTo: .title2)
     /// Tiny handwritten notes beside illustrations.
-    public static let scriptSmall = Font.custom(scriptFace, size: 15, relativeTo: .footnote)
+    public static let scriptSmall = Font.custom(scriptFace, size: 14, relativeTo: .footnote)
 
     // MARK: Tracking
 

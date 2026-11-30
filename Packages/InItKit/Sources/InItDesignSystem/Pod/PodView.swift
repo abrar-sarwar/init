@@ -19,6 +19,7 @@ public struct PodView: View {
     private let width: CGFloat
     private let maximumPeaSize: CGFloat
     private let showsViewerTag: Bool
+    private let decoration: MiloStyle.Decoration
     private let onSelect: ((PodMember) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colors) private var colors
@@ -36,8 +37,11 @@ public struct PodView: View {
         width: CGFloat,
         maximumPeaSize: CGFloat = PodLayout.defaultMaximumPeaSize,
         showsViewerTag: Bool = false,
+        decorationID: String? = nil,
         onSelect: ((PodMember) -> Void)? = nil
     ) {
+        // An unknown or missing id simply draws no decoration.
+        decoration = decorationID.flatMap(MiloStyle.Decoration.init(rawValue:)) ?? .none
         self.members = members
         self.overflow = max(0, overflow)
         self.style = style
@@ -60,6 +64,7 @@ public struct PodView: View {
             PodShell(layout: layout, upperDip: layout.topDip, lowerDip: layout.bottomDip)
                 .fill(style.back.color)
             PodStem(layout: layout).fill(style.stem.color)
+            PodDecorationView(decoration: decoration, layout: layout)
             if !isClosed {
                 ForEach(Array(zip(members, layout.slots)), id: \.0.id) { member, slot in
                     seat(member, slot: slot)

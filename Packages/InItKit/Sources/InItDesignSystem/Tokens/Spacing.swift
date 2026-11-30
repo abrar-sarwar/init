@@ -46,4 +46,12 @@ public enum Size {
     public static let miloCompanion: CGFloat = 84
     public static let miloRow: CGFloat = 40
     public static let miloInline: CGFloat = 26
+    /// A pod on a detail screen never grows past this, however wide the screen.
+    public static let podMaximum: CGFloat = 360
+    /// A pod that shares a section with other content (a challenge's participants).
+    public static let podCompact: CGFloat = 280
+    /// The narrowest a pod is drawn before it would stop reading as one.
+    public static let podMinimum: CGFloat = 160
+    /// The focus timer's ring, wide enough to hold Milo and the clock.
+    public static let timerRing: CGFloat = 268
 }

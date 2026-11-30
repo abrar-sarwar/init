@@ -474,7 +474,7 @@ struct MiloDecorationView: View {
         if decoration != .none {
             ZStack {
                 ForEach(0 ..< Self.spots.count, id: \.self) { index in
-                    piece(index)
+                    MiloDecorationPiece(decoration: decoration, index: index, s: s)
                         .rotationEffect(.degrees(Double(index) * 47))
                         .miloAt(
                             Self.spots[index].0,
@@ -486,27 +486,76 @@ struct MiloDecorationView: View {
             .allowsHitTesting(false)
         }
     }
+}
 
-    @ViewBuilder
-    private func piece(_ index: Int) -> some View {
+/// One piece of a seasonal decoration (a petal, a leaf, a snowflake). Shared by Milo's own
+/// decorations and by a circle's pod.
+struct MiloDecorationPiece: View {
+    let decoration: MiloStyle.Decoration
+    let index: Int
+    let s: CGFloat
+
+    var body: some View {
         let size = s * (index.isMultiple(of: 3) ? 0.15 : 0.11)
         switch decoration {
         case .none:
             EmptyView()
         case .confetti:
-            let colors: [UInt32] = [0xE2706B, 0xE5B65A, 0x5B8DB8, 0x9A84D6, 0x6FA06E]
+            let colors: [UInt32] = [0xEF8975, 0xEED575, 0xA7D4E9, 0xC7B7E9, 0x70B65B]
             RoundedRectangle(cornerRadius: s * 0.01).fill(ink(colors[index % colors.count])).frame(width: size * 0.7, height: size * 0.32)
         case .hearts:
             Image(systemName: "heart.fill").font(.system(size: size)).foregroundStyle(ink(index.isMultiple(of: 2) ? 0xF0A9C0 : 0xD06A8E))
         case .blossoms:
-            Image(systemName: "camera.macro").font(.system(size: size)).foregroundStyle(ink(index.isMultiple(of: 2) ? 0xF0A9C0 : 0xE58FB0))
+            // Five round petals around a butter centre.
+            ZStack {
+                ForEach(0 ..< 5, id: \.self) { petal in
+                    Circle().fill(ink(index.isMultiple(of: 2) ? 0xF0A9C0 : 0xF7C9D8))
+                        .frame(width: size * 0.5)
+                        .offset(y: -size * 0.3)
+                        .rotationEffect(.degrees(Double(petal) * 72))
+                }
+                Circle().fill(ink(0xEED575)).frame(width: size * 0.32)
+            }
         case .sunshine:
-            Image(systemName: index.isMultiple(of: 3) ? "sun.max.fill" : "sparkle").font(.system(size: size)).foregroundStyle(ink(0xE5B65A))
+            if index.isMultiple(of: 3) {
+                Image(systemName: "sun.max.fill").font(.system(size: size)).foregroundStyle(ink(0xE2B93B))
+            } else {
+                TwinkleShape().fill(ink(0xEED575)).frame(width: size, height: size)
+            }
         case .leaves:
-            let colors: [UInt32] = [0xD9805A, 0xC56B46, 0xE5B65A]
-            Image(systemName: "leaf.fill").font(.system(size: size)).foregroundStyle(ink(colors[index % colors.count]))
+            let colors: [UInt32] = [0xD9805A, 0xC56B46, 0xE2B93B]
+            LeafShape().fill(ink(colors[index % colors.count])).frame(width: size, height: size * 0.8)
         case .snow:
             Image(systemName: "snowflake").font(.system(size: size, weight: .semibold)).foregroundStyle(ink(0x9CC7E8))
+        }
+    }
+}
+
+/// A seasonal decoration scattered above a circle's pod.
+struct PodDecorationView: View {
+    let decoration: MiloStyle.Decoration
+    let layout: PodLayout
+
+    /// Positions across the pod's width (0…1) and how far above the tips, in pea sizes.
+    private static let spots: [(CGFloat, CGFloat)] = [
+        (0.04, 0.5), (0.2, 0.92), (0.36, 1.08), (0.52, 1.14), (0.68, 1.04), (0.84, 0.88), (0.97, 0.46),
+    ]
+
+    var body: some View {
+        if decoration != .none {
+            ZStack(alignment: .topLeading) {
+                ForEach(0 ..< Self.spots.count, id: \.self) { index in
+                    MiloDecorationPiece(decoration: decoration, index: index, s: layout.peaSize * 1.2)
+                        .rotationEffect(.degrees(Double(index) * 53))
+                        .position(
+                            x: layout.size.width * Self.spots[index].0,
+                            y: layout.tipY - layout.peaSize * Self.spots[index].1 * 0.72
+                        )
+                }
+            }
+            .frame(width: layout.size.width, height: layout.size.height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
