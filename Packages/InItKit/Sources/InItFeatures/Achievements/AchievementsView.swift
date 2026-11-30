@@ -59,9 +59,11 @@ public struct AchievementsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.md) {
                     HStack(spacing: Spacing.md) {
-                        MiloAvatarView(state: viewModel.earnedCount > 0 ? .celebrating : .encouraging, size: 64)
+                        MiloAvatarView(state: viewModel.earnedCount > 0 ? .proud : .encouraging, size: Size.miloCompanion, grounded: true)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("\(viewModel.earnedCount) of \(viewModel.rows.count) earned").font(Typography.title2)
+                                .foregroundStyle(colors.textPrimary)
                             Text("Earned by showing up. Nothing here can be lost, and nothing is for sale.")
                                 .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                         }
@@ -70,10 +72,12 @@ public struct AchievementsView: View {
                     ForEach(viewModel.rows) { row in
                         Card(padding: Spacing.md, tinted: row.earnedAt != nil) {
                             HStack(alignment: .top, spacing: Spacing.md) {
-                                Image(systemName: row.achievement.symbolName)
-                                    .font(.title2)
-                                    .foregroundStyle(row.earnedAt != nil ? colors.accentStrong : colors.textTertiary)
-                                    .frame(width: 36)
+                                IconBadge(
+                                    systemImage: row.achievement.symbolName,
+                                    tint: row.earnedAt != nil ? .butter : .neutral,
+                                    isSelected: false
+                                )
+                                .opacity(row.earnedAt != nil ? 1 : 0.6)
                                 VStack(alignment: .leading, spacing: Spacing.xs) {
                                     Text(row.achievement.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
                                     Text(row.achievement.detail).font(Typography.footnote).foregroundStyle(colors.textSecondary)
@@ -84,8 +88,7 @@ public struct AchievementsView: View {
                                             tone: .success
                                         )
                                     } else if row.achievement.threshold > 1 {
-                                        ProgressView(value: Double(row.progress), total: Double(row.achievement.threshold))
-                                            .tint(colors.accentStrong)
+                                        ProgressBar(progress: Double(row.progress) / Double(row.achievement.threshold))
                                         Text("\(row.progress) of \(row.achievement.threshold)").font(Typography.caption)
                                             .foregroundStyle(colors.textTertiary)
                                     }

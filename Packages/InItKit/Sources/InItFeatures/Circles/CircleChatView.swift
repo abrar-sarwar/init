@@ -32,7 +32,9 @@ public final class CircleChatViewModel {
         streamTask = Task { [weak self] in
             for await batch in repo.updates(in: circleID) {
                 guard let self, !Task.isCancelled else { return }
-                messages = batch
+                // People blocked in either direction are not shown here either.
+                let hidden = await dependencies.blocks.hidden(from: me)
+                messages = batch.filter { !hidden.contains($0.authorID) }
                 await resolveAuthors()
             }
         }
@@ -254,7 +256,13 @@ private struct MessageBubble: View {
                 if isMine {
                     Spacer(minLength: 48)
                 } else {
-                    Avatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: 30)
+                    // Their own picture stays their picture; their Milo rides along as a small companion.
+                    Avatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: 32)
+                        .overlay(alignment: .bottomTrailing) {
+                            if author?.sharesMilo ?? false {
+                                MemberMilo(profile: author, size: 18).offset(x: 7, y: 6)
+                            }
+                        }
                 }
                 VStack(alignment: isMine ? .trailing : .leading, spacing: Spacing.xxs) {
                     if !isMine {
@@ -314,6 +322,14 @@ private struct MessageBubble: View {
     }
 
     @ViewBuilder private var menu: some View {
+        // Milo's reactions first: they say something an emoji doesn't.
+        Menu {
+            ForEach(MiloChatReaction.allCases) { reaction in
+                Button(reaction.label) { onReact(reaction.key) }
+            }
+        } label: {
+            Label("React with Milo", systemImage: "face.smiling")
+        }
         ForEach(CircleMessage.reactionChoices, id: \.self) { emoji in
             Button(emoji) { onReact(emoji) }
         }
@@ -327,13 +343,27 @@ private struct MessageBubble: View {
         HStack(spacing: Spacing.xs) {
             ForEach(message.reactions.keys.sorted(), id: \.self) { emoji in
                 let users = message.reactions[emoji] ?? []
+                let milo = MiloChatReaction(key: emoji)
                 Button { onReact(emoji) } label: {
-                    Text("\(emoji) \(users.count)").font(Typography.caption)
-                        .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
-                        .background(users.contains(me) ? colors.accentSoft : colors.surface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(colors.border, lineWidth: 1))
+                    HStack(spacing: Spacing.xxs) {
+                        if let milo {
+                            // A reaction drawn with Milo's face, in the reader's own Milo.
+                            MiloAvatarView(state: MiloAnimationState(cue: milo.cue.rawValue), size: 18, animated: false)
+                                .frame(width: 22, height: 22)
+                        } else {
+                            Text(emoji)
+                        }
+                        Text("\(users.count)")
+                    }
+                    .font(Typography.caption)
+                    .foregroundStyle(users.contains(me) ? colors.textOnSelected : colors.textPrimary)
+                    .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
+                    .frame(minHeight: 28)
+                    .background(users.contains(me) ? colors.selected : colors.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("\(milo?.label ?? emoji), \(users.count)")
             }
         }
     }

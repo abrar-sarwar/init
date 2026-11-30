@@ -35,6 +35,13 @@ public struct GoalEditorView: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.xl) {
+                // Milo keeps the goal realistic; the wording follows what has been filled in.
+                let guidance = MiloMoments.goalEditor(
+                    hasTitle: !viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    isEditing: viewModel.isEditing
+                )
+                MiloSays(guidance.line ?? "", state: MiloAnimationState(cue: guidance.cue.rawValue), size: Size.miloRow + Spacing.xl)
+                    .accessibilityIdentifier("goal.milo")
                 section("What's the goal?") {
                     InItTextField("Goal name", text: $viewModel.title, systemImage: "target", identifier: "goal.title")
                     InItTextField("Why it matters (optional)", text: $viewModel.detail, systemImage: "text.alignleft")

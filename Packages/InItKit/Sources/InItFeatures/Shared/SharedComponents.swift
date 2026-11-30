@@ -81,35 +81,147 @@ public struct GoalCard: View {
         self.trailing = trailing
     }
 
+    private var isDone: Bool {
+        item.snapshot.isComplete
+    }
+
+    /// A done/not-done goal has no amount to chart; everything else gets a slim bar.
+    private var showsBar: Bool {
+        item.goal.target.metric != .completion
+    }
+
+    /// Where automatic progress comes from, when the goal has a source connected.
+    private var source: TrackingSource? {
+        guard item.goal.tracking == .automaticWhenAuthorized, let id = item.goal.trackingSource else { return nil }
+        return TrackingSource.source(id)
+    }
+
     public var body: some View {
-        Card {
-            HStack(alignment: .top, spacing: Spacing.lg) {
-                ProgressRing(progress: item.snapshot.completionFraction)
-                VStack(alignment: .leading, spacing: Spacing.sm) {
-                    Text(item.goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .center, spacing: Spacing.md) {
+            IconBadge(systemImage: item.goal.category.symbolName, tint: item.goal.category.badgeTint, isSelected: isDone)
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text(item.goal.title)
+                    .font(Typography.headline)
+                    .foregroundStyle(colors.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if showsBar {
+                    ProgressBar(progress: item.snapshot.completionFraction)
+                }
+                FlowLayout(spacing: Spacing.sm) {
                     Text(ProgressFormatter.summary(item.snapshot, metric: item.goal.target.metric))
-                        .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    HStack(spacing: Spacing.xs) {
-                        Chip(item.goal.category.displayName, systemImage: item.goal.category.symbolName)
-                        Chip(ProgressFormatter.cadence(item.goal.target.cadence))
-                        if let streak = ProgressFormatter.streak(item.snapshot.currentStreak) {
-                            Chip(streak, systemImage: "flame", tone: .warning)
-                        }
+                        .font(Typography.numeralSmall)
+                        .foregroundStyle(colors.textPrimary)
+                    Text(ProgressFormatter.cadence(item.goal.target.cadence))
+                        .font(Typography.footnote)
+                        .foregroundStyle(colors.textSecondary)
+                    if let streak = ProgressFormatter.streak(item.snapshot.currentStreak) {
+                        Label(streak, systemImage: "flame.fill").font(Typography.caption).foregroundStyle(colors.warning)
                     }
-                    if !item.snapshot.evidenceBreakdown.isEmpty {
-                        HStack(spacing: Spacing.xs) {
-                            ForEach(item.snapshot.evidenceBreakdown.keys.sorted(by: >), id: \.self) { EvidenceBadge($0) }
-                        }
+                    if let source {
+                        Label(source.title, systemImage: source.symbolName).font(Typography.caption).foregroundStyle(colors.info)
                     }
                 }
-                if let trailing {
-                    Spacer(minLength: Spacing.xs)
-                    trailing
-                }
+            }
+            if let trailing {
+                trailing
+            } else if isDone {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(colors.textOnSelected)
+                    .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                    .background(colors.selected, in: Circle())
+                    .accessibilityLabel("Done")
+            }
+        }
+        .padding(Spacing.md)
+        .background(isDone ? colors.backgroundSoft : colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .overlay {
+            if !isDone {
+                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// A circle shown the way the brand describes it: its members' Milos together in a pod.
+/// The pod here is static (it sits in lists); the circle's own screen has the lively one.
+public struct CirclePodCard: View {
+    private let circle: InItCore.Circle
+    private let pod: PodAssembler.Pod?
+    private let caption: String?
+    private let reason: String?
+    private let isMember: Bool
+    @Environment(\.colors) private var colors
+
+    /// - Parameters:
+    ///   - pod: `nil` while it loads; a closed pod is drawn meanwhile.
+    ///   - reason: why this circle is being recommended, in plain words.
+    public init(circle: InItCore.Circle, pod: PodAssembler.Pod?, caption: String? = nil, reason: String? = nil, isMember: Bool = true) {
+        self.circle = circle
+        self.pod = pod
+        self.caption = caption
+        self.reason = reason
+        self.isMember = isMember
+    }
+
+    private var style: PodStyle {
+        pod?.style ?? PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID)
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            HStack(alignment: .top, spacing: Spacing.md) {
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(circle.name).font(Typography.title3).foregroundStyle(colors.textPrimary)
+                        .multilineTextAlignment(.leading)
+                    if let tagline = circle.tagline {
+                        Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+            }
+            PodView(
+                members: pod?.members() ?? [],
+                overflow: pod?.roster.overflow ?? 0,
+                style: style,
+                isClosed: pod?.isClosed ?? true,
+                animated: false,
+                width: 250,
+                maximumPeaSize: 54,
+                decorationID: pod?.decorationID ?? circle.podDecorationID
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.xs)
+            FlowLayout(spacing: Spacing.xs) {
+                Chip("\(circle.memberCount.formatted()) \(circle.memberCount == 1 ? "member" : "members")", systemImage: "person.2")
+                VisibilityChip(circle.visibility)
+                if isMember {
+                    Chip("Joined", systemImage: "checkmark", tone: .selected)
+                }
+                if circle.isOfficial {
+                    Chip("Official", systemImage: "checkmark.seal", tone: .info)
+                }
+                ForEach(circle.focusCategories.prefix(2)) { Chip($0.displayName, systemImage: $0.symbolName) }
+            }
+            if let caption {
+                Text(caption).font(Typography.subheadline).foregroundStyle(colors.textPrimary).multilineTextAlignment(.leading)
+            }
+            if let reason {
+                Label(reason, systemImage: "leaf").font(Typography.caption).foregroundStyle(colors.accentStrong)
+                    .multilineTextAlignment(.leading)
+            }
+        }
+        .padding(Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+        // One element for VoiceOver: name, tagline, who is in the pod (the pod describes itself in
+        // words), then the facts underneath.
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -126,40 +238,49 @@ public struct CircleRow: View {
     }
 
     public var body: some View {
-        Card(padding: Spacing.md) {
-            HStack(spacing: Spacing.md) {
-                ZStack {
-                    if let url = circle.avatarURL {
-                        RemoteImage(url: url).frame(width: 48, height: 48).clipShape(Circle())
-                    } else {
-                        Circle().fill(colors.accentSoft).frame(width: 48, height: 48)
-                        Text(circle.emoji ?? String(circle.name.prefix(1))).font(.title3)
-                    }
-                }
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                    if let tagline = circle.tagline {
-                        Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
-                    }
-                    FlowLayout(spacing: Spacing.xs) {
-                        VisibilityChip(circle.visibility)
-                        Chip("\(circle.memberCount.formatted()) members", systemImage: "person.2")
-                        if isMember {
-                            Chip("Joined", systemImage: "checkmark", tone: .success)
-                        }
-                        if circle.isOfficial {
-                            Chip("Official", systemImage: "checkmark.seal", tone: .info)
-                        }
-                    }
-                    if let reason {
-                        Label(reason, systemImage: "sparkles").font(Typography.caption).foregroundStyle(colors.accentStrong)
-                            .padding(.top, Spacing.xxs)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+        HStack(spacing: Spacing.md) {
+            // The circle's own picture if it has one; otherwise its pod, shut.
+            if let url = circle.avatarURL {
+                RemoteImage(url: url).frame(width: 56, height: 56).clipShape(Circle())
+            } else {
+                PodView(
+                    members: [],
+                    style: PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID),
+                    isClosed: true,
+                    animated: false,
+                    width: 64
+                )
+                .frame(width: 64, height: 56)
+                .accessibilityHidden(true)
             }
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    .multilineTextAlignment(.leading)
+                if let tagline = circle.tagline {
+                    Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                FlowLayout(spacing: Spacing.xs) {
+                    VisibilityChip(circle.visibility)
+                    Chip("\(circle.memberCount.formatted()) \(circle.memberCount == 1 ? "member" : "members")", systemImage: "person.2")
+                    if isMember {
+                        Chip("Joined", systemImage: "checkmark", tone: .selected)
+                    }
+                    if circle.isOfficial {
+                        Chip("Official", systemImage: "checkmark.seal", tone: .info)
+                    }
+                }
+                if let reason {
+                    Label(reason, systemImage: "leaf").font(Typography.caption).foregroundStyle(colors.accentStrong)
+                        .padding(.top, Spacing.xxs)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
         }
+        .padding(Spacing.md)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
         .accessibilityElement(children: .combine)
     }
 }

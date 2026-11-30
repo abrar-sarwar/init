@@ -53,6 +53,8 @@ public struct ChallengeService: Sendable {
         public let progress: ChallengeProgress
         public let profiles: [UserID: UserProfile]
         public let isParticipant: Bool
+        /// The viewer belongs to the circle this challenge runs in.
+        public let isCircleMember: Bool
         public let canManage: Bool
         /// Places gained since the previous day's board.
         public let rankChanges: [UserID: Int]
@@ -177,6 +179,7 @@ public struct ChallengeService: Sendable {
             progress: loaded.progress,
             profiles: Dictionary(profiles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             isParticipant: loaded.participants.contains { $0.userID == userID },
+            isCircleMember: role != nil,
             canManage: ChallengePolicy.canManage(challenge, actor: userID, role: role),
             rankChanges: changes,
             eligibleGoals: ChallengePolicy.eligibleGoals(goals, for: challenge, circle: loaded.circle),

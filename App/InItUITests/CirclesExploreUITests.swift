@@ -63,6 +63,7 @@ final class CircleChatUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["chat.motd"].waitForExistence(timeout: 5), "message of the day is pinned in chat")
         let composer = app.descendants(matching: .any)["chat.composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        UITestSupport.snap("29-circle-chat-opened", in: self)
         composer.tap()
         composer.typeText("Stats homework, 50 minutes. Go!")
         app.buttons["chat.send"].tap()

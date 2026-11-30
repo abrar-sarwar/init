@@ -2,6 +2,7 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
+/// Your circles, each one drawn as its pod: the people in it, as their own Milos.
 @MainActor
 public struct CirclesView: View {
     @State private var viewModel: CirclesViewModel
@@ -10,6 +11,7 @@ public struct CirclesView: View {
     @State private var showJoin = false
     @State private var code = ""
     @Environment(\.colors) private var colors
+    @Environment(\.selectTab) private var selectTab
 
     public init(viewModel: CirclesViewModel, dependencies: AppDependencies) {
         _viewModel = State(initialValue: viewModel)
@@ -20,22 +22,25 @@ public struct CirclesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
+                    HeroTitle("Your circles", eyebrow: "Better together")
+                        .padding(.top, Spacing.md)
                     actions
                     LoadStateView(viewModel.circles, retry: viewModel.load) { circles in
                         if circles.isEmpty {
                             EmptyState(
-                                systemImage: "person.3",
-                                title: "No circles yet",
-                                message: "Start one with friends, join with a code, or find a community in Explore.",
-                                actionTitle: "Create a circle"
-                            ) { showCreate = true }
+                                .emptyPod,
+                                title: "Find your people whenever you're ready.",
+                                message: "Start a circle with friends, join one with a code, or look around Explore. There's no rush.",
+                                actionTitle: "Look around Explore"
+                            ) { selectTab(.explore) }
                         } else {
-                            SectionHeader("Your circles", subtitle: "\(circles.count) \(circles.count == 1 ? "circle" : "circles")")
                             LazyVStack(spacing: Spacing.md) {
                                 ForEach(circles) { circle in
-                                    NavigationLink(value: circle) { CircleRow(circle) }
-                                        .buttonStyle(.plain)
-                                        .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
+                                    NavigationLink(value: circle) {
+                                        CirclePodCard(circle: circle, pod: viewModel.pods[circle.id], caption: circle.messageOfTheDay)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
                                 }
                             }
                         }
@@ -45,8 +50,7 @@ public struct CirclesView: View {
                 .padding(.bottom, Spacing.tabBarClearance)
             }
             .background(colors.background)
-            .navigationTitle("Circles")
-            .largeTitleIfAvailable()
+            .hidingNavigationBar()
             .navigationDestination(for: InItCore.Circle.self) { circle in
                 CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
             }
@@ -87,10 +91,9 @@ public struct CirclesView: View {
             Button { showCreate = true } label: { Label("Create", systemImage: "plus") }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .accessibilityIdentifier("circles.create")
-            Button { showJoin = true } label: { Label("Join with code", systemImage: "link") }
-                .buttonStyle(.inIt(.tertiary, fullWidth: true))
+            Button { showJoin = true } label: { Label("Use a code", systemImage: "link") }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
                 .accessibilityIdentifier("circles.join")
         }
-        .padding(.top, Spacing.sm)
     }
 }

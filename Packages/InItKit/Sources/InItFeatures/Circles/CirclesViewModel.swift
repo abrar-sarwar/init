@@ -6,6 +6,8 @@ import Observation
 @Observable
 public final class CirclesViewModel {
     public private(set) var circles: LoadState<[InItCore.Circle]> = .idle
+    /// Each circle's pod, as the signed-in member is allowed to see it.
+    public private(set) var pods: [CircleID: PodAssembler.Pod] = [:]
     public private(set) var errorMessage: String?
     private let dependencies: AppDependencies
 
@@ -25,9 +27,17 @@ public final class CirclesViewModel {
             circles = .loading
         }
         do {
-            circles = try await .loaded(dependencies.circles.circles(containing: dependencies.currentUserID))
+            let mine = try await dependencies.circles.circles(containing: dependencies.currentUserID)
+            circles = .loaded(mine)
+            // Pods are drawn from real membership, so they follow the list rather than block it.
+            let assembler = PodAssembler(dependencies: dependencies)
+            var loaded: [CircleID: PodAssembler.Pod] = [:]
+            for circle in mine {
+                loaded[circle.id] = await assembler.pod(for: circle, limit: 5)
+            }
+            pods = loaded
         } catch {
-            circles = .failed(message: String(describing: error))
+            circles = .failed(message: "Couldn't load your circles. Check your connection and try again.")
         }
     }
 

@@ -141,7 +141,7 @@ public struct SponsoredChallengeDetailView: View {
             .padding(.vertical, Spacing.lg)
         }
         .background(colors.background)
-        .navigationTitle("SponsoredChallenge")
+        .navigationTitle("Challenge")
         .inlineTitle()
         .task { await viewModel.load() }
     }
@@ -168,7 +168,7 @@ public struct SponsoredChallengeDetailView: View {
             HStack(spacing: Spacing.lg) {
                 ProgressRing(progress: viewModel.snapshot?.completionFraction ?? 0, size: 72, lineWidth: 9)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(viewModel.isComplete ? "SponsoredChallenge complete!" : "Your progress").font(Typography.headline)
+                    Text(viewModel.isComplete ? "Challenge complete!" : "Your progress").font(Typography.headline)
                     if let snapshot = viewModel.snapshot {
                         Text(ProgressFormatter.summary(snapshot, metric: viewModel.challenge.metric)).font(Typography.subheadline)
                             .foregroundStyle(colors.textSecondary)

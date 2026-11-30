@@ -2,15 +2,22 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
+/// Milo's place.
+///
+/// Opening this tab is a visit, not a chat window: your own Milo, at home, with what he has for
+/// you today. The message field is always there at the bottom; say something and the screen
+/// becomes the conversation, with a smaller Milo listening and thinking beside it.
 @MainActor
 public struct MiloView: View {
     @State private var viewModel: MiloViewModel
     private let onGoalCreated: () -> Void
     @State private var showCustomize = false
+    @State private var showRecap = false
     @FocusState private var composing: Bool
     @Environment(\.colors) private var colors
     @Environment(\.dependencies) private var dependencies
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(viewModel: MiloViewModel, onGoalCreated: @escaping () -> Void = {}) {
         _viewModel = State(initialValue: viewModel)
@@ -22,36 +29,26 @@ public struct MiloView: View {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: Spacing.md) {
-                            hero
-                            ForEach(viewModel.messages) { message in
-                                bubble(message).id(message.id)
-                            }
-                            if viewModel.isThinking {
-                                typing.id("typing")
+                        VStack(spacing: Spacing.lg) {
+                            if viewModel.isTalking {
+                                conversation
+                            } else {
+                                home
                             }
                             Color.clear.frame(height: Spacing.sm).id("bottom")
                         }
-                        .padding(.horizontal, Spacing.lg)
+                        .padding(.horizontal, Spacing.screenMargin)
                         .padding(.bottom, Spacing.md)
                     }
                     .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: viewModel.messages.count) { _, _ in
-                        if let last = viewModel.messages.last {
-                            Task { try? await Task.sleep(for: .milliseconds(250))
-                                withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
-                            }
-                        }
-                    }
+                    .onChange(of: viewModel.messages.count) { _, _ in scrollToBottom(proxy) }
                     .onChange(of: viewModel.isThinking) { _, thinking in
                         if thinking {
-                            Task { try? await Task.sleep(for: .milliseconds(250))
-                                withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
-                            }
+                            scrollToBottom(proxy)
                         }
                     }
                 }
-                if viewModel.messages.count <= 1 {
+                if !viewModel.isTalking || viewModel.messages.count <= 1 {
                     prompts
                 }
                 composer
@@ -60,32 +57,201 @@ public struct MiloView: View {
             .navigationTitle("Milo")
             .inlineTitle()
             .toolbar {
+                if viewModel.isTalking {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.leaveConversation() } } label: {
+                            Label("Milo's place", systemImage: "chevron.left")
+                        }
+                        .accessibilityIdentifier("milo.home")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showCustomize = true } label: { Image(systemName: "paintbrush.pointed.fill") }
+                    Button { showCustomize = true } label: { Image(systemName: "tshirt") }
                         .accessibilityLabel("Customize Milo")
                         .accessibilityIdentifier("milo.customize")
                 }
+            }
+            .navigationDestination(isPresented: $showRecap) {
+                RecapView(viewModel: RecapViewModel(dependencies: dependencies))
             }
         }
         .sheet(isPresented: $showCustomize) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
-        .task { await viewModel.load() }
+        .task {
+            viewModel.animator.reduceMotion = reduceMotion
+            await viewModel.load()
+        }
+        .onChange(of: reduceMotion) { _, new in viewModel.animator.reduceMotion = new }
+        .onChange(of: composing) { _, focused in viewModel.composing(focused) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.milo.accessibilityIdentifier)
     }
 
-    private var hero: some View {
-        VStack(spacing: Spacing.xs) {
-            Button { showCustomize = true } label: {
-                MiloAvatarView(expression: viewModel.expression, size: 104)
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+
+    // MARK: Home
+
+    @ViewBuilder private var home: some View {
+        stage
+        if let advice = viewModel.advice {
+            adviceCard(advice)
+        }
+        doors
+        if !viewModel.suggestedGoals.isEmpty {
+            ideas
+        }
+        if viewModel.messages.count > 1 {
+            Button { withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.resumeConversation() } } label: {
+                Label("Back to our conversation", systemImage: "bubble.left.and.bubble.right").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.inIt(.tertiary, fullWidth: true))
+            .accessibilityIdentifier("milo.resume")
+        }
+        honesty
+    }
+
+    /// Milo in his spot: a patch of ground, a few leaves, his own backdrop if he has one.
+    private var stage: some View {
+        VStack(spacing: Spacing.sm) {
+            SpeechBubble(viewModel.opener, tail: .bottom)
+            Button { viewModel.animator.react(.waving) } label: {
+                ZStack(alignment: .bottom) {
+                    MiloGround()
+                    MiloAvatarView(state: viewModel.animator.state, size: Size.miloHero, showsBackdrop: true, grounded: true)
+                        .padding(.bottom, Spacing.md)
+                }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Opens Milo's wardrobe")
-            Text(MiloPersonality.tagline).font(Typography.caption).foregroundStyle(colors.textTertiary)
+            .accessibilityLabel("Your Milo")
+            .accessibilityHint("Milo waves")
+            .accessibilityIdentifier("milo.hero")
         }
-        .frame(maxWidth: .infinity)
         .padding(.top, Spacing.sm)
+    }
+
+    private func adviceCard(_ advice: MiloSuggestion) -> some View {
+        Card(style: .tinted) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text("Today's advice").eyebrowStyle().foregroundStyle(colors.textTertiary)
+                Text(advice.headline).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Text(advice.body).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("milo.advice")
+    }
+
+    /// The places you can go from here.
+    private var doors: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.sm), GridItem(.flexible(), spacing: Spacing.sm)], spacing: Spacing.sm) {
+            door("Talk to Milo", detail: "Plan, reflect or just say hi", symbol: "bubble.left.fill", tint: .green, id: "talk") {
+                composing = true
+            }
+            door("My wardrobe", detail: "Colours, hats, outfits. All free", symbol: "tshirt.fill", tint: .lavender, id: "wardrobe") {
+                showCustomize = true
+            }
+            door("My journey", detail: "Look how far you've grown", symbol: "leaf.fill", tint: .butter, id: "journey") {
+                showRecap = true
+            }
+            door("Reflect on my week", detail: "What went well, what's next", symbol: "moon.stars.fill", tint: .sky, id: "reflect") {
+                Task { await viewModel.send("How's my week going?") }
+            }
+        }
+    }
+
+    private func door(
+        _ title: String,
+        detail: String,
+        symbol: String,
+        tint: BadgeTint,
+        id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                IconBadge(systemImage: symbol, tint: tint, size: 40)
+                Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Text(detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("milo.door.\(id)")
+    }
+
+    private var ideas: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            SectionHeader("Ideas for you", subtitle: "From the interests on your profile")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.sm) {
+                    ForEach(viewModel.suggestedGoals) { suggestion in
+                        Button { withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.propose(suggestion) } } label: {
+                            HStack(spacing: Spacing.sm) {
+                                IconBadge(systemImage: suggestion.category.symbolName, tint: suggestion.category.badgeTint, size: 34)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(suggestion.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                                    Text(suggestion.summary(for: suggestion.suggested)).font(Typography.caption)
+                                        .foregroundStyle(colors.textSecondary)
+                                }
+                            }
+                            .padding(.horizontal, Spacing.md)
+                            .padding(.vertical, Spacing.sm)
+                            .background(colors.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("milo.idea.\(suggestion.id)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Says where Milo's words come from. Built-in rules are never passed off as AI.
+    private var honesty: some View {
+        Text(viewModel.isLiveModel
+            ? "\(MiloPersonality.tagline)"
+            : "\(MiloPersonality.tagline) Right now Milo answers from built-in rules on this device, not a live AI model.")
+            .font(Typography.caption)
+            .foregroundStyle(colors.textTertiary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("milo.honesty")
+    }
+
+    // MARK: Conversation
+
+    @ViewBuilder private var conversation: some View {
+        HStack(spacing: Spacing.sm) {
+            MiloAvatarView(state: viewModel.animator.state, size: 60)
+                .accessibilityLabel("Milo")
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(viewModel.isThinking ? "Milo is thinking…" : (composing ? "Milo is listening" : "Milo"))
+                    .font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Text(viewModel.isLiveModel ? "Suggests, never decides." : "Built-in replies, on this device.")
+                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, Spacing.sm)
+        ForEach(viewModel.messages) { message in
+            bubble(message).id(message.id)
+        }
+        if viewModel.isThinking {
+            typing.id("typing")
+        }
     }
 
     @ViewBuilder
@@ -95,8 +261,6 @@ public struct MiloView: View {
             HStack(alignment: .bottom, spacing: Spacing.sm) {
                 if mine {
                     Spacer(minLength: 48)
-                } else {
-                    MiloAvatarView(expression: .happy, size: 26)
                 }
                 Text(message.text)
                     .font(Typography.body)
@@ -105,7 +269,7 @@ public struct MiloView: View {
                     .background(mine ? colors.accent : colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
                         mine ? Color.clear : colors.border,
-                        lineWidth: 1
+                        lineWidth: Size.hairline
                     ))
                 if !mine {
                     Spacer(minLength: 32)
@@ -119,11 +283,11 @@ public struct MiloView: View {
     }
 
     private func proposalCard(_ proposal: GoalProposal, message: MiloChatMessage) -> some View {
-        Card(tinted: true) {
+        Card(style: .tinted) {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 HStack(spacing: Spacing.sm) {
-                    Image(systemName: proposal.category.symbolName).foregroundStyle(colors.accentStrong)
-                    Text("Milo's suggestion").font(Typography.label).foregroundStyle(colors.textTertiary)
+                    IconBadge(systemImage: proposal.category.symbolName, tint: proposal.category.badgeTint, size: 34)
+                    Text("Milo's suggestion").eyebrowStyle().foregroundStyle(colors.textTertiary)
                 }
                 Text(proposal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
                 Text(proposal.rationale).font(Typography.footnote).foregroundStyle(colors.textSecondary)
@@ -138,7 +302,7 @@ public struct MiloView: View {
                     }
                 }
                 if message.proposalAccepted {
-                    Chip("Added to Today", systemImage: "checkmark", tone: .success)
+                    Chip("Added to Today", systemImage: "checkmark", tone: .selected)
                 } else {
                     HStack(spacing: Spacing.sm) {
                         Button("Add this goal") { Task {
@@ -148,7 +312,7 @@ public struct MiloView: View {
                         } }
                         .buttonStyle(.inIt(.primary, fullWidth: true))
                         .accessibilityIdentifier("milo.approve")
-                        Button("Not quite") { viewModel.dismissProposal(message) }.buttonStyle(.inItTertiary)
+                        Button("Not quite") { viewModel.dismissProposal(message) }.buttonStyle(.inItSecondary)
                     }
                 }
             }
@@ -159,11 +323,13 @@ public struct MiloView: View {
 
     private var typing: some View {
         HStack(spacing: Spacing.sm) {
-            MiloAvatarView(expression: .thinking, size: 26)
+            MiloAvatarView(state: .thinking, size: Size.miloInline)
             Text("Milo is thinking…").font(Typography.footnote).foregroundStyle(colors.textTertiary)
             Spacer()
         }
     }
+
+    // MARK: Composer
 
     private var prompts: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -176,7 +342,7 @@ public struct MiloView: View {
                     .accessibilityIdentifier("milo.prompt.\(prompt)")
                 }
             }
-            .padding(.horizontal, Spacing.lg)
+            .padding(.horizontal, Spacing.screenMargin)
         }
         .padding(.vertical, Spacing.xs)
     }
@@ -186,30 +352,56 @@ public struct MiloView: View {
             TextField("Message Milo", text: $viewModel.draft, axis: .vertical)
                 .lineLimit(1 ... 4)
                 .font(Typography.body)
-                .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.sm + Spacing.xxs)
+                .padding(.horizontal, Spacing.lg).padding(.vertical, Spacing.md)
                 .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
+                    composing ? colors.accent : colors.border,
+                    lineWidth: composing ? 2 : Size.hairline
+                ))
                 .focused($composing)
                 .accessibilityIdentifier("milo.composer")
             Button { composing = false
                 Task { await viewModel.send() }
             } label: {
-                Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(colors.textOnAccent)
-                    .frame(width: 36, height: 36).background(colors.accent, in: Circle())
+                Image(systemName: "arrow.up")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RoundIconButtonStyle(.primary))
             .disabled(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isThinking)
             .accessibilityLabel("Send")
             .accessibilityIdentifier("milo.send")
         }
-        .padding(.horizontal, Spacing.lg)
+        .padding(.horizontal, Spacing.screenMargin)
         .padding(.vertical, Spacing.sm)
         .background(colors.background)
     }
 }
 
-#if os(iOS)
-    #Preview("Milo") {
-        MiloView(viewModel: MiloViewModel(dependencies: .preview)).theme(.matcha)
+/// The ground Milo stands on at home: a soft mound with a couple of leaves. Decorative.
+private struct MiloGround: View {
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Ellipse().fill(colors.surfaceTinted).frame(height: 54)
+            HStack(alignment: .bottom) {
+                sprout(height: 34).padding(.leading, Spacing.xl)
+                Spacer()
+                sprout(height: 24).scaleEffect(x: -1).padding(.trailing, Spacing.xxl)
+            }
+            .padding(.bottom, Spacing.lg)
+        }
+        .frame(height: 70)
+        .accessibilityHidden(true)
     }
-#endif
+
+    private func sprout(height: CGFloat) -> some View {
+        ZStack(alignment: .bottom) {
+            Capsule().fill(colors.highlight).frame(width: 4, height: height)
+            LeafShape().fill(colors.highlight).frame(width: height * 0.55, height: height * 0.4)
+                .offset(x: height * 0.26, y: -height * 0.6)
+            LeafShape().fill(colors.progress).frame(width: height * 0.45, height: height * 0.32)
+                .scaleEffect(x: -1)
+                .offset(x: -height * 0.22, y: -height * 0.36)
+        }
+    }
+}

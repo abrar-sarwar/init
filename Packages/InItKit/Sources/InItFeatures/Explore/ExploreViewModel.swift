@@ -20,6 +20,8 @@ public final class ExploreViewModel {
     public private(set) var state: LoadState<[InItCore.Circle]> = .idle
     public private(set) var recommendations: [Recommendation] = []
     public private(set) var memberIDs: Set<CircleID> = []
+    /// Pods for the recommended circles, as this viewer may see them.
+    public private(set) var pods: [CircleID: PodAssembler.Pod] = [:]
     /// Opt-in challenges with a disclosed sponsor or reward. Circle and community challenges load in their own section.
     public private(set) var sponsoredChallenges: [SponsoredChallenge] = []
     private var interests: Set<GoalCategory> = []
@@ -74,8 +76,15 @@ public final class ExploreViewModel {
                 interests: interests,
                 goalCategories: Set(goals.map(\.category))
             )
+            // Pods for the circles shown as cards. Non-members get a closed pod and no member data.
+            let assembler = PodAssembler(dependencies: dependencies)
+            var loaded: [CircleID: PodAssembler.Pod] = [:]
+            for recommendation in recommendations.prefix(3) {
+                loaded[recommendation.circle.id] = await assembler.pod(for: recommendation.circle, limit: 5)
+            }
+            pods = loaded
         } catch {
-            state = .failed(message: String(describing: error))
+            state = .failed(message: "Couldn't load communities. Check your connection and try again.")
         }
     }
 
@@ -91,7 +100,8 @@ public final class ExploreViewModel {
             let overlap = Set(circle.focusCategories).intersection(interests)
             if !overlap.isEmpty {
                 score += 3 * Double(overlap.count)
-                reasons.append("Matches your interest in \(overlap.map(\.displayName).sorted().joined(separator: ", "))")
+                reasons
+                    .append("Because you're interested in \(overlap.map { $0.displayName.lowercased() }.sorted().joined(separator: ", "))")
             }
             let goalOverlap = Set(circle.focusCategories).intersection(goalCategories)
             if !goalOverlap.isEmpty {
@@ -100,7 +110,8 @@ public final class ExploreViewModel {
             }
             score += min(2, log10(Double(max(circle.memberCount, 1))))
             if circle.memberCount >= 50 {
-                reasons.append("Active community")
+                // Size is a fact; "active" would be a claim we can't back up.
+                reasons.append("A larger community")
             }
             if circle.visibility == .public {
                 score += 0.5

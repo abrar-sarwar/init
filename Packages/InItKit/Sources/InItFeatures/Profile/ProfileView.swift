@@ -2,6 +2,8 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
+/// Your profile: you first (photo, name, what you're into), with your Milo beside you as a second,
+/// playful identity. The photo is always yours to set; Milo never replaces it.
 @MainActor
 public struct ProfileView: View {
     @State private var viewModel: ProfileViewModel
@@ -13,6 +15,7 @@ public struct ProfileView: View {
     @State private var showWardrobe = false
     @State private var showTracking = false
     @State private var showAchievements = false
+    @State private var showRecap = false
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
 
@@ -32,8 +35,9 @@ public struct ProfileView: View {
                         if !content.profile.interests.isEmpty {
                             interests(content.profile)
                         }
+                        miloSection(content.profile)
                     }
-                    miloSection
+                    journeyRow
                     achievementsRow
                     if !archived.isEmpty {
                         archivedSection
@@ -54,13 +58,16 @@ public struct ProfileView: View {
             .largeTitleIfAvailable()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showEditor = true } label: { Image(systemName: "pencil.circle.fill").font(.title2) }
+                    Button { showEditor = true } label: { Image(systemName: "pencil") }
                         .accessibilityLabel("Edit profile")
                         .accessibilityIdentifier("profile.edit")
                 }
             }
             .navigationDestination(for: Goal.self) { goal in
                 GoalDetailView(goal: goal, dependencies: dependencies) { Task { await reload() } }
+            }
+            .navigationDestination(isPresented: $showRecap) {
+                RecapView(viewModel: RecapViewModel(dependencies: dependencies))
             }
         }
         .sheet(isPresented: $showEditor) {
@@ -94,87 +101,147 @@ public struct ProfileView: View {
         }
     }
 
+    // MARK: Identity
+
     private func header(_ content: ProfileViewModel.Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                if let url = content.profile.bannerURL {
-                    RemoteImage(url: url).frame(height: 150).clipped()
-                } else {
-                    Banner(seed: content.profile.handle.hashValue, height: 150)
+            ZStack(alignment: .bottomTrailing) {
+                Group {
+                    if let url = content.profile.bannerURL {
+                        RemoteImage(url: url).frame(height: 150).clipped()
+                    } else {
+                        Banner(seed: content.profile.handle.hashValue, height: 150)
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                // The person's own Milo, standing at the edge of their banner.
+                Button { showWardrobe = true } label: {
+                    MiloAvatarView(state: .waving, size: 72)
+                }
+                .buttonStyle(.plain)
+                .offset(x: -Spacing.sm, y: Spacing.xxl)
+                .accessibilityLabel("Your Milo")
+                .accessibilityHint("Opens Milo's wardrobe")
+                .accessibilityIdentifier("profile.milo")
             }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            HStack(alignment: .bottom) {
-                Avatar(initials: content.profile.initials, url: content.profile.avatarURL, size: 84)
-                    .offset(y: -Spacing.xl)
-                Spacer()
-                Button("Edit profile") { showEditor = true }.buttonStyle(.inItSecondary)
-            }
-            .padding(.horizontal, Spacing.lg)
-            .padding(.top, Spacing.sm)
+            Avatar(initials: content.profile.initials, url: content.profile.avatarURL, size: 84)
+                .offset(y: -Spacing.xl)
+                .padding(.horizontal, Spacing.lg)
+                .padding(.bottom, -Spacing.lg)
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(content.profile.displayName).font(Typography.title2).foregroundStyle(colors.textPrimary)
+                Text(content.profile.displayName).font(Typography.title).foregroundStyle(colors.textPrimary)
                 Text("@\(content.profile.handle)").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
                 if let bio = content.profile.bio {
                     Text(bio).font(Typography.body).foregroundStyle(colors.textPrimary).padding(.top, Spacing.xs)
                 }
                 if let participation = content.profile.participation {
-                    Chip(participation.title, systemImage: "figure.walk").padding(.top, Spacing.xs)
+                    Chip(ParticipationScene.title(participation), systemImage: "leaf").padding(.top, Spacing.xs)
                 }
             }
             .padding(.horizontal, Spacing.xs)
         }
     }
 
+    /// Three plain figures in a row. No boxes, no charts.
     private func stats(_ content: ProfileViewModel.Content) -> some View {
-        HStack(spacing: Spacing.md) {
-            StatTile(value: "\(content.goalCount)", label: "Active goals")
-            StatTile(value: "\(content.circleCount)", label: "Circles")
-            StatTile(value: "\(content.checkInCount)", label: "Check-ins")
+        HStack(alignment: .top, spacing: 0) {
+            stat("\(content.goalCount)", content.goalCount == 1 ? "active goal" : "active goals")
+            stat("\(content.circleCount)", content.circleCount == 1 ? "circle" : "circles")
+            stat("\(content.checkInCount)", content.checkInCount == 1 ? "check-in" : "check-ins")
         }
+        .padding(.vertical, Spacing.md)
+        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: Spacing.xxs) {
+            Text(value).font(Typography.numeral).foregroundStyle(colors.textPrimary)
+            Text(label).font(Typography.caption).foregroundStyle(colors.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private func interests(_ profile: UserProfile) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Interests")
+            SectionHeader("Into")
             FlowLayout(spacing: Spacing.xs) {
                 ForEach(profile.interests) { Chip($0.displayName, systemImage: $0.symbolName) }
             }
         }
     }
 
-    private var miloSection: some View {
-        Button { showWardrobe = true } label: {
-            Card(padding: Spacing.md, tinted: true) {
-                HStack(spacing: Spacing.md) {
-                    MiloAvatarView(state: .waving, size: 56)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("Milo's wardrobe").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        Text("Outfits, hats, colours and more. All free.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
+    // MARK: Milo
+
+    private func miloSection(_ profile: UserProfile) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            SectionHeader("My Milo")
+            VStack(spacing: 0) {
+                Button { showWardrobe = true } label: {
+                    HStack(spacing: Spacing.md) {
+                        MiloAvatarView(state: .happy, size: 56, animated: false)
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("Milo's wardrobe").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                            Text("Outfits, hats, colours and more. All free.").font(Typography.footnote)
+                                .foregroundStyle(colors.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
+                    .padding(Spacing.md)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.wardrobe")
+                Divider().padding(.leading, Spacing.md)
+                Toggle(isOn: Binding(
+                    get: { profile.sharesMilo },
+                    set: { shows in Task { await viewModel.setShowsMilo(shows) } }
+                )) {
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Show my Milo to others").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                        Text(profile.sharesMilo
+                            ? "People in your circles see your Milo in the pod."
+                            : "Your circles see a plain count for you instead. You still see your own Milo.")
+                            .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    }
+                }
+                .tint(colors.accent)
+                .padding(Spacing.md)
+                .accessibilityIdentifier("profile.showMilo")
             }
+            .background(colors.surfaceTinted, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        }
+    }
+
+    // MARK: Rows
+
+    private func row(_ title: String, detail: String, symbol: String, tint: BadgeTint) -> some View {
+        HStack(spacing: Spacing.md) {
+            IconBadge(systemImage: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Text(detail).font(Typography.footnote).foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+        }
+        .padding(Spacing.md)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+    }
+
+    private var journeyRow: some View {
+        Button { showRecap = true } label: {
+            row("My journey", detail: "A recap of what you've done, ready to keep or share.", symbol: "leaf.fill", tint: .butter)
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("profile.wardrobe")
+        .accessibilityIdentifier("profile.recap")
     }
 
     private var achievementsRow: some View {
         Button { showAchievements = true } label: {
-            Card(padding: Spacing.md) {
-                HStack(spacing: Spacing.md) {
-                    Image(systemName: "medal.fill").font(.title2).foregroundStyle(colors.accentStrong).frame(width: 56)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("Achievements").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        Text("Milestones you've earned, and what they unlock.").font(Typography.footnote)
-                            .foregroundStyle(colors.textSecondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
-                }
-            }
+            row("Achievements", detail: "Milestones you've earned, and what they unlock.", symbol: "flag.fill", tint: .sky)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("profile.achievements")
@@ -185,14 +252,14 @@ public struct ProfileView: View {
             SectionHeader("Archived goals", subtitle: "Tap to review or restore")
             ForEach(archived) { goal in
                 NavigationLink(value: goal) {
-                    Card(padding: Spacing.md) {
-                        HStack {
-                            Image(systemName: goal.category.symbolName).foregroundStyle(colors.textTertiary)
-                            Text(goal.title).font(Typography.body).foregroundStyle(colors.textSecondary)
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
-                        }
+                    HStack {
+                        Image(systemName: goal.category.symbolName).foregroundStyle(colors.textTertiary)
+                        Text(goal.title).font(Typography.body).foregroundStyle(colors.textSecondary)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
                     }
+                    .padding(Spacing.md)
+                    .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -202,25 +269,28 @@ public struct ProfileView: View {
     private var settings: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Settings")
-            Card(padding: 0) {
-                VStack(spacing: 0) {
-                    Button { showEditor = true } label: { SettingsRow(
-                        systemImage: "paintpalette",
-                        title: "Appearance & theme",
-                        detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name
-                    ) }.buttonStyle(.plain)
-                    Divider().padding(.leading, Spacing.xxxl)
-                    SettingsRow(systemImage: "lock.shield", title: "Privacy", detail: "Goals private by default")
-                    Divider().padding(.leading, Spacing.xxxl)
-                    SettingsRow(systemImage: "bell", title: "Notifications", detail: "Off")
-                    Divider().padding(.leading, Spacing.xxxl)
-                    Button { showTracking = true } label: {
-                        SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("profile.tracking")
+            VStack(spacing: 0) {
+                Button { showEditor = true } label: { SettingsRow(
+                    systemImage: "paintpalette",
+                    title: "Appearance & theme",
+                    detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name
+                ) }.buttonStyle(.plain)
+                Divider().padding(.leading, Spacing.xxxl)
+                Button { showTracking = true } label: {
+                    SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.tracking")
             }
+            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+            Label("Goals are private until you choose to share one.", systemImage: "lock.shield")
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
+            ComingSoonCard(
+                systemImage: "bell",
+                title: "Notifications",
+                detail: "Gentle nudges from Milo, with quiet hours you control. Not built yet, so nothing is sent."
+            )
         }
     }
 
@@ -243,7 +313,7 @@ public struct ProfileView: View {
     private var developerSection: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             SectionHeader("Development", subtitle: "Only visible in development builds")
-            Card(tinted: true) {
+            Card(style: .soft) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     LabeledContent("Environment", value: viewModel.buildInfo.environmentName)
                     LabeledContent("Backend", value: viewModel.buildInfo.backendDescription)
@@ -256,22 +326,6 @@ public struct ProfileView: View {
                 .foregroundStyle(colors.textSecondary)
             }
         }
-    }
-}
-
-private struct StatTile: View {
-    let value: String
-    let label: String
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        Card(padding: Spacing.md) {
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(value).font(Typography.numeral).foregroundStyle(colors.textPrimary)
-                Text(label).font(Typography.caption).foregroundStyle(colors.textSecondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -291,6 +345,7 @@ private struct SettingsRow: View {
         }
         .padding(.horizontal, Spacing.lg)
         .padding(.vertical, Spacing.md)
+        .frame(minHeight: Size.minimumTouchTarget)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

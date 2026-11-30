@@ -44,8 +44,23 @@ public final class ProfileViewModel {
                 authState: auth
             ))
         } catch {
-            state = .failed(message: String(describing: error))
+            state = .failed(message: "Couldn't load your profile. Check your connection and try again.")
         }
+    }
+
+    /// Whether other people see this person's Milo (on their profile and in shared pods).
+    /// Written onto the latest stored profile so nothing else on it is disturbed.
+    public func setShowsMilo(_ shows: Bool) async {
+        guard var profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID) else { return }
+        profile.showsMiloToOthers = shows
+        guard await (try? dependencies.profiles.update(profile)) != nil, case let .loaded(content) = state else { return }
+        state = .loaded(Content(
+            profile: profile,
+            goalCount: content.goalCount,
+            circleCount: content.circleCount,
+            checkInCount: content.checkInCount,
+            authState: content.authState
+        ))
     }
 
     public static func authDescription(_ state: AuthState) -> String {

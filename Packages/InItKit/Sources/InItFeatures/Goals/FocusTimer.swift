@@ -301,16 +301,22 @@ public struct FocusTimerView: View {
             VStack(spacing: Spacing.xl) {
                 Text(viewModel.goal.title).font(Typography.headline).foregroundStyle(colors.textSecondary).padding(.top, Spacing.lg)
                 ZStack {
-                    Circle().stroke(colors.accentSoft, lineWidth: 16)
+                    Circle().stroke(colors.progressTrack, lineWidth: Spacing.lg)
                     Circle().trim(from: 0, to: viewModel.progress)
                         .stroke(
-                            viewModel.progress >= 1 ? colors.success : colors.accentStrong,
-                            style: StrokeStyle(lineWidth: 16, lineCap: .round)
+                            viewModel.progress >= 1 ? colors.success : colors.progress,
+                            style: StrokeStyle(lineWidth: Spacing.lg, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
                         .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.progress)
                     VStack(spacing: Spacing.xs) {
-                        Text(viewModel.clockText).font(.system(size: 56, weight: .heavy, design: .rounded)).monospacedDigit()
+                        // Milo keeps you company inside the ring: focused while it runs, never impatient.
+                        MiloAvatarView(
+                            state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging),
+                            size: Size.miloCompanion - Spacing.md
+                        )
+                        .accessibilityHidden(true)
+                        Text(viewModel.clockText).font(Typography.display).monospacedDigit()
                             .foregroundStyle(colors.textPrimary)
                             .accessibilityIdentifier("timer.clock")
                         Text(viewModel
@@ -323,8 +329,7 @@ public struct FocusTimerView: View {
                             .accessibilityIdentifier("timer.caption")
                     }
                 }
-                .frame(width: 260, height: 260)
-                MiloAvatarView(state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging), size: 56)
+                .frame(width: Size.timerRing, height: Size.timerRing)
                 if !viewModel.hasSession {
                     modePicker
                 }

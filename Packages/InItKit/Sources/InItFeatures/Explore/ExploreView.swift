@@ -2,6 +2,10 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
+/// Explore: a place to find people and things to try, laid out like a magazine front page rather
+/// than a grid of identical cards. Each section has its own shape: a bold feature for clips, pods
+/// for recommended circles (each with the reason it was picked), a strip of challenges, then the
+/// full list.
 @MainActor
 public struct ExploreView: View {
     @State private var viewModel: ExploreViewModel
@@ -19,14 +23,14 @@ public struct ExploreView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
-                    if dependencies.videos != nil {
-                        clipsCard
-                    }
                     categories
                     LoadStateView(viewModel.state, retry: viewModel.load) { _ in
                         if viewModel.isFiltering {
                             resultsSection
                         } else {
+                            if dependencies.videos != nil {
+                                clipsCard
+                            }
                             recommendedSection
                             ChallengeListSection(
                                 "Challenges",
@@ -92,41 +96,51 @@ public struct ExploreView: View {
         .padding(.top, Spacing.sm)
     }
 
+    /// The one bold block on the page.
+    private var clipsCard: some View {
+        Button { showClips = true } label: {
+            Card(style: .bold) {
+                HStack(spacing: Spacing.md) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text("Clips").eyebrowStyle().foregroundStyle(colors.navigationSelected)
+                        Text("Watch a journey, then start your own.").font(Typography.title3)
+                            .multilineTextAlignment(.leading)
+                        Text("One tap turns what you watched into a goal.").font(Typography.footnote)
+                            .foregroundStyle(colors.textOnAccent.opacity(0.85))
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "play.fill")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(colors.navigationSelectedContent)
+                        .frame(width: 52, height: 52)
+                        .background(colors.navigationSelected, in: Circle())
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("explore.clips")
+    }
+
     @ViewBuilder
     private var recommendedSection: some View {
         if !viewModel.recommendations.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.md) {
-                SectionHeader("Recommended for you", subtitle: "Based on your interests and goals")
-                ForEach(viewModel.recommendations.prefix(4)) { rec in
+                SectionHeader("Recommended for you", subtitle: "Picked from the interests and goals you chose")
+                ForEach(viewModel.recommendations.prefix(3)) { rec in
                     NavigationLink(value: rec.circle) {
-                        VStack(alignment: .leading, spacing: Spacing.xs) {
-                            CircleRow(rec.circle, reason: rec.reasons.joined(separator: " · "))
-                        }
+                        CirclePodCard(
+                            circle: rec.circle,
+                            pod: viewModel.pods[rec.circle.id],
+                            reason: rec.reasons.joined(separator: " · "),
+                            isMember: false
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("explore.rec.\(rec.circle.id.rawValue.uuidString)")
                 }
             }
         }
-    }
-
-    private var clipsCard: some View {
-        Button { showClips = true } label: {
-            Card(padding: Spacing.md, tinted: true) {
-                HStack(spacing: Spacing.md) {
-                    Image(systemName: "play.rectangle.fill").font(.title).foregroundStyle(colors.accentStrong)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("Clips").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        Text("Watch a journey, then start your own in one tap.").font(Typography.footnote)
-                            .foregroundStyle(colors.textSecondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(colors.textTertiary)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("explore.clips")
     }
 
     @ViewBuilder private var sponsoredSection: some View {
@@ -165,7 +179,7 @@ public struct ExploreView: View {
     private var browseSection: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             SectionHeader("All communities", subtitle: "\(viewModel.all.count) open or request-to-join")
-            LazyVStack(spacing: Spacing.md) {
+            LazyVStack(spacing: Spacing.sm) {
                 ForEach(viewModel.all) { circle in
                     NavigationLink(value: circle) { CircleRow(circle, isMember: viewModel.memberIDs.contains(circle.id)) }
                         .buttonStyle(.plain)
@@ -179,12 +193,12 @@ public struct ExploreView: View {
             SectionHeader("Results", subtitle: "\(viewModel.results.count) found")
             if viewModel.results.isEmpty {
                 EmptyState(
-                    systemImage: "magnifyingglass",
-                    title: "Nothing yet",
+                    .search,
+                    title: "Nothing by that name yet",
                     message: "Try another word, or start this community yourself from Circles."
                 )
             }
-            LazyVStack(spacing: Spacing.md) {
+            LazyVStack(spacing: Spacing.sm) {
                 ForEach(viewModel.results) { circle in
                     NavigationLink(value: circle) { CircleRow(circle, isMember: viewModel.memberIDs.contains(circle.id)) }
                         .buttonStyle(.plain)
@@ -194,6 +208,7 @@ public struct ExploreView: View {
     }
 }
 
+/// A community in the Popular strip: its pod (closed until you join), name and size.
 private struct TrendingTile: View {
     let circle: InItCore.Circle
     let isMember: Bool
@@ -201,30 +216,22 @@ private struct TrendingTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            ZStack {
-                if let url = circle.bannerURL {
-                    RemoteImage(url: url).frame(height: 80).clipped()
-                } else {
-                    Banner(
-                        seed: circle.name.hashValue,
-                        height: 80
-                    )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .overlay(alignment: .bottomLeading) {
-                Text(circle.emoji ?? "🌱").font(.title2).padding(6).background(colors.surface, in: Circle()).offset(
-                    x: Spacing.sm,
-                    y: Spacing.md
-                )
-            }
-            Text(circle.name).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary).lineLimit(1).padding(.top, Spacing.sm)
-            Text("\(circle.memberCount) members" + (isMember ? " · joined" : "")).font(Typography.caption)
+            PodView(
+                members: [],
+                style: PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID),
+                isClosed: true,
+                animated: false,
+                width: 130,
+                decorationID: circle.podDecorationID
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.sm)
+            Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+            Text("\(circle.memberCount.formatted()) members" + (isMember ? " · joined" : "")).font(Typography.caption)
                 .foregroundStyle(colors.textSecondary)
         }
-        .frame(width: 170, alignment: .leading)
-        .padding(Spacing.sm)
-        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: 1))
+        .frame(width: 168, alignment: .leading)
+        .padding(Spacing.md)
+        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 }

@@ -55,6 +55,41 @@ struct ChallengeFeatureTests {
         #expect(try await deps.goals.entries(for: DevelopmentFixtures.spanishGoal.id).contains { $0.value == 1800 })
     }
 
+    @Test("A challenge's pod opens only to someone inside it, and never draws a blocked person")
+    func challengePod() async throws {
+        var deps = AppDependencies.preview
+        let blocks = InMemoryBlockRepository()
+        deps.blocks = blocks
+        let challenge = try await focusChallenge(deps)
+        let model = ChallengeDetailViewModel(challengeID: challenge.id, dependencies: deps)
+        await model.load()
+        let outside = try #require(model.detail)
+        #expect(!outside.isParticipant && !outside.isCircleMember)
+        let closed = model.roster(outside)
+        #expect(closed.access == .closed && closed.seats.isEmpty, "looking in from outside shows a closed pod")
+        #expect(closed.memberCount == 3, "the count is still honest")
+
+        #expect(await model.join())
+        let inside = try #require(model.detail)
+        let open = model.roster(inside)
+        #expect(open.access == .open)
+        #expect(open.seats.count == 4 && open.seats.filter(\.isViewer).count == 1, "everyone taking part, you among them")
+        #expect(model.participantNames(inside).hasPrefix("You, "))
+
+        // Blocking someone takes their Milo and name out, in the pod and on the board.
+        let other = try #require(inside.participants.map(\.userID).first { $0 != deps.currentUserID })
+        let otherName = model.name(other)
+        await blocks.setBlocked(true, user: other, by: deps.currentUserID)
+        await model.load()
+        let after = try #require(model.detail)
+        #expect(!model.roster(after).seats.contains { $0.userID == other })
+        #expect(model.roster(after).overflow == 0, "no '+1 more' standing in for them")
+        #expect(!model.participantNames(after).contains(otherName))
+        #expect(model.boardProfile(other) == nil, "their row keeps its score but shows the default Milo")
+        #expect(model.boardProfile(deps.currentUserID) != nil)
+        #expect(after.participants.count == 4, "the challenge itself is unchanged")
+    }
+
     @Test("Members who aren't admins can't create or change a circle's challenges")
     func unauthorized() async throws {
         let deps = AppDependencies.preview

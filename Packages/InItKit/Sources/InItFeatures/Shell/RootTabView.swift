@@ -62,6 +62,20 @@ public struct RootTabView: View {
             if !keyboardVisible {
                 FloatingTabBar(items: Self.items, selection: $selection)
                     .padding(.bottom, Spacing.xs)
+                    // Content dissolves into the page behind the bar instead of peeking out below it.
+                    .background(alignment: .bottom) {
+                        LinearGradient(
+                            stops: [
+                                .init(color: colors.background.opacity(0), location: 0),
+                                .init(color: colors.background, location: 0.55),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: barClearance + Spacing.xxxl)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                    }
             }
         }
         .onChange(of: selection) { _, tab in visited.insert(tab) }

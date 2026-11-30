@@ -92,8 +92,9 @@ public struct GoalDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.xl) {
                 hero
-                stats
                 actions
+                miloLine
+                stats
                 GoalTrackingCard(goal: viewModel.goal, dependencies: dependencies) {
                     Task { await viewModel.load()
                         onChanged()
@@ -167,7 +168,17 @@ public struct GoalDetailView: View {
     private var hero: some View {
         Card(tinted: true) {
             HStack(spacing: Spacing.lg) {
-                ProgressRing(progress: viewModel.snapshot?.completionFraction ?? 0, size: 84, lineWidth: 10)
+                // A yes/no goal has nothing to chart: it is done or it isn't.
+                if viewModel.goal.target.metric == .completion {
+                    IconBadge(
+                        systemImage: (viewModel.snapshot?.isComplete ?? false) ? "checkmark" : viewModel.goal.category.symbolName,
+                        tint: viewModel.goal.category.badgeTint,
+                        size: 76,
+                        isSelected: viewModel.snapshot?.isComplete ?? false
+                    )
+                } else {
+                    ProgressRing(progress: viewModel.snapshot?.completionFraction ?? 0, size: 84, lineWidth: 10)
+                }
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if let s = viewModel.snapshot {
                         Text(ProgressFormatter.summary(s, metric: viewModel.goal.target.metric)).font(Typography.title2)
@@ -188,10 +199,20 @@ public struct GoalDetailView: View {
     }
 
     private var stats: some View {
-        HStack(spacing: Spacing.md) {
+        HStack(alignment: .top, spacing: 0) {
             statTile(value: "\(viewModel.entries.count)", label: "Check-ins")
             statTile(value: viewModel.bestStreakHint ?? "—", label: "Streak")
             statTile(value: totalText, label: "All time")
+        }
+        .padding(.vertical, Spacing.md)
+        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    /// Milo's word on this goal, from its own progress.
+    @ViewBuilder private var miloLine: some View {
+        if let snapshot = viewModel.snapshot {
+            let reaction = MiloMoments.goal(snapshot)
+            MiloSays(reaction.line ?? "", state: MiloAnimationState(cue: reaction.cue.rawValue), size: Size.miloRow + Spacing.xl)
         }
     }
 
@@ -204,12 +225,13 @@ public struct GoalDetailView: View {
     }
 
     private func statTile(value: String, label: String) -> some View {
-        Card(padding: Spacing.md) {
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(value).font(Typography.numeral).foregroundStyle(colors.textPrimary).lineLimit(1).minimumScaleFactor(0.6)
-                Text(label).font(Typography.caption).foregroundStyle(colors.textSecondary)
-            }
+        VStack(spacing: Spacing.xxs) {
+            Text(value).font(Typography.title3).foregroundStyle(colors.textPrimary).lineLimit(1).minimumScaleFactor(0.6)
+            Text(label).font(Typography.caption).foregroundStyle(colors.textSecondary)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Spacing.xs)
+        .accessibilityElement(children: .combine)
     }
 
     private var actions: some View {
@@ -256,29 +278,43 @@ public struct GoalDetailView: View {
 
     private var history: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("History")
+            SectionHeader("Journey", subtitle: "Every check-in, newest first")
             if viewModel.entries.isEmpty {
-                EmptyState(systemImage: "sparkles", title: "No check-ins yet", message: "Your first one starts the story.")
+                EmptyState(.garden, title: "No check-ins yet", message: "Your first one starts the story.")
             } else {
-                ForEach(viewModel.entries) { entry in
-                    Card(padding: Spacing.md) {
-                        HStack(spacing: Spacing.md) {
+                // A journey, newest first: one pea per check-in on a single thread.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
+                        HStack(alignment: .top, spacing: Spacing.md) {
+                            VStack(spacing: 0) {
+                                PeaBodyShape().fill(colors.highlight).frame(width: 14, height: 13).padding(.top, Spacing.xs)
+                                if index < viewModel.entries.count - 1 {
+                                    Rectangle().fill(colors.progressTrack).frame(width: 2).frame(maxHeight: .infinity)
+                                }
+                            }
+                            .frame(width: 14)
+                            .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                                Text(entryValue(entry)).font(Typography.bodyEmphasis)
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(entryValue(entry)).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                                    Spacer()
+                                    EvidenceBadge(entry.evidence)
+                                }
                                 Text(entry.recordedAt.formatted(date: .abbreviated, time: .shortened)).font(Typography.caption)
                                     .foregroundStyle(colors.textSecondary)
                                 if let note = entry.note {
                                     Text(note).font(Typography.footnote).foregroundStyle(colors.textSecondary)
                                 }
                             }
-                            Spacer()
-                            EvidenceBadge(entry.evidence)
+                            .padding(.bottom, Spacing.lg)
                         }
-                    }
-                    .contextMenu {
-                        Button(role: .destructive) { Task { await viewModel.deleteEntry(entry)
-                            onChanged()
-                        } } label: { Label("Delete check-in", systemImage: "trash") }
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            Button(role: .destructive) { Task { await viewModel.deleteEntry(entry)
+                                onChanged()
+                            } } label: { Label("Delete check-in", systemImage: "trash") }
+                        }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }

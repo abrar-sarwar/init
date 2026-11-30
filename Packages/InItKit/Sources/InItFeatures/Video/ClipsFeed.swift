@@ -32,7 +32,9 @@ public final class ClipsFeedViewModel {
 
     public func load() async {
         guard let repo = dependencies.videos else { return }
-        posts = await (try? repo.feed(for: me)) ?? []
+        // A block in either direction takes that person's clips out of the feed.
+        let hidden = await dependencies.blocks.hidden(from: me)
+        posts = await ((try? repo.feed(for: me)) ?? []).filter { $0.authorID == me || !hidden.contains($0.authorID) }
         let ids = Array(Set(posts.map(\.authorID)))
         for profile in await (try? dependencies.profiles.profiles(for: ids)) ?? [] {
             authors[profile.id] = profile
@@ -238,13 +240,13 @@ private struct ClipPage: View {
             if let url = post.videoURL {
                 LoopingVideo(url: url, isActive: isActive)
             } else {
-                SampleBackdrop(seed: post.id.rawValue.hashValue)
+                SampleBackdrop(seed: Int(post.id.rawValue.uuid.0))
             }
             LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom).allowsHitTesting(false)
             HStack(alignment: .bottom, spacing: Spacing.md) {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     HStack(spacing: Spacing.sm) {
-                        Avatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: 36)
+                        MemberMilo(profile: author, size: Size.miloRow)
                         Text(author?.displayName ?? "Member").font(Typography.bodyEmphasis).foregroundStyle(.white)
                     }
                     if post.isSample {
@@ -306,18 +308,15 @@ private struct SampleBackdrop: View {
     @Environment(\.colors) private var colors
 
     var body: some View {
-        let hue = Double(abs(seed) % 360) / 360
+        // A brand tint per post, steady across launches, deepening so white captions stay legible.
+        let tints = [colors.highlight, colors.sky, colors.butter, colors.lavender, colors.coral]
         ZStack {
             LinearGradient(
-                colors: [Color(hue: hue, saturation: 0.45, brightness: 0.55), Color(
-                    hue: (hue + 0.12).truncatingRemainder(dividingBy: 1),
-                    saturation: 0.5,
-                    brightness: 0.3
-                )],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [tints[abs(seed) % tints.count], colors.accentStrong],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            MiloAvatarView(expression: .happy, size: 120).opacity(0.9)
+            MiloAvatarView(state: .relaxed, size: Size.miloStage, animated: false).accessibilityHidden(true)
         }
     }
 }
@@ -352,7 +351,8 @@ private struct JourneySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
-            Text("Start this journey?").font(Typography.title2).foregroundStyle(colors.textPrimary)
+            // Milo offers; nothing is added until the person says so.
+            MiloSays("Want to make this journey your own?", state: .curious)
             Card(tinted: true) {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text(proposal.title).font(Typography.headline)

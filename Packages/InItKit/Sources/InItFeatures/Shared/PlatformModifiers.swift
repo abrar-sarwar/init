@@ -37,6 +37,16 @@ extension View {
         #endif
     }
 
+    /// For a tab's first screen, which draws its own headline. Screens pushed on top of it show
+    /// the bar again by themselves.
+    func hidingNavigationBar() -> some View {
+        #if os(iOS)
+            toolbar(.hidden, for: .navigationBar)
+        #else
+            self
+        #endif
+    }
+
     func hapticOnChange<V: Equatable>(_ value: V) -> some View {
         #if os(iOS)
             sensoryFeedback(.selection, trigger: value)

@@ -74,7 +74,7 @@ struct ViewModelTests {
         let ranked = ExploreViewModel.rank([unrelated, open, full].filter { !$0.isFull }, interests: [.fitness], goalCategories: [.fitness])
         #expect(ranked.first?.circle.name == "Open")
         #expect(!ranked.contains { $0.circle.name == "Full" })
-        #expect(ranked.first?.reasons.contains { $0.contains("Fitness") } == true)
+        #expect(ranked.first?.reasons.contains { $0.localizedCaseInsensitiveContains("interested in fitness") } == true)
     }
 
     @Test("Circles lists memberships")

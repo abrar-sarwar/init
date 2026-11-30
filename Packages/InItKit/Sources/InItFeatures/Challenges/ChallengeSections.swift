@@ -134,6 +134,11 @@ public final class CircleLeaderboardViewModel {
             ((try? dependencies.profiles.profiles(for: ids)) ?? []).map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
+        // Someone blocked in either direction stays on the board as an unnamed member with the
+        // default Milo: their score still counts, their name and look are not shown.
+        for id in await dependencies.blocks.hidden(from: dependencies.currentUserID) where id != dependencies.currentUserID {
+            profiles[id] = nil
+        }
         var members: [(userID: UserID, goals: [Goal], entries: [ProgressEntry])] = []
         for id in ids {
             // Only what the member chose to share with this circle is ever counted.
@@ -225,7 +230,7 @@ public struct CircleLeaderboardView: View {
                         if let board = viewModel.board {
                             if board.rows.isEmpty, viewModel.isLoaded {
                                 EmptyState(
-                                    systemImage: "trophy",
+                                    .garden,
                                     title: "Nothing to rank yet",
                                     message: "Members appear once they share a goal with this circle and a commitment period has gone by."
                                 )
@@ -277,8 +282,8 @@ public struct CircleLeaderboardView: View {
     private func rowView(_ row: LeaderboardSnapshot.Row, change: Int?) -> some View {
         Card(padding: Spacing.md, tinted: viewModel.isCurrentUser(row.userID)) {
             HStack(spacing: Spacing.md) {
-                Text("\(row.rank)").font(Typography.headline).foregroundStyle(colors.textSecondary).frame(width: 28)
-                Avatar(initials: viewModel.profiles[row.userID]?.initials ?? "?", url: viewModel.profiles[row.userID]?.avatarURL, size: 32)
+                Text("\(row.rank)").font(Typography.numeralSmall).foregroundStyle(colors.textSecondary).frame(width: 28)
+                MemberMilo(profile: viewModel.profiles[row.userID], size: Size.miloRow, state: row.rank == 1 ? .proud : .happy)
                 Text(name(row.userID)).font(Typography.body).lineLimit(1)
                 Spacer(minLength: 0)
                 if let change, change != 0 {

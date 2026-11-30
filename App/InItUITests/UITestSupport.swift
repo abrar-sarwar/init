@@ -66,16 +66,23 @@ enum UITestSupport {
         }
         XCTAssertTrue(button.exists, "missing button \(id)")
         // Screens re-render as async data lands; wait until the control is settled and hittable.
-        for _ in 0 ..< 6 {
+        for attempt in 0 ..< 8 {
             let enabled = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"),
                 object: button
             )
-            if XCTWaiter().wait(for: [enabled], timeout: timeout / 2) == .completed {
+            if XCTWaiter().wait(for: [enabled], timeout: attempt == 0 ? timeout / 2 : 1.5) == .completed {
                 button.tap()
                 return
             }
-            app.swipeUp(velocity: .slow)
+            // Bring it into view from whichever side it is on: something scrolled past the top needs
+            // the opposite gesture from something still below the fold.
+            let window = app.windows.firstMatch.frame
+            if button.exists, button.frame.midY < window.height * 0.4 {
+                app.swipeDown(velocity: .slow)
+            } else {
+                app.swipeUp(velocity: .slow)
+            }
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "99-FAIL-\(id)"
@@ -156,13 +163,21 @@ enum UITestSupport {
                 snap(name, in: test)
             }
         }
+        // Taps the main button and waits for the next scene. A tap that lands while the previous
+        // scene is still settling can be dropped, so it is retried once.
+        func proceed(to next: String) {
+            tap("onboarding.continue", in: app)
+            if !scene(next, in: app).waitForExistence(timeout: 4) {
+                tap("onboarding.continue", in: app)
+            }
+            XCTAssertTrue(scene(next, in: app).waitForExistence(timeout: 6), "onboarding should reach \(next)")
+        }
         // 1. Meet Milo
         XCTAssertTrue(scene("meetMilo", in: app).waitForExistence(timeout: 10), "onboarding opens with Milo")
         shot("03-onboarding-meet-milo")
-        tap("onboarding.continue", in: app)
 
         // 2. Name
-        XCTAssertTrue(scene("name", in: app).waitForExistence(timeout: 5))
+        proceed(to: "name")
         if let displayName {
             replaceText(displayName, in: app.textFields["onboarding.displayName"])
         }
@@ -175,10 +190,9 @@ enum UITestSupport {
             "the username is confirmed available before continuing"
         )
         shot("04-onboarding-name")
-        tap("onboarding.continue", in: app)
 
         // 3. Interests
-        XCTAssertTrue(scene("interests", in: app).waitForExistence(timeout: 5))
+        proceed(to: "interests")
         tap("onboarding.interest.reading", in: app)
         tap("onboarding.interest.fitness", in: app)
         let selected = NSPredicate(format: "isSelected == true")
@@ -189,10 +203,9 @@ enum UITestSupport {
         XCTAssertEqual(XCTWaiter().wait(for: both, timeout: 4), .completed, "the tapped interests are the selected ones")
         XCTAssertFalse(app.buttons["onboarding.interest.finance"].isSelected)
         shot("05-onboarding-interests")
-        tap("onboarding.continue", in: app)
 
         // 4. First goal: in the person's own words, then Milo's suggested commitment.
-        XCTAssertTrue(scene("firstGoal", in: app).waitForExistence(timeout: 5))
+        proceed(to: "firstGoal")
         shot("06-onboarding-first-goal")
         if let goalTitle {
             type(goalTitle, into: app.textFields["onboarding.goal.custom"])
@@ -204,18 +217,16 @@ enum UITestSupport {
             XCTAssertTrue(app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 5), "the goal is saved")
             shot("08-onboarding-goal-saved")
         }
-        tap("onboarding.continue", in: app)
 
         // 5. Personalise Milo
-        XCTAssertTrue(scene("personalize", in: app).waitForExistence(timeout: 5))
+        proceed(to: "personalize")
         if screenshots {
             tap("onboarding.look.accessory.glasses", in: app)
             shot("09-onboarding-personalize")
         }
-        tap("onboarding.continue", in: app)
 
         // 6. Circles: the pod fills by itself; skipping is always allowed.
-        XCTAssertTrue(scene("circles", in: app).waitForExistence(timeout: 5))
+        proceed(to: "circles")
         if screenshots {
             shot("10-onboarding-circles-start")
             let skip = app.buttons["onboarding.circles.skip"]
@@ -224,16 +235,14 @@ enum UITestSupport {
             }
             shot("11-onboarding-circles-pod")
         }
-        tap("onboarding.continue", in: app)
 
         // 7. How to grow
-        XCTAssertTrue(scene("participation", in: app).waitForExistence(timeout: 5))
+        proceed(to: "participation")
         tap("onboarding.participation.\(participation)", in: app)
         shot("12-onboarding-participation")
-        tap("onboarding.continue", in: app)
 
         // 8. Ready
-        XCTAssertTrue(scene("ready", in: app).waitForExistence(timeout: 5))
+        proceed(to: "ready")
         shot("13-onboarding-ready")
         tap("onboarding.continue", in: app)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10), "the app opens after onboarding")

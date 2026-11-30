@@ -3,6 +3,10 @@ import InItCore
 import InItDesignSystem
 import Observation
 
+/// Milo's place: your companion at home, and the conversation you have with him.
+///
+/// Milo only suggests. A goal he proposes exists only after you approve it, and nothing here can
+/// change a goal, record progress or alter who sees what.
 @MainActor
 @Observable
 public final class MiloViewModel {
@@ -10,30 +14,58 @@ public final class MiloViewModel {
     public private(set) var expression: MiloExpression = .happy
     public private(set) var isThinking = false
     public var draft = ""
+    /// Milo's one piece of advice for today, from the person's own goals and progress.
+    public private(set) var advice: MiloSuggestion?
+    /// Starter goals for the interests on the person's profile.
+    public private(set) var suggestedGoals: [GoalSuggestion] = []
+    /// True once the person has said something: the screen then shows the conversation.
+    public private(set) var isTalking = false
+    public private(set) var firstName: String?
+    public let animator: MiloAnimator
     private var profile: UserProfile?
     private let dependencies: AppDependencies
     private var started = false
 
     public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
+        animator = MiloAnimator(resting: .happy)
     }
 
     public var suggestions: [String] {
         MiloPersonality.starterPrompts
     }
 
+    /// Whether replies come from a live model. When they don't, the screen says so.
+    public var isLiveModel: Bool {
+        dependencies.miloProvider.isLiveModel
+    }
+
+    /// The first thing Milo says, shown at home before any conversation.
+    public var opener: String {
+        messages.first { $0.role == .milo }?.text ?? "Hi! I'm Milo."
+    }
+
     public func load() async {
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
+        firstName = profile.flatMap { MiloInteractionEngine.firstName(from: $0.displayName) }
+        let context = await makeContext()
+        let goals = context.goals.map(\.goal)
+        let snapshots = context.goals.map(\.snapshot)
+        advice = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots))?.first
+        // Ideas come from interests the person chose, minus anything they already have a goal for.
+        let existing = Set(goals.map { $0.title.lowercased() })
+        suggestedGoals = GoalSuggestionCatalog.suggestions(for: profile?.interests ?? [], limit: 6)
+            .filter { !existing.contains($0.title.lowercased()) }
         guard !started else { return }
         started = true
-        let context = await makeContext()
         let name = context.displayName.split(separator: " ").first.map(String.init) ?? "there"
         let open = context.goals.filter { !$0.snapshot.isComplete }.count
         let opener = context.goals.isEmpty
             ? "Hi \(name), I'm Milo! Tell me something you want to get better at and I'll help you turn it into a goal."
             : "Hi \(name)! You've got \(open) \(open == 1 ? "thing" : "things") open right now. Want a plan for today?"
         messages = [MiloChatMessage(role: .milo, text: opener)]
-        expression = MiloExpression(rawValue: dependencies.milo.mood(for: context.goals.map(\.snapshot)).rawValue) ?? .happy
+        expression = MiloExpression(rawValue: dependencies.milo.mood(for: snapshots).rawValue) ?? .happy
+        animator.rest(in: expression.animationState)
     }
 
     private func makeContext() async -> MiloContext {
@@ -47,24 +79,74 @@ public final class MiloViewModel {
         return MiloContext(displayName: profile?.displayName ?? "friend", interests: profile?.interests ?? [], goals: states, now: now)
     }
 
+    /// Milo listens while the person is typing.
+    public func composing(_ isComposing: Bool) {
+        guard !isThinking else { return }
+        if isComposing {
+            animator.react(.listening)
+        } else {
+            animator.rest(in: expression.animationState)
+        }
+    }
+
     public func send(_ text: String? = nil) async {
         let content = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty, !isThinking else { return }
         draft = ""
+        isTalking = true
         messages.append(MiloChatMessage(role: .user, text: content))
         isThinking = true
         expression = .thinking
+        animator.react(.thinking)
         let context = await makeContext()
         let reply: MiloReply
         do {
             reply = try await MiloPersonality.polish(dependencies.miloProvider.reply(to: content, history: messages, context: context))
         } catch {
-            reply = MiloReply(text: "I lost my train of thought there. Mind asking again?", mood: .thinking)
+            // Say plainly that the reply didn't arrive rather than making one up.
+            reply = MiloReply(
+                text: "I couldn't answer just now. Your message is still here; try sending it again in a moment.",
+                mood: .thinking
+            )
         }
         try? await Task.sleep(for: .milliseconds(350)) // a beat, so replies don't feel instant and robotic
         messages.append(MiloChatMessage(role: .milo, text: reply.text, proposal: reply.proposal))
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
+        animator.rest(in: expression == .cheering ? .happy : expression.animationState)
+        if reply.proposal != nil {
+            animator.react(.encouraging)
+        } else if expression == .cheering {
+            animator.react(.excited)
+        }
+    }
+
+    /// Opens the conversation with Milo offering a starter goal. Still only a proposal.
+    public func propose(_ suggestion: GoalSuggestion) {
+        isTalking = true
+        let proposal = GoalProposal(
+            title: suggestion.title,
+            category: suggestion.category,
+            target: suggestion.target(for: suggestion.suggested),
+            rationale: "Start with \(suggestion.summary(for: suggestion.suggested)). Small on purpose, so it's easy to keep.",
+            milestones: []
+        )
+        messages.append(MiloChatMessage(
+            role: .milo,
+            text: "Here's one to consider. Change anything you like before you say yes.",
+            proposal: proposal
+        ))
+        animator.react(.encouraging)
+    }
+
+    /// Returns to Milo's place. The conversation is kept and can be picked up again.
+    public func leaveConversation() {
+        isTalking = false
+        animator.rest(in: expression == .cheering ? .happy : expression.animationState)
+    }
+
+    public func resumeConversation() {
+        isTalking = true
     }
 
     /// The only way a proposal becomes a goal: the user taps approve.
@@ -80,9 +162,11 @@ public final class MiloViewModel {
                 text: "Done! \"\(goal.title)\" is on your Today. It's private until you decide to share it."
             ))
             expression = .cheering
+            animator.react(.celebrating)
             return goal
         } catch {
             messages.append(MiloChatMessage(role: .milo, text: "I couldn't save that goal. Want to try again?"))
+            animator.react(.concerned)
             return nil
         }
     }
@@ -91,5 +175,6 @@ public final class MiloViewModel {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[index].proposal = nil
         messages.append(MiloChatMessage(role: .milo, text: "No problem. Tell me what you'd change and I'll take another pass."))
+        animator.react(.curious)
     }
 }

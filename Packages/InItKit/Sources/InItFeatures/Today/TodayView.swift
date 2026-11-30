@@ -2,6 +2,11 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
+/// Today: what there is to do, and Milo keeping you company while you do it.
+///
+/// Top to bottom: a greeting, the week at a glance, Milo with a line that reflects the real state
+/// of the day, the goals still open, the ones already done, then (quietly) your circles and
+/// challenges. No charts lead the screen; the first thing it answers is "what do I do today?".
 @MainActor
 public struct TodayView: View {
     @State private var viewModel: TodayViewModel
@@ -10,6 +15,7 @@ public struct TodayView: View {
     @State private var checkInGoal: Goal?
     @State private var showDone = true
     @State private var showWardrobe = false
+    @State private var showRecap = false
     @State private var challengeReload = 0
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
@@ -25,29 +31,31 @@ public struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     header
+                    if !viewModel.week.isEmpty {
+                        WeekStrip(days: viewModel.week)
+                    }
                     if !viewModel.celebration.isEmpty {
                         celebrationCard
                     }
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         if items.isEmpty {
-                            MiloAvatarView(state: .curious, size: 88).frame(maxWidth: .infinity)
                             EmptyState(
-                                systemImage: "target",
-                                title: "No goals yet",
+                                .garden,
+                                title: MiloMoments.noGoals,
                                 message: "Pick one thing that matters to you. Milo can help you shape it.",
                                 actionTitle: "Create a goal"
                             ) { showEditor = true }
                         } else {
-                            if let line = viewModel.encouragement {
-                                miloCard(line)
-                            }
+                            miloHero
                             commitments
                             completed
                             if items.count < 3 {
                                 addAnother
                             }
+                            recapLink
                         }
                     }
+                    circles
                     ChallengeListSection(
                         "Your challenges",
                         subtitle: "Progress you log on a goal you brought counts here too",
@@ -61,22 +69,20 @@ public struct TodayView: View {
             }
             .background(colors.background)
             .scrollContentBackground(.hidden)
-            .navigationTitle("Today")
-            .largeTitleIfAvailable()
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showEditor = true } label: { Image(systemName: "plus.circle.fill").font(.title2) }
-                        .accessibilityLabel("New goal")
-                        .accessibilityIdentifier("today.newGoal")
-                }
-            }
+            .hidingNavigationBar()
             .navigationDestination(for: Goal.self) { goal in
-                GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.load() } }
+                GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.progressRecorded(on: goal) } }
             }
             .navigationDestination(for: ChallengeID.self) { id in
                 ChallengeDetailView(challengeID: id, dependencies: dependencies) { Task { await viewModel.load()
                     challengeReload += 1
                 } }
+            }
+            .navigationDestination(for: InItCore.Circle.self) { circle in
+                CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
+            }
+            .navigationDestination(isPresented: $showRecap) {
+                RecapView(viewModel: RecapViewModel(dependencies: dependencies))
             }
             .refreshable {
                 await viewModel.load()
@@ -87,48 +93,84 @@ public struct TodayView: View {
             GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }
         }
         .sheet(item: $checkInGoal) { goal in
-            CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies)) { _ in Task { await viewModel.load() } }
+            CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies)) { _ in
+                Task { await viewModel.progressRecorded(on: goal) }
+            }
         }
         .sheet(isPresented: $showWardrobe) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
-        .task { await viewModel.load() }
+        .task {
+            viewModel.animator.reduceMotion = reduceMotion
+            await viewModel.load()
+        }
+        .onChange(of: reduceMotion) { _, new in viewModel.animator.reduceMotion = new }
+        // A reaction has its moment, then Milo goes back to his line for the day.
+        .task(id: viewModel.reactionCount) {
+            guard viewModel.reaction != nil else { return }
+            try? await Task.sleep(for: .seconds(4.5))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.settleReaction() }
+        }
+        .miloHaptic(viewModel.reaction?.haptic, trigger: viewModel.reactionCount)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
-        .hapticOnChange(viewModel.lastQuickCheckIn)
     }
 
+    // MARK: Header
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(viewModel.dateLine.uppercased()).font(Typography.label).foregroundStyle(colors.textTertiary)
-            Text(viewModel.greeting).font(Typography.title).foregroundStyle(colors.textPrimary)
-            if !viewModel.items.isEmpty {
-                Text(viewModel.open
-                    .isEmpty ? "Everything's done for now. Nice." :
-                    "\(viewModel.completedCount) of \(viewModel.items.count) done · \(viewModel.open.count) to go")
-                    .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-            } else {
-                Text("We're in it together.").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+        HStack(alignment: .top, spacing: Spacing.md) {
+            HeroTitle(viewModel.personalGreeting, eyebrow: viewModel.dateLine)
+            Button { showEditor = true } label: { Image(systemName: "plus") }
+                .buttonStyle(RoundIconButtonStyle(.primary))
+                .accessibilityLabel("New goal")
+                .accessibilityIdentifier("today.newGoal")
+        }
+        .padding(.top, Spacing.md)
+    }
+
+    // MARK: Milo
+
+    private var miloHero: some View {
+        HStack(alignment: .center, spacing: Spacing.xs) {
+            Button { showWardrobe = true } label: {
+                MiloAvatarView(state: viewModel.animator.state, size: Size.miloCompanion, grounded: true)
+                    .miloFlourish(viewModel.reaction?.flourish, trigger: viewModel.reactionCount)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your Milo")
+            .accessibilityHint("Opens Milo's wardrobe")
+            .accessibilityIdentifier("today.milo.avatar")
+            SpeechBubble(viewModel.miloLine, tail: .leading, emphasized: viewModel.reaction != nil)
+                .id(viewModel.miloLine)
+                .transition(.opacity)
+            Spacer(minLength: 0)
+        }
+        .overlay {
+            if viewModel.reaction?.flourish == .confetti {
+                ConfettiBurst(isActive: true, spread: 150).id(viewModel.reactionCount)
             }
         }
-        .padding(.top, Spacing.sm)
+        .animation(.easeOut(duration: 0.2), value: viewModel.miloLine)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.milo")
     }
 
     private var celebrationCard: some View {
-        Card(tinted: true) {
+        Card(style: .selected) {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 HStack(alignment: .center, spacing: Spacing.md) {
-                    MiloAvatarView(state: .celebrating, size: 64)
+                    MiloAvatarView(state: .celebrating, size: 60)
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
                         Text(viewModel.celebration.count == 1 ? "Achievement earned" : "\(viewModel.celebration.count) achievements earned")
-                            .font(Typography.label).foregroundStyle(colors.textTertiary)
+                            .eyebrowStyle()
                         ForEach(viewModel.celebration) { achievement in
-                            Label(achievement.title, systemImage: achievement.symbolName)
-                                .font(Typography.headline).foregroundStyle(colors.textPrimary)
+                            Label(achievement.title, systemImage: achievement.symbolName).font(Typography.headline)
                         }
                         if !viewModel.celebrationRewards.isEmpty {
                             Text("Unlocked for Milo: \(viewModel.celebrationRewards.joined(separator: ", "))")
-                                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                                .font(Typography.footnote)
                         }
                     }
                 }
@@ -144,7 +186,7 @@ public struct TodayView: View {
                     Button("Nice") {
                         withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.dismissCelebration() }
                     }
-                    .buttonStyle(.inItTertiary)
+                    .buttonStyle(.inItSecondary)
                     .accessibilityIdentifier("today.celebration.dismiss")
                 }
             }
@@ -153,48 +195,14 @@ public struct TodayView: View {
         .accessibilityIdentifier("today.celebration")
     }
 
-    private func miloCard(_ line: String) -> some View {
-        Card(padding: Spacing.md, tinted: true) {
-            HStack(alignment: .top, spacing: Spacing.md) {
-                MiloAvatarView(expression: viewModel.open.isEmpty ? .cheering : .happy, size: 44)
-                Text(line).font(Typography.subheadline).foregroundStyle(colors.textPrimary)
-            }
-        }
-        .accessibilityIdentifier("today.milo")
-    }
-
-    private var addAnother: some View {
-        Button { showEditor = true } label: {
-            HStack(spacing: Spacing.md) {
-                Image(systemName: "plus.circle").font(.title2).foregroundStyle(colors.accentStrong)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text("Add another goal").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                    Text("Or tell Milo what you want to get better at.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                }
-                Spacer()
-            }
-            .padding(Spacing.lg)
-            .frame(maxWidth: .infinity)
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
-                colors.accentStrong.opacity(0.5),
-                style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
-            ))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("today.addAnother")
-    }
+    // MARK: Goals
 
     private var commitments: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            SectionHeader("Up next", subtitle: viewModel.open.isEmpty ? nil : "Tap a card for details, or check in right here")
-            if viewModel.open.isEmpty {
-                Card(tinted: true) {
-                    HStack(spacing: Spacing.md) {
-                        Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(colors.success)
-                        Text("All commitments for this period are done.").font(Typography.body)
-                    }
-                }
-            }
+            SectionHeader(
+                "Today",
+                subtitle: viewModel.open.isEmpty ? "Everything's done for now." : "\(viewModel.open.count) to go · \(viewModel.completedCount) done"
+            )
             ForEach(viewModel.open) { item in
                 NavigationLink(value: item.goal) {
                     GoalCard(item, trailing: quickAction(for: item.goal))
@@ -221,6 +229,46 @@ public struct TodayView: View {
         }
     }
 
+    private var addAnother: some View {
+        Button { showEditor = true } label: {
+            HStack(spacing: Spacing.md) {
+                Image(systemName: "plus").font(.body.weight(.bold)).foregroundStyle(colors.accentStrong)
+                    .frame(width: Size.iconBadge, height: Size.iconBadge)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text("Add another goal").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    Text("Or tell Milo what you want to get better at.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                }
+                Spacer()
+            }
+            .padding(Spacing.md)
+            .frame(maxWidth: .infinity)
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
+                colors.accentStrong.opacity(0.45),
+                style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
+            ))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.addAnother")
+    }
+
+    private var recapLink: some View {
+        Button { showRecap = true } label: {
+            HStack(spacing: Spacing.md) {
+                IconBadge(systemImage: "leaf", tint: .butter)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text("Look how far you've grown").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    Text("Your progress so far, ready to keep or share.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+            }
+            .padding(Spacing.md)
+            .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.recap")
+    }
+
     private func quickAction(for goal: Goal) -> AnyView {
         AnyView(
             Button {
@@ -230,16 +278,81 @@ public struct TodayView: View {
                     }
                 }
             } label: {
-                Image(systemName: TodayViewModel.canQuickCheckIn(goal) ? "plus" : "square.and.pencil")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(colors.textOnAccent)
-                    .frame(width: 40, height: 40)
-                    .background(colors.accent, in: Circle())
+                Image(systemName: TodayViewModel.canQuickCheckIn(goal) ? "checkmark" : "plus")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RoundIconButtonStyle(.primary))
             .accessibilityLabel(TodayViewModel.canQuickCheckIn(goal) ? "Quick check-in" : "Log progress")
             .accessibilityIdentifier("today.quick.\(goal.id.rawValue.uuidString)")
         )
+    }
+
+    // MARK: Circles
+
+    /// A light social moment per circle: the real pod, and what its members got done today.
+    @ViewBuilder private var circles: some View {
+        if !viewModel.circleMoments.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                SectionHeader("Your circles")
+                ForEach(viewModel.circleMoments) { moment in
+                    NavigationLink(value: moment.circle) {
+                        CirclePodCard(
+                            circle: moment.circle,
+                            pod: moment.pod,
+                            caption: moment.line ?? "Nothing logged here yet today."
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.circle.\(moment.circle.id.rawValue.uuidString)")
+                }
+            }
+        }
+    }
+}
+
+/// The current week as seven small days: today stands out, and a pea marks each day something was logged.
+struct WeekStrip: View {
+    let days: [TodayViewModel.Day]
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            ForEach(days) { day in
+                VStack(spacing: Spacing.xs) {
+                    Text(day.date.formatted(.dateTime.weekday(.narrow)))
+                        .font(Typography.label)
+                        .foregroundStyle(day.isToday ? colors.textOnAccent.opacity(0.85) : colors.textTertiary)
+                    Text(day.date.formatted(.dateTime.day()))
+                        .font(Typography.numeralSmall)
+                        .foregroundStyle(day.isToday ? colors.textOnAccent : (day.isFuture ? colors.textTertiary : colors.textPrimary))
+                    PeaBodyShape()
+                        .fill(day.hasProgress ? (day.isToday ? colors.navigationSelected : colors.highlight) : Color.clear)
+                        .frame(width: 8, height: 7)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Spacing.sm)
+                .background(day.isToday ? colors.accent : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .overlay {
+                    if !day.isToday {
+                        RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label(for: day))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.week")
+    }
+
+    private func label(for day: TodayViewModel.Day) -> String {
+        var parts = [day.date.formatted(.dateTime.weekday(.wide).day().month(.wide))]
+        if day.isToday {
+            parts.append("today")
+        }
+        if day.hasProgress {
+            parts.append("progress logged")
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

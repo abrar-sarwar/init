@@ -66,10 +66,12 @@ public final class CheckInViewModel {
     }
 
     /// One-tap check-in used by Today for count and completion goals.
-    public static func quickEntry(for goal: Goal) -> ProgressEntry? {
+    /// - Parameter now: when the check-in happened. Callers pass their date provider's time so the
+    ///   entry lands in the period the rest of the screen is showing.
+    public static func quickEntry(for goal: Goal, now: Date = Date()) -> ProgressEntry? {
         switch goal.target.metric {
-        case .count: ProgressEntry(goalID: goal.id, value: 1, source: .manual)
-        case .completion: ProgressEntry(goalID: goal.id, value: 1, source: .manual)
+        case .count: ProgressEntry(goalID: goal.id, value: 1, recordedAt: now, source: .manual)
+        case .completion: ProgressEntry(goalID: goal.id, value: 1, recordedAt: now, source: .manual)
         case .duration, .quantity: nil
         }
     }

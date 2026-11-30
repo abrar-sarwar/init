@@ -1,11 +1,39 @@
 import Foundation
 import InItCore
+import InItDesignSystem
 import Observation
 
 /// The daily dashboard: today's commitments, what's done, and what Milo has to say.
 @MainActor
 @Observable
 public final class TodayViewModel {
+    /// One day in the week strip.
+    public struct Day: Identifiable, Sendable, Hashable {
+        public let date: Date
+        public let isToday: Bool
+        public let isFuture: Bool
+        /// Progress was recorded on this day, on any goal.
+        public let hasProgress: Bool
+        public var id: Date {
+            date
+        }
+    }
+
+    /// A circle the person belongs to, with what its members got done today.
+    public struct CircleMoment: Identifiable, Sendable, Hashable {
+        public let circle: InItCore.Circle
+        public let pod: PodAssembler.Pod
+        /// Commitments completed today on goals members chose to share with this circle.
+        public let completedToday: Int
+        public var id: CircleID {
+            circle.id
+        }
+
+        public var line: String? {
+            MiloMoments.circleLine(name: circle.name, completedToday: completedToday)
+        }
+    }
+
     public private(set) var state: LoadState<[GoalProgressItem]> = .idle
     public private(set) var encouragement: String?
     public private(set) var lastQuickCheckIn: GoalID?
@@ -13,12 +41,21 @@ public final class TodayViewModel {
     public private(set) var celebration: [Achievement] = []
     /// Bumped after every load so dependent sections (challenges) refresh with the goals.
     public private(set) var loadCount = 0
+    public private(set) var week: [Day] = []
+    public private(set) var circleMoments: [CircleMoment] = []
+    public private(set) var firstName: String?
+    /// Milo's reaction to the most recent check-in. Replaces his standing line for a moment.
+    public private(set) var reaction: MiloReaction?
+    public private(set) var reactionCount = 0
+    public let animator: MiloAnimator
     public let greeting: String
     private let dependencies: AppDependencies
+    private var totalEntries = 0
 
     public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
         greeting = Self.greeting(for: dependencies.dateProvider.now())
+        animator = MiloAnimator(resting: .happy)
     }
 
     public var items: [GoalProgressItem] {
@@ -42,6 +79,43 @@ public final class TodayViewModel {
         dependencies.dateProvider.now().formatted(.dateTime.weekday(.wide).month(.wide).day())
     }
 
+    /// "Good morning, Sam." when the name is known.
+    public var personalGreeting: String {
+        firstName.map { "\(greeting), \($0)." } ?? "\(greeting)."
+    }
+
+    // MARK: Milo
+
+    /// The facts Milo's standing line is chosen from. Nothing here is estimated.
+    public var moment: TodayMoment {
+        let hour = dependencies.engine.calendar.component(.hour, from: dependencies.dateProvider.now())
+        let openDaily = open.filter { $0.goal.target.cadence == .daily }.count
+        return TodayMoment(commitments: items.count, completed: completedCount, hour: hour, openDaily: openDaily)
+    }
+
+    /// What Milo is saying right now: a reaction to something just done, or his line for the day.
+    public var miloLine: String {
+        reaction?.line ?? MiloMoments.today(moment).line ?? MiloMoments.notStarted
+    }
+
+    private func restMilo() {
+        animator.rest(in: MiloAnimationState(cue: MiloMoments.today(moment).cue.rawValue))
+    }
+
+    private func react(_ new: MiloReaction) {
+        reaction = new
+        reactionCount += 1
+        animator.react(MiloAnimationState(cue: new.cue.rawValue))
+    }
+
+    /// Returns Milo to his line for the day once a reaction has had its moment.
+    public func settleReaction() {
+        reaction = nil
+        restMilo()
+    }
+
+    // MARK: Loading
+
     public func load() async {
         if case .loading = state {
             return
@@ -61,10 +135,12 @@ public final class TodayViewModel {
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
             var items: [GoalProgressItem] = []
             var snapshots: [ProgressSnapshot] = []
+            var entryDates: [Date] = []
             for goal in goals {
                 let entries = try await dependencies.goals.entries(for: goal.id)
                 let snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)
                 snapshots.append(snapshot)
+                entryDates.append(contentsOf: entries.map(\.recordedAt))
                 items.append(GoalProgressItem(goal: goal, snapshot: snapshot))
             }
             items.sort { lhs, rhs in
@@ -76,18 +152,72 @@ public final class TodayViewModel {
                 }
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
+            totalEntries = entryDates.count
+            week = Self.week(containing: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
             state = .loaded(items)
             loadCount += 1
+            if reaction == nil {
+                restMilo()
+            }
+            if firstName == nil, let profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID) {
+                firstName = MiloInteractionEngine.firstName(from: profile.displayName)
+            }
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
             let summary = await AchievementCenter(dependencies: dependencies).refresh()
             for achievement in summary.newlyEarned where !celebration.contains(achievement) {
                 celebration.append(achievement)
             }
+            circleMoments = await loadCircleMoments(now: now)
         } catch {
-            state = .failed(message: String(describing: error))
+            state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
     }
+
+    /// The seven days of the current week, marking today and the days progress was recorded.
+    static func week(containing now: Date, entryDates: [Date], calendar: Calendar) -> [Day] {
+        let today = calendar.startOfDay(for: now)
+        let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? today
+        let active = Set(entryDates.map { calendar.startOfDay(for: $0) })
+        return (0 ..< 7).compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
+            return Day(date: date, isToday: date == today, isFuture: date > today, hasProgress: active.contains(date))
+        }
+    }
+
+    // MARK: Circles
+
+    /// Pods for the circles the person is in, with a count of what was completed today on goals
+    /// their members explicitly shared with that circle. Private goals are never read here.
+    private func loadCircleMoments(now: Date) async -> [CircleMoment] {
+        guard let manager = dependencies.circleManager else { return [] }
+        let circles = await (try? dependencies.circles.circles(containing: dependencies.currentUserID)) ?? []
+        let assembler = PodAssembler(dependencies: dependencies)
+        let hidden = await dependencies.blocks.hidden(from: dependencies.currentUserID)
+        let today = dependencies.engine.calendar.startOfDay(for: now)
+        var moments: [CircleMoment] = []
+        // Today stays light: the first few circles, most recently created first.
+        for circle in circles.sorted(by: { $0.createdAt > $1.createdAt }).prefix(3) {
+            let pod = await assembler.pod(for: circle, limit: 5)
+            var completed = 0
+            for memberID in await manager.members(of: circle.id).prefix(PodAssembler.loadLimit) where !hidden.contains(memberID) {
+                let shared = await ((try? dependencies.goals.goals(ownedBy: memberID)) ?? [])
+                    .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) }
+                for goal in shared {
+                    let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+                    let snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)
+                    // Done in the current period, with something actually recorded today.
+                    if snapshot.isComplete, entries.contains(where: { $0.recordedAt >= today }) {
+                        completed += 1
+                    }
+                }
+            }
+            moments.append(CircleMoment(circle: circle, pod: pod, completedToday: completed))
+        }
+        return moments
+    }
+
+    // MARK: Celebrations
 
     public func dismissCelebration() {
         celebration = []
@@ -100,17 +230,34 @@ public final class TodayViewModel {
         }
     }
 
-    /// +1 / done for count and completion goals, straight from the card.
+    // MARK: Check-ins
+
+    /// +1 / done for count and completion goals, straight from the row.
     public func quickCheckIn(_ goal: Goal) async -> Bool {
-        guard let entry = CheckInViewModel.quickEntry(for: goal) else { return false }
+        guard let entry = CheckInViewModel.quickEntry(for: goal, now: dependencies.dateProvider.now()) else { return false }
         do {
             try await dependencies.goals.record(entry)
             lastQuickCheckIn = goal.id
-            await load()
+            await progressRecorded(on: goal)
             return true
         } catch {
             return false
         }
+    }
+
+    /// Reloads after progress was recorded anywhere (a row, the check-in sheet, a timer) and lets
+    /// Milo react to what actually changed.
+    public func progressRecorded(on goal: Goal) async {
+        let wasComplete = items.first { $0.goal.id == goal.id }?.snapshot.isComplete ?? false
+        let hadEntries = totalEntries
+        await load()
+        guard let item = items.first(where: { $0.goal.id == goal.id }) else { return }
+        react(MiloMoments.checkIn(.init(
+            isFirstEver: hadEntries == 0 && totalEntries > 0,
+            completedGoal: !wasComplete && item.snapshot.isComplete,
+            completedEverything: !wasComplete && item.snapshot.isComplete && open.isEmpty,
+            goalTitle: goal.title
+        )))
     }
 
     public static func canQuickCheckIn(_ goal: Goal) -> Bool {

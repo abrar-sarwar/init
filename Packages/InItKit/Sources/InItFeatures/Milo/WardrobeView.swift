@@ -65,11 +65,18 @@ public struct WardrobeView: View {
         }
     }
 
+    /// Milo on a little stage, wearing the look in progress and saying what he thinks of it.
     private var preview: some View {
         VStack(spacing: Spacing.xs) {
+            SpeechBubble(viewModel.comment, tail: .bottom)
+                .id(viewModel.comment)
+                .transition(.opacity)
+                .padding(.horizontal, Spacing.screenMargin)
+                .accessibilityIdentifier("wardrobe.comment")
             Button { viewModel.cyclePreview() } label: {
-                MiloAvatarView(state: viewModel.previewState, size: 132, style: viewModel.style, showsBackdrop: true)
-                    .frame(height: 216)
+                MiloAvatarView(state: viewModel.previewState, size: 124, style: viewModel.style, showsBackdrop: true, grounded: true)
+                    .miloFlourish(viewModel.flourish, trigger: viewModel.flourishCount)
+                    .frame(height: 196)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
             }
@@ -78,10 +85,13 @@ public struct WardrobeView: View {
             .accessibilityHint("Shows the next mood")
             .accessibilityIdentifier("wardrobe.preview")
             Text("Tap Milo to try a mood · \(viewModel.previewState.displayName)")
-                .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                .font(Typography.caption).foregroundStyle(colors.textSecondary)
         }
+        .padding(.top, Spacing.sm)
         .padding(.bottom, Spacing.sm)
+        .frame(maxWidth: .infinity)
         .background(colors.surfaceTinted)
+        .animation(.easeOut(duration: 0.18), value: viewModel.comment)
     }
 
     private func categoryBar(_ proxy: ScrollViewProxy) -> some View {
@@ -170,12 +180,9 @@ private struct WardrobeTile: View {
         VStack(spacing: Spacing.xs) {
             ZStack {
                 if entry.item.slot == .bodyColor {
-                    Circle().fill(LinearGradient(
-                        colors: [style.body.top.color, style.body.bottom.color],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ))
-                    .frame(width: 40, height: 40)
+                    // A swatch in Milo's own shape, flat like he is.
+                    PeaBodyShape().fill(style.body.fill.color)
+                        .frame(width: 40, height: 37)
                 } else {
                     MiloAvatarView(
                         state: MiloAnimationState(rawValue: entry.item.slot == .expression ? entry.item.id : "happy") ?? .happy,
@@ -192,23 +199,20 @@ private struct WardrobeTile: View {
             if entry.item.slot != .bodyColor {
                 Text(entry.item.name.replacingOccurrences(of: " Milo", with: ""))
                     .font(Typography.label)
-                    .foregroundStyle(isLocked ? colors.textTertiary : colors.textSecondary)
+                    .foregroundStyle(isSelected ? colors.textOnSelected : (isLocked ? colors.textTertiary : colors.textSecondary))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
         }
-        .padding(entry.item.slot == .bodyColor ? Spacing.xs : Spacing.sm)
-        .frame(maxWidth: .infinity)
+        .padding(entry.item.slot == .bodyColor ? Spacing.sm : Spacing.sm)
+        .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget)
         .background(
-            isSelected ? colors.accentSoft : (entry.item.slot == .bodyColor ? Color.clear : colors.surface),
+            isSelected ? colors.selected : colors.surface,
             in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(
-                    isSelected ? colors.accentStrong : colors.border,
-                    lineWidth: isSelected ? 2 : (entry.item.slot == .bodyColor ? 0 : 1)
-                )
+                .strokeBorder(isSelected ? colors.accentStrong : colors.border, lineWidth: isSelected ? 2 : Size.hairline)
         }
         .contentShape(Rectangle())
     }
@@ -218,7 +222,8 @@ private struct WardrobeTile: View {
         case .owned:
             EmptyView()
         case .available:
-            Image(systemName: "sparkles").font(Typography.label).foregroundStyle(colors.textOnAccent)
+            // In season: can be picked up now and kept.
+            Image(systemName: "leaf.fill").font(Typography.label).foregroundStyle(colors.textOnAccent)
                 .padding(Spacing.xs).background(colors.accent, in: Circle())
         case .locked:
             Image(systemName: "lock.fill").font(Typography.label).foregroundStyle(colors.textSecondary)

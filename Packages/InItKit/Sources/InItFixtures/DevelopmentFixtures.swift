@@ -16,8 +16,17 @@ public enum DevelopmentFixtures {
     static let friendUserID = UserID(UUID(uuidString: "00000000-0000-4000-8000-000000000002")!)
     public static let sampleMemberIDs: [UserID] = (2 ... 5).map { UserID(UUID(uuidString: "00000000-0000-4000-8000-00000000000\($0)")!) }
 
+    /// Looks for the sample people, so a starter community's pod shows several different Milos.
+    /// Free pieces only.
+    static let sampleLooks: [MiloAppearance] = [
+        MiloAppearance(colorID: "peach", accessoryID: "headphones"),
+        MiloAppearance(colorID: "sky", accessoryID: "glasses"),
+        MiloAppearance(colorID: "lilac", hatID: "beanie"),
+        MiloAppearance(colorID: "butter", accessoryID: "bow"),
+    ]
+
     /// Sample people who populate starter communities. Clearly fictional.
-    public static let sampleProfiles: [UserProfile] = [
+    public static let sampleProfiles: [UserProfile] = withLooks([
         UserProfile(
             id: sampleMemberIDs[0],
             handle: "maya.runs",
@@ -50,7 +59,15 @@ public enum DevelopmentFixtures {
             interests: [.finance, .wellness],
             onboardingCompletedAt: referenceDate
         ),
-    ]
+    ])
+
+    private static func withLooks(_ profiles: [UserProfile]) -> [UserProfile] {
+        profiles.enumerated().map { index, profile in
+            var copy = profile
+            copy.miloAppearance = sampleLooks[index % sampleLooks.count]
+            return copy
+        }
+    }
 
     // MARK: Profile
 

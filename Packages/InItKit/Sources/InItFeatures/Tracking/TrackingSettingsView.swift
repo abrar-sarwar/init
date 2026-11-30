@@ -138,10 +138,10 @@ public struct TrackingSettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
-                    Text(
-                        "Automatic tracking is optional. Every check-in counts in full however it's recorded, and missing data is never treated as a missed day."
-                    )
-                    .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                    // Milo explains the choice in plain words before any permission is asked for.
+                    MiloSays("This part is optional. Every check-in counts in full, however it's recorded.", state: .relaxed)
+                    Text("Missing data is never treated as a missed day, and saying no to a permission changes nothing else.")
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                     health
                     gymSection
                     if viewModel.canUseSampleData {
@@ -175,7 +175,7 @@ public struct TrackingSettingsView: View {
     private func sourceRow(_ status: TrackingCoordinator.SourceStatus) -> some View {
         Card(padding: Spacing.md) {
             HStack(alignment: .center, spacing: Spacing.md) {
-                Image(systemName: status.source.symbolName).foregroundStyle(colors.accentStrong).frame(width: 28)
+                IconBadge(systemImage: status.source.symbolName, tint: status.isActive ? .green : .neutral, size: Size.miloRow)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(status.source.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                     Text(status.summary).font(Typography.caption)
@@ -336,7 +336,7 @@ struct GoalTrackingCard: View {
                 Card(padding: Spacing.md) {
                     VStack(alignment: .leading, spacing: Spacing.sm) {
                         HStack(spacing: Spacing.md) {
-                            Image(systemName: status.source.symbolName).foregroundStyle(colors.accentStrong).frame(width: 28)
+                            IconBadge(systemImage: status.source.symbolName, tint: status.isActive ? .green : .neutral, size: Size.miloRow)
                             VStack(alignment: .leading, spacing: Spacing.xxs) {
                                 Text("Tracked by \(status.source.title)").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                                 Text(status.summary).font(Typography.caption)

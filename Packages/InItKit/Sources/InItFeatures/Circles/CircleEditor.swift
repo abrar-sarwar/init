@@ -15,6 +15,10 @@ public final class CircleEditorViewModel {
     public var visibility: CircleVisibility = .private
     public var categories: Set<GoalCategory> = []
     public var themeID: String = Theme.matcha.id
+    /// The pod's colour. `nil` follows the theme.
+    public var podStyleID: String?
+    /// A seasonal decoration around the pod. `nil` draws none.
+    public var podDecorationID: String?
     public var emoji = "🌱"
     public var limitText = ""
     public var leaderboardEnabled = false
@@ -44,6 +48,8 @@ public final class CircleEditorViewModel {
             visibility = circle.visibility
             categories = Set(circle.focusCategories)
             themeID = circle.themeID ?? Theme.matcha.id
+            podStyleID = circle.podStyleID
+            podDecorationID = circle.podDecorationID
             emoji = circle.emoji ?? "🌱"
             limitText = circle.memberLimit.map(String.init) ?? ""
             leaderboardEnabled = circle.leaderboardEnabled ?? false
@@ -90,6 +96,8 @@ public final class CircleEditorViewModel {
         circle.visibility = visibility
         circle.focusCategories = Array(categories)
         circle.themeID = themeID
+        circle.podStyleID = podStyleID
+        circle.podDecorationID = podDecorationID
         circle.emoji = emoji
         circle.memberLimit = limit
         circle.leaderboardEnabled = leaderboardEnabled && leaderboardAllowed
@@ -121,6 +129,7 @@ public struct CircleEditorView: View {
     private let onSaved: (InItCore.Circle) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
+    @Environment(\.miloStyle) private var miloStyle
     #if canImport(PhotosUI)
         @State private var bannerItem: PhotosPickerItem?
     #endif
@@ -150,6 +159,9 @@ public struct CircleEditorView: View {
                             }.padding(.horizontal, 1)
                         }
                         bannerPicker
+                    }
+                    section("Pod") {
+                        podPicker
                     }
                     section("Who can join") {
                         ForEach(CircleVisibility.allCases, id: \.self) { option in
@@ -269,6 +281,68 @@ public struct CircleEditorView: View {
                     .accessibilityLabel("Emoji \(e)")
                 }
             }.padding(.horizontal, 1)
+        }
+    }
+
+    /// The pod's colour and seasonal decoration. Only the pod changes: every member keeps their own Milo.
+    private var podPicker: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            PodView(
+                members: [PodMember(id: "you", name: "You", style: miloStyle, isViewer: true)],
+                style: PodStyle.resolve(id: viewModel.podStyleID, themeID: viewModel.themeID),
+                animated: false,
+                width: 220,
+                decorationID: viewModel.podDecorationID
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.xl)
+            .accessibilityLabel("Pod preview with your Milo")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.sm) {
+                    SelectableChip("Match theme", isSelected: viewModel.podStyleID == nil) { viewModel.podStyleID = nil }
+                        .accessibilityIdentifier("circle.pod.theme")
+                    ForEach(PodStyle.all) { style in
+                        Button { viewModel.podStyleID = style.id } label: {
+                            HStack(spacing: Spacing.xs) {
+                                Circle().fill(style.front.color).frame(width: 18, height: 18)
+                                    .overlay(Circle().strokeBorder(style.back.color, lineWidth: 3))
+                                Text(style.name).font(Typography.bodyEmphasis)
+                            }
+                            .padding(.horizontal, Spacing.md)
+                            .frame(minHeight: 40)
+                            .foregroundStyle(viewModel.podStyleID == style.id ? colors.textOnSelected : colors.textPrimary)
+                            .background(viewModel.podStyleID == style.id ? colors.selected : colors.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(
+                                viewModel.podStyleID == style.id ? Color.clear : colors.border,
+                                lineWidth: Size.hairline
+                            ))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(viewModel.podStyleID == style.id ? [.isSelected] : [])
+                        .accessibilityIdentifier("circle.pod.\(style.id)")
+                    }
+                }
+                .padding(.horizontal, 1)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.sm) {
+                    ForEach(MiloStyle.Decoration.allCases) { decoration in
+                        let id: String? = decoration == .none ? nil : decoration.rawValue
+                        SelectableChip(
+                            decoration == .none ? "No decoration" : decoration.rawValue.capitalized,
+                            isSelected: viewModel.podDecorationID == id
+                        ) {
+                            viewModel.podDecorationID = id
+                        }
+                        .accessibilityIdentifier("circle.pod.decoration.\(decoration.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 1)
+            }
+            Text(
+                "This only changes the pod. Everyone in the circle keeps their own Milo, exactly as they made it. Free, like everything here."
+            )
+            .font(Typography.caption).foregroundStyle(colors.textTertiary)
         }
     }
 

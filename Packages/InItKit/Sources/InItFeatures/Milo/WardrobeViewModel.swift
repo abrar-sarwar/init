@@ -20,6 +20,12 @@ public final class WardrobeViewModel {
     public private(set) var isSaving = false
     public private(set) var isLoaded = false
     public private(set) var previewState: MiloAnimationState = .waving
+    /// What Milo says about the look he's trying on.
+    public private(set) var comment = "Try something on. Everything here is free."
+    /// The little move that goes with the latest change (a spin for an outfit, a dip under a hat).
+    public private(set) var flourish: MiloFlourish?
+    public private(set) var flourishCount = 0
+    private var engine = MiloInteractionEngine()
     private var owned: Set<CosmeticRef> = []
     private var earned: Set<AchievementID> = []
     private let dependencies: AppDependencies
@@ -89,6 +95,7 @@ public final class WardrobeViewModel {
                 notice = "\(entry.item.name) is locked. \(requirement)"
             }
             previewState = .curious
+            comment = "That one isn't mine yet. It's earned, never bought."
             return
         }
         // Tapping what's already on takes it off (except colour and face, which always have a value).
@@ -96,17 +103,30 @@ public final class WardrobeViewModel {
             draft[entry.item.slot] = entry.item.slot.defaultID
             notice = nil
             previewState = .happy
+            react(to: entry.item.slot, id: entry.item.slot.defaultID, name: entry.item.name)
             return
         }
         let removed = catalog.equip(entry.item, on: &draft)
         notice = removed.isEmpty ? nil : "Took off \(removed.map(\.name).joined(separator: " and ")) to make room for \(entry.item.name)."
         previewState = entry.item.slot == .expression ? .idle : .excited
+        react(to: entry.item.slot, id: entry.item.id, name: entry.item.name)
+    }
+
+    /// Milo's line and flourish for a change of look, from the same engine onboarding uses.
+    private func react(to slot: CosmeticSlot, id: String, name: String) {
+        let reaction = engine.handle(.cosmeticEquipped(slot: slot, id: id, name: name))
+        if let line = reaction.line {
+            comment = line
+        }
+        flourish = reaction.flourish
+        flourishCount += 1
     }
 
     public func reset() {
         draft = .default
         notice = nil
         previewState = .waving
+        comment = "Back to basics. A classic."
     }
 
     public func cyclePreview() {

@@ -19,11 +19,14 @@ public struct CheckInSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     HStack(spacing: Spacing.md) {
-                        Image(systemName: viewModel.goal.category.symbolName).font(.title2).foregroundStyle(colors.accentStrong)
+                        IconBadge(systemImage: viewModel.goal.category.symbolName, tint: viewModel.goal.category.badgeTint)
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text(viewModel.goal.title).font(Typography.headline)
+                            Text(viewModel.goal.title).font(Typography.title3).foregroundStyle(colors.textPrimary)
                             Text(ProgressFormatter.target(viewModel.goal)).font(Typography.footnote).foregroundStyle(colors.textSecondary)
                         }
+                        Spacer(minLength: 0)
+                        MiloAvatarView(state: .encouraging, size: Size.miloRow + Spacing.lg, animated: false)
+                            .accessibilityHidden(true)
                     }
                     valueEditor
                     VStack(alignment: .leading, spacing: Spacing.sm) {

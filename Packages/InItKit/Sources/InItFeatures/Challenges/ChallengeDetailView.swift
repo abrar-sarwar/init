@@ -41,6 +41,7 @@ public final class ChallengeDetailViewModel {
             if state.value == nil {
                 selectedGoalIDs = Set(detail.eligibleGoals.map(\.id))
             }
+            hidden = await dependencies.blocks.hidden(from: dependencies.currentUserID)
             state = .loaded(detail)
         } catch {
             state = .failed(message: "This challenge isn't available any more.")
@@ -91,6 +92,54 @@ public final class ChallengeDetailViewModel {
 
     public func isCurrentUser(_ userID: UserID) -> Bool {
         userID == dependencies.currentUserID
+    }
+
+    /// People blocked in either direction. Their Milos are left out of the challenge's pod.
+    public private(set) var hidden: Set<UserID> = []
+
+    /// The look to draw for someone on the board: their own, unless they are blocked in either
+    /// direction, in which case the default Milo stands in.
+    public func boardProfile(_ userID: UserID) -> UserProfile? {
+        hidden.contains(userID) && userID != dependencies.currentUserID ? nil : detail?.profiles[userID]
+    }
+
+    /// Who is taking part, by name, with the viewer first. Capped so a big challenge stays a line.
+    public func participantNames(_ detail: ChallengeService.Detail, limit: Int = 8) -> String {
+        let others = detail.participants.map(\.userID)
+            .filter { $0 != dependencies.currentUserID && !hidden.contains($0) }
+            .map(name)
+            .sorted()
+        let all = (detail.isParticipant ? ["You"] : []) + others
+        guard !all.isEmpty else { return "" }
+        let shown = all.prefix(limit).joined(separator: ", ")
+        return all.count > limit ? "\(shown) and \(all.count - limit) more" : shown
+    }
+
+    /// The people taking part, as a pod. Uses the same seating and privacy rules as a circle's pod:
+    /// only someone inside (taking part, or a member of the circle) sees who is in it.
+    public func roster(_ detail: ChallengeService.Detail) -> PodRoster {
+        guard detail.isParticipant || detail.isCircleMember else {
+            return .closed(memberCount: detail.participants.count)
+        }
+        let candidates = detail.participants.compactMap { participant in
+            detail.profiles[participant.userID].map { profile in
+                PodCandidate(
+                    userID: participant.userID,
+                    displayName: profile.displayName,
+                    appearance: profile.miloAppearance,
+                    hidesMilo: !profile.sharesMilo
+                )
+            }
+        }
+        let room = PodLayout.visibleCount(memberCount: candidates.count, availableWidth: 320).visible
+        return PodRoster.make(
+            candidates: candidates,
+            viewer: dependencies.currentUserID,
+            blocked: hidden,
+            memberCount: detail.participants.count,
+            limit: max(room, 1),
+            catalog: dependencies.cosmetics
+        )
     }
 
     /// Plain text for the system share sheet. Never includes who is taking part or anyone's numbers.
@@ -363,11 +412,13 @@ public struct ChallengeDetailView: View {
                 ForEach(ranked) { standing in
                     Card(padding: Spacing.md, tinted: viewModel.isCurrentUser(standing.userID)) {
                         HStack(spacing: Spacing.md) {
-                            Text("\(standing.rank ?? 0)").font(Typography.headline).foregroundStyle(colors.textSecondary).frame(width: 28)
-                            Avatar(
-                                initials: detail.profiles[standing.userID]?.initials ?? "?",
-                                url: detail.profiles[standing.userID]?.avatarURL,
-                                size: 32
+                            Text("\(standing.rank ?? 0)").font(Typography.numeralSmall).foregroundStyle(colors.textSecondary)
+                                .frame(width: 28)
+                            // Each person's own Milo; the leader's looks proud. Nobody's ever looks down.
+                            MemberMilo(
+                                profile: viewModel.boardProfile(standing.userID),
+                                size: Size.miloRow,
+                                state: standing.rank == 1 ? .proud : .happy
                             )
                             Text(viewModel.name(standing.userID)).font(Typography.body).lineLimit(1)
                             Spacer(minLength: 0)
@@ -402,21 +453,26 @@ public struct ChallengeDetailView: View {
                 subtitle: "\(detail.participants.count) \(detail.participants.count == 1 ? "person" : "people")" +
                     (detail.challenge.memberLimit.map { " · up to \($0)" } ?? "")
             )
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.sm) {
-                    ForEach(detail.participants) { participant in
-                        VStack(spacing: Spacing.xs) {
-                            Avatar(
-                                initials: detail.profiles[participant.userID]?.initials ?? "?",
-                                url: detail.profiles[participant.userID]?.avatarURL,
-                                size: 44
-                            )
-                            Text(viewModel.name(participant.userID)).font(Typography.label).foregroundStyle(colors.textSecondary)
-                                .lineLimit(1)
-                        }
-                        .frame(width: 64)
-                    }
-                }
+            // Everyone taking part, in one pod. When a shared target is reached, the whole pod cheers.
+            let roster = viewModel.roster(detail)
+            let reached = detail.challenge.kind == .collective && detail.progress.isComplete
+            if roster.memberCount > 0 {
+                PodView(
+                    members: roster.members { _ in reached ? .celebrating : .happy },
+                    overflow: roster.overflow,
+                    mood: reached ? .celebrating : .calm,
+                    isClosed: roster.access == .closed,
+                    animated: reached,
+                    width: Size.podCompact,
+                    showsViewerTag: true
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.top, Spacing.xxl)
+                .accessibilityIdentifier("challenge.pod")
+            }
+            let names = viewModel.participantNames(detail)
+            if !names.isEmpty {
+                Text(names).font(Typography.footnote).foregroundStyle(colors.textSecondary)
             }
         }
     }
