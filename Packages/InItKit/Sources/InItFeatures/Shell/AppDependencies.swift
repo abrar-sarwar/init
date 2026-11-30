@@ -32,6 +32,7 @@ public struct AppDependencies: Sendable {
     public var dateProvider: any DateProviding
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
+    public var media: any MediaRepository
 
     public init(
         currentUserID: UserID,
@@ -42,7 +43,8 @@ public struct AppDependencies: Sendable {
         milo: any MiloGuidanceProviding,
         dateProvider: any DateProviding = SystemDateProvider(),
         engine: ProgressionEngine = ProgressionEngine(),
-        buildInfo: BuildInfo
+        buildInfo: BuildInfo,
+        media: any MediaRepository = InMemoryMediaRepository()
     ) {
         self.currentUserID = currentUserID
         self.goals = goals
@@ -53,6 +55,7 @@ public struct AppDependencies: Sendable {
         self.dateProvider = dateProvider
         self.engine = engine
         self.buildInfo = buildInfo
+        self.media = media
     }
 
     /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.

@@ -3,25 +3,33 @@ import SwiftUI
 /// Initials-based avatar placeholder. Remote images arrive with the media phase.
 public struct Avatar: View {
     private let initials: String
+    private let url: URL?
     private let size: CGFloat
     @Environment(\.colors) private var colors
 
-    public init(initials: String, size: CGFloat = 44) {
+    public init(initials: String, url: URL? = nil, size: CGFloat = 44) {
         self.initials = initials
+        self.url = url
         self.size = size
     }
 
     public var body: some View {
-        Text(initials)
-            .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
-            .foregroundStyle(colors.textOnAccent)
-            .frame(width: size, height: size)
-            .background(
-                LinearGradient(colors: [colors.accent, colors.accentStrong], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: Circle()
-            )
-            .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
-            .accessibilityLabel("Avatar")
+        ZStack {
+            if let url {
+                RemoteImage(url: url).frame(width: size, height: size).clipShape(Circle())
+            } else {
+                Text(initials)
+                    .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
+                    .foregroundStyle(colors.textOnAccent)
+                    .frame(width: size, height: size)
+                    .background(
+                        LinearGradient(colors: [colors.accent, colors.accentStrong], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: Circle()
+                    )
+            }
+        }
+        .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
+        .accessibilityLabel("Avatar")
     }
 }
 

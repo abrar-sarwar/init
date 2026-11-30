@@ -3,10 +3,12 @@ import Foundation
 /// A minimal, provider-agnostic view of an authenticated session.
 public struct AuthSession: Sendable, Hashable {
     public let userID: UserID
+    public let email: String?
     public let expiresAt: Date?
 
-    public init(userID: UserID, expiresAt: Date?) {
+    public init(userID: UserID, email: String? = nil, expiresAt: Date?) {
         self.userID = userID
+        self.email = email
         self.expiresAt = expiresAt
     }
 
@@ -19,6 +21,48 @@ public struct AuthSession: Sendable, Hashable {
 public enum AuthState: Sendable, Hashable {
     case signedOut
     case signedIn(AuthSession)
-    /// No backend configured (development/offline mode). The app runs on local fixtures.
+    /// No backend and no local auth configured (previews). The app runs on fixtures.
     case offline
+
+    public var session: AuthSession? {
+        if case let .signedIn(session) = self { return session }
+        return nil
+    }
+}
+
+public enum AuthError: Error, Sendable, Hashable, LocalizedError {
+    case invalidEmail
+    case weakPassword(minimumLength: Int)
+    case emailAlreadyRegistered
+    case invalidCredentials
+    case notSignedIn
+    case unavailable(reason: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidEmail: "That doesn't look like an email address."
+        case let .weakPassword(minimumLength): "Use at least \(minimumLength) characters."
+        case .emailAlreadyRegistered: "An account with this email already exists. Try signing in."
+        case .invalidCredentials: "Email or password didn't match."
+        case .notSignedIn: "You're not signed in."
+        case let .unavailable(reason): "Sign-in isn't available right now. \(reason)"
+        }
+    }
+}
+
+public enum AuthValidation {
+    public static let minimumPasswordLength = 8
+
+    public static func validate(email: String) throws {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains("@"), trimmed.contains("."), !trimmed.hasPrefix("@"), !trimmed.hasSuffix(".") else { throw AuthError.invalidEmail }
+    }
+
+    public static func validate(password: String) throws {
+        guard password.count >= minimumPasswordLength else { throw AuthError.weakPassword(minimumLength: minimumPasswordLength) }
+    }
+
+    public static func normalize(email: String) -> String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 }

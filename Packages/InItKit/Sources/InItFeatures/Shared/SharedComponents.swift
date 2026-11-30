@@ -76,10 +76,12 @@ public struct GoalProgressItem: Identifiable, Sendable, Hashable {
 
 public struct GoalCard: View {
     private let item: GoalProgressItem
+    private let trailing: AnyView?
     @Environment(\.colors) private var colors
 
-    public init(_ item: GoalProgressItem) {
+    public init(_ item: GoalProgressItem, trailing: AnyView? = nil) {
         self.item = item
+        self.trailing = trailing
     }
 
     public var body: some View {
@@ -103,9 +105,13 @@ public struct GoalCard: View {
                         }
                     }
                 }
+                if let trailing {
+                    Spacer(minLength: Spacing.xs)
+                    trailing
+                }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

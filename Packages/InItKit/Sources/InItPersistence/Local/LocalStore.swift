@@ -1,0 +1,54 @@
+import Foundation
+
+/// JSON-file persistence for the development/offline backend. One file per key, atomic writes.
+/// Not a cache of a remote: in development without Supabase this IS the data store, so it survives
+/// relaunches. Never used when a backend is configured.
+public actor LocalStore {
+    public let directory: URL
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
+
+    public init(directory: URL) {
+        self.directory = directory
+        encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    /// Default location inside Application Support, namespaced per environment.
+    public static func defaultDirectory(namespace: String = "development") -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("InIt", isDirectory: true).appendingPathComponent(namespace, isDirectory: true)
+    }
+
+    public func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        let url = directory.appendingPathComponent("\(key).json")
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? decoder.decode(T.self, from: data)
+    }
+
+    public func save<T: Encodable>(_ value: T, key: String) {
+        let url = directory.appendingPathComponent("\(key).json")
+        guard let data = try? encoder.encode(value) else { return }
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    public func remove(key: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(key).json"))
+    }
+
+    public func removeAll() {
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    /// Where user media (avatars, banners, clips) is kept.
+    public nonisolated var mediaDirectory: URL {
+        let url = directory.appendingPathComponent("media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+}

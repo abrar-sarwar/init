@@ -22,7 +22,7 @@ public struct Theme: Sendable, Hashable, Codable, Identifiable {
     public static let matcha = Theme(id: "matcha", name: "Matcha", light: .matchaLight, dark: .matchaDark)
 
     /// Registry of built-in themes, keyed by `UserProfile.themeID`.
-    public static let builtIn: [Theme] = [.matcha]
+    public static let builtIn: [Theme] = [.matcha, .lavender, .sunset, .ocean]
 
     public static func builtIn(id: String?) -> Theme {
         builtIn.first { $0.id == id } ?? .matcha

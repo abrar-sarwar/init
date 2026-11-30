@@ -1,0 +1,115 @@
+import Foundation
+import InItCore
+import Observation
+
+/// Owns the signed-in state for the whole app and the profile that goes with it.
+@MainActor
+@Observable
+public final class SessionController {
+    public enum Phase: Sendable, Equatable {
+        case loading
+        case signedOut
+        case onboarding(AuthSession)
+        case ready(AuthSession)
+        /// Preview/test builds without any auth: run as the fixture user.
+        case offline
+    }
+
+    public private(set) var phase: Phase = .loading
+    public private(set) var profile: UserProfile?
+    public private(set) var isBusy = false
+    public private(set) var errorMessage: String?
+    private let dependencies: AppDependencies
+
+    public init(dependencies: AppDependencies) {
+        self.dependencies = dependencies
+    }
+
+    public var dependencies_: AppDependencies { dependencies }
+
+    /// Dependencies scoped to the signed-in user.
+    public var scopedDependencies: AppDependencies {
+        var deps = dependencies
+        if let session = phase.session { deps.currentUserID = session.userID }
+        return deps
+    }
+
+    public func refresh() async {
+        let state = await dependencies.auth.currentState()
+        await apply(state)
+    }
+
+    private func apply(_ state: AuthState) async {
+        switch state {
+        case .offline:
+            phase = .offline
+            profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
+        case .signedOut:
+            profile = nil
+            phase = .signedOut
+        case let .signedIn(session):
+            profile = try? await dependencies.profiles.profile(for: session.userID)
+            phase = (profile?.hasCompletedOnboarding ?? false) ? .ready(session) : .onboarding(session)
+        }
+    }
+
+    public func signUp(email: String, password: String) async {
+        await perform { try await self.dependencies.auth.signUp(email: email, password: password) }
+    }
+
+    public func signIn(email: String, password: String) async {
+        await perform { try await self.dependencies.auth.signIn(email: email, password: password) }
+    }
+
+    private func perform(_ action: @escaping () async throws -> AuthSession) async {
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let session = try await action()
+            await apply(.signedIn(session))
+        } catch let error as AuthError {
+            errorMessage = error.errorDescription
+        } catch {
+            errorMessage = "Something went wrong. Please try again."
+        }
+    }
+
+    public func signOut() async {
+        try? await dependencies.auth.signOut()
+        await apply(.signedOut)
+    }
+
+    public func deleteAccount() async {
+        do {
+            try await dependencies.auth.deleteAccount()
+            await apply(.signedOut)
+        } catch let error as AuthError {
+            errorMessage = error.errorDescription
+        } catch {
+            errorMessage = "Couldn't delete the account."
+        }
+    }
+
+    /// Called by onboarding once the profile is complete.
+    public func completeOnboarding(with profile: UserProfile) async {
+        self.profile = profile
+        if case let .onboarding(session) = phase { phase = .ready(session) }
+    }
+
+    public func updateProfile(_ profile: UserProfile) async throws {
+        try await dependencies.profiles.update(profile)
+        self.profile = profile
+    }
+
+    public func clearError() { errorMessage = nil }
+}
+
+public extension SessionController.Phase {
+    var session: AuthSession? {
+        switch self {
+        case let .onboarding(session), let .ready(session): session
+        default: nil
+        }
+    }
+}

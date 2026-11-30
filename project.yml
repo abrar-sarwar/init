@@ -49,6 +49,8 @@ targets:
         product: InItFeatures
       - package: InItKit
         product: InItDesignSystem
+      - package: InItKit
+        product: InItPersistence
     configFiles:
       Debug-Development: Config/Development.xcconfig
       Release-Development: Config/Development.xcconfig

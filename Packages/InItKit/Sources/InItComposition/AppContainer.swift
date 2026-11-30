@@ -29,30 +29,24 @@ public struct AppContainer: Sendable {
     }
 
     /// Testable entry point.
-    public static func bootstrap(values: [String: String]) -> BootstrapResult {
-        bootstrap(loader: ConfigurationLoader(values: values))
+    public static func bootstrap(values: [String: String], storeDirectory: URL? = nil) -> BootstrapResult {
+        bootstrap(loader: ConfigurationLoader(values: values), storeDirectory: storeDirectory)
     }
 
-    static func bootstrap(loader: ConfigurationLoader) -> BootstrapResult {
+    static func bootstrap(loader: ConfigurationLoader, storeDirectory: URL? = nil) -> BootstrapResult {
         do {
-            return try .ready(make(configuration: loader.load()))
+            return .ready(make(configuration: try loader.load(), storeDirectory: storeDirectory))
         } catch let error as ConfigurationError {
             logger.error("Configuration failed: \(error.description, privacy: .public)")
             switch error {
             case .privilegedKeyDetected, .productionRequiresBackend, .invalidEnvironment:
-                // Never recover from these.
                 return .failed(error)
             case .missingKey, .invalidURL:
                 #if DEBUG
-                    // Debug builds may fall back to fixtures so development is never blocked by config.
-                    let fallback = make(configuration: .offlineDevelopment)
-                    return .ready(AppContainer(
-                        configuration: fallback.configuration,
-                        dependencies: fallback.dependencies,
-                        warnings: [error.description]
-                    ))
+                let fallback = make(configuration: .offlineDevelopment, storeDirectory: storeDirectory)
+                return .ready(AppContainer(configuration: fallback.configuration, dependencies: fallback.dependencies, warnings: [error.description]))
                 #else
-                    return .failed(error)
+                return .failed(error)
                 #endif
             }
         } catch {
@@ -62,52 +56,55 @@ public struct AppContainer: Sendable {
 
     // MARK: Assembly
 
-    public static func make(configuration: AppConfiguration) -> AppContainer {
+    public static func make(configuration: AppConfiguration, storeDirectory: URL? = nil) -> AppContainer {
         let isDevelopment = configuration.environment == .development
-
-        // Phase 00: all domain repositories are local. Development builds are seeded with
-        // clearly labelled fixtures; production builds start empty. Remote (Supabase-backed)
-        // repositories replace these in Phase 01 behind the same protocols.
-        let goals = InMemoryGoalRepository(
-            goals: isDevelopment ? DevelopmentFixtures.goals : [],
-            entries: isDevelopment ? DevelopmentFixtures.entries : []
-        )
-        let circles = InMemoryCircleRepository(
-            memberships: isDevelopment ? [DevelopmentFixtures.currentUserID: DevelopmentFixtures.memberCircles] : [:],
-            discoverable: isDevelopment ? DevelopmentFixtures.discoverableCircles : []
-        )
-        let profiles = InMemoryProfileRepository(profiles: isDevelopment ? [DevelopmentFixtures.currentProfile] : [])
-
-        let auth: any AuthRepository
+        let dependencies: AppDependencies
         let backendDescription: String
-        if let supabase = configuration.supabase {
-            let client = SupabaseClientFactory.makeClient(supabase)
-            auth = SupabaseAuthRepository(client: client)
-            backendDescription = "Supabase · \(supabase.url.host() ?? "unknown host")"
-        } else {
-            auth = OfflineAuthRepository()
-            backendDescription = "Offline fixtures"
-        }
 
-        let dependencies = AppDependencies(
-            currentUserID: DevelopmentFixtures.currentUserID, // Replaced by the auth session in Phase 01.
-            goals: goals,
-            circles: circles,
-            profiles: profiles,
-            auth: auth,
-            milo: FixtureMiloGuidance(),
-            dateProvider: SystemDateProvider(),
-            engine: ProgressionEngine(),
-            buildInfo: BuildInfo(
-                environmentName: configuration.environment.rawValue,
-                isDevelopment: isDevelopment,
-                version: configuration.appVersion,
-                build: configuration.buildNumber,
-                backendDescription: backendDescription
+        if let supabase = configuration.supabase {
+            // Backend configured: Supabase Auth now; remote data repositories land with roadmap tasks 01-02…01-04.
+            // Until then data repositories are in-memory and clearly not production-ready.
+            let client = SupabaseClientFactory.makeClient(supabase)
+            backendDescription = "Supabase · \(supabase.url.host() ?? "unknown host")"
+            dependencies = AppDependencies(
+                currentUserID: DevelopmentFixtures.currentUserID,
+                goals: InMemoryGoalRepository(),
+                circles: InMemoryCircleRepository(),
+                profiles: InMemoryProfileRepository(),
+                auth: SupabaseAuthRepository(client: client),
+                milo: FixtureMiloGuidance(),
+                buildInfo: BuildInfo(environmentName: configuration.environment.rawValue, isDevelopment: isDevelopment, version: configuration.appVersion, build: configuration.buildNumber, backendDescription: backendDescription)
             )
-        )
+        } else {
+            // No backend: the full product runs on the local development store (JSON files in
+            // Application Support). Accounts, goals, circles and progress persist across launches.
+            let store = LocalStore(directory: storeDirectory ?? LocalStore.defaultDirectory(namespace: configuration.environment.rawValue))
+            let circles = LocalCircleRepository(store: store)
+            let profiles = LocalProfileRepository(store: store)
+            Task {
+                await circles.seedIfEmpty(circles: DevelopmentFixtures.discoverableCircles + [DevelopmentFixtures.morningRunners])
+                await profiles.seedIfEmpty([DevelopmentFixtures.currentProfile])
+            }
+            backendDescription = "Local development store"
+            dependencies = AppDependencies(
+                currentUserID: DevelopmentFixtures.currentUserID,
+                goals: LocalGoalRepository(store: store),
+                circles: circles,
+                profiles: profiles,
+                auth: LocalAuthRepository(store: store),
+                milo: FixtureMiloGuidance(),
+                buildInfo: BuildInfo(environmentName: configuration.environment.rawValue, isDevelopment: isDevelopment, version: configuration.appVersion, build: configuration.buildNumber, backendDescription: backendDescription),
+                media: LocalMediaRepository(store: store)
+            )
+        }
 
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: dependencies, warnings: [])
+    }
+
+    init(configuration: AppConfiguration, dependencies: AppDependencies, warnings: [String]) {
+        self.configuration = configuration
+        self.dependencies = dependencies
+        self.warnings = warnings
     }
 }

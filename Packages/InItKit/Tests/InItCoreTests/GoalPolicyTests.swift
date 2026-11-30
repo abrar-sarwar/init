@@ -14,10 +14,26 @@ struct GoalPolicyTests {
         }
     }
 
-    @Test("Finance, habit reduction and wellness are sensitive")
+    @Test("Finance, habit reduction, wellness, recovery and sleep are sensitive")
     func sensitiveSet() {
         let sensitive = Set(GoalCategory.allCases.filter(\.isSensitiveByDefault))
-        #expect(sensitive == [.finance, .habitReduction, .wellness])
+        #expect(sensitive == [.finance, .habitReduction, .wellness, .recovery, .sleep])
+    }
+
+    @Test("Handles are validated")
+    func handles() {
+        #expect(UserProfile.isValidHandle("sam.k_1"))
+        #expect(!UserProfile.isValidHandle("ab"))
+        #expect(!UserProfile.isValidHandle(".sam"))
+        #expect(!UserProfile.isValidHandle("Sam"))
+        #expect(!UserProfile.isValidHandle("sam k"))
+    }
+
+    @Test("Auth validation rules")
+    func authValidation() {
+        #expect(throws: AuthError.invalidEmail) { try AuthValidation.validate(email: "nope") }
+        #expect(throws: AuthError.weakPassword(minimumLength: 8)) { try AuthValidation.validate(password: "short") }
+        #expect(AuthValidation.normalize(email: "  A@B.co ") == "a@b.co")
     }
 
     @Test("Explicit visibility is respected")

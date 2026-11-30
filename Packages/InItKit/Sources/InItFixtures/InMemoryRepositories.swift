@@ -67,16 +67,35 @@ public actor InMemoryProfileRepository: ProfileRepository {
     public func update(_ profile: UserProfile) async throws {
         profiles[profile.id] = profile
     }
-}
 
-/// Auth repository for builds with no backend. Reports `.offline` so the UI can say so honestly.
-public struct OfflineAuthRepository: AuthRepository {
-    public init() {}
-    public func currentState() async -> AuthState {
-        .offline
+    public func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool {
+        !profiles.values.contains { $0.handle.lowercased() == handle.lowercased() && $0.id != userID }
     }
 
+    public func profiles(for userIDs: [UserID]) async throws -> [UserProfile] {
+        userIDs.compactMap { profiles[$0] }
+    }
+}
+
+/// Auth repository for previews and tests with no backend. Reports `.offline` so the UI can say so honestly.
+public struct OfflineAuthRepository: AuthRepository {
+    public init() {}
+    public func currentState() async -> AuthState { .offline }
+    public func signUp(email: String, password: String) async throws -> AuthSession { throw AuthError.unavailable(reason: "No backend configured.") }
+    public func signIn(email: String, password: String) async throws -> AuthSession { throw AuthError.unavailable(reason: "No backend configured.") }
     public func signOut() async throws {}
+    public func deleteAccount() async throws { throw AuthError.unavailable(reason: "No backend configured.") }
+}
+
+/// Scriptable auth for tests and previews: a fixed signed-in session.
+public struct FixedSessionAuthRepository: AuthRepository {
+    public let session: AuthSession
+    public init(session: AuthSession) { self.session = session }
+    public func currentState() async -> AuthState { .signedIn(session) }
+    public func signUp(email: String, password: String) async throws -> AuthSession { session }
+    public func signIn(email: String, password: String) async throws -> AuthSession { session }
+    public func signOut() async throws {}
+    public func deleteAccount() async throws {}
 }
 
 /// Rule-based stand-in for Milo's intelligence. Deterministic and side-effect free.
@@ -130,5 +149,26 @@ public struct FixtureMiloGuidance: MiloGuidanceProviding {
         }
         let average = snapshots.reduce(0) { $0 + $1.completionFraction } / Double(snapshots.count)
         return average >= 0.4 ? .happy : .thinking
+    }
+}
+
+
+/// Media repository for previews and tests: files land in a temporary directory.
+public struct InMemoryMediaRepository: MediaRepository {
+    private let directory: URL
+    public init() {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("init-media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    public func store(_ data: Data, kind: MediaKind, fileExtension: String, ownerID: UserID) async throws -> URL {
+        guard data.count <= kind.maxBytes else { throw MediaError.tooLarge(limitBytes: kind.maxBytes) }
+        let url = directory.appendingPathComponent("\(UUID().uuidString).\(fileExtension)")
+        try data.write(to: url)
+        return url
+    }
+
+    public func delete(_ url: URL) async {
+        try? FileManager.default.removeItem(at: url)
     }
 }

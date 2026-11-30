@@ -12,8 +12,11 @@ public struct RootTabView: View {
     @State private var circles: CirclesViewModel
     @State private var profile: ProfileViewModel
 
-    public init(dependencies: AppDependencies, initialTab: AppTab = .today) {
+    private let session: SessionController?
+
+    public init(dependencies: AppDependencies, session: SessionController? = nil, initialTab: AppTab = .today) {
         self.dependencies = dependencies
+        self.session = session
         _selection = State(initialValue: initialTab)
         _today = State(initialValue: TodayViewModel(dependencies: dependencies))
         _explore = State(initialValue: ExploreViewModel(dependencies: dependencies))
@@ -36,11 +39,11 @@ public struct RootTabView: View {
     @ViewBuilder
     private func content(for tab: AppTab) -> some View {
         switch tab {
-        case .today: TodayView(viewModel: today)
+        case .today: TodayView(viewModel: today, dependencies: dependencies)
         case .explore: ExploreView(viewModel: explore)
         case .milo: MiloView(viewModel: milo)
         case .circles: CirclesView(viewModel: circles)
-        case .profile: ProfileView(viewModel: profile)
+        case .profile: ProfileView(viewModel: profile, dependencies: dependencies, session: session)
         }
     }
 }

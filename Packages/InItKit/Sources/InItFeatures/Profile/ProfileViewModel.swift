@@ -9,6 +9,7 @@ public final class ProfileViewModel {
         public let profile: UserProfile
         public let goalCount: Int
         public let circleCount: Int
+        public let checkInCount: Int
         public let authState: AuthState
     }
 
@@ -31,7 +32,9 @@ public final class ProfileViewModel {
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
             let circles = try await dependencies.circles.circles(containing: dependencies.currentUserID)
             let auth = await dependencies.auth.currentState()
-            state = .loaded(Content(profile: profile, goalCount: goals.count, circleCount: circles.count, authState: auth))
+            var checkIns = 0
+            for goal in goals { checkIns += (try? await dependencies.goals.entries(for: goal.id).count) ?? 0 }
+            state = .loaded(Content(profile: profile, goalCount: goals.count, circleCount: circles.count, checkInCount: checkIns, authState: auth))
         } catch {
             state = .failed(message: String(describing: error))
         }

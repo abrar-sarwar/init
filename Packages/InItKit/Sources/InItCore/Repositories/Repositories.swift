@@ -26,10 +26,26 @@ public protocol CircleRepository: Sendable {
 public protocol ProfileRepository: Sendable {
     func profile(for userID: UserID) async throws -> UserProfile
     func update(_ profile: UserProfile) async throws
+    func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool
+    func profiles(for userIDs: [UserID]) async throws -> [UserProfile]
 }
 
-/// Session state. Sign-in flows arrive in a later phase; Phase 00 only needs to know who we are.
+/// Account lifecycle. Implementations: Supabase Auth (production), a local development store.
 public protocol AuthRepository: Sendable {
     func currentState() async -> AuthState
+    func signUp(email: String, password: String) async throws -> AuthSession
+    func signIn(email: String, password: String) async throws -> AuthSession
     func signOut() async throws
+    func deleteAccount() async throws
+}
+
+/// Repositories that let the owner delete a progress entry (corrections). Remote implementations
+/// enforce ownership server-side.
+public protocol EntryDeleting: Sendable {
+    func deleteEntry(id: ProgressEntryID) async
+}
+
+/// Repositories that can list a user's archived goals so they can be restored.
+public protocol ArchivedGoalsProviding: Sendable {
+    func archivedGoals(ownedBy userID: UserID) async -> [Goal]
 }

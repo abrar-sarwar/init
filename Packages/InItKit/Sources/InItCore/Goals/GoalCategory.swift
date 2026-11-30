@@ -3,31 +3,45 @@ import Foundation
 /// The broad area of life a goal belongs to. InIt is deliberately not fitness-only.
 public enum GoalCategory: String, CaseIterable, Sendable, Codable, Identifiable {
     case fitness
+    case sports
     case education
+    case programming
+    case technology
     case career
     case finance
-    case hobby
     case creative
-    case habitReduction
+    case music
+    case reading
+    case hobby
+    case personalProjects
+    case sleep
     case wellness
+    case habitReduction
+    case recovery
     case relationships
     case other
 
-    public var id: String {
-        rawValue
-    }
+    public var id: String { rawValue }
 
     /// Human-readable name. Localization is deferred to a later phase.
     public var displayName: String {
         switch self {
         case .fitness: "Fitness"
+        case .sports: "Sports"
         case .education: "Education"
+        case .programming: "Programming"
+        case .technology: "Technology"
         case .career: "Career"
         case .finance: "Finance"
-        case .hobby: "Hobbies"
         case .creative: "Creative"
-        case .habitReduction: "Habit reduction"
+        case .music: "Music"
+        case .reading: "Reading"
+        case .hobby: "Hobbies"
+        case .personalProjects: "Projects"
+        case .sleep: "Sleep"
         case .wellness: "Wellness"
+        case .habitReduction: "Habit reduction"
+        case .recovery: "Recovery"
         case .relationships: "Relationships"
         case .other: "Other"
         }
@@ -37,25 +51,59 @@ public enum GoalCategory: String, CaseIterable, Sendable, Codable, Identifiable 
     public var symbolName: String {
         switch self {
         case .fitness: "figure.run"
+        case .sports: "sportscourt"
         case .education: "book"
+        case .programming: "chevron.left.forwardslash.chevron.right"
+        case .technology: "cpu"
         case .career: "briefcase"
         case .finance: "banknote"
-        case .hobby: "puzzlepiece"
         case .creative: "paintpalette"
-        case .habitReduction: "leaf"
+        case .music: "music.note"
+        case .reading: "books.vertical"
+        case .hobby: "puzzlepiece"
+        case .personalProjects: "hammer"
+        case .sleep: "moon.zzz"
         case .wellness: "heart"
+        case .habitReduction: "leaf"
+        case .recovery: "sun.horizon"
         case .relationships: "person.2"
         case .other: "star"
         }
     }
 
-    /// Categories that commonly hold sensitive personal information. Goals in these categories
-    /// default to private visibility (see `GoalVisibility.default(for:)`). The user can still
-    /// choose to share them explicitly.
-    public var isSensitiveByDefault: Bool {
+    /// A short, friendly example used in pickers and empty states.
+    public var exampleGoal: String {
         switch self {
-        case .finance, .habitReduction, .wellness: true
-        case .fitness, .education, .career, .hobby, .creative, .relationships, .other: false
+        case .fitness: "Run 3 times a week"
+        case .sports: "Climb twice a week"
+        case .education: "Study 10 hours a week"
+        case .programming: "Ship a side project"
+        case .technology: "Learn one new tool a month"
+        case .career: "Apply to 5 internships weekly"
+        case .finance: "Save $500 a month"
+        case .creative: "Sketch every day"
+        case .music: "Practice guitar 20 min daily"
+        case .reading: "Read 12 books this year"
+        case .hobby: "Cook something new weekly"
+        case .personalProjects: "Finish the van build"
+        case .sleep: "In bed by 11pm"
+        case .wellness: "Meditate 10 minutes daily"
+        case .habitReduction: "Under 2 hours of screen time"
+        case .recovery: "Stay nicotine-free"
+        case .relationships: "Call family every Sunday"
+        case .other: "Something that matters to you"
         }
     }
+
+    /// Categories that commonly hold sensitive personal information. Goals in these categories
+    /// default to private visibility and are never eligible for competitive mechanics.
+    public var isSensitiveByDefault: Bool {
+        switch self {
+        case .finance, .habitReduction, .wellness, .recovery, .sleep: true
+        default: false
+        }
+    }
+
+    /// Categories offered as interests during onboarding (everything except the catch-all).
+    public static var interestOptions: [GoalCategory] { allCases.filter { $0 != .other } }
 }

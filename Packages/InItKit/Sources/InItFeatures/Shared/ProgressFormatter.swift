@@ -16,6 +16,22 @@ public enum ProgressFormatter {
         }
     }
 
+    /// "3 runs every week", "20 min every day", "1,200 dollars by Apr 2".
+    public static func target(_ goal: Goal) -> String {
+        let amount: String = switch goal.target.metric {
+        case .completion: "Done"
+        case .duration: "\(Int((goal.target.value / 60).rounded())) min"
+        case let .count(unit), let .quantity(unit): "\(number(goal.target.value)) \(unit)"
+        }
+        let when: String = switch goal.target.cadence {
+        case .daily: "every day"
+        case .weekly: "every week"
+        case let .total(deadline?): "by \(deadline.formatted(date: .abbreviated, time: .omitted))"
+        case .total(nil): "in total"
+        }
+        return "\(amount) \(when)"
+    }
+
     public static func cadence(_ cadence: GoalCadence) -> String {
         switch cadence {
         case .daily: "Today"

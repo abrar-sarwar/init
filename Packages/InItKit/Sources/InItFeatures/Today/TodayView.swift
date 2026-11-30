@@ -1,47 +1,73 @@
+import InItCore
 import InItDesignSystem
 import SwiftUI
 
 @MainActor
 public struct TodayView: View {
     @State private var viewModel: TodayViewModel
+    private let dependencies: AppDependencies
+    @State private var showEditor = false
+    @State private var checkInGoal: Goal?
+    @State private var showDone = true
     @Environment(\.colors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(viewModel: TodayViewModel) {
+    public init(viewModel: TodayViewModel, dependencies: AppDependencies) {
         _viewModel = State(initialValue: viewModel)
+        self.dependencies = dependencies
     }
 
     public var body: some View {
-        Screen("Today", tab: .today) {
-            header
-            LoadStateView(viewModel.state, retry: viewModel.load) { items in
-                if items.isEmpty {
-                    EmptyState(
-                        systemImage: "target",
-                        title: "No goals yet",
-                        message: "Pick one thing that matters to you. Milo can help you shape it.",
-                        actionTitle: "Create a goal",
-                        action: {} // Goal creation arrives in Phase 01.
-                    )
-                } else {
-                    LazyVStack(spacing: Spacing.md) {
-                        ForEach(items) { GoalCard($0) }
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.xl) {
+                    header
+                    LoadStateView(viewModel.state, retry: viewModel.load) { items in
+                        if items.isEmpty {
+                            EmptyState(systemImage: "target", title: "No goals yet", message: "Pick one thing that matters to you. Milo can help you shape it.", actionTitle: "Create a goal") { showEditor = true }
+                        } else {
+                            if let line = viewModel.encouragement { miloCard(line) }
+                            commitments
+                            completed
+                        }
                     }
                 }
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.bottom, Spacing.xxl)
             }
-            ComingSoonCard(
-                systemImage: "checkmark.circle",
-                title: "Check-ins",
-                detail: "Log progress manually or let authorized device data fill it in for you."
-            )
+            .background(colors.background)
+            .scrollContentBackground(.hidden)
+            .navigationTitle("Today")
+            .largeTitleIfAvailable()
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showEditor = true } label: { Image(systemName: "plus.circle.fill").font(.title2) }
+                        .accessibilityLabel("New goal")
+                        .accessibilityIdentifier("today.newGoal")
+                }
+            }
+            .navigationDestination(for: Goal.self) { goal in
+                GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.load() } }
+            }
+            .refreshable { await viewModel.load() }
+        }
+        .sheet(isPresented: $showEditor) {
+            GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }
+        }
+        .sheet(item: $checkInGoal) { goal in
+            CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies)) { _ in Task { await viewModel.load() } }
         }
         .task { await viewModel.load() }
+        .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
+        .hapticOnChange(viewModel.lastQuickCheckIn)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text(viewModel.dateLine.uppercased()).font(Typography.label).foregroundStyle(colors.textTertiary)
             Text(viewModel.greeting).font(Typography.title).foregroundStyle(colors.textPrimary)
-            if let items = viewModel.state.value, !items.isEmpty {
-                Text("\(viewModel.completedCount) of \(items.count) goals done for this period")
+            if !viewModel.items.isEmpty {
+                Text(viewModel.open.isEmpty ? "Everything's done for now. Nice." : "\(viewModel.completedCount) of \(viewModel.items.count) done · \(viewModel.open.count) to go")
                     .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
             } else {
                 Text("We're in it together.").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
@@ -49,10 +75,77 @@ public struct TodayView: View {
         }
         .padding(.top, Spacing.sm)
     }
+
+    private func miloCard(_ line: String) -> some View {
+        Card(padding: Spacing.md, tinted: true) {
+            HStack(alignment: .top, spacing: Spacing.md) {
+                MiloAvatarView(expression: viewModel.open.isEmpty ? .cheering : .happy, size: 44)
+                Text(line).font(Typography.subheadline).foregroundStyle(colors.textPrimary)
+            }
+        }
+        .accessibilityIdentifier("today.milo")
+    }
+
+    private var commitments: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            SectionHeader("Up next", subtitle: viewModel.open.isEmpty ? nil : "Tap a card for details, or check in right here")
+            if viewModel.open.isEmpty {
+                Card(tinted: true) {
+                    HStack(spacing: Spacing.md) {
+                        Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(colors.success)
+                        Text("All commitments for this period are done.").font(Typography.body)
+                    }
+                }
+            }
+            ForEach(viewModel.open) { item in
+                NavigationLink(value: item.goal) {
+                    GoalCard(item, trailing: quickAction(for: item.goal))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
+            }
+        }
+    }
+
+    private var completed: some View {
+        Group {
+            if !viewModel.done.isEmpty {
+                VStack(alignment: .leading, spacing: Spacing.md) {
+                    SectionHeader("Done", subtitle: "\(viewModel.done.count) this period", actionTitle: showDone ? "Hide" : "Show") {
+                        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showDone.toggle() }
+                    }
+                    if showDone {
+                        ForEach(viewModel.done) { item in
+                            NavigationLink(value: item.goal) { GoalCard(item) }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func quickAction(for goal: Goal) -> AnyView {
+        AnyView(
+            Button {
+                Task {
+                    if await viewModel.quickCheckIn(goal) == false { checkInGoal = goal }
+                }
+            } label: {
+                Image(systemName: TodayViewModel.canQuickCheckIn(goal) ? "plus" : "square.and.pencil")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(colors.textOnAccent)
+                    .frame(width: 40, height: 40)
+                    .background(colors.accent, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(TodayViewModel.canQuickCheckIn(goal) ? "Quick check-in" : "Log progress")
+            .accessibilityIdentifier("today.quick.\(goal.id.rawValue.uuidString)")
+        )
+    }
 }
 
 #if os(iOS)
-    #Preview("Today") {
-        TodayView(viewModel: TodayViewModel(dependencies: .preview)).theme(.matcha)
-    }
+#Preview("Today") {
+    TodayView(viewModel: TodayViewModel(dependencies: .preview), dependencies: .preview).theme(.matcha)
+}
 #endif

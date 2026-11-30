@@ -1,0 +1,41 @@
+import XCTest
+
+final class AuthOnboardingUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testCreateAccountOnboardAndLandOnTodayWithGoal() {
+        let app = UITestSupport.launchFresh()
+        UITestSupport.createAccountAndOnboard(app, test: self, goalTitle: "Read 20 pages", screenshots: true)
+        XCTAssertTrue(app.staticTexts["Read 20 pages"].waitForExistence(timeout: 5), "the first goal shows on Today")
+        UITestSupport.snap("08-today-after-onboarding", in: self)
+    }
+
+    func testSessionPersistsAcrossRelaunchAndSignOutReturnsToWelcome() {
+        let app = UITestSupport.launchFresh()
+        UITestSupport.createAccountAndOnboard(app, test: self)
+        // Relaunch without reset: still signed in, straight to Today.
+        app.terminate()
+        let relaunched = XCUIApplication()
+        relaunched.launch()
+        XCTAssertTrue(relaunched.tabBars.buttons["Today"].waitForExistence(timeout: 10), "session persisted")
+        relaunched.tabBars.buttons["Profile"].tap()
+        let signOut = relaunched.buttons["profile.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
+        relaunched.swipeUp()
+        UITestSupport.tap("profile.signOut", in: relaunched)
+        XCTAssertTrue(relaunched.buttons["auth.createAccount"].waitForExistence(timeout: 5), "back at welcome after sign out")
+        UITestSupport.snap("09-signed-out-welcome", in: self)
+    }
+
+    func testSignInRejectsWrongPassword() {
+        let app = UITestSupport.launchFresh()
+        app.buttons["auth.signIn"].tap()
+        UITestSupport.type("nobody@example.com", into: app.textFields["auth.email"])
+        UITestSupport.typePassword("password123", id: "auth.password", in: app)
+        UITestSupport.tap("auth.submit", in: app)
+        XCTAssertTrue(app.staticTexts["Email or password didn't match."].waitForExistence(timeout: 5))
+        UITestSupport.snap("10-sign-in-error", in: self)
+    }
+}

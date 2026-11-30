@@ -1,23 +1,46 @@
+import Foundation
 import InItComposition
 import InItConfiguration
 import InItCore
 import Testing
 
+private func tempStore() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("init-tests-\(UUID().uuidString)", isDirectory: true)
+}
+
 @Suite("AppContainer bootstrap")
 struct AppContainerTests {
-    @Test("Development without a backend boots offline with fixtures")
-    func developmentOffline() async throws {
-        let result = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"])
+    @Test("Development without a backend boots on the local store with sign-up available")
+    func developmentLocal() async throws {
+        let result = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: tempStore())
         guard case let .ready(container) = result else {
             Issue.record("expected ready")
             return
         }
         #expect(container.configuration.hasBackend == false)
-        #expect(container.dependencies.buildInfo.backendDescription == "Offline fixtures")
+        #expect(container.dependencies.buildInfo.backendDescription == "Local development store")
         #expect(container.warnings.isEmpty)
-        let goals = try await container.dependencies.goals.goals(ownedBy: container.dependencies.currentUserID)
-        #expect(goals.count == 4)
-        #expect(await container.dependencies.auth.currentState() == .offline)
+        #expect(await container.dependencies.auth.currentState() == .signedOut)
+        let session = try await container.dependencies.auth.signUp(email: "new@example.com", password: "password123")
+        #expect(await container.dependencies.auth.currentState() == .signedIn(session))
+        #expect(try await container.dependencies.goals.goals(ownedBy: session.userID).isEmpty, "a new account starts with no goals")
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(try await container.dependencies.circles.discoverableCircles().count >= 3, "communities are seeded for discovery")
+    }
+
+    @Test("Local accounts and data persist across container relaunches")
+    func localPersistence() async throws {
+        let dir = tempStore()
+        guard case let .ready(first) = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: dir) else { return }
+        let session = try await first.dependencies.auth.signUp(email: "persist@example.com", password: "password123")
+        try await first.dependencies.goals.save(Goal(ownerID: session.userID, title: "Persisted", category: .reading, target: .completion()))
+        guard case let .ready(second) = AppContainer.bootstrap(values: [ConfigurationKey.environment: "development"], storeDirectory: dir) else { return }
+        #expect(await second.dependencies.auth.currentState() == .signedIn(session))
+        #expect(try await second.dependencies.goals.goals(ownedBy: session.userID).map(\.title) == ["Persisted"])
+        try await second.dependencies.auth.signOut()
+        #expect(await second.dependencies.auth.currentState() == .signedOut)
+        await #expect(throws: AuthError.invalidCredentials) { try await second.dependencies.auth.signIn(email: "persist@example.com", password: "wrong") }
+        #expect(try await second.dependencies.auth.signIn(email: "Persist@Example.com", password: "password123") == session)
     }
 
     @Test("Production without a backend refuses to start")
@@ -62,7 +85,7 @@ struct AppContainerTests {
 
     @Test("Missing environment key falls back to offline in debug builds, with a warning")
     func missingEnvironmentFallsBack() {
-        let result = AppContainer.bootstrap(values: [:])
+        let result = AppContainer.bootstrap(values: [:], storeDirectory: tempStore())
         guard case let .ready(container) = result else {
             Issue.record("expected ready fallback in DEBUG")
             return
