@@ -15,22 +15,58 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 - Other live worktrees: redesign, social, health, circles, onboarding, glass, expansion. Overlap is likely in
   circles UI (Phase 2) and Milo costumes (Phase 4); rebase or coordinate before starting those.
 
-## Phase 1: tracking foundation
+## Integration base (decided 2026-12-01 from repository evidence)
 
-Done (this commit):
-- `TrackingRegistry` (core, pure): commitment to source routing, plain-language permission reasons, and sharing
-  class per source (sleep, active energy, stand hours are personal-only and never rankable).
-- New sources: active energy, exercise minutes, flights climbed, stand hours, cycling and swimming distance,
-  mindful minutes, and per-kind workouts (running, walking, cycling, swimming, strength, yoga).
-- Health permission is now per source: a commitment requests only its own types. Onboarding still makes its one
-  request for the original four types.
+- main (db74579) already contains the social, goal-period, nutrition, body and costume-consolidation work.
+- `feature/init-integration` (main + onboarding/Milo redesign ADR 0015 + RPC fixes), clean worktree, is the newest
+  candidate. Merged into this branch (7730427); TwoAccountUITests took the integration branch's later version.
+- `init-health`, `init-social`, `init-redesign`, `init-expansion`: stale snapshots, already folded into main. Not used.
+- `init-circles` (circle identity, migration 0015, CircleAvatar, CircleEditor) and `init-onboarding` are being written
+  by other live sessions (init-bf / init-96 contacted). Do not edit them. Integrate circle identity after it commits.
+- Migration numbers: 0015 reserved (circle identity). Group modes 0016, achievements 0017, rewards 0018, wrapped/prefs 0019.
 
-Not done in Phase 1: activity-ring completion, sleep consistency and weekly trends, optional resting HR / HRV /
-VO2 max, the "Automatically tracked" card in commitment creation, per-integration disable switch, recurrence
-extras (min/max thresholds, rest days, custom recurrence), applying deleted workouts, background delivery.
+## Status legend: NS not started, IP in progress, IMPL implemented, VER verified, BLOCKED
 
-## Phases 2 to 5
+## Checklist
 
-Not started: Today circle section and Circles tab redesign, together/side-by-side/competitive modes, achievement
-engine extension and gallery, Milo rewards, circle activity feed, Wrapped, migrations, two-account tests.
-Each needs its own approved scope; Phases 2 and 4 collide with live work in other worktrees.
+### Phase 1 Tracking
+| Task | Status |
+|---|---|
+| TrackingRegistry, new Health sources, per-source permissions | VER (package tests, lint, iOS build) |
+| Onboarding keeps its 4-type request (registry list + test) | VER |
+| Nutrition: one canonical provider, purpose-specific permissions | NS |
+| Activity rings, sleep consistency, weekly sleep trend | NS |
+| Optional RHR / HRV / VO2 max (private, off by default) | NS |
+| "Automatically tracked" card + per-integration disconnect | NS |
+| Rest days, min/max thresholds, custom recurrence, editable tracking | NS |
+| Sharing classes enforced in the app (challenges, totals, boards) | NS |
+| iOS-only HealthKit tests run on simulator | NS |
+
+### Phase 2 Circles
+| Task | Status |
+|---|---|
+| Circle identity (pictures, creation) | BLOCKED on init-circles session; integrate when committed |
+| Together / side-by-side / competitive engine + backend (0016) | NS |
+| Activity events, reactions, encouragement, preferences | NS |
+| Today circle section; Circles tab redesign; circle detail hierarchy | NS |
+
+### Phase 3 Achievements
+| Task | Status |
+|---|---|
+| Event-driven, versioned, idempotent engine; full catalog | NS |
+| Persistence + backend (0017), offline reconcile | NS |
+| Gallery, artwork, rarity, unlock celebration | NS |
+
+### Phase 4 Milo
+| Task | Status |
+|---|---|
+| Reward catalog tied to achievements, duplicate-proof grants (0018) | NS |
+| Wardrobe locked/owned/new, reactions, circle decorations | NS |
+
+### Phase 5
+| Task | Status |
+|---|---|
+| Wrapped weekly/monthly/yearly + share preview | NS |
+| Preferences tables, RLS tests, two-account tests | NS |
+| Security/privacy/concurrency review agents | NS |
+| Screenshots, final report | NS |
