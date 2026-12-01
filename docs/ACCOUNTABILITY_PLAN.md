@@ -77,7 +77,7 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 ### Phase 5
 | Task | Status |
 |---|---|
-| Wrapped weekly/monthly/yearly + share preview | NS |
+| Wrapped weekly/monthly/yearly + share preview | Done (local only): see ADR 0019. Not done: server-side circle Wrapped, Health sleep and weight inputs wired from the app; Wrapped notification only tested with in-memory scheduler (not delivered on a device) |
 | Preferences tables, RLS tests, two-account tests | NS |
 | Security/privacy/concurrency review agents | NS |
 | Screenshots, final report | NS |
