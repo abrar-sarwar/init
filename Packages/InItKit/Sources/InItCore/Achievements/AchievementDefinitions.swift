@@ -155,13 +155,15 @@ public extension AchievementCatalog {
         AchievementDefinition(
             id: .podPower, title: "Pod Power", detail: "Complete a collective challenge with your circle.",
             artworkID: "pod-burst", symbolName: "bolt.fill", category: .circle, rarity: .rare,
-            target: 1, rule: .count(.collectiveChallengesCompleted), rewardID: "accessory:podpin", serverEligible: true, miloLine: "All of you, one finish line."
+            target: 1, rule: .count(.collectiveChallengesCompleted), rewardID: "accessory:podpin", serverEligible: true,
+            miloLine: "All of you, one finish line."
         ),
         // Was in a circle at the moment it was created (as its founder or among its first members).
         AchievementDefinition(
             id: .dayOneCrew, title: "Day One Crew", detail: "Be in a circle from the day it begins.",
             artworkID: "first-seeds", symbolName: "sparkles", category: .circle, rarity: .rare,
-            target: 1, rule: .count(.circlesAtCreation), rewardID: "decoration:fireflies", serverEligible: true, miloLine: "You were there at the start."
+            target: 1, rule: .count(.circlesAtCreation), rewardID: "decoration:fireflies", serverEligible: true,
+            miloLine: "You were there at the start."
         ),
         // Creates a circle.
         AchievementDefinition(
@@ -188,13 +190,15 @@ public extension AchievementCatalog {
         AchievementDefinition(
             id: .theLongWay, title: "The Long Way", detail: "Cover 100 km on foot.",
             artworkID: "winding-path", symbolName: "map.fill", category: .activity, rarity: .rare,
-            target: 100_000, rule: .sum(.distanceMeters), rewardID: "shoes:hikers", healthDerived: true, miloLine: "The scenic route, a hundred km of it."
+            target: 100_000, rule: .sum(.distanceMeters), rewardID: "shoes:hikers", healthDerived: true,
+            miloLine: "The scenic route, a hundred km of it."
         ),
         // 50 days with a workout that a device corroborated (Health workout, or a detected gym visit).
         AchievementDefinition(
             id: .gymRegular, title: "Gym Regular", detail: "Work out on 50 days, confirmed by your phone or watch.",
             artworkID: "dumbbell-pod", symbolName: "dumbbell.fill", category: .activity, rarity: .rare,
-            target: 50, rule: .count(.verifiedWorkoutDays), rewardID: "accessory:sweatband", healthDerived: true, miloLine: "Fifty days of work."
+            target: 50, rule: .count(.verifiedWorkoutDays), rewardID: "accessory:sweatband", healthDerived: true,
+            miloLine: "Fifty days of work."
         ),
         // 1,000 flights of stairs climbed in total.
         AchievementDefinition(
@@ -243,7 +247,8 @@ public extension AchievementCatalog {
         AchievementDefinition(
             id: .milosBestFriend, version: 2, title: "Milo's Best Friend", detail: "Help Milo grow to the Sapling stage.",
             artworkID: "milo-badge", symbolName: "pawprint.fill", category: .personal, rarity: .rare,
-            target: MiloGrowthStage.bestFriend, rule: .milo(.growthStage), rewardID: "accessory:charm", miloLine: "Best-dressed pea in the pod."
+            target: MiloGrowthStage.bestFriend, rule: .milo(.growthStage), rewardID: "accessory:charm",
+            miloLine: "Best-dressed pea in the pod."
         ),
 
         // MARK: Special and seasonal (windows are data)
@@ -252,34 +257,40 @@ public extension AchievementCatalog {
         AchievementDefinition(
             id: .dayOne, title: "Day One", detail: "Be here in the first weeks.",
             artworkID: "first-light", symbolName: "star.fill", category: .special, rarity: .epic,
-            target: 1, rule: .count(.anyActivity), rewardID: "background:firstlight", window: AchievementSeason.launch, miloLine: "You were early. I remember."
+            target: 1, rule: .count(.anyActivity), rewardID: "background:firstlight", window: AchievementSeason.launch,
+            miloLine: "You were early. I remember."
         ),
         // 20 completions in the winter 2026-27 window.
         AchievementDefinition(
             id: .winterSprout, title: "Winter Sprout", detail: "Complete 20 commitments this winter (Dec 2026 to Feb 2027).",
             artworkID: "frost-sprout", symbolName: "snowflake", category: .seasonal, rarity: .rare,
-            target: 20, rule: .count(.commitmentsCompleted), rewardID: "hat:frostcap", window: AchievementSeason.winter2026, miloLine: "Green in the cold."
+            target: 20, rule: .count(.commitmentsCompleted), rewardID: "hat:frostcap", window: AchievementSeason.winter2026,
+            miloLine: "Green in the cold."
         ),
         AchievementDefinition(
             id: .springBloom, title: "Spring Bloom", detail: "Complete 20 commitments this spring (Mar to May 2027).",
             artworkID: "blossom", symbolName: "camera.macro", category: .seasonal, rarity: .rare,
-            target: 20, rule: .count(.commitmentsCompleted), rewardID: "hat:tulip", window: AchievementSeason.spring2027, miloLine: "Everything is blooming."
+            target: 20, rule: .count(.commitmentsCompleted), rewardID: "hat:tulip", window: AchievementSeason.spring2027,
+            miloLine: "Everything is blooming."
         ),
         AchievementDefinition(
             id: .summerSprint, title: "Summer Sprint", detail: "Complete 20 commitments this summer (Jun to Aug 2027).",
             artworkID: "sun-pod", symbolName: "sun.max.fill", category: .seasonal, rarity: .rare,
-            target: 20, rule: .count(.commitmentsCompleted), rewardID: "accessory:lei", window: AchievementSeason.summer2027, miloLine: "Long days, good ones."
+            target: 20, rule: .count(.commitmentsCompleted), rewardID: "accessory:lei", window: AchievementSeason.summer2027,
+            miloLine: "Long days, good ones."
         ),
         AchievementDefinition(
             id: .autumnHarvest, title: "Autumn Harvest", detail: "Complete 20 commitments this autumn (Sep to Nov 2027).",
             artworkID: "harvest-leaf", symbolName: "leaf.fill", category: .seasonal, rarity: .rare,
-            target: 20, rule: .count(.commitmentsCompleted), rewardID: "hat:acorn", window: AchievementSeason.autumn2027, miloLine: "Time to gather it in."
+            target: 20, rule: .count(.commitmentsCompleted), rewardID: "hat:acorn", window: AchievementSeason.autumn2027,
+            miloLine: "Time to gather it in."
         ),
         // 200 completions in calendar year 2027.
         AchievementDefinition(
             id: .yearOfTheGarden, title: "Year of the Garden", detail: "Complete 200 commitments during 2027.",
             artworkID: "garden-year", symbolName: "calendar.badge.checkmark", category: .seasonal, rarity: .epic,
-            target: 200, rule: .count(.commitmentsCompleted), rewardID: "background:garden", window: AchievementSeason.year2027, miloLine: "A full garden."
+            target: 200, rule: .count(.commitmentsCompleted), rewardID: "background:garden", window: AchievementSeason.year2027,
+            miloLine: "A full garden."
         ),
     ]
 

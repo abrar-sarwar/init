@@ -158,7 +158,9 @@ public struct WardrobeView: View {
                     VStack(alignment: .leading, spacing: Spacing.xxs) {
                         HStack(spacing: Spacing.xs) {
                             Text(entry.reward.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                            if entry.isNew { NewBadge() }
+                            if entry.isNew {
+                                NewBadge()
+                            }
                         }
                         Text(entry.isOwned ? entry.reward.previewCopy : entry.reward.requirement)
                             .font(Typography.caption).foregroundStyle(colors.textSecondary)
@@ -170,7 +172,10 @@ public struct WardrobeView: View {
                 }
                 .padding(Spacing.sm)
                 .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                    colors.border,
+                    lineWidth: Size.hairline
+                ))
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("wardrobe.profile.\(entry.reward.id)")
             }
@@ -268,7 +273,9 @@ private struct WardrobeTile: View {
             .opacity(isLocked ? 0.45 : 1)
             .overlay(alignment: .topTrailing) { badge }
             .overlay(alignment: .topLeading) {
-                if entry.isNew { NewBadge() }
+                if entry.isNew {
+                    NewBadge()
+                }
             }
             if entry.item.slot != .bodyColor {
                 Text(entry.item.name.replacingOccurrences(of: " Milo", with: ""))
@@ -328,7 +335,11 @@ private struct ProfileRewardSwatch: View {
         ZStack {
             if reward.kind == .profileBanner {
                 RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                    .fill(LinearGradient(colors: [colors.accent.opacity(0.35), colors.surfaceTinted], startPoint: .leading, endPoint: .trailing))
+                    .fill(LinearGradient(
+                        colors: [colors.accent.opacity(0.35), colors.surfaceTinted],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ))
                     .frame(width: 56, height: 36)
             } else {
                 Circle().strokeBorder(colors.accent, lineWidth: reward.rarity >= .epic ? 5 : 3).frame(width: 44, height: 44)

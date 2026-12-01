@@ -201,7 +201,13 @@ public struct MiloView: View {
             door("Talk to Milo", detail: "Plan, reflect or just say hi", symbol: "bubble.left.fill", tint: .green, id: "talk") {
                 composing = true
             }
-            door("My wardrobe", detail: viewModel.newWardrobeItems > 0 ? "\(viewModel.newWardrobeItems) new to try on" : "Colours, hats, outfits. All free", symbol: "tshirt.fill", tint: .lavender, id: "wardrobe") {
+            door(
+                "My wardrobe",
+                detail: viewModel.newWardrobeItems > 0 ? "\(viewModel.newWardrobeItems) new to try on" : "Colours, hats, outfits. All free",
+                symbol: "tshirt.fill",
+                tint: .lavender,
+                id: "wardrobe"
+            ) {
                 showCustomize = true
             }
             door("My journey", detail: "Look how far you've grown", symbol: "leaf.fill", tint: .butter, id: "journey") {

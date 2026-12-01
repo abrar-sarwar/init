@@ -65,7 +65,7 @@ public final class WardrobeViewModel {
         MiloStyle(draft)
     }
 
-    var previewStyle: MiloStyle {
+    public var previewStyle: MiloStyle {
         guard let previewedLockedItem else { return style }
         var proposed = draft
         _ = catalog.equip(previewedLockedItem, on: &proposed)
@@ -135,11 +135,10 @@ public final class WardrobeViewModel {
     /// The person looked at these: they are no longer new. Called when a category is left and when the
     /// wardrobe closes, so an item stays marked while it is on screen.
     public func markViewed(slot: CosmeticSlot?) async {
-        let viewed: Set<String>
-        if let slot {
-            viewed = Set(entries(in: slot).filter(\.isNew).map { $0.item.ref.description })
+        let viewed: Set<String> = if let slot {
+            Set(entries(in: slot).filter(\.isNew).map { $0.item.ref.description })
         } else {
-            viewed = Set(profileEntries.filter(\.isNew).map(\.id))
+            Set(profileEntries.filter(\.isNew).map(\.id))
         }
         await markSeen(viewed)
     }

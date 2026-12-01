@@ -38,7 +38,13 @@ public struct RewardGrant: Sendable, Codable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case grantKey, rewardID, sourceKey, grantedAt, quiet, seenAt, verified
+        case grantKey
+        case rewardID
+        case sourceKey
+        case grantedAt
+        case quiet
+        case seenAt
+        case verified
     }
 
     public init(from decoder: any Decoder) throws {
@@ -63,7 +69,8 @@ public struct RewardInventory: Sendable, Codable, Equatable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, grants
+        case schemaVersion
+        case grants
     }
 
     public init(from decoder: any Decoder) throws {

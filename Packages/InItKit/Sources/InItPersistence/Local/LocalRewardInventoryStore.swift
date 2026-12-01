@@ -11,7 +11,8 @@ public actor LocalRewardInventoryStore: RewardInventoryStore {
         init() {}
 
         private enum CodingKeys: String, CodingKey {
-            case schemaVersion, inventories
+            case schemaVersion
+            case inventories
         }
 
         init(from decoder: any Decoder) throws {

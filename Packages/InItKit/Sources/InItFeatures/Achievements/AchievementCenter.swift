@@ -123,6 +123,7 @@ public struct AchievementCenter: Sendable {
         // (what "Milo's Best Friend" waits for) and grants the growth rewards.
         await MiloGrowthCenter(dependencies: dependencies).refresh()
         await welcomeBackIfReturning(now: now)
+        await upcomingCommitmentIfNear(now: now)
         let earned = await dependencies.achievements.earned(for: userID)
         let freshIDs = published.map(\.achievementID) + legacy.map(\.achievementID)
         return Summary(
@@ -153,5 +154,35 @@ public struct AchievementCenter: Sendable {
               let gap = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day,
               gap >= Self.welcomeBackGapDays else { return }
         await dependencies.miloReactions.post(.welcomeBack, key: "welcome:\(today.rawValue)", at: now)
+    }
+
+    /// Minutes ahead of a reminder time at which Milo mentions an open commitment.
+    static let upcomingWindowMinutes = 60
+
+    /// Mentions a commitment whose reminder time is within the hour and that is still open today, once per
+    /// goal, day and reminder. Calm by design: no buzz, and nothing about anything already past.
+    private func upcomingCommitmentIfNear(now: Date) async {
+        let userID = dependencies.currentUserID
+        let goals = await (try? dependencies.goals.goals(ownedBy: userID)) ?? []
+        let commitments = CommitmentCalendar(calendar: dependencies.engine.calendar)
+        for goal in goals where !goal.isArchived {
+            guard let reminders = goal.schedule?.reminders, !reminders.isEmpty else { continue }
+            let own = commitments.ownCalendar(for: goal)
+            let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            let status = commitments.status(for: goal, entries: entries, asOf: now)
+            guard status.state == .open || status.state == .partial else { continue }
+            let today = DayKey(now, calendar: own)
+            for reminder in reminders {
+                guard let start = own.date(bySettingHour: reminder.hour, minute: reminder.minute, second: 0, of: now) else { continue }
+                let minutes = Int((start.timeIntervalSince(now) / 60).rounded(.up))
+                guard (1 ... Self.upcomingWindowMinutes).contains(minutes) else { continue }
+                // Sensitive goals (money, health, recovery...) are never named in a line Milo speaks.
+                let title = goal.category.isSensitiveByDefault ? "" : goal.title
+                await dependencies.miloReactions.post(
+                    .upcomingCommitment(title: title, minutes: minutes), key: "upcoming:\(goal.id):\(today.rawValue):\(reminder.id)",
+                    at: now
+                )
+            }
+        }
     }
 }
