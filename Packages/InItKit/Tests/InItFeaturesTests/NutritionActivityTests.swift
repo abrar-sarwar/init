@@ -7,12 +7,20 @@ import Testing
 /// Scripted Apple Health nutrition for tests. Counts how often it is asked, so a test can show
 /// that nothing is requested before the person taps.
 private actor FakeNutritionHealth: NutritionHealthReading {
+    /// One dietary sample as Health holds it: its own identifier, and what it says.
+    struct Sample: Sendable {
+        let id: String
+        let name: String
+        let energy: Double
+        let date: Date
+    }
+
     private var state: TrackingAuthorization
-    private let samples: [NutritionEntry]
+    private let samples: [Sample]
     private(set) var requests = 0
     private(set) var reads = 0
 
-    init(samples: [NutritionEntry], state: TrackingAuthorization = .notDetermined) {
+    init(samples: [Sample], state: TrackingAuthorization = .notDetermined) {
         self.samples = samples
         self.state = state
     }
@@ -29,8 +37,18 @@ private actor FakeNutritionHealth: NutritionHealthReading {
 
     func records(for user: UserID, in interval: DateInterval, now: Date) async throws -> [NutritionEntry] {
         reads += 1
-        return samples
-            .filter { $0.ownerID == user && $0.consumedAt >= interval.start && $0.consumedAt < interval.end && $0.consumedAt <= now }
+        // As the HealthKit reader does: a new record value on every read, recognisable by its sample id alone.
+        return samples.filter { $0.date >= interval.start && $0.date < interval.end && $0.date <= now }.map { sample in
+            NutritionEntry(
+                ownerID: user,
+                name: sample.name,
+                meal: .snack,
+                energyKilocalories: sample.energy,
+                consumedAt: sample.date,
+                provenance: .appleHealth(sampleID: sample.id),
+                createdAt: now
+            )
+        }
     }
 }
 
@@ -363,20 +381,12 @@ struct NutritionActivityTests {
 
     @Test("Apple Health is explained, asked only on a tap, and imports each record once")
     func healthExplainedRequestedImportedOnce() async throws {
-        let me = UserID()
-        func sample(_ id: String, _ name: String, energy: Double, at date: Date) -> NutritionEntry {
-            NutritionEntry(
-                ownerID: me, name: name, meal: .snack, energyKilocalories: energy, consumedAt: date,
-                provenance: .appleHealth(sampleID: id), createdAt: date
-            )
-        }
         let health = FakeNutritionHealth(samples: [
-            sample("hk-1", "Yoghurt", energy: 150, at: Clock.now.addingTimeInterval(-2 * Clock.hour)),
-            sample("hk-2", "Flat white", energy: 120, at: Clock.now.addingTimeInterval(-Clock.hour)),
-            sample("hk-3", "Yesterday's pasta", energy: 640, at: Clock.now.addingTimeInterval(-Clock.day)),
+            .init(id: "hk-1", name: "Yoghurt", energy: 150, date: Clock.now.addingTimeInterval(-2 * Clock.hour)),
+            .init(id: "hk-2", name: "Flat white", energy: 120, date: Clock.now.addingTimeInterval(-Clock.hour)),
+            .init(id: "hk-3", name: "Yesterday's pasta", energy: 640, date: Clock.now.addingTimeInterval(-Clock.day)),
         ])
-        var w = world(health: health)
-        w.dependencies.currentUserID = me
+        let w = world(health: health)
         let viewModel = await loaded(w)
 
         // Loading the screen reads the status and asks for nothing.

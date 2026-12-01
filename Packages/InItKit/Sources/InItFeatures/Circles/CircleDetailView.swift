@@ -294,6 +294,8 @@ public final class CircleDetailViewModel {
             case (.notMember, .requestOnly): try await manager.requestToJoin(circleID: circle.id, userID: me)
             default: break
             }
+            // Whatever was said to them before their membership changed no longer applies.
+            sharedGoalError = nil
             await load()
             // The pod opens and the new member's Milo arrives with a wave.
             if !wasMember, membership.isMember {
