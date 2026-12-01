@@ -305,32 +305,44 @@ public struct ProfileView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Settings")
             VStack(spacing: 0) {
-                Button { showEditor = true } label: { SettingsRow(
-                    systemImage: "paintpalette",
-                    title: "Appearance & theme",
-                    detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name
-                ) }.buttonStyle(.plain)
+                AnyView(settingsRowsTop)
                 Divider().padding(.leading, Spacing.xxxl)
-                Button { showTracking = true } label: {
-                    SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.tracking")
-                Divider().padding(.leading, Spacing.xxxl)
-                NavigationLink { FriendsView(dependencies: dependencies) } label: {
-                    SettingsRow(
-                        systemImage: "person.2",
-                        title: "Friends",
-                        detail: dependencies.friends == nil ? "Needs an account" : "Find and manage"
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.friends")
+                AnyView(settingsRowsBottom)
             }
             .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
             Label("Goals are private until you choose to share one.", systemImage: "lock.shield")
                 .font(Typography.caption).foregroundStyle(colors.textTertiary)
+        }
+    }
+
+    private var settingsRowsTop: some View {
+        VStack(spacing: 0) {
+            Button { showEditor = true } label: { SettingsRow(
+                systemImage: "paintpalette",
+                title: "Appearance & theme",
+                detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name
+            ) }.buttonStyle(.plain)
+            Divider().padding(.leading, Spacing.xxxl)
+            Button { showTracking = true } label: {
+                SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.tracking")
+        }
+    }
+
+    private var settingsRowsBottom: some View {
+        VStack(spacing: 0) {
+            NavigationLink { FriendsView(dependencies: dependencies) } label: {
+                SettingsRow(
+                    systemImage: "person.2",
+                    title: "Friends",
+                    detail: dependencies.friends == nil ? "Needs an account" : "Find and manage"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.friends")
         }
     }
 

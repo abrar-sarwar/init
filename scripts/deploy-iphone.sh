@@ -14,10 +14,10 @@ BUILD=$(git rev-list --count HEAD)
 [ "$SKIP" = 1 ] || { echo "== Package tests"; scripts/package-test.sh test; }
 xcodegen generate --spec project.yml >/dev/null
 echo "== Build $BUILD ($(git rev-parse --short HEAD)) for $UDID"
-xcodebuild -project InIt.xcodeproj -scheme InIt-Development -configuration Debug-Development \
+xcodebuild -project InIt.xcodeproj -scheme InIt-Development -configuration Release-Development \
   -destination "id=$UDID" -derivedDataPath "$DD" -allowProvisioningUpdates \
   CURRENT_PROJECT_VERSION="$BUILD" build | tail -3
-APP="$DD/Build/Products/Debug-Development-iphoneos/InIt.app"
+APP="$DD/Build/Products/Release-Development-iphoneos/InIt.app"
 xcrun devicectl device install app --device "$UDID" "$APP"
 xcrun devicectl device process launch --device "$UDID" --terminate-existing "$BID"
 echo "Installed build $BUILD"
