@@ -19,6 +19,7 @@ must enforce who may see and do what, because the app holds only the publishable
 | Shared focus | `focus_rooms`, `focus_room_events`, notes, invites (0011) | `FocusRoomRules`, `LockInView` |
 | Group challenges | `group_challenges`, invitations, members, contributions (0012) | `GroupChallengeRules`, editor, Today section |
 | Contact discovery | `discovery_settings`, `contact_match_usage` (0013) | `ContactNormalizer`, `FindFriendsView` |
+| Direct messages | `direct_conversations`, `direct_messages` (0014) | `DirectChatView`, friend conversations in Messages |
 
 Without a configured backend every one of these is unavailable or solo, and the screens say so.
 Nothing pretends other people are present.
@@ -54,7 +55,12 @@ A suggestion only fills the editor; the person creates and invites.
 
 ## Consequences
 - Two devices see the same rooms, invitations and totals because they read the same rows.
-  Verifying that requires two signed-in accounts against one backend; package tests alone don't.
-- Migrations 0007 to 0013 have SQL tests in `supabase/tests/`, run on a disposable local stack.
+  `TwoAccountUITests` checks this with two accounts on two simulators against one local stack
+  (`scripts/local-two-accounts.sh`): friend request and accept, presence, a shared focus room
+  joined from the other phone, a Milo-drafted challenge, invitation and acceptance, and both
+  phones showing the same members. It found that nil RPC parameters were being dropped (PGRST202).
+- RPC parameter types write every key, nil as null: PostgREST matches functions by key names.
+- Migrations 0007 to 0014 have SQL tests in `supabase/tests/`, run on a disposable local stack.
   None is applied to the hosted project.
-- Not built yet: direct messages, QR scanning, push notifications and Live Activities for focus.
+- Not yet verified across two accounts: challenge contributions after a challenge starts, and
+  direct messages. Not built yet: QR scanning, push notifications and Live Activities for focus.
