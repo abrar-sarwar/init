@@ -145,7 +145,6 @@ public struct AppContainer: Sendable {
                 seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
             )
         )
-<<<<<<< HEAD
         wired.achievements = LocalAchievementRepository(store: store)
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
@@ -169,11 +168,9 @@ public struct AppContainer: Sendable {
         wired.completions = LocalCompletionRepository(store: store)
         wired.healthRecords = LocalHealthRecordsRepository(store: store)
         wired.rewards = LocalRewardRepository(store: store)
-=======
-
-        var wired = dependencies
         wired.identityProviders = identityProviders(for: configuration)
-        wired.activity = activityProvider()
+        wired.activity = activityProvider(tracking: wired.tracking)
+        (wired.bodyMeasurements, wired.nutritionHealth) = healthReaders(tracking: wired.tracking)
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: wired, warnings: [])
     }
@@ -209,7 +206,8 @@ public struct AppContainer: Sendable {
         #endif
     }
 
-    private static func activityProvider() -> (any ActivityTrackingProviding)? {
+    /// Step counts for step goals that predate selectable tracking sources.
+    private static func activityProvider(tracking: TrackingServices) -> (any ActivityTrackingProviding)? {
         #if DEBUG
             // UI tests use a labelled scripted source; the system Health sheet can't be driven reliably.
             if ProcessInfo.processInfo.arguments.contains("--ui-test-steps") {
@@ -217,10 +215,51 @@ public struct AppContainer: Sendable {
             }
         #endif
         #if canImport(HealthKit) && os(iOS)
-            return HealthKitStepProvider()
+            return tracking.providers.compactMap { $0 as? HealthKitTrackingProvider }.first.map(HealthKitStepProvider.init(health:))
         #else
             return nil
         #endif
     }
+
+    /// Weight, height and dietary records, read through the same Health provider as activity. Each
+    /// has its own permission, asked for only when the person turns that feature on.
+    private static func healthReaders(tracking: TrackingServices) -> ((any BodyMeasurementReading)?, (any NutritionHealthReading)?) {
+        #if DEBUG
+            // UI tests use a scripted Health with a few labelled readings; the system sheet can't be driven reliably.
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--ui-test-body-measurements") {
+                return (DevelopmentFixtures.scriptedBodyMeasurements(now: Date()), nil)
+            }
+            if arguments.contains("--ui-test-apple-health") || arguments.contains("--ui-test-local-backend") {
+                return (nil, nil)
+            }
+        #endif
+        #if canImport(HealthKit) && os(iOS)
+            guard let health = tracking.providers.compactMap({ $0 as? HealthKitTrackingProvider }).first else { return (nil, nil) }
+            return (HealthKitBodyMeasurements(health: health), HealthKitNutrition(health: health))
+        #else
+            return (nil, nil)
+        #endif
+    }
+
+    /// Real device frameworks on iOS; nothing on other platforms. Sample data is a development-only extra.
+    private static func makeTracking(store: any TrackingStore, isDevelopment: Bool) -> TrackingServices {
+        var services = TrackingServices(store: store, sampleProvider: isDevelopment ? SampleHealthTrackingProvider() : nil)
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-apple-health") {
+                services.providers = [ScriptedAppleHealthProvider()]
+                services.places = FixturePlaceSearch()
+                return services
+            }
+        #endif
+        #if os(iOS)
+            let monitor = GymRegionMonitor(store: store)
+            services.gymMonitor = monitor
+            services.providers = [HealthKitTrackingProvider(), GymAttendanceProvider(store: store, monitor: monitor)]
+            services.places = MapKitPlaceSearch()
+        #else
+            services.places = FixturePlaceSearch()
+        #endif
+        return services
+    }
 }
->>>>>>> e695794 (Preserve recovered main working changes)

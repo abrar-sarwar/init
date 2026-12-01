@@ -368,3 +368,14 @@ public struct NutritionBook: Sendable, Codable, Hashable {
             // The same Health sample, or a record handed over again under the id it already has.
             guard !entries.contains(where: { $0.id == entry.id }),
                   NutritionLedger.duplicate(of: entry, in: entries) == nil else { continue }
+            entries.append(entry)
+            added += 1
+        }
+        return added
+    }
+
+    public func isInUse(by user: UserID) -> Bool {
+        !(targets[user.description]?.isEmpty ?? true) || entries.contains { $0.ownerID == user }
+            || settings?[user.description]?.isEnabled == true
+    }
+}

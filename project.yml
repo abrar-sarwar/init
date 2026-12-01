@@ -68,4 +68,111 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
-        NSHealthShareUsageDescription: "InIt reads the Health data you choose to update connected goals and optional private tracking. InIt never writes to Health or uses this data for ads or shares it with circles or sponsors."
+        NSHealthShareUsageDescription: "InIt reads the Health data you choose for connected goals and private tracking. InIt never writes to Health, uses this data for ads, or shares it with circles or sponsors."
+        NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
+        # Configuration surfaced to the app at runtime. Values come from xcconfig.
+        # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
+        InItEnvironment: $(INIT_ENVIRONMENT)
+        InItSupabaseURL: $(SUPABASE_URL)
+        InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
+        InItSupabaseProfileSync: $(SUPABASE_PROFILE_SYNC)
+        # Google sign-in: public OAuth client ids (no secret exists for iOS clients).
+        GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
+        GIDServerClientID: $(GOOGLE_WEB_CLIENT_ID)
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: google-sign-in
+            CFBundleURLSchemes:
+              - $(GOOGLE_REVERSED_CLIENT_ID)
+        # Permission prompts. Each is requested only from an explicit action on a goal that uses it.
+        NSLocationWhenInUseUsageDescription: "InIt notices visits to gyms you saved so it can count them toward your goal. Places and visit times stay on this device."
+    settings:
+      configs:
+        Debug-Development:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+        Debug-Production:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG"
+      base:
+        PRODUCT_NAME: InIt
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        DEVELOPMENT_ASSET_PATHS: "\"App/InIt/Preview Content\""
+        ENABLE_PREVIEWS: YES
+    postCompileScripts:
+      - name: SwiftLint
+        script: |
+          if [ "${ENABLE_USER_SCRIPT_SANDBOXING}" = "YES" ]; then
+            # Sandboxed script phases cannot read the repo; lint via `make lint` instead.
+            exit 0
+          fi
+          if command -v swiftlint >/dev/null 2>&1; then
+            cd "${SRCROOT}" && swiftlint lint --quiet
+          else
+            echo "warning: SwiftLint not installed. Run 'make bootstrap'."
+          fi
+        basedOnDependencyAnalysis: false
+
+  InItTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/InItTests
+    dependencies:
+      - target: InIt
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/InIt.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/InIt
+        BUNDLE_LOADER: $(TEST_HOST)
+
+  InItUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: App/InItUITests
+    dependencies:
+      - target: InIt
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: InIt
+
+schemes:
+  InIt-Development:
+    build:
+      targets:
+        InIt: all
+        InItTests: [test]
+        InItUITests: [test]
+    run:
+      config: Debug-Development
+    test:
+      config: Debug-Development
+      gatherCoverageData: true
+      targets:
+        - InItTests
+        - InItUITests
+    profile:
+      config: Release-Development
+    analyze:
+      config: Debug-Development
+    archive:
+      config: Release-Development
+
+  InIt-Production:
+    build:
+      targets:
+        InIt: all
+        InItTests: [test]
+    run:
+      config: Debug-Production
+    test:
+      config: Debug-Production
+      targets:
+        - InItTests
+    profile:
+      config: Release-Production
+    analyze:
+      config: Debug-Production
+    archive:
+      config: Release-Production
