@@ -2,133 +2,111 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Scene six: what a circle is, shown rather than explained.
+/// "Different goals. Growing together."
 ///
-/// Your Milo stands alone. An empty pod arrives. Your Milo hops in, then one example Milo joins,
-/// then another, then another, each plainly a different character. By the end there is a small
-/// pod and one sentence saying what it means.
-///
-/// The sequence is a handful of timed steps, never a gate: the main button works throughout, and
-/// "Skip the animation" jumps straight to the finished picture. Under Reduce Motion the finished
-/// picture is simply shown.
+/// The garden above tells it: other peas come in from either side, then everyone settles into one
+/// pod. That plays once; coming back to this scene shows the pod already together. Below, the
+/// three ways to grow, each with a small picture, are a choice and not a requirement: starting on
+/// your own is a full answer, and nothing is shared or sent whichever is picked.
 struct CirclesScene: View {
     let viewModel: OnboardingViewModel
-    /// 0: alone · 1: the pod arrives · 2: you're in it · 3–5: example Milos join ·
-    /// 6: together, with a short cheer · 7: settled
-    @State private var step = 0
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
-    private static let cheerStep = 6
-    private static let lastStep = 7
-
-    /// The whole pod is on screen and the explanation is showing.
-    private var isFinished: Bool {
-        step >= Self.cheerStep
-    }
-
-    private var me: PodMember {
-        PodMember(id: "you", name: viewModel.firstName ?? "You", style: viewModel.style, isViewer: true)
-    }
-
-    /// Who is in the pod at this step. Your Milo stays in the middle as others arrive either side.
-    private var members: [PodMember] {
-        let samples = OnboardingSamples.members
-        switch step {
-        case ..<2: return []
-        case 2: return [me]
-        case 3: return [samples[0], me]
-        case 4: return [samples[0], me, samples[1]]
-        default: return [samples[0], me, samples[1], samples[2]]
-        }
-    }
-
     var body: some View {
-        HeroScene {
-            SpeechBubble(viewModel.line, tail: .bottom, emphasized: isFinished)
-                .id(viewModel.line)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                .accessibilityIdentifier("onboarding.milo.line")
-            stage
-                .frame(height: 230)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(isFinished
-                    ? "Your Milo sitting in a pod with three example Milos, each one different"
-                    : "Your Milo, about to join a pod")
-            VStack(spacing: Spacing.sm) {
-                Text("Grow alongside friends in a Circle.")
-                    .font(Typography.body)
-                    .foregroundStyle(colors.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Illustrative pod members")
-                    .font(Typography.caption)
-                    .foregroundStyle(colors.textTertiary)
-                    .multilineTextAlignment(.center)
+        OnboardingPage(
+            "Different goals. Growing together.",
+            subtitle: "Everyone works on their own thing, and cheers the others on."
+        ) {
+            HStack(alignment: .top, spacing: Spacing.sm) {
+                ForEach(ParticipationPreference.allCases, id: \.self) { option in
+                    choice(option)
+                }
             }
-            .opacity(isFinished ? 1 : 0)
-            .accessibilityHidden(!isFinished)
-            Button("Skip the animation") { finish() }
-                .buttonStyle(.plain)
-                .font(Typography.footnote)
-                .foregroundStyle(colors.accentStrong)
-                .frame(minHeight: Size.minimumTouchTarget)
-                .opacity(isFinished ? 0 : 1)
-                .disabled(isFinished)
-                .accessibilityIdentifier("onboarding.circles.skip")
+            Text("Illustrated peas, not real people. Nothing is shared and nobody is invited unless you choose to.")
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
         }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: step)
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
-        .task { await play() }
+        .task {
+            guard !viewModel.hasSeenCircles else { return }
+            // The other peas walk in first; then everyone comes together.
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : 1.5))
+            guard !Task.isCancelled else { return }
+            viewModel.circlesArrived()
+            viewModel.advanceDialogue()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.scene.circles")
     }
 
-    private var stage: some View {
-        GeometryReader { proxy in
-            let podWidth = min(proxy.size.width, 330)
-            ZStack(alignment: .bottom) {
-                if step >= 1 {
-                    PodView(
-                        members: members,
-                        mood: step == Self.cheerStep ? .celebrating : .calm,
-                        animated: !reduceMotion,
-                        width: podWidth,
-                        maximumPeaSize: 78
-                    )
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .padding(.bottom, Spacing.sm)
-                }
-                if step < 2 {
-                    MiloAvatarView(state : viewModel.animator.state, size: step == 0 ? 132 : 96, grounded: step == 0)
-                        .offset(y: step == 0 ? -Spacing.xl: -104)
-                        .transition(.scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
-                }
+    private func choice(_ option: ParticipationPreference) -> some View {
+        let isSelected = viewModel.participation == option
+        return Button { viewModel.choose(option) } label: {
+            VStack(spacing: Spacing.xs) {
+                ParticipationArt(option: option, style: viewModel.style)
+                    .frame(height: 64)
+                Text(Self.title(option))
+                    .font(isSelected ? Typography.footnote.weight(.bold) : Typography.footnote)
+                    .foregroundStyle(isSelected ? colors.textPrimary : colors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+            .padding(.vertical, Spacing.sm)
+            .frame(maxWidth: .infinity)
+            .background(isSelected ? colors.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                .strokeBorder(isSelected ? colors.accentStrong : colors.border, lineWidth: isSelected ? 2 : Size.hairline))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Self.title(option))
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityIdentifier("onboarding.participation.\(option.rawValue)")
     }
 
-    private func finish() {
-        step = Self.lastStep
-        viewModel.finishDialogue()
+    static func title(_ option: ParticipationPreference) -> String {
+        switch option {
+        case .independently: "On my own"
+        case .withFriends: "With friends"
+        case .findCommunity: "With a Circle"
+        }
+    }
+}
+
+/// The little picture on each choice: one Milo, a pod of friends, or a couple of pods.
+/// The other peas are illustrations, drawn in fixed sample looks; they are not people.
+struct ParticipationArt: View {
+    let option: ParticipationPreference
+    let style: MiloStyle
+
+    private var me: PodMember {
+        PodMember(id: "you", name: "You", style: style, isViewer: true)
     }
 
-    /// The timed walk through the steps. Cancelled with the view; skipping simply overtakes it.
-    private func play() async {
-        guard !reduceMotion else {
-            finish()
-            return
-        }
-        // The last pause is the cheer itself, after which everyone settles.
-        let pauses: [Double] = [1.5, 0.9, 0.9, 0.75, 0.75, 0.6, 2.4]
-        for pause in pauses {
-            try? await Task.sleep(for: .seconds(pause))
-            guard !Task.isCancelled, step < Self.lastStep else { return }
-            step += 1
-            if step == Self.cheerStep {
-                viewModel.finishDialogue()
+    var body: some View {
+        switch option {
+        case .independently:
+            MiloAvatarView(state: .happy, size: 46, style: style, animated: false, grounded: true)
+        case .withFriends:
+            PodView(members: [OnboardingSamples.members[0], me, OnboardingSamples.members[1]], animated: false, width: 92)
+        case .findCommunity:
+            VStack(spacing: -Spacing.sm) {
+                PodView(members: Array(OnboardingSamples.members.prefix(3)), style: .sky, animated: false, width: 66)
+                    .offset(x: -10)
+                PodView(members: [OnboardingSamples.members[2], me, OnboardingSamples.members[3]], style: .plum, animated: false, width: 66)
+                    .offset(x: 10)
             }
+        }
+    }
+}
+
+/// How a participation choice is named outside onboarding (the chip on a profile). The choice
+/// itself is made in `CirclesScene`; this keeps the wording other screens already show.
+enum ParticipationScene {
+    static func title(_ option: ParticipationPreference) -> String {
+        switch option {
+        case .independently: "Grow on my own"
+        case .withFriends: "Grow with friends"
+        case .findCommunity: "Find my people"
         }
     }
 }

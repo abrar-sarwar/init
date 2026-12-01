@@ -2,10 +2,13 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Onboarding as a conversation with Milo, connected by a growing pea vine.
+/// Onboarding as one growing garden.
 ///
-/// The screen is three fixed bands (progress, Milo, the main button) around one scrolling area, so
-/// nothing a scene contains can push the progress dots or the button off screen.
+/// The screen is three fixed bands around one scrolling area: a slim header, the garden with Milo
+/// and his line, then the scene's own content, and the main button at the bottom. The garden is
+/// built once and kept for the whole of onboarding. Each scene only changes what it shows (a leaf
+/// for an interest, a bud for the first goal, friends for the social part), so moving forward
+/// grows it and going back restores it, without replaying anything.
 @MainActor
 public struct OnboardingFlowView: View {
     @State private var viewModel: OnboardingViewModel
@@ -14,8 +17,11 @@ public struct OnboardingFlowView: View {
         private var previewHealth: PreviewHealthState?
     #endif
     @State private var showEditor = false
+    @State private var showFindFriends = false
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(
         session: SessionController,
@@ -38,9 +44,10 @@ public struct OnboardingFlowView: View {
         VStack(spacing: 0) {
             header
             if viewModel.isLoaded {
+                gardenBand
                 stage
                     .id(viewModel.scene)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
                 footer
             } else {
                 Spacer()
@@ -48,6 +55,7 @@ public struct OnboardingFlowView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(colors.background.ignoresSafeArea())
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.scene)
         .environment(\.miloStyle, viewModel.style)
         .miloHaptic(viewModel.haptic?.value, trigger: viewModel.haptic?.count ?? 0)
         .task {
@@ -55,6 +63,17 @@ public struct OnboardingFlowView: View {
             await viewModel.start()
         }
         .onChange(of: reduceMotion) { _, new in viewModel.animator.reduceMotion = new }
+        .sheet(isPresented: $showFindFriends) {
+            // The Contacts prompt can only come from inside this sheet, after "Find my friends".
+            NavigationStack {
+                FindFriendsView(dependencies: dependencies)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showFindFriends = false }.accessibilityIdentifier("onboarding.friends.done")
+                        }
+                    }
+            }
+        }
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(
                 dependencies: dependencies,
@@ -72,26 +91,66 @@ public struct OnboardingFlowView: View {
     // MARK: Bands
 
     private var header: some View {
-        ZStack {
-            OnboardingVine(scene: viewModel.scene, interests: viewModel.interests, hasGoal: viewModel.goal != nil)
-                .padding(.leading, Size.minimumTouchTarget)
-            HStack {
-                if viewModel.canGoBack {
-                    Button { viewModel.back() } label: {
-                        Image(systemName: "chevron.left").font(.body.weight(.bold))
-                            .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(colors.textSecondary)
-                    .accessibilityLabel("Back")
-                    .accessibilityIdentifier("onboarding.back")
+        HStack(spacing: Spacing.sm) {
+            if viewModel.canGoBack {
+                Button { viewModel.back() } label: {
+                    Image(systemName: "chevron.left").font(.body.weight(.bold))
+                        .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
                 }
-                Spacer()
+                .buttonStyle(.plain)
+                .foregroundStyle(colors.textSecondary)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("onboarding.back")
+            } else {
+                Color.clear.frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+            }
+            Spacer(minLength: 0)
+            OnboardingProgress(scene: viewModel.scene)
+            Spacer(minLength: 0)
+            Color.clear.frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+        }
+        .padding(.horizontal, Spacing.sm)
+    }
+
+    /// How close the garden is framed. Its height follows what has grown (see `GardenView`); short
+    /// screens and large text pull back a little so the questions keep their room.
+    private var gardenZoom: CGFloat {
+        let compact = verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
+        let base: CGFloat = switch viewModel.scene {
+        case .name, .interests, .firstGoal: 1.15
+        case .appleHealth, .friends, .meetMilo: 1.1
+        case .circles, .participation: 1
+        // The ending gives the garden the stage.
+        case .ready: 1.12
+        }
+        return compact ? base * 0.8 : base
+    }
+
+    private var gardenBand: some View {
+        ZStack(alignment: .topLeading) {
+            GardenView(
+                state: viewModel.garden,
+                milo: viewModel.animator.state,
+                miloX: OnboardingArt.miloX(for: viewModel.scene),
+                isWide: viewModel.scene == .ready,
+                zoom: gardenZoom,
+                // Room above for Milo's bubble.
+                headroom: viewModel.line.isEmpty ? 8 : 58,
+                featuresMilo: viewModel.scene == .ready
+            )
+            .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
+            .frame(maxWidth: .infinity)
+            if !viewModel.line.isEmpty {
+                SpeechBubble(viewModel.line, tail: .bottom)
+                    .frame(maxWidth: 290, alignment: .leading)
+                    .id(viewModel.line)
+                    .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
+                    .padding(.leading, Spacing.screenMargin)
+                    .accessibilityIdentifier("onboarding.milo.line")
             }
         }
-        .frame(height: Size.minimumTouchTarget)
-        .padding(.horizontal, Spacing.md)
-        .padding(.top, Spacing.xs)
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
+        .animation(Motion.scene(reduceMotion: reduceMotion), value: gardenZoom)
     }
 
     @ViewBuilder private var stage: some View {
@@ -101,8 +160,8 @@ public struct OnboardingFlowView: View {
         case .interests: InterestsScene(viewModel: viewModel)
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
         case .appleHealth: healthScene
-        case .circles: CirclesScene(viewModel: viewModel)
-        case .participation: ParticipationScene(viewModel: viewModel)
+        case .circles, .participation: CirclesScene(viewModel: viewModel)
+        case .friends: FriendsScene(viewModel: viewModel)
         case .ready: ReadyScene(viewModel: viewModel)
         }
     }
@@ -110,25 +169,27 @@ public struct OnboardingFlowView: View {
     /// Connect Apple Health. Shown to everyone after their first commitment, whatever it was: the
     /// screen stays up when Health can't be used and says so, and "Maybe later" always moves on.
     private var healthScene: some View {
-        PromptScene(viewModel: viewModel) {
-            Text("Less tracking. More growing.")
-                .font(Typography.display).foregroundStyle(colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(
-                "Apple Health can help you keep up with activity and sleep. You choose what to share, and manual check-ins are always available."
-            )
-            .font(Typography.body).foregroundStyle(colors.textSecondary)
+        OnboardingPage(
+            "Less logging. More living.",
+            subtitle: "Workouts, steps and sleep can count toward your goals by themselves. You choose what InIt can read, and checking in by hand always works."
+        ) {
             if let notice = viewModel.healthNotice {
                 NoticeBanner(notice)
                     .accessibilityIdentifier("onboarding.health.unavailable")
             }
-            FlowLayout(spacing: Spacing.sm) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 ForEach(viewModel.healthCategories) { source in
-                    Chip(healthCategoryTitle(source), systemImage: source.symbolName)
-                        .accessibilityIdentifier("onboarding.health.category.\(source.id.rawValue)")
+                    HStack(spacing: Spacing.sm) {
+                        Circle().fill(colors.accentStrong).frame(width: 5, height: 5).accessibilityHidden(true)
+                        Text(healthCategoryTitle(source)).font(Typography.subheadline).foregroundStyle(colors.textPrimary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("onboarding.health.category.\(source.id.rawValue)")
                 }
             }
             .opacity(viewModel.isAppleHealthUnavailable ? 0.55 : 1)
+            Text("Read-only. Never used for ads, and never shared unless you choose to.")
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
             if viewModel.isHealthAuthorizationFixture {
                 Text("Simulated Apple Health setup (development)").font(Typography.caption).foregroundStyle(colors.textSecondary)
             }
@@ -140,13 +201,14 @@ public struct OnboardingFlowView: View {
                 }
             #endif
             if viewModel.canConnectAppleHealth, let source = viewModel.suggestedHealthSource {
-                Toggle("Use \(source.title.lowercased()) for my private goal", isOn: $viewModel.useHealthForGoal)
+                Toggle("Use \(source.title.lowercased()) for my first goal", isOn: $viewModel.useHealthForGoal)
+                    .font(Typography.subheadline)
                     .tint(colors.accentStrong)
                     .accessibilityIdentifier("onboarding.health.useForGoal")
             }
             if viewModel.canUseFocusTimer {
                 Button("Use a focus timer instead") { Task { await viewModel.chooseFocusTimer() } }
-                    .buttonStyle(.inItSecondary)
+                    .buttonStyle(.inItTertiary)
                     .disabled(viewModel.isWorking)
                     .accessibilityIdentifier("onboarding.health.focusTimer")
             }
@@ -176,12 +238,18 @@ public struct OnboardingFlowView: View {
     /// "Maybe later" under Connect. Where Health can't be used, moving on is the only choice.
     private var isQuietChoice: Bool {
         isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable)
+            || (viewModel.scene == .friends && viewModel.canFindFriends)
     }
 
     private var footer: some View {
         VStack(spacing: Spacing.sm) {
             if let message = viewModel.errorMessage {
                 NoticeBanner(message, kind: .error)
+            }
+            if viewModel.scene == .friends, viewModel.canFindFriends {
+                Button("Find my friends") { showFindFriends = true }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .accessibilityIdentifier("onboarding.friends.find")
             }
             if viewModel.scene == .appleHealth {
                 Button {
@@ -228,68 +296,73 @@ public struct OnboardingFlowView: View {
 
 // MARK: - Shared scene pieces
 
-/// Milo with his current line beside him: the top of every question scene.
-struct MiloPrompt: View {
-    let viewModel: OnboardingViewModel
-    var size: CGFloat = Size.miloCompanion
-    @Environment(\.reducedMotionEnabled) private var reduceMotion
+/// Where you are in onboarding: a row of small peas, the ones behind you filled in.
+struct OnboardingProgress: View {
+    let scene: OnboardingScene
+    @Environment(\.colors) private var colors
+
+    /// Counted from the first question; Milo's hello isn't a step.
+    private var steps: [OnboardingScene] {
+        Array(OnboardingScene.flow.dropFirst())
+    }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Spacing.xs) {
-            MiloAvatarView(state: viewModel.animator.state, size: size)
-                .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
-                .accessibilityHidden(true)
-            SpeechBubble(viewModel.line, tail: .leading)
-                .id(viewModel.line)
-                .transition(.opacity)
-                .accessibilityIdentifier("onboarding.milo.line")
-            Spacer(minLength: 0)
+        let current = steps.firstIndex(of: scene == .participation ? .circles : scene) ?? 0
+        HStack(spacing: Spacing.xs) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, _ in
+                PeaBodyShape()
+                    .fill(index <= current ? colors.accentStrong : colors.border)
+                    .frame(width: index == current ? 12 : 8, height: index == current ? 11 : 7)
+            }
         }
-        .padding(.horizontal, Spacing.screenMargin)
-        .padding(.top, Spacing.sm)
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(current + 1) of \(steps.count)")
+        .accessibilityIdentifier("onboarding.progress")
     }
 }
 
-/// A scene whose content scrolls under Milo's prompt.
-struct PromptScene<Content: View>: View {
-    let viewModel: OnboardingViewModel
+/// A scene's page under the garden: a confident headline, a line of support, then the answers.
+/// Scrolls when it has to (large text, a keyboard), and is left-aligned like the rest of the app.
+struct OnboardingPage<Content: View>: View {
+    let title: String
+    let subtitle: String?
     @ViewBuilder let content: Content
+    @Environment(\.colors) private var colors
+
+    init(_ title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.subtitle = subtitle
+        self.content = content()
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            MiloPrompt(viewModel: viewModel)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.lg) {
-                    content
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(title)
+                        .font(Typography.title)
+                        .tracking(Typography.tightTracking)
+                        .foregroundStyle(colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("onboarding.title")
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(Typography.subheadline)
+                            .foregroundStyle(colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.top, Spacing.lg)
-                .padding(.bottom, Spacing.xl)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                content
             }
-            .scrollDismissesKeyboard(.interactively)
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.top, Spacing.sm)
+            .padding(.bottom, Spacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
-/// A scene that is mostly Milo: centred when it fits, scrolling when the text is large.
-struct HeroScene<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: Spacing.lg) {
-                    content
-                }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.vertical, Spacing.lg)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-            }
-        }
-        .frame(maxHeight: .infinity)
     }
 }
 

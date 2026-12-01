@@ -27,15 +27,18 @@ final class TwoAccountUITests: XCTestCase {
     /// Signs in with email if the app is on the welcome screen; otherwise it's already signed in.
     private func signIn(_ email: String, in app: XCUIApplication) {
         let today = UITestSupport.tab("Today", in: app)
-        let welcome = app.buttons["auth.email.continue"]
+        let welcome = app.buttons["auth.signIn"]
         // A first launch on a fresh simulator can take a while to draw anything.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in today.exists || welcome.exists }, object: nil)
         _ = XCTWaiter().wait(for: [ready], timeout: 30)
         if today.exists {
             return
         }
+        UITestSupport.openSignIn(app)
         UITestSupport.tap("auth.email.continue", in: app)
-        UITestSupport.tap("auth.mode.signIn", in: app)
+        if app.buttons["auth.mode.signIn"].waitForExistence(timeout: 2) {
+            UITestSupport.tap("auth.mode.signIn", in: app)
+        }
         UITestSupport.type(email, into: app.textFields["auth.email"])
         UITestSupport.typePassword(Self.password, id: "auth.password", in: app)
         UITestSupport.tap("auth.submit", in: app)

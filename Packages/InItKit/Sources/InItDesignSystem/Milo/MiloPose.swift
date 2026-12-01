@@ -24,6 +24,20 @@ public enum MiloAnimationState: String, Sendable, CaseIterable, Identifiable {
     case listening
     case proud
     case relaxed
+    /// Sitting on the ground, legs out in front.
+    case sitting
+    /// Tipping a little watering can over something just in front of him.
+    case watering
+    /// Holding a seed out in both hands.
+    case carrying
+    /// Crouched, pressing something into the soil.
+    case planting
+    /// Sitting back and looking at something growing beside him.
+    case watching
+    /// Both arms up and bent: "getting stronger".
+    case flexing
+    /// Moving to music: arms and body on the beat.
+    case grooving
 
     public var id: String {
         rawValue
@@ -64,6 +78,8 @@ public struct MiloPose: Sendable, Hashable {
         case lookSide
         /// Lowered lids under set brows.
         case determined
+        /// Looking down at something at his feet.
+        case lookDown
     }
 
     public enum Mouth: Sendable, Hashable {
@@ -82,7 +98,7 @@ public struct MiloPose: Sendable, Hashable {
     public enum Brows: Sendable, Hashable { case none, raised, worried, determined, lifted }
 
     public enum Arms: Sendable, Hashable {
-        /// Small nubs resting at the sides.
+        /// Hanging loosely at the sides.
         case rest
         case wave
         case bothUp
@@ -95,6 +111,34 @@ public struct MiloPose: Sendable, Hashable {
         case open
         /// Tucked away (asleep, or too small to draw).
         case hidden
+        /// Both hands together in front, holding something out.
+        case carry
+        /// One arm out, tipping a watering can; the other at his side.
+        case water
+        /// Both hands down in front, pressing into the soil.
+        case plant
+        /// Both arms raised and bent at the elbow.
+        case flex
+        /// Arms bent and pumping on the beat.
+        case groove
+        /// Leaning back on both hands.
+        case leanBack
+    }
+
+    /// What is under him.
+    public enum Legs: Sendable, Hashable {
+        case stand
+        /// Sitting, feet out in front.
+        case sit
+        /// Knees bent, low to the ground.
+        case crouch
+    }
+
+    /// Something held in his hands.
+    public enum Prop: Sendable, Hashable {
+        case none
+        case seed
+        case wateringCan
     }
 
     public enum Effect: Sendable, Hashable { case none, zzz, sparkles, question, dots, exclaim, soundWaves, shine }
@@ -116,10 +160,17 @@ public struct MiloPose: Sendable, Hashable {
     public var period: Double
     public var blinks: Bool
     public var walks: Bool
+    public var legs: Legs
+    public var prop: Prop
+    /// Seconds for one beat of a gesture the arms repeat (pouring, pumping, pressing). 0 = none.
+    public var gesturePeriod: Double
 
     public init(_ state: MiloAnimationState) {
         brows = .none
         arms = .rest
+        legs = .stand
+        prop = .none
+        gesturePeriod = 0
         effect = .none
         cheeks = false
         tilt = 0
@@ -240,12 +291,69 @@ public struct MiloPose: Sendable, Hashable {
             sway = 1.2
             period = 3.2
             blinks = false
+        case .sitting:
+            eyes = .open
+            mouth = .soft
+            arms = .leanBack
+            legs = .sit
+            tilt = -2
+        case .watering:
+            eyes = .lookDown
+            mouth = .smile
+            arms = .water
+            prop = .wateringCan
+            tilt = 4
+            gesturePeriod = 1.6
+        case .carrying:
+            eyes = .open
+            mouth = .smile
+            arms = .carry
+            prop = .seed
+            cheeks = true
+            walks = true
+            sway = 1.5
+            period = 0.8
+        case .planting:
+            eyes = .lookDown
+            mouth = .smallO
+            brows = .lifted
+            arms = .plant
+            legs = .crouch
+            prop = .seed
+            tilt = 6
+            gesturePeriod = 1.1
+        case .watching:
+            eyes = .lookSide
+            mouth = .smile
+            arms = .leanBack
+            legs = .sit
+            cheeks = true
+            tilt = -5
+            period = 3.6
+            sway = 0.8
+        case .flexing:
+            eyes = .determined
+            mouth = .grin
+            brows = .determined
+            arms = .flex
+            tilt = 2
+            gesturePeriod = 0.7
+        case .grooving:
+            eyes = .arcs
+            mouth = .smile
+            arms = .groove
+            cheeks = true
+            bounce = 0.03
+            sway = 4
+            period = 0.55
+            gesturePeriod = 0.55
+            blinks = false
         }
     }
 
     /// True when the pose moves at all beyond breathing. Under Reduce Motion nothing loops.
     public var isLively: Bool {
-        bounce > 0 || sway > 0 || arms == .wave
+        bounce > 0 || sway > 0 || arms == .wave || gesturePeriod > 0 || walks
     }
 }
 
@@ -264,6 +372,8 @@ public struct MiloMotionSample: Sendable, Hashable {
     /// Degrees the waving arm is raised from the shoulder.
     public var waveAngle: Double
     public var stride: Double = 0
+    /// −1…1: where a repeated arm gesture is in its beat (a pour, a pump, a press).
+    public var gesture: Double = 0
 
     public static let rest = MiloMotionSample(lift: 0, squash: 0, rotation: 0, breath: 0, isBlinking: false, waveAngle: 44)
 }
@@ -295,6 +405,9 @@ public extension MiloPose {
         }
         if arms == .wave {
             sample.waveAngle = 44 + 20 * sin(t * 2 * .pi / period)
+        }
+        if gesturePeriod > 0 {
+            sample.gesture = sin(t * 2 * .pi / gesturePeriod)
         }
         if blinks {
             let cycle = t.truncatingRemainder(dividingBy: 3.7)

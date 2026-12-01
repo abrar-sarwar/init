@@ -1,0 +1,436 @@
+import SwiftUI
+
+/// The onboarding garden: a patch of soil, the plant growing from it, and Milo beside it.
+///
+/// Drawn in a fixed 360 × 230 design space and scaled to the width it is given, so the plant and
+/// Milo keep their relationship on every screen size. The view frames only what is there: from just
+/// above the tallest thing (Milo, the plant, the cane) down to the soil, plus any `headroom` asked
+/// for (room for Milo's speech bubble). So the garden itself gets taller as the plant grows, and an
+/// early, small garden doesn't leave an empty sky. `zoom` crops in around the middle, for the
+/// moments where Milo is the hero.
+///
+/// Everything shown comes from `GardenState`; changes animate (the stem grows by drawing more of
+/// its path, a leaf unfurls from the point it grows from), and under Reduce Motion they simply appear.
+public struct GardenView: View {
+    private let state: GardenState
+    private let milo: MiloAnimationState
+    private let miloStyle: MiloStyle?
+    /// Where Milo stands, as a fraction of the width. He walks there when it changes.
+    private let miloX: CGFloat
+    /// Fades Milo out, for the moment before he walks in.
+    private let showsMilo: Bool
+    /// A slow zoom out at the very end, so the whole garden is in view.
+    private let isWide: Bool
+    private let zoom: CGFloat
+    /// Extra room above the tallest thing, in design units (the design is 230 tall).
+    private let headroom: CGFloat
+    /// Milo steps out in front, larger, even when his friends are together in the pod: the ending,
+    /// where he turns to the person.
+    private let featuresMilo: Bool
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+
+    public static let designSize = CGSize(width: 360, height: 230)
+    static let ground: CGFloat = 198
+    static let root = CGPoint(x: 226, y: 196)
+
+    public init(
+        state: GardenState,
+        milo: MiloAnimationState = .happy,
+        miloStyle: MiloStyle? = nil,
+        miloX: CGFloat = 0.3,
+        showsMilo: Bool = true,
+        isWide: Bool = false,
+        zoom: CGFloat = 1,
+        headroom: CGFloat = 8,
+        featuresMilo: Bool = false
+    ) {
+        self.state = state
+        self.milo = milo
+        self.miloStyle = miloStyle
+        self.miloX = miloX
+        self.showsMilo = showsMilo
+        self.isWide = isWide
+        self.zoom = max(0.5, zoom)
+        self.headroom = headroom
+        self.featuresMilo = featuresMilo
+    }
+
+    /// The highest point anything in the garden reaches, in design units from the top.
+    static func contentTop(_ state: GardenState, showsMilo: Bool) -> CGFloat {
+        var top = ground - 14
+        if showsMilo, !state.companionsTogether {
+            top = min(top, ground - 34 - 46)
+        }
+        if state.companionsTogether {
+            top = min(top, ground - 92)
+        } else if state.companions > 0 {
+            top = min(top, ground - 50)
+        }
+        if state.isPlanted {
+            let tip = GardenPlant.point(state.growth).y - (state.hasBud ? 26 : 10)
+            top = min(top, tip)
+        }
+        if state.hasSupport {
+            top = min(top, 22)
+        }
+        return max(0, top)
+    }
+
+    /// How much of the design is shown, top to bottom.
+    private var visibleTop: CGFloat {
+        max(0, Self.contentTop(state, showsMilo: showsMilo) - headroom)
+    }
+
+    private var visibleHeight: CGFloat {
+        Self.designSize.height - visibleTop
+    }
+
+    private var visibleWidth: CGFloat {
+        Self.designSize.width / zoom
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let k = proxy.size.width / visibleWidth
+            ZStack(alignment: .topLeading) {
+                GardenGround(k: k)
+                if state.hasSupport {
+                    GardenSupport(k: k)
+                        .transition(.asymmetric(insertion: .scale(scale: 0.2, anchor: .bottom).combined(with: .opacity), removal: .opacity))
+                }
+                GardenPlant(state: state, k: k)
+                companions(k: k)
+                if showsMilo, !state.companionsTogether || featuresMilo {
+                    let size: CGFloat = featuresMilo ? 92 : 78
+                    MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
+                        .position(x: miloX * Self.designSize.width * k, y: (Self.ground - size * 0.44) * k)
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(width: Self.designSize.width * k, height: Self.designSize.height * k, alignment: .topLeading)
+            .scaleEffect(isWide ? 0.92 : 1, anchor: .bottom)
+            // Show the visible window: centred across, and from `visibleTop` down to the soil.
+            .offset(x: (proxy.size.width - Self.designSize.width * k) / 2, y: -visibleTop * k)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
+        .aspectRatio(visibleWidth / visibleHeight, contentMode: .fit)
+        .clipped()
+        .animation(Motion.scene(reduceMotion: reduceMotion), value: state)
+        .animation(Motion.scene(reduceMotion: reduceMotion), value: miloX)
+        .animation(Motion.scene(reduceMotion: reduceMotion), value: isWide)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.description(of: state))
+        .accessibilityIdentifier("garden")
+    }
+
+    // MARK: Companions
+
+    /// Sample peas. They stand for "your people" in the illustration and are never anyone real.
+    static let companionStyles = [
+        MiloStyle(colorID: "peach", accessoryID: "scarf"),
+        MiloStyle(colorID: "lilac", hatID: "beanie"),
+        MiloStyle(colorID: "butter", accessoryID: "glasses"),
+    ]
+
+    @ViewBuilder
+    private func companions(k: CGFloat) -> some View {
+        if state.companionsTogether {
+            // Everyone in one pod, Milo included: different peas, growing together.
+            // When Milo has stepped out in front, the pod holds his friends and waits for him.
+            let milo = featuresMilo ? [] : [PodMember(
+                id: "milo",
+                name: "Milo",
+                style: miloStyle ?? .classic,
+                isViewer: true,
+                state: .proud
+            )]
+            let members = milo + Self.companionStyles.prefix(max(1, state.companions)).enumerated().map { index, style in
+                PodMember(id: "sample-\(index)", name: "A friend", style: style, state: index == 1 ? .waving : .happy)
+            }
+            PodView(members: members, style: .garden, mood: .calm, width: (featuresMilo ? 136 : 160) * k, maximumPeaSize: 42 * k)
+                .position(x: (featuresMilo ? 84 : 96) * k, y: (Self.ground - (featuresMilo ? 52 : 46)) * k)
+                .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+                .accessibilityHidden(true)
+        } else {
+            let spots: [(x: CGFloat, state: MiloAnimationState)] = [(28, .waving), (322, .happy), (176, .curious)]
+            ForEach(0 ..< state.companions, id: \.self) { index in
+                MiloAvatarView(state: spots[index].state, size: 46 * k, style: Self.companionStyles[index], animated: true, seed: index + 3)
+                    .position(x: spots[index].x * k, y: (Self.ground - 20) * k)
+                    .transition(.move(edge: index == 0 ? .leading : .trailing).combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// What the garden shows, in words, for VoiceOver.
+    static func description(of state: GardenState) -> String {
+        guard state.isPlanted else { return "A patch of soil" }
+        var parts = [state.growth < 0.1 ? "A seed in the soil" : "A young pea plant"]
+        if !state.leaves.isEmpty {
+            parts.append(state.leaves.count == 1 ? "with one leaf" : "with \(state.leaves.count) leaves")
+        }
+        if state.hasBud {
+            parts.append("a bud at the top")
+        }
+        if state.hasSupport {
+            parts.append("a cane to climb")
+        }
+        if state.hasPod {
+            parts.append("and a pea pod")
+        }
+        return parts.joined(separator: ", ")
+    }
+}
+
+// MARK: - Ground
+
+/// The soil the plant grows from and the line of the ground, with a few tufts.
+private struct GardenGround: View {
+    let k: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // The ground line runs the full width with a gentle rise and fall.
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: GardenView.ground * k))
+                path.addCurve(
+                    to: CGPoint(x: 360 * k, y: (GardenView.ground - 2) * k),
+                    control1: CGPoint(x: 120 * k, y: (GardenView.ground - 6) * k),
+                    control2: CGPoint(x: 240 * k, y: (GardenView.ground + 5) * k)
+                )
+            }
+            .stroke(GardenPalette.ink.color.opacity(0.35), style: StrokeStyle(lineWidth: 1.4 * k, lineCap: .round))
+            // The mound of turned soil.
+            Ellipse().fill(GardenPalette.soil.color)
+                .frame(width: 118 * k, height: 24 * k)
+                .position(x: GardenView.root.x * k, y: (GardenView.ground + 4) * k)
+            Ellipse().fill(GardenPalette.soilLight.color)
+                .frame(width: 70 * k, height: 7 * k)
+                .position(x: (GardenView.root.x - 14) * k, y: (GardenView.ground - 2) * k)
+            ForEach(Array([(42.0, 1.0), (150.0, -1.0), (318.0, 1.0)].enumerated()), id: \.offset) { _, tuft in
+                GardenTuft(k: k, flip: tuft.1).position(x: tuft.0 * k, y: (GardenView.ground - 5) * k)
+            }
+        }
+    }
+}
+
+private struct GardenTuft: View {
+    let k: CGFloat
+    let flip: Double
+
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 4 * k, y: 10 * k))
+            path.addQuadCurve(to: CGPoint(x: 0, y: 0), control: CGPoint(x: 0, y: 6 * k))
+            path.move(to: CGPoint(x: 6 * k, y: 10 * k))
+            path.addQuadCurve(to: CGPoint(x: 9 * k, y: 1 * k), control: CGPoint(x: 9 * k, y: 7 * k))
+            path.move(to: CGPoint(x: 5 * k, y: 10 * k))
+            path.addLine(to: CGPoint(x: 5 * k, y: 2 * k))
+        }
+        .stroke(GardenPalette.stem.color.opacity(0.7), style: StrokeStyle(lineWidth: 1.3 * k, lineCap: .round))
+        .frame(width: 10 * k, height: 10 * k)
+        .scaleEffect(x: flip)
+    }
+}
+
+// MARK: - Support
+
+/// A bamboo cane with a few turns of twine, for the vine to climb.
+private struct GardenSupport: View {
+    let k: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Path { path in
+                path.move(to: CGPoint(x: 252 * k, y: 200 * k))
+                path.addLine(to: CGPoint(x: 246 * k, y: 26 * k))
+            }
+            .stroke(GardenPalette.cane.color, style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
+            ForEach([60.0, 112.0, 164.0], id: \.self) { y in
+                Path { path in
+                    path.move(to: CGPoint(x: 243 * k, y: y * k))
+                    path.addQuadCurve(to: CGPoint(x: 254 * k, y: (y + 4) * k), control: CGPoint(x: 249 * k, y: (y + 7) * k))
+                }
+                .stroke(GardenPalette.twine.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
+            }
+        }
+    }
+}
+
+// MARK: - Plant
+
+/// The stem, its leaves, a bud and a pod.
+struct GardenPlant: View {
+    let state: GardenState
+    let k: CGFloat
+
+    /// The stem's curve, from the soil to its full height.
+    static let p0 = GardenView.root
+    static let p1 = CGPoint(x: 204, y: 136)
+    static let p2 = CGPoint(x: 258, y: 84)
+    static let p3 = CGPoint(x: 232, y: 18)
+
+    /// A point `t` of the way along the stem, in design units.
+    static func point(_ t: Double) -> CGPoint {
+        let u = 1 - t
+        let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+        return CGPoint(
+            x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+            y: a * p0.y + b * p1.y + c * p2.y + d * p3.y
+        )
+    }
+
+    /// The stem's direction at `t`, in degrees from pointing straight up.
+    static func heading(_ t: Double) -> Double {
+        let u = 1 - t
+        let dx = 3 * u * u * (p1.x - p0.x) + 6 * u * t * (p2.x - p1.x) + 3 * t * t * (p3.x - p2.x)
+        let dy = 3 * u * u * (p1.y - p0.y) + 6 * u * t * (p2.y - p1.y) + 3 * t * t * (p3.y - p2.y)
+        return atan2(dx, -dy) * 180 / .pi
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if state.isPlanted, state.growth < 0.12 {
+                // Just planted: the seed shows above the soil.
+                MiloSeed(s: 90 * k).position(x: Self.p0.x * k, y: (Self.p0.y - 3) * k)
+                    .transition(.opacity)
+            }
+            OnboardingStem(k: k)
+                .trim(from: 0, to: state.isPlanted ? state.growth : 0)
+                .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+            ForEach(Array(state.leaves.enumerated()), id: \.element.id) { index, leaf in
+                let t = GardenState.leafPosition(index: index, count: state.leaves.count, growth: state.growth)
+                let side: Double = index.isMultiple(of: 2) ? 1 : -1
+                let base = Self.point(t)
+                // Many interests make many, smaller leaves, so the plant stays a plant.
+                GardenLeaf(leaf: leaf, k: k * (state.leaves.count > 6 ? max(0.62, 1 - Double(state.leaves.count - 6) * 0.04) : 1))
+                    .rotationEffect(.degrees(Self.heading(t) + side * 62 - 90), anchor: .leading)
+                    .scaleEffect(x: 1, y: side, anchor: .leading)
+                    .position(x: base.x * k + 15 * k, y: base.y * k)
+                    .offset(x: -15 * k)
+                    .transition(.scale(scale: 0.05, anchor: .leading).combined(with: .opacity))
+            }
+            if state.growth > 0.35 {
+                // A tendril curling off the stem, as peas do.
+                MiloTendril()
+                    .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
+                    .frame(width: 18 * k, height: 22 * k)
+                    .position(x: (Self.point(0.33).x + 10) * k, y: (Self.point(0.33).y - 10) * k)
+                    .transition(.opacity)
+            }
+            if state.hasPod {
+                let attach = Self.point(0.62)
+                GardenPod(k: k)
+                    .rotationEffect(.degrees(28), anchor: .topLeading)
+                    .position(x: (attach.x + 26) * k, y: (attach.y + 16) * k)
+                    .transition(.scale(scale: 0.1, anchor: .topLeading).combined(with: .opacity))
+            }
+            if state.hasBud {
+                let tip = Self.point(state.growth)
+                GardenBud(k: k)
+                    .rotationEffect(.degrees(Self.heading(state.growth)), anchor: .bottom)
+                    .position(x: tip.x * k, y: (tip.y - 9) * k)
+                    .transition(.scale(scale: 0.1, anchor: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}
+
+private struct OnboardingStem: Shape {
+    let k: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        func at(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x * k, y: point.y * k)
+        }
+        path.move(to: at(GardenPlant.p0))
+        path.addCurve(to: at(GardenPlant.p3), control1: at(GardenPlant.p1), control2: at(GardenPlant.p2))
+        return path
+    }
+}
+
+/// One leaf: a pointed oval in one of the garden greens, with a vein in its interest's accent.
+private struct GardenLeaf: View {
+    let leaf: GardenState.Leaf
+    let k: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            LeafShape()
+                .fill(GardenPalette.leaves[abs(leaf.tone) % GardenPalette.leaves.count].color)
+                .overlay(LeafShape().stroke(GardenPalette.stem.color, lineWidth: 1.2 * k))
+            Path { path in
+                path.move(to: CGPoint(x: 2 * k, y: 15 * k))
+                path.addQuadCurve(to: CGPoint(x: 24 * k, y: 3 * k), control: CGPoint(x: 12 * k, y: 6 * k))
+            }
+            .stroke(leaf.accent.color.color, style: StrokeStyle(lineWidth: 1.8 * k, lineCap: .round))
+        }
+        .frame(width: 30 * k, height: 16 * k)
+    }
+}
+
+/// A closed pea-flower bud with two small sepals.
+private struct GardenBud: View {
+    let k: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Ellipse().fill(GardenPalette.bud.color)
+                .overlay(Ellipse().stroke(GardenPalette.budShade.color, lineWidth: 1.4 * k))
+                .frame(width: 13 * k, height: 18 * k)
+                .offset(y: -4 * k)
+            ForEach([-1.0, 1.0], id: \.self) { side in
+                LeafShape().fill(GardenPalette.stem.color)
+                    .frame(width: 9 * k, height: 5 * k)
+                    .scaleEffect(x: side)
+                    .rotationEffect(.degrees(side * -20))
+                    .offset(x: CGFloat(side) * 4 * k)
+            }
+        }
+        .frame(width: 22 * k, height: 24 * k)
+    }
+}
+
+/// A pea pod hanging from the vine: a curved pod with pointed ends, open along its seam so three
+/// peas show.
+private struct GardenPod: View {
+    let k: CGFloat
+
+    var body: some View {
+        ZStack {
+            PeaPodOutline().fill(GardenPalette.pod.color)
+                .overlay(PeaPodOutline().stroke(GardenPalette.podShade.color, lineWidth: 1.5 * k))
+            ForEach(0 ..< 3, id: \.self) { index in
+                Circle().fill(GardenPalette.leaves[2].color)
+                    .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 1 * k))
+                    .frame(width: 11 * k)
+                    .offset(x: CGFloat(index - 1) * 12 * k, y: (index == 1 ? -3.5 : -2) * k)
+            }
+            // The seam, drawn over the peas' lower halves so they sit inside the pod.
+            Path { path in
+                path.move(to: CGPoint(x: 6 * k, y: 12 * k))
+                path.addQuadCurve(to: CGPoint(x: 50 * k, y: 12 * k), control: CGPoint(x: 28 * k, y: 20 * k))
+            }
+            .stroke(GardenPalette.podShade.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
+        }
+        .frame(width: 56 * k, height: 24 * k)
+    }
+}
+
+/// A pod's outline: pointed at both ends, fuller below, with a slight upward curve.
+private struct PeaPodOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * w, y: rect.minY + y * h)
+        }
+        var path = Path()
+        path.move(to: p(0, 0.25))
+        path.addCurve(to: p(1, 0.2), control1: p(0.25, 0.0), control2: p(0.75, -0.05))
+        path.addCurve(to: p(0, 0.25), control1: p(0.85, 1.15), control2: p(0.2, 1.1))
+        path.closeSubpath()
+        return path
+    }
+}
