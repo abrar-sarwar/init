@@ -69,6 +69,7 @@ public final class SessionController {
 
     /// Native provider flow → token exchange. Cancelling is silent; everything else is explained.
     public func signIn(with provider: IdentityProvider) async {
+        guard !isBusy else { return }
         guard let flow = dependencies.identityProviders.first(where: { $0.provider == provider }), flow.isConfigured else {
             errorMessage = "\(provider.displayName) sign-in isn't set up for this build yet. Use email for now."
             return
@@ -78,7 +79,14 @@ public final class SessionController {
         defer { isBusy = false }
         do {
             let credential = try await flow.signIn()
-            let session = try await dependencies.auth.signIn(with: credential)
+            let session: AuthSession
+            do {
+                session = try await dependencies.auth.signIn(with: credential)
+            } catch {
+                // Google may have cached the selected account before the backend rejected the token.
+                flow.signOut()
+                throw error
+            }
             identityHint = credential.hint
             await apply(.signedIn(session))
         } catch AuthError.cancelled {
@@ -91,6 +99,7 @@ public final class SessionController {
     }
 
     private func perform(_ action: @escaping () async throws -> AuthSession) async {
+        guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
@@ -105,9 +114,13 @@ public final class SessionController {
     }
 
     public func signOut() async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         try? await dependencies.auth.signOut()
         dependencies.identityProviders.forEach { $0.signOut() }
         identityHint = nil
+        errorMessage = nil
         await apply(.signedOut)
     }
 

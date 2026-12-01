@@ -145,6 +145,7 @@ public struct AppContainer: Sendable {
                 seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
             )
         )
+<<<<<<< HEAD
         wired.achievements = LocalAchievementRepository(store: store)
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
@@ -168,3 +169,58 @@ public struct AppContainer: Sendable {
         wired.completions = LocalCompletionRepository(store: store)
         wired.healthRecords = LocalHealthRecordsRepository(store: store)
         wired.rewards = LocalRewardRepository(store: store)
+=======
+
+        var wired = dependencies
+        wired.identityProviders = identityProviders(for: configuration)
+        wired.activity = activityProvider()
+        logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
+        return AppContainer(configuration: configuration, dependencies: wired, warnings: [])
+    }
+
+    /// Google is offered when a client id is configured; UI tests swap in a labelled test double.
+    private static func identityProviders(for configuration: AppConfiguration) -> [any FederatedSignInProviding] {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-google") {
+                return [FakeFederatedSignInProvider(provider: .google)]
+            }
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-google-cancel") {
+                return [FakeFederatedSignInProvider(
+                    provider: .google,
+                    behaviour: .cancel
+                )]
+            }
+        #endif
+        #if os(iOS)
+            if let google = configuration.google {
+                return [GoogleSignInProvider(clientID: google.clientID, serverClientID: google.serverClientID)]
+            }
+        #endif
+        return []
+    }
+
+    /// Forward URLs the app is opened with (OAuth redirects).
+    @discardableResult
+    public static func handleOpenURL(_ url: URL) -> Bool {
+        #if os(iOS)
+            GoogleSignInProvider.handle(url)
+        #else
+            false
+        #endif
+    }
+
+    private static func activityProvider() -> (any ActivityTrackingProviding)? {
+        #if DEBUG
+            // UI tests use a labelled scripted source; the system Health sheet can't be driven reliably.
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-steps") {
+                return FakeStepProvider()
+            }
+        #endif
+        #if canImport(HealthKit) && os(iOS)
+            return HealthKitStepProvider()
+        #else
+            return nil
+        #endif
+    }
+}
+>>>>>>> e695794 (Preserve recovered main working changes)

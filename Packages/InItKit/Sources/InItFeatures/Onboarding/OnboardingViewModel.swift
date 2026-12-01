@@ -25,7 +25,7 @@ public final class OnboardingViewModel {
     public var displayName = ""
     public var handle = ""
     public private(set) var handleStatus: HandleStatus = .idle
-    public var useProviderPhoto = true
+    public var useProviderPhoto = false
     public private(set) var photoURL: URL?
     /// In the order they were picked.
     public private(set) var interests: [GoalCategory] = []
