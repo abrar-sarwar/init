@@ -33,7 +33,7 @@ public struct AuthFlowView: View {
                     }
                     Spacer(minLength: Spacing.sm)
                     VStack(spacing: Spacing.md) {
-                        SpeechBubble("Hi there!", tail: .bottom)
+                        SpeechBubble("Hey! I'm Milo.", tail: .bottom)
                         PodView(
                             members: WelcomeArt.members,
                             mood: .welcoming(memberID: WelcomeArt.miloID),
@@ -122,18 +122,33 @@ private struct GoogleButton: View {
 }
 
 /// Email + password, with one switch between creating an account and signing in.
+///
+/// One password field, with show/hide instead of typing it twice. Both fields are marked up for
+/// AutoFill, so a saved password can be filled and a new one can be suggested and saved.
 @MainActor
 private struct EmailAuthView: View {
     @Bindable var session: SessionController
     @State private var isSignUp = true
     @State private var email = ""
     @State private var password = ""
-    @State private var confirm = ""
     @Environment(\.colors) private var colors
 
+    private var charactersShort: Int {
+        AuthValidation.charactersShort(password: password)
+    }
+
     private var canSubmit: Bool {
-        guard !email.isEmpty, password.count >= AuthValidation.minimumPasswordLength else { return false }
-        return isSignUp ? password == confirm : true
+        !email.isEmpty && charactersShort == 0
+    }
+
+    /// Automated runs type into the fields directly; the system's password suggestion sheet would
+    /// cover them. Everyone else gets AutoFill.
+    private var offersAutofill: Bool {
+        #if DEBUG
+            !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend")
+        #else
+            true
+        #endif
     }
 
     var body: some View {
@@ -161,22 +176,18 @@ private struct EmailAuthView: View {
                 }
 
                 VStack(spacing: Spacing.md) {
-                    InItTextField("Email", text: $email, systemImage: "envelope", identifier: "auth.email")
-                        .emailField()
-                    // No .newPassword content type: iOS password AutoFill overlays the field and swallows input.
-                    InItTextField("Password", text: $password, isSecure: true, systemImage: "lock", identifier: "auth.password")
+                    if offersAutofill {
+                        InItTextField("Email", text: $email, systemImage: "envelope", identifier: "auth.email")
+                            .accountField()
+                        InItTextField("Password", text: $password, isSecure: true, systemImage: "lock", identifier: "auth.password")
+                            .passwordField(isNew: isSignUp)
+                    } else {
+                        InItTextField("Email", text: $email, systemImage: "envelope", identifier: "auth.email")
+                            .emailField()
+                        InItTextField("Password", text: $password, isSecure: true, systemImage: "lock", identifier: "auth.password")
+                    }
                     if isSignUp {
-                        InItTextField(
-                            "Confirm password",
-                            text: $confirm,
-                            isSecure: true,
-                            systemImage: "lock.rotation",
-                            identifier: "auth.confirm"
-                        )
-                        Text("At least \(AuthValidation.minimumPasswordLength) characters.")
-                            .font(Typography.caption)
-                            .foregroundStyle(colors.textTertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        passwordRule
                     }
                 }
 
@@ -208,6 +219,29 @@ private struct EmailAuthView: View {
         .inlineTitle()
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
+    }
+
+    /// The password rule, answered as it is typed: what is needed, how far there is to go, then a tick.
+    private var passwordRule: some View {
+        Group {
+            if password.isEmpty {
+                Text("At least \(AuthValidation.minimumPasswordLength) characters.")
+                    .foregroundStyle(colors.textTertiary)
+            } else if charactersShort > 0 {
+                Label(
+                    "\(charactersShort) more \(charactersShort == 1 ? "character" : "characters") to go.",
+                    systemImage: "ellipsis.circle"
+                )
+                .foregroundStyle(colors.warning)
+                .accessibilityIdentifier("auth.password.short")
+            } else {
+                Label("Long enough.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(colors.success)
+                    .accessibilityIdentifier("auth.password.valid")
+            }
+        }
+        .font(Typography.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

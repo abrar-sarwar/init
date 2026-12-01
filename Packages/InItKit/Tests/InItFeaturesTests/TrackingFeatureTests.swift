@@ -27,6 +27,42 @@ private struct DeniedProvider: TrackingProvider {
     }
 }
 
+/// A test Health store with a step reading and no readable sleep data.
+private struct PartialHealthProvider: AppleHealthAuthorizing {
+    let hasData: Bool
+    let sourceIDs: [TrackingSourceID] = [.healthSteps, .healthSleep]
+    let isFixture = false
+
+    func availability(for source: TrackingSourceID) async -> TrackingAvailability {
+        .available
+    }
+
+    func authorization(for source: TrackingSourceID) async -> TrackingAuthorization {
+        .requested
+    }
+
+    func requestAuthorization(for source: TrackingSourceID) async -> TrackingAuthorization {
+        .requested
+    }
+
+    func healthAuthorizationStatus() async -> TrackingAuthorization {
+        .requested
+    }
+
+    func requestHealthAuthorization() async -> TrackingAuthorization {
+        .requested
+    }
+
+    func events(for source: TrackingSourceID, since anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+        let steps = TrackingEvent(
+            sourceID: .healthSteps, dedupKey: "day-one", measurement: 800, unit: .steps,
+            timestamp: now, periodStart: now.addingTimeInterval(-3600), periodEnd: now,
+            evidence: .deviceCorroborated
+        )
+        return TrackingBatch(events: hasData && source == .healthSteps ? [steps] : [], anchor: TrackingAnchor(lastSync: now))
+    }
+}
+
 private final class MemoryTimerStore: FocusTimerStoring, @unchecked Sendable {
     var states: [GoalID: FocusTimerState] = [:]
     func load(goalID: GoalID) -> FocusTimerState? {
@@ -69,6 +105,37 @@ struct TrackingFeatureTests {
         #expect(try await deps.goals.entries(for: goal.id).allSatisfy { $0.note == "Sample data (development)" })
     }
 
+    @Test("Partial Apple Health data syncs once and cached readings stay with their account")
+    func partialHealthData() async throws {
+        var dependencies = AppDependencies.preview
+        dependencies.tracking.providers = [PartialHealthProvider(hasData: true)]
+        let goal = try await stepsGoal(dependencies)
+        let sleep = Goal(
+            ownerID: dependencies.currentUserID, title: "Sleep routine", category: .sleep,
+            target: GoalTarget(metric: .duration, value: 3600, cadence: .daily),
+            tracking: .automaticWhenAuthorized, trackingSource: .healthSleep,
+            createdAt: DevelopmentFixtures.referenceDate.addingTimeInterval(-86_400)
+        )
+        try await dependencies.goals.save(sleep)
+        let tracker = TrackingCoordinator(dependencies: dependencies)
+        #expect(await tracker.sync().recorded == 1)
+        #expect(await tracker.sync().recorded == 0)
+        let recorded = try #require(try await dependencies.goals.entries(for: goal.id).first)
+        #expect(recorded.value == 800)
+        #expect(!recorded.isShareable)
+        #expect(try await dependencies.goals.entries(for: sleep.id).isEmpty)
+        #expect(await tracker.status(for: .healthSteps)?.lastSync != nil)
+        #expect(await tracker.status(for: .healthSleep)?.lastSync == nil)
+
+        dependencies.currentUserID = UserID()
+        dependencies.tracking.providers = [PartialHealthProvider(hasData: false)]
+        let second = try await stepsGoal(dependencies)
+        let otherTracker = TrackingCoordinator(dependencies: dependencies)
+        #expect(await otherTracker.sync().recorded == 0)
+        #expect(try await dependencies.goals.entries(for: second.id).isEmpty)
+        #expect(await otherTracker.status(for: .healthSteps)?.lastSync == nil)
+    }
+
     @Test("Without a provider or access nothing is recorded, nothing is invented, and manual still works")
     func unavailableAndDenied() async throws {
         var deps = AppDependencies.preview
@@ -93,6 +160,43 @@ struct TrackingFeatureTests {
             recordedAt: DevelopmentFixtures.referenceDate.addingTimeInterval(-60)
         ))
         #expect(try await deps.goals.entries(for: goal.id).count == 1)
+    }
+
+    @Test("A new goal needs only a name: it starts as a check-off, and its area follows the name until one is chosen")
+    func editorDefaults() throws {
+        let deps = AppDependencies.preview
+        let editor = GoalEditorViewModel(dependencies: deps, now: { DevelopmentFixtures.referenceDate })
+        #expect(editor.category == .other)
+        #expect(editor.metricKind == .completion)
+        #expect(editor.buildGoal() == nil, "a name is the one thing that is required")
+        editor.title = "Stretch"
+        #expect(editor.category == .fitness)
+        editor.title = "Read before bed"
+        #expect(editor.category == .reading)
+        editor.title = "Be happy at the start of the day"
+        #expect(editor.category == .other, "no clue in the name: no guess, and 'happy' is not an app")
+        #expect(GoalCategory.suggested(forTitle: "Walk 8000 steps") == .fitness)
+        #expect(GoalCategory.suggested(forTitle: "Practice guitar scales") == .music)
+        #expect(GoalCategory.suggested(forTitle: "Save for a bike") == .finance, "the first area with a matching word wins")
+        #expect(GoalCategory.suggested(forTitle: "   ") == nil)
+        let goal = try #require(editor.buildGoal())
+        #expect(goal.target == GoalTarget.completion(cadence: .weekly))
+        #expect(goal.visibility == .private)
+
+        // Once the person picks an area, typing no longer changes it.
+        editor.category = .relationships
+        editor.title = "Run to grandma's"
+        #expect(editor.category == .relationships)
+
+        // Onboarding starts from the interest just picked; an edited goal keeps its own area.
+        let fromInterest = GoalEditorViewModel(dependencies: deps, category: .music)
+        #expect(fromInterest.category == .music)
+        fromInterest.title = "Tidy the flat"
+        #expect(fromInterest.category == .music, "with no clue in the name, the starting area stays")
+        let existing = Goal(ownerID: deps.currentUserID, title: "Run", category: .sports, target: .completion(cadence: .daily))
+        let editing = GoalEditorViewModel(dependencies: deps, goal: existing)
+        editing.title = "Read"
+        #expect(editing.category == .sports)
     }
 
     @Test("The goal editor only offers sources that fit, and drops a source when the goal changes shape")

@@ -14,10 +14,9 @@ final class GoogleSignInUITests: XCTestCase {
         app.launch()
         UITestSupport.tap("auth.google", in: app)
         XCTAssertTrue(
-            UITestSupport.scene("meetMilo", in: app).waitForExistence(timeout: 8),
+            UITestSupport.scene("name", in: app).waitForExistence(timeout: 8),
             "new Google user lands in onboarding, no password step"
         )
-        UITestSupport.tap("onboarding.continue", in: app) // Meet Milo
         let name = app.textFields["onboarding.displayName"]
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         XCTAssertEqual(name.value as? String, "Jordan Lee", "name prefilled from Google")
@@ -32,8 +31,10 @@ final class GoogleSignInUITests: XCTestCase {
         UITestSupport.tap("onboarding.interest.music", in: app)
         UITestSupport.tap("onboarding.continue", in: app)
         UITestSupport.tap("onboarding.continue", in: app) // skip first goal
-        UITestSupport.tap("onboarding.continue", in: app) // keep Milo as he is
-        UITestSupport.tap("onboarding.continue", in: app) // circles
+        UITestSupport.assertAppleHealthStep(in: app)
+        UITestSupport.tap("onboarding.continue", in: app) // Apple Health: maybe later
+        XCTAssertTrue(UITestSupport.scene("circles", in: app).waitForExistence(timeout: 6))
+        UITestSupport.tap("onboarding.continue", in: app) // shared pod
         UITestSupport.tap("onboarding.participation.independently", in: app)
         UITestSupport.tap("onboarding.continue", in: app)
         UITestSupport.tap("onboarding.continue", in: app) // ready

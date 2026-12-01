@@ -9,9 +9,9 @@ enum UITestSupport {
         return url
     }
 
-    static func launchFresh() -> XCUIApplication {
+    static func launchFresh(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "-AppleLanguages", "(en)"]
+        app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "-AppleLanguages", "(en)"] + extraArguments
         app.launch()
         return app
     }
@@ -64,21 +64,28 @@ enum UITestSupport {
             nudge(app, towardsEnd: true)
             swipes += 1
         }
-        XCTAssertTrue(button.exists, "missing button \(id)")
-        // Screens re-render as async data lands; wait until the control is settled and hittable.
+        guard button.exists else {
+            XCTFail("missing button \(id)")
+            return
+        }
+        // Read the same XCUIElement properties for polling and failure diagnostics.
+        let ready = NSPredicate { _, _ in
+            button.exists && button.isEnabled && isReachable(button, in: app)
+        }
         for attempt in 0 ..< 14 {
-            let enabled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"),
-                object: button
-            )
-            if XCTWaiter().wait(for: [enabled], timeout: attempt == 0 ? timeout / 2 : 1) == .completed {
+            let enabled = XCTNSPredicateExpectation(predicate: ready, object: nil)
+            let result = XCTWaiter().wait(for: [enabled], timeout: attempt == 0 ? timeout / 2 : 1)
+            // The control can settle between the waiter's final poll and the next scroll.
+            if result == .completed || ready.evaluate(with: nil) {
                 button.tap()
                 return
             }
-            // Bring it into view from whichever side it is on: something scrolled past the top needs
-            // the opposite gesture from something still below the fold.
-            let window = app.windows.firstMatch.frame
-            nudge(app, towardsEnd: !(button.exists && button.frame.midY < window.height * 0.5))
+            bringCloser(button, in: app)
+        }
+        // The final scroll may have brought the button into view after the last timed poll.
+        if ready.evaluate(with: nil) {
+            button.tap()
+            return
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "99-FAIL-\(id)"
@@ -91,9 +98,53 @@ enum UITestSupport {
         let window = app.windows.firstMatch.frame
         XCTFail(
             "button \(id) never became hittable: matches=\(matches) exists=\(button.exists) " +
-                "enabled=\(button.exists && button.isEnabled) hittable=\(button.exists && button.isHittable) " +
+                "enabled=\(button.exists && button.isEnabled) hittable=\(button.exists && isReachable(button, in: app)) " +
                 "frame=\(button.exists ? button.frame : .zero) window=\(window)"
         )
+    }
+
+    /// On screen and able to take a tap. `isHittable` records a failure of its own when asked about
+    /// something scrolled off to the side, so it is only consulted for what is on screen.
+    static func isReachable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else { return false }
+        let window = app.windows.firstMatch.frame
+        let frame = element.frame
+        guard !frame.isEmpty, window.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+        return element.isHittable
+    }
+
+    /// One short scroll toward an element that is off screen or covered: sideways along its own row
+    /// when it is off to the left or right, otherwise up or down.
+    static func bringCloser(_ element: XCUIElement, in app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        let bounds = window.frame
+        guard element.exists, !element.frame.isEmpty else {
+            nudge(app, towardsEnd: true)
+            return
+        }
+        let frame = element.frame
+        if frame.midX > bounds.maxX || frame.midX < bounds.minX {
+            let row = min(max(frame.midY, bounds.minY + 80), bounds.maxY - 80) / bounds.height
+            let forward = frame.midX > bounds.maxX
+            let from = window.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.8 : 0.2, dy: row))
+            let to = window.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.3 : 0.7, dy: row))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
+            return
+        }
+        // Something scrolled past the top needs the opposite gesture from something still below the
+        // fold. Anything in the lower part of the screen may be under the floating tab bar.
+        nudge(app, towardsEnd: frame.midY >= bounds.height * 0.5)
+    }
+
+    /// Taps a piece of text (a goal's or circle's name in a list) once it is on screen and not
+    /// under the floating tab bar, scrolling toward it the way a person would.
+    static func open(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 8) {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), "missing \(element)")
+        for _ in 0 ..< 12 where !isReachable(element, in: app) {
+            bringCloser(element, in: app)
+        }
+        XCTAssertTrue(isReachable(element, in: app), "\(element) never came into reach")
+        element.tap()
     }
 
     /// A short, inertia-free scroll of about a fifth of the screen. A full swipe overshoots on
@@ -116,8 +167,18 @@ enum UITestSupport {
         participation: String = "independently",
         screenshots: Bool = false
     ) -> XCUIApplication {
+        let stamp = createAccount(app, test: test, screenshots: screenshots)
+        onboard(app, test: test, goalTitle: goalTitle, handle: "sam\(stamp)", participation: participation, screenshots: screenshots)
+        return app
+    }
+
+    /// Welcome (where Milo says hello) → create an email account. Leaves the app on the personal
+    /// introduction. Returns a number unique enough to build a username from.
+    @discardableResult
+    static func createAccount(_ app: XCUIApplication, test: XCTestCase, screenshots: Bool = false) -> Int {
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
         XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 10), "welcome offers Google")
+        XCTAssertTrue(app.staticTexts["Hey! I'm Milo."].exists, "Milo introduces himself before sign-in")
         if screenshots {
             snap("01-welcome", in: test)
         }
@@ -127,15 +188,18 @@ enum UITestSupport {
             tap("auth.email.continue", in: app)
         }
         type("tester\(stamp)@example.com", into: app.textFields["auth.email"])
+        XCTAssertFalse(app.textFields["auth.confirm"].exists || app.secureTextFields["auth.confirm"].exists, "one password field only")
         typePassword("password123", id: "auth.password", in: app)
-        typePassword("password123", id: "auth.confirm", in: app)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["auth.password.valid"].waitForExistence(timeout: 4),
+            "the password rule is answered as it is typed"
+        )
         if screenshots {
             snap("02-create-account", in: test)
         }
         tap("auth.submit", in: app)
-
-        onboard(app, test: test, goalTitle: goalTitle, handle: "sam\(stamp)", participation: participation, screenshots: screenshots)
-        return app
+        XCTAssertTrue(scene("name", in: app).waitForExistence(timeout: 10), "onboarding starts with personal introduction after sign-in")
+        return stamp
     }
 
     /// A destination in the floating tab bar, by its visible title ("Today", "Explore", ...).
@@ -149,6 +213,28 @@ enum UITestSupport {
         app.descendants(matching: .any)["onboarding.scene.\(name)"]
     }
 
+    /// What the Apple Health step must show: Milo's line, the headline, the five readings and both buttons.
+    static func assertAppleHealthStep(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let everything = app.descendants(matching: .any)
+        XCTAssertTrue(
+            scene("appleHealth", in: app).waitForExistence(timeout: 6),
+            "the Apple Health step is on screen",
+            file: file,
+            line: line
+        )
+        XCTAssertTrue(everything["onboarding.milo.line"].exists, "Milo is on the Apple Health step", file: file, line: line)
+        XCTAssertTrue(app.staticTexts["Less tracking. More growing."].exists, file: file, line: line)
+        for title in ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"] {
+            let labelled = everything.matching(NSPredicate(format: "label == %@", title)).firstMatch
+            XCTAssertTrue(labelled.exists, "missing Apple Health category \(title)", file: file, line: line)
+        }
+        let connect = app.buttons["onboarding.health.connect"]
+        XCTAssertTrue(connect.exists, file: file, line: line)
+        XCTAssertEqual(connect.label, "Connect Apple Health", file: file, line: line)
+        let unavailable = everything["onboarding.health.unavailable"].exists
+        XCTAssertEqual(app.buttons["onboarding.continue"].label, unavailable ? "Continue" : "Maybe later", file: file, line: line)
+    }
+
     /// Replaces whatever a field already holds (onboarding prefills from sign-in).
     static func replaceText(_ text: String, in field: XCUIElement) {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "missing field \(field)")
@@ -159,8 +245,12 @@ enum UITestSupport {
         field.typeText(text)
     }
 
-    /// The eight onboarding scenes, from Meet Milo to the app. Starts on Meet Milo.
-    /// - Parameter participation: `independently` lands on Today, `withFriends` on Circles, `findCommunity` on Explore.
+    /// Onboarding after sign-in, from the personal introduction to the app:
+    /// name → interests → first goal and commitment → Apple Health → shared pod → participation → ready.
+    /// - Parameters:
+    ///   - participation: `independently` lands on Today; `withFriends` and `findCommunity` on Circles.
+    ///   - connectHealth: tap Connect on the Apple Health step instead of "Maybe later". Only for
+    ///     launches with `--ui-test-apple-health`, where the request is a labelled stand-in.
     static func onboard(
         _ app: XCUIApplication,
         test: XCTestCase,
@@ -168,6 +258,31 @@ enum UITestSupport {
         displayName: String? = "Sam Rivera",
         handle: String?,
         participation: String = "independently",
+        connectHealth: Bool? = nil,
+        screenshots: Bool = false
+    ) {
+        onboardToAppleHealth(app, test: test, goalTitle: goalTitle, displayName: displayName, handle: handle, screenshots: screenshots)
+        finishOnboarding(app, test: test, participation: participation, connectHealth: connectHealth, screenshots: screenshots)
+    }
+
+    /// Taps the main button and waits for the next scene. A tap that lands while the previous
+    /// scene is still settling can be dropped, so it is retried once.
+    static func proceed(to next: String, in app: XCUIApplication) {
+        tap("onboarding.continue", in: app)
+        if !scene(next, in: app).waitForExistence(timeout: 4) {
+            tap("onboarding.continue", in: app)
+        }
+        XCTAssertTrue(scene(next, in: app).waitForExistence(timeout: 6), "onboarding should reach \(next)")
+    }
+
+    /// Name → interests → first goal and commitment, stopping on the Apple Health step.
+    static func onboardToAppleHealth(
+        _ app: XCUIApplication,
+        test: XCTestCase,
+        goalTitle: String? = "Read 20 pages",
+        displayName: String? = "Sam Rivera",
+        handle: String?,
+        interests: [String] = ["reading", "fitness"],
         screenshots: Bool = false
     ) {
         func shot(_ name: String) {
@@ -175,21 +290,11 @@ enum UITestSupport {
                 snap(name, in: test)
             }
         }
-        // Taps the main button and waits for the next scene. A tap that lands while the previous
-        // scene is still settling can be dropped, so it is retried once.
         func proceed(to next: String) {
-            tap("onboarding.continue", in: app)
-            if !scene(next, in: app).waitForExistence(timeout: 4) {
-                tap("onboarding.continue", in: app)
-            }
-            XCTAssertTrue(scene(next, in: app).waitForExistence(timeout: 6), "onboarding should reach \(next)")
+            Self.proceed(to: next, in: app)
         }
-        // 1. Meet Milo
-        XCTAssertTrue(scene("meetMilo", in: app).waitForExistence(timeout: 10), "onboarding opens with Milo")
-        shot("03-onboarding-meet-milo")
-
-        // 2. Name
-        proceed(to: "name")
+        // Milo introduces himself on the welcome screen, before authentication.
+        XCTAssertTrue(scene("name", in: app).waitForExistence(timeout: 10), "onboarding starts with personal introduction after sign-in")
         if let displayName {
             replaceText(displayName, in: app.textFields["onboarding.displayName"])
         }
@@ -205,15 +310,13 @@ enum UITestSupport {
 
         // 3. Interests
         proceed(to: "interests")
-        tap("onboarding.interest.reading", in: app)
-        tap("onboarding.interest.fitness", in: app)
+        interests.forEach { tap("onboarding.interest.\($0)", in: app) }
         let selected = NSPredicate(format: "isSelected == true")
-        let both = [
-            XCTNSPredicateExpectation(predicate: selected, object: app.buttons["onboarding.interest.reading"]),
-            XCTNSPredicateExpectation(predicate: selected, object: app.buttons["onboarding.interest.fitness"])
-        ]
-        XCTAssertEqual(XCTWaiter().wait(for: both, timeout: 4), .completed, "the tapped interests are the selected ones")
-        XCTAssertFalse(app.buttons["onboarding.interest.finance"].isSelected)
+        let picked = interests.map { XCTNSPredicateExpectation(predicate: selected, object: app.buttons["onboarding.interest.\($0)"]) }
+        XCTAssertEqual(XCTWaiter().wait(for: picked, timeout: 4), .completed, "the tapped interests are the selected ones")
+        if !interests.contains("finance") {
+            XCTAssertFalse(app.buttons["onboarding.interest.finance"].isSelected)
+        }
         shot("05-onboarding-interests")
 
         // 4. First goal: in the person's own words, then Milo's suggested commitment.
@@ -226,19 +329,46 @@ enum UITestSupport {
             XCTAssertTrue(app.buttons["onboarding.goal.accept"].waitForExistence(timeout: 5), "Milo proposes a commitment")
             shot("07-onboarding-commitment")
             tap("onboarding.goal.accept", in: app)
-            XCTAssertTrue(app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 5), "the goal is saved")
-            shot("08-onboarding-goal-saved")
+            XCTAssertTrue(scene("appleHealth", in: app).waitForExistence(timeout: 6), "accepting a commitment opens Apple Health")
+        } else {
+            proceed(to: "appleHealth")
         }
 
-        // 5. Personalise Milo
-        proceed(to: "personalize")
-        if screenshots {
-            tap("onboarding.look.accessory.glasses", in: app)
-            shot("09-onboarding-personalize")
+        // 5. Apple Health: for every goal, straight after the commitment.
+        assertAppleHealthStep(in: app)
+        shot("08-onboarding-apple-health")
+    }
+
+    /// From the Apple Health step to the app: Connect or "Maybe later" → shared pod → participation → ready.
+    static func finishOnboarding(
+        _ app: XCUIApplication,
+        test: XCTestCase,
+        participation: String = "independently",
+        connectHealth: Bool? = nil,
+        screenshots: Bool = false
+    ) {
+        func shot(_ name: String) {
+            if screenshots {
+                snap(name, in: test)
+            }
+        }
+        func proceed(to next: String) {
+            Self.proceed(to: next, in: app)
+        }
+        // Both ways out of Apple Health lead to the pod.
+        assertAppleHealthStep(in: app)
+        let simulated = app.launchArguments.contains("--ui-test-apple-health")
+        if connectHealth ?? simulated {
+            XCTAssertTrue(simulated, "UI tests only tap Connect against the stand-in; the system Health sheet is not driven")
+            XCTAssertTrue(app.staticTexts["Simulated Apple Health setup (development)"].exists)
+            tap("onboarding.health.connect", in: app)
+            XCTAssertTrue(scene("circles", in: app).waitForExistence(timeout: 6), "Connect advances to the shared pod")
+        } else {
+            proceed(to: "circles")
         }
 
         // 6. Circles: the pod fills by itself; skipping is always allowed.
-        proceed(to: "circles")
+        XCTAssertFalse(scene("personalize", in: app).exists, "onboarding has no customize-Milo step")
         if screenshots {
             shot("10-onboarding-circles-start")
             let skip = app.buttons["onboarding.circles.skip"]

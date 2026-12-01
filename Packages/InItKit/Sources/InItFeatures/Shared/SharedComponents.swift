@@ -1,5 +1,6 @@
 import InItCore
 import InItDesignSystem
+import InItFixtures
 import SwiftUI
 
 /// Shows how an entry was corroborated. Tone never implies judgement.
@@ -145,6 +146,13 @@ public struct GoalCard: View {
     }
 }
 
+extension InItCore.Circle {
+    var isDevelopmentExample: Bool {
+        DevelopmentFixtures.discoverableCircles.contains { $0.id == id } ||
+            DevelopmentFixtures.memberCircles.contains { $0.id == id }
+    }
+}
+
 /// A circle shown the way the brand describes it: its members' Milos together in a pod.
 /// The pod here is static (it sits in lists); the circle's own screen has the lively one.
 public struct CirclePodCard: View {
@@ -173,6 +181,9 @@ public struct CirclePodCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             HStack(alignment: .top, spacing: Spacing.md) {
+                if let photo = circle.avatarURL {
+                    Avatar(initials: String(circle.name.prefix(2)).uppercased(), url: photo, size: Size.miloRow)
+                }
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(circle.name).font(Typography.title3).foregroundStyle(colors.textPrimary)
                         .multilineTextAlignment(.leading)
@@ -202,7 +213,9 @@ public struct CirclePodCard: View {
                 if isMember {
                     Chip("Joined", systemImage: "checkmark", tone: .selected)
                 }
-                if circle.isOfficial {
+                if circle.isDevelopmentExample {
+                    Chip("Development example", systemImage: "theatermasks", tone: .warning)
+                } else if circle.isOfficial {
                     Chip("Official", systemImage: "checkmark.seal", tone: .info)
                 }
                 ForEach(circle.focusCategories.prefix(2)) { Chip($0.displayName, systemImage: $0.symbolName) }

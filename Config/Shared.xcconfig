@@ -19,6 +19,10 @@ CURRENT_PROJECT_VERSION = 1
 // Only the *anon / publishable* key may ever appear here. Never the service-role key.
 SUPABASE_URL =
 SUPABASE_ANON_KEY =
+// Profiles stay on the device until the Supabase project has supabase/migrations/0005_profile_sync.sql.
+// Set to YES (here or in Secrets.*.xcconfig) only after that migration is applied: without it a
+// signed-in account cannot load its profile or check a username, and onboarding cannot be finished.
+SUPABASE_PROFILE_SYNC = NO
 DEVELOPMENT_TEAM =
 
 // Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.

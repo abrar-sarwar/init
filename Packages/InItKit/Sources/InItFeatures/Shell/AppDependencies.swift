@@ -12,6 +12,14 @@ public struct BuildInfo: Sendable, Hashable {
     /// Human-readable description of the backend, e.g. "Offline fixtures" or a Supabase host.
     public let backendDescription: String
 
+    var showsDeveloperTools: Bool {
+        #if DEBUG
+            isDevelopment
+        #else
+            false
+        #endif
+    }
+
     public init(environmentName: String, isDevelopment: Bool, version: String, build: String, backendDescription: String) {
         self.environmentName = environmentName
         self.isDevelopment = isDevelopment
@@ -61,6 +69,14 @@ public struct AppDependencies: Sendable {
     public var onboardingDrafts: any OnboardingDraftStoring = InMemoryOnboardingDraftStore()
     /// Who has blocked whom. Applied wherever one person's Milo or progress is shown to another.
     public var blocks: any BlockRepository = InMemoryBlockRepository()
+    /// Shared circle goals, the commitments members linked to them, and each circle's garden.
+    public var collective: any CollectiveRepository = InMemoryCollectiveRepository()
+    /// Optional, private meal records and targets. Device-local.
+    public var nutrition: any NutritionRepository = InMemoryNutritionRepository()
+    /// Dietary records from Apple Health, behind their own permission. `nil` where Health can't supply them.
+    public var nutritionHealth: (any NutritionHealthReading)?
+    /// Each account's Today dashboard arrangement.
+    public var dashboards: any DashboardStoring = InMemoryDashboardStore()
 
     public init(
         currentUserID: UserID,

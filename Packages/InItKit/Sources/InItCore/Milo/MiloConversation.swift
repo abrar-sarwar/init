@@ -159,12 +159,21 @@ public struct MiloContext: Sendable {
     public var interests: [GoalCategory]
     public var goals: [GoalState]
     public var now: Date
+    /// Names of eligible discoverable communities, ranked for this user.
+    public var recommendedCommunities: [String]
 
-    public init(displayName: String, interests: [GoalCategory], goals: [GoalState], now: Date) {
+    public init(
+        displayName: String,
+        interests: [GoalCategory],
+        goals: [GoalState],
+        now: Date,
+        recommendedCommunities: [String] = []
+    ) {
         self.displayName = displayName
         self.interests = interests
         self.goals = goals
         self.now = now
+        self.recommendedCommunities = recommendedCommunities
     }
 }
 

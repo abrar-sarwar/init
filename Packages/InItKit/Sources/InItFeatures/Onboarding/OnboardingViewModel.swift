@@ -5,8 +5,8 @@ import Observation
 
 /// Onboarding's state and rules. The view draws scenes; Milo's reactions come from
 /// `MiloInteractionEngine`; everything that validates, saves or signs in happens here, against the
-/// real repositories. Nothing in this flow is a mock-up: the goal you make is a goal, the look you
-/// pick is saved on your profile.
+/// real repositories. Nothing in this flow is a mock-up: the goal you make is a goal, and the
+/// Apple Health request is the system's own (or a labelled stand-in in development previews).
 @MainActor
 @Observable
 public final class OnboardingViewModel {
@@ -37,6 +37,14 @@ public final class OnboardingViewModel {
     /// The person asked to replace the goal they saved; the picker is open again until they
     /// confirm a replacement or decide to keep it.
     public private(set) var isChangingGoal = false
+    public private(set) var healthStatus: TrackingAuthorization?
+    public private(set) var canConnectAppleHealth = false
+    public var useHealthForGoal = false
+    /// The Apple Health step was answered ("Connect" or "Maybe later"). Saved with the draft so a
+    /// resumed onboarding can tell having passed the step from never having seen it.
+    public private(set) var answeredAppleHealth = false
+    /// Milo's look. Onboarding doesn't ask for one (the wardrobe does, later); this only carries a
+    /// look chosen in an earlier build's draft through to the profile.
     public private(set) var appearance: MiloAppearance = .default
     public private(set) var participation: ParticipationPreference?
     public private(set) var isWorking = false
@@ -50,14 +58,26 @@ public final class OnboardingViewModel {
     public private(set) var dialogueIndex = 0
     public private(set) var haptic: Pulse<MiloHaptic>?
     public private(set) var flourish: Pulse<MiloFlourish>?
+    var firstGoalID: GoalID {
+        GoalID(StableID.uuid("onboarding.first-goal|\(dependencies.currentUserID.description)"))
+    }
+
     private var engine = MiloInteractionEngine()
     private var pulseCount = 0
 
     private let dependencies: AppDependencies
     private let session: SessionController
+    private let firstScene: OnboardingScene
     private var lastCheckedHandle: String?
 
-    public init(dependencies: AppDependencies, session: SessionController, reduceMotion: Bool = false) {
+    public init(
+        dependencies: AppDependencies,
+        session: SessionController,
+        reduceMotion: Bool = false,
+        initialScene: OnboardingScene = .meetMilo
+    ) {
+        scene = initialScene
+        firstScene = initialScene
         self.dependencies = dependencies
         self.session = session
         animator = MiloAnimator(resting: .happy, reduceMotion: reduceMotion)
@@ -121,7 +141,8 @@ public final class OnboardingViewModel {
 
     public var canContinue: Bool {
         switch scene {
-        case .meetMilo, .personalize, .circles, .ready: true
+        // Apple Health never blocks: connecting is optional, and so is having Health at all.
+        case .meetMilo, .appleHealth, .circles, .ready: true
         // The username must have passed a real availability check. "Checking" is not "available".
         case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty && handleStatus == .available
         case .interests: !interests.isEmpty
@@ -132,7 +153,7 @@ public final class OnboardingViewModel {
     }
 
     public var canGoBack: Bool {
-        scene.previous != nil
+        scene.previous != nil && scene != firstScene
     }
 
     /// A suggested commitment is on screen, waiting for a yes. The main button then accepts it.
@@ -145,7 +166,8 @@ public final class OnboardingViewModel {
         switch scene {
         case .meetMilo: "Let's grow"
         case .firstGoal: isChoosingCommitment ? "Sounds good" : (goal == nil ? "Skip for now" : "Continue")
-        case .personalize: appearance == .default ? "Keep me as I am" : "Looks good"
+        // "Later" only makes sense where there is something to connect to.
+        case .appleHealth: isAppleHealthUnavailable ? "Continue" : "Maybe later"
         case .ready: "Let's get InIt"
         default: "Continue"
         }
@@ -162,12 +184,15 @@ public final class OnboardingViewModel {
             useProviderPhoto = draft.useProviderPhoto
             photoURL = draft.photoURL
             interests = draft.interests
+            answeredAppleHealth = draft.answeredAppleHealth
             appearance = dependencies.cosmetics.portable(draft.appearance)
             participation = draft.participation
-            if let id = draft.goalID, let saved = try? await dependencies.goals.goal(id: id), saved.ownerID == dependencies.currentUserID {
+            if draft.scene.index >= OnboardingScene.firstGoal.index,
+               let saved = try? await dependencies.goals.goal(id: draft.goalID ?? firstGoalID),
+               saved.ownerID == dependencies.currentUserID {
                 goal = saved
             }
-            scene = draft.resumeScene
+            scene = draft.resumeScene.index < firstScene.index ? firstScene : draft.resumeScene
         }
         prefillFromSignIn()
         isLoaded = true
@@ -190,6 +215,11 @@ public final class OnboardingViewModel {
         dialogueIndex = 0
         errorMessage = nil
         apply(engine.handle(.sceneAppeared(next)))
+        if next == .appleHealth {
+            healthStatus = nil
+            canConnectAppleHealth = false
+            useHealthForGoal = goal?.trackingSource.flatMap(TrackingSource.source)?.permission == .health
+        }
         if next == .firstGoal, let goal {
             line = "\(goal.title). That's a good place to start."
         }
@@ -204,6 +234,7 @@ public final class OnboardingViewModel {
             photoURL: photoURL,
             interests: interests,
             goalID: goal?.id,
+            answeredAppleHealth: answeredAppleHealth,
             appearance: appearance,
             participation: participation,
             updatedAt: dependencies.dateProvider.now()
@@ -246,7 +277,7 @@ public final class OnboardingViewModel {
     // MARK: Navigation
 
     public func back() {
-        guard let previous = scene.previous else { return }
+        guard !isWorking, canGoBack, let previous = scene.previous else { return }
         enter(previous)
         Task { await saveDraft() }
     }
@@ -256,7 +287,7 @@ public final class OnboardingViewModel {
         guard !isWorking else { return }
         if isChoosingCommitment {
             await confirmGoal()
-            return
+            guard suggestion == nil, scene == .firstGoal else { return }
         }
         guard canContinue else {
             apply(engine.handle(.validationFailed(blockedReason)))
@@ -268,7 +299,104 @@ public final class OnboardingViewModel {
         }
         apply(engine.handle(.continuePressed(scene)))
         guard let next = scene.next else { return }
+        if scene == .appleHealth {
+            // "Maybe later" is an answer too.
+            answeredAppleHealth = true
+        }
         enter(next)
+        await saveDraft()
+    }
+
+    private var suitableTrackingSources: [TrackingSource] {
+        guard let goal, goal.visibility == .private else { return [] }
+        return TrackingImporter.suitableSources(metric: goal.target.metric, category: goal.category)
+            .compactMap(TrackingSource.source)
+    }
+
+    public var suggestedHealthSource: TrackingSource? {
+        suitableTrackingSources.first { $0.permission == .health }
+    }
+
+    public var canUseFocusTimer: Bool {
+        suitableTrackingSources.contains { $0.id == .focusTimer }
+    }
+
+    public func chooseFocusTimer() async {
+        guard scene == .appleHealth, canUseFocusTimer, !isWorking else { return }
+        isWorking = true
+        let saved = await attachTracking(.focusTimer)
+        isWorking = false
+        if saved {
+            await advance()
+        }
+    }
+
+    private func attachTracking(_ source: TrackingSourceID) async -> Bool {
+        guard var updated = goal else { return false }
+        if updated.trackingSource == source {
+            return true
+        }
+        updated.tracking = .automaticWhenAuthorized
+        updated.trackingSource = source
+        updated.trackingSince = dependencies.dateProvider.now()
+        do {
+            try await dependencies.goals.save(updated)
+            goal = updated
+            return true
+        } catch {
+            errorMessage = "Couldn't update your goal. Manual check-ins are still available."
+            return false
+        }
+    }
+
+    public var isHealthAuthorizationFixture: Bool {
+        TrackingCoordinator(dependencies: dependencies).isHealthAuthorizationFixture
+    }
+
+    /// Apple Health can't be used here (no Health on this device, or it could not be reached),
+    /// as opposed to a request that failed and can be tried again.
+    public var isAppleHealthUnavailable: Bool {
+        guard case .unavailable = healthStatus else { return false }
+        return !canConnectAppleHealth
+    }
+
+    /// Why Apple Health can't be connected right now, in words for the screen.
+    public var healthNotice: String? {
+        guard case let .unavailable(reason) = healthStatus else { return nil }
+        return canConnectAppleHealth
+            ? "\(reason) Manual check-ins work either way."
+            : "\(reason) You can keep going: manual check-ins and the focus timer work without it."
+    }
+
+    /// The Apple Health readings this build can use, in the order they are listed on screen.
+    public var healthCategories: [TrackingSource] {
+        TrackingSource.all.filter { $0.permission == .health }
+    }
+
+    public func refreshHealthStatus() async {
+        let status = await TrackingCoordinator(dependencies: dependencies).healthAuthorizationStatus()
+        guard scene == .appleHealth, !isWorking, !Task.isCancelled else { return }
+        healthStatus = status
+        canConnectAppleHealth = status.canAsk || status == .requested
+    }
+
+    public func connectAppleHealth() async {
+        guard scene == .appleHealth, !isWorking else { return }
+        isWorking = true
+        errorMessage = nil
+        defer { isWorking = false }
+        let coordinator = TrackingCoordinator(dependencies: dependencies)
+        let status = await coordinator.connectAppleHealth()
+        healthStatus = status
+        guard status == .requested else { return }
+        if useHealthForGoal, let source = suggestedHealthSource, await !attachTracking(source.id) {
+            return
+        }
+        answeredAppleHealth = true
+        guard let next = scene.next else { return }
+        enter(next)
+        // Milo confirms, then carries on with what the next scene opens with.
+        apply(MiloReaction(line: [MiloScript.healthRequested, line].joined(separator: " "), cue: .happy))
         await saveDraft()
     }
 
@@ -379,6 +507,9 @@ public final class OnboardingViewModel {
         animator.react(.thinking)
         let context = MiloContext(displayName: displayName, interests: interests, goals: [], now: dependencies.dateProvider.now())
         let reply = try? await dependencies.miloProvider.reply(to: "I want to \(title)", history: [], context: context)
+        // Thinking was for the wait. It is a pose he holds until told otherwise, so tell him:
+        // without this he keeps the thinking face through every scene that follows.
+        animator.rest(in: .happy)
         var shaped = reply?.proposal.map(GoalSuggestion.init(proposal:)) ?? .custom(title: title, category: interests.first ?? .other)
         // Their words, not ours.
         shaped.title = title
@@ -403,17 +534,17 @@ public final class OnboardingViewModel {
         guard let suggestion, !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
-        var candidate = suggestion.makeGoal(ownerID: dependencies.currentUserID, amount: commitment, now: dependencies.dateProvider.now())
-        if let goal {
-            candidate = Goal(
-                id: goal.id,
-                ownerID: goal.ownerID,
-                title: candidate.title,
-                category: candidate.category,
-                target: candidate.target,
-                createdAt: goal.createdAt
-            )
-        }
+        let owner = dependencies.currentUserID
+        let id = goal?.id ?? firstGoalID
+        let existing = try? await dependencies.goals.goal(id: id)
+        let candidate = Goal(
+            id: id,
+            ownerID: owner,
+            title: suggestion.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: suggestion.category,
+            target: suggestion.target(for: commitment),
+            createdAt: existing?.createdAt ?? dependencies.dateProvider.now()
+        )
         do {
             try await dependencies.goals.save(candidate)
             goal = candidate
@@ -453,47 +584,6 @@ public final class OnboardingViewModel {
         apply(engine.handle(.goalSaved(title: goal.title)))
     }
 
-    // MARK: Personalise
-
-    /// A short, free starter selection. The full wardrobe is one tap away after onboarding.
-    public static let starterIDs: [CosmeticSlot: [String]] = [
-        .bodyColor: ["matcha", "peach", "lilac", "sky", "butter", "berry", "oat", "cocoa"],
-        .expression: ["auto", "happy", "curious", "excited", "focused"],
-        .accessory: ["none", "glasses", "headphones", "bow", "scarf", "leaf"],
-        .hat: ["none", "beanie", "cap", "flower"],
-        .outfit: ["classic", "gym", "scholar", "explorer", "cozy"],
-    ]
-
-    public static let starterSlots: [CosmeticSlot] = [.bodyColor, .accessory, .hat, .outfit, .expression]
-
-    /// Starter pieces that are free for everyone. Earned and seasonal pieces are left for the wardrobe.
-    public func starterItems(in slot: CosmeticSlot) -> [CosmeticItem] {
-        (Self.starterIDs[slot] ?? []).compactMap { dependencies.cosmetics.item(slot, $0) }.filter { $0.unlock == .free }
-    }
-
-    public func isWearing(_ item: CosmeticItem) -> Bool {
-        appearance[item.slot] == item.id
-    }
-
-    public func wear(_ item: CosmeticItem) {
-        guard item.unlock == .free else { return }
-        var next = appearance
-        if isWearing(item), !item.isDefault, item.slot != .bodyColor, item.slot != .expression {
-            next[item.slot] = item.slot.defaultID
-        } else {
-            dependencies.cosmetics.equip(item, on: &next)
-        }
-        guard next != appearance else { return }
-        appearance = next
-        apply(engine.handle(.cosmeticEquipped(slot: item.slot, id: next[item.slot], name: item.name)))
-    }
-
-    public func resetLook() {
-        guard appearance != .default else { return }
-        appearance = .default
-        apply(MiloReaction(line: "Back to basics. A classic.", cue: .relaxed, haptic: .selection))
-    }
-
     // MARK: Participation
 
     public func choose(_ preference: ParticipationPreference) {
@@ -516,7 +606,8 @@ public final class OnboardingViewModel {
             participation: participation,
             onboardingCompletedAt: dependencies.dateProvider.now()
         )
-        // Only free pieces can be chosen here, and the catalog drops anything that doesn't fit together.
+        // The default look, unless an earlier build's draft carried one. The catalog keeps only free
+        // pieces that fit together.
         profile.miloAppearance = dependencies.cosmetics.sanitized(
             appearance,
             owned: [],

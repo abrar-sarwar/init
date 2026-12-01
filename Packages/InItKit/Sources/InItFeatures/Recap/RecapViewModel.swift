@@ -79,7 +79,7 @@ public final class RecapViewModel {
                 contributors += 1
                 sharedGoals += shared.count
                 for goal in shared {
-                    let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+                    let entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).filter(\.isShareable)
                     checkIns += entries.count
                     if dependencies.engine.snapshot(for: goal, entries: entries, asOf: now).isComplete {
                         done += 1

@@ -2,96 +2,203 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Create/edit sheet for a goal. Works embedded (onboarding) or presented (Today).
+/// Create or edit a goal in one short screen: a name, a rhythm and how it is counted.
+///
+/// Everything else (who can see it, automatic tracking, a note, a deadline) sits one tap away under
+/// "More options", so the first screen fits without scrolling. Rows of choices wrap instead of
+/// running off the side, and the save button rides above the keyboard.
 @MainActor
 public struct GoalEditorView: View {
     @State private var viewModel: GoalEditorViewModel
-    private let embedded: Bool
+    @State private var showOptions = false
     private let onSaved: (Goal) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
-    public init(viewModel: GoalEditorViewModel, embedded: Bool = false, onSaved: @escaping (Goal) -> Void) {
+    /// "Check off" first: a name alone is then enough to make a goal.
+    private static let measures: [GoalEditorViewModel.MetricKind] = [.completion, .count, .duration, .quantity]
+
+    public init(viewModel: GoalEditorViewModel, onSaved: @escaping (Goal) -> Void) {
         _viewModel = State(initialValue: viewModel)
-        self.embedded = embedded
         self.onSaved = onSaved
     }
 
     public var body: some View {
-        if embedded {
-            form
-        } else {
-            NavigationStack {
-                form
-                    .navigationTitle(viewModel.isEditing ? "Edit goal" : "New goal")
-                    .inlineTitle()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+        NavigationStack {
+            essentials
+                .navigationTitle(viewModel.isEditing ? "Edit goal" : "New goal")
+                .inlineTitle()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }.accessibilityIdentifier("goal.cancel")
                     }
-            }
+                }
+                .navigationDestination(isPresented: $showOptions) { options }
         }
+        // A half-typed goal isn't lost to a stray downward swipe; Cancel still closes it.
+        .interactiveDismissDisabled(hasTitle && !viewModel.isEditing)
     }
 
-    private var form: some View {
+    private var hasTitle: Bool {
+        !viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // MARK: The short form
+
+    private var essentials: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.xl) {
-                // Milo keeps the goal realistic; the wording follows what has been filled in.
-                let guidance = MiloMoments.goalEditor(
-                    hasTitle: !viewModel.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    isEditing: viewModel.isEditing
-                )
-                MiloSays(guidance.line ?? "", state: MiloAnimationState(cue: guidance.cue.rawValue), size: Size.miloRow + Spacing.xl)
+            VStack(alignment: .leading, spacing: Spacing.lg) {
+                let guidance = MiloMoments.goalEditor(hasTitle: hasTitle, isEditing: viewModel.isEditing)
+                MiloSays(guidance.line ?? "", state: MiloAnimationState(cue: guidance.cue.rawValue), size: Size.miloRow + Spacing.md)
                     .accessibilityIdentifier("goal.milo")
-                section("What's the goal?") {
-                    InItTextField("Goal name", text: $viewModel.title, systemImage: "target", identifier: "goal.title")
-                    InItTextField("Why it matters (optional)", text: $viewModel.detail, systemImage: "text.alignleft")
-                }
-                section("Category") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Spacing.sm) {
-                            ForEach(GoalCategory.allCases) { category in
-                                SelectableChip(
-                                    category.displayName,
-                                    systemImage: category.symbolName,
-                                    isSelected: viewModel.category == category
-                                ) {
-                                    viewModel.category = category
-                                }
-                                .accessibilityIdentifier("goal.category.\(category.rawValue)")
-                            }
+                InItTextField("What do you want to do?", text: $viewModel.title, systemImage: "target", identifier: "goal.title")
+                    .submitLabel(.done)
+                Menu {
+                    Picker("Area", selection: $viewModel.category) {
+                        ForEach(GoalCategory.allCases) { category in
+                            Label(category.displayName, systemImage: category.symbolName).tag(category)
                         }
-                        .padding(.horizontal, 1)
                     }
-                    if viewModel.isSensitive {
-                        NoticeBanner(
-                            "Goals like this stay private by default. You can share them with a circle later if you want to.",
-                            kind: .info
-                        )
+                } label: {
+                    HStack(spacing: Spacing.sm) {
+                        Image(systemName: viewModel.category.symbolName).foregroundStyle(colors.accentStrong).frame(width: 22)
+                        Text("Area").font(Typography.body).foregroundStyle(colors.textSecondary)
+                        Spacer(minLength: Spacing.sm)
+                        Text(viewModel.category.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                        Image(systemName: "chevron.up.chevron.down").font(Typography.footnote).foregroundStyle(colors.textTertiary)
                     }
+                    .padding(.horizontal, Spacing.lg)
+                    .padding(.vertical, Spacing.md + Spacing.xxs)
+                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                        colors.border,
+                        lineWidth: Size.hairline
+                    ))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
                 }
-                section("How will you measure it?") {
-                    picker(GoalEditorViewModel.MetricKind.allCases, selection: $viewModel.metricKind, title: \.title)
+                .accessibilityLabel("Area: \(viewModel.category.displayName)")
+                .accessibilityIdentifier("goal.category")
+                group("How often?") {
+                    choices(GoalEditorViewModel.CadenceKind.allCases, selection: $viewModel.cadence, title: \.title, id: "goal.cadence")
+                }
+                group("How will you count it?") {
+                    choices(Self.measures, selection: $viewModel.metricKind, title: \.title, id: "goal.metric")
                     if viewModel.metricKind != .completion {
                         HStack(spacing: Spacing.sm) {
                             InItTextField(
-                                viewModel.metricKind == .duration ? "Minutes" : "Target",
+                                viewModel.metricKind == .duration ? "Minutes" : "How many",
                                 text: $viewModel.targetText,
                                 systemImage: "number",
                                 identifier: "goal.target"
                             )
                             .numberPad()
                             if viewModel.needsUnit {
-                                InItTextField("Unit (runs, pages…)", text: $viewModel.unitLabel, identifier: "goal.unit").plainTextField()
+                                InItTextField("Of what (runs, pages…)", text: $viewModel.unitLabel, identifier: "goal.unit")
+                                    .plainTextField()
                             }
                         }
-                        Text(viewModel.metricKind.hint).font(Typography.caption).foregroundStyle(colors.textTertiary)
                     }
                 }
-                section("How often?") {
-                    picker(GoalEditorViewModel.CadenceKind.allCases, selection: $viewModel.cadence, title: \.title)
-                    if viewModel.cadence == .total {
+                Button { showOptions = true } label: {
+                    HStack(spacing: Spacing.md) {
+                        Image(systemName: "slider.horizontal.3").foregroundStyle(colors.accentStrong)
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("More options").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                            Text(optionsSummary).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(Typography.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+                    }
+                    .padding(Spacing.md)
+                    .frame(minHeight: Size.minimumTouchTarget)
+                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                        colors.border,
+                        lineWidth: Size.hairline
+                    ))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("goal.more")
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.vertical, Spacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // Scrolls only when it has to: large text, or a keyboard in the way.
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .background(colors.background)
+        .safeAreaInset(edge: .bottom) { saveBar }
+        .keyboardDoneButton()
+        .task { await viewModel.loadTrackingContext() }
+        .onChange(of: viewModel.metricKind) { _, _ in viewModel.reconcileTrackingSource() }
+        .onChange(of: viewModel.category) { _, _ in viewModel.reconcileTrackingSource() }
+        .onChange(of: viewModel.unitLabel) { _, _ in viewModel.reconcileTrackingSource() }
+    }
+
+    /// One line saying what the options are set to, so nothing behind the row is a surprise.
+    private var optionsSummary: String {
+        var parts = [viewModel.visibility.displayName]
+        if viewModel.tracking == .automaticWhenAuthorized,
+           let source = viewModel.suitableSources.first(where: { $0.id == viewModel.trackingSource }) {
+            parts.append("tracked from \(source.title.lowercased())")
+        } else {
+            parts.append("manual check-ins")
+        }
+        if viewModel.cadence == .total, let deadline = viewModel.deadline {
+            parts.append("by \(deadline.formatted(date: .abbreviated, time: .omitted))")
+        }
+        if !viewModel.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("note added")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var saveBar: some View {
+        VStack(spacing: Spacing.sm) {
+            if let message = viewModel.validationMessage {
+                NoticeBanner(message, kind: .error)
+            }
+            Button {
+                Task {
+                    if let goal = await viewModel.save() {
+                        onSaved(goal)
+                        dismiss()
+                    }
+                }
+            } label: {
+                HStack {
+                    if viewModel.isSaving {
+                        ProgressView().tint(colors.textOnAccent)
+                    }
+                    Text(viewModel.isEditing ? "Save changes" : "Create goal")
+                }
+            }
+            .buttonStyle(.inIt(.primary, fullWidth: true))
+            .disabled(viewModel.isSaving)
+            .accessibilityIdentifier("goal.save")
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.top, Spacing.sm)
+        .padding(.bottom, Spacing.md)
+        .background(colors.background)
+    }
+
+    // MARK: More options
+
+    private var options: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.xl) {
+                group("Why it matters (optional)") {
+                    InItTextField("A note to yourself", text: $viewModel.detail, systemImage: "text.alignleft", identifier: "goal.detail")
+                }
+                if viewModel.cadence == .total {
+                    group("Deadline (optional)") {
                         DatePicker(
-                            "Deadline (optional)",
+                            "Finish by",
                             selection: Binding(
                                 get: { viewModel.deadline ?? Date().addingTimeInterval(30 * 86_400) },
                                 set: { viewModel.deadline = $0 }
@@ -99,15 +206,23 @@ public struct GoalEditorView: View {
                             displayedComponents: .date
                         )
                         .font(Typography.body)
+                        if viewModel.deadline != nil {
+                            Button("No deadline") { viewModel.deadline = nil }
+                                .buttonStyle(.inItTertiary)
+                        }
                     }
                 }
-                section("Who can see it?") {
-                    picker(GoalVisibility.allCases, selection: $viewModel.visibility, title: \.displayName)
-                    Text(viewModel.visibility == .private ? "Only you. Milo still helps." : viewModel
-                        .visibility == .circles ? "Members of circles you share it with." : "Anyone on InIt.")
-                        .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                group("Who can see it?") {
+                    choices(GoalVisibility.allCases, selection: $viewModel.visibility, title: \.displayName, id: "goal.visibility")
+                    Text(visibilityNote).font(Typography.caption).foregroundStyle(colors.textTertiary)
+                    if viewModel.isSensitive {
+                        NoticeBanner(
+                            "Goals like this stay private by default. You can share them with a circle later if you want to.",
+                            kind: .info
+                        )
+                    }
                 }
-                section("Tracking") {
+                group("Tracking") {
                     Toggle(isOn: Binding(
                         get: { viewModel.tracking == .automaticWhenAuthorized },
                         set: { viewModel.tracking = $0 ? .automaticWhenAuthorized : .manual }
@@ -127,39 +242,28 @@ public struct GoalEditorView: View {
                         workoutPlace
                     }
                 }
-                if let message = viewModel.validationMessage {
-                    NoticeBanner(message, kind: .error)
-                }
-                Button {
-                    Task {
-                        if let goal = await viewModel.save() {
-                            onSaved(goal)
-                            if !embedded {
-                                dismiss()
-                            }
-                        }
-                    }
-                } label: {
-                    HStack {
-                        if viewModel.isSaving {
-                            ProgressView().tint(colors.textOnAccent)
-                        }
-                        Text(viewModel.isEditing ? "Save changes" : "Create goal")
-                    }
-                }
-                .buttonStyle(.inIt(.primary, fullWidth: true))
-                .disabled(viewModel.isSaving)
-                .accessibilityIdentifier("goal.save")
+                Button("Done") { showOptions = false }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .accessibilityIdentifier("goal.options.done")
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.vertical, Spacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(colors.background)
-        .task { await viewModel.loadTrackingContext() }
-        .onChange(of: viewModel.metricKind) { _, _ in viewModel.reconcileTrackingSource() }
-        .onChange(of: viewModel.category) { _, _ in viewModel.reconcileTrackingSource() }
-        .onChange(of: viewModel.unitLabel) { _, _ in viewModel.reconcileTrackingSource() }
+        .navigationTitle("More options")
+        .inlineTitle()
+        .keyboardDoneButton()
+        .accessibilityIdentifier("goal.options")
+    }
+
+    private var visibilityNote: String {
+        switch viewModel.visibility {
+        case .private: "Only you. Milo still helps."
+        case .circles: "Members of circles you share it with."
+        case .public: "Anyone on InIt."
+        }
     }
 
     @ViewBuilder private var trackingSources: some View {
@@ -184,7 +288,7 @@ public struct GoalEditorView: View {
                         .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
                             viewModel.trackingSource == source.id ? colors.accentStrong : colors.border,
-                            lineWidth: viewModel.trackingSource == source.id ? 2 : 1
+                            lineWidth: viewModel.trackingSource == source.id ? 2 : Size.hairline
                         ))
                     }
                     .buttonStyle(.plain)
@@ -213,18 +317,57 @@ public struct GoalEditorView: View {
         }
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    // MARK: Pieces
+
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+            Text(title).font(Typography.subheadline.weight(.semibold)).foregroundStyle(colors.textSecondary)
+                .accessibilityAddTraits(.isHeader)
             content()
         }
     }
 
-    private func picker<T: Hashable>(_ options: [T], selection: Binding<T>, title: KeyPath<T, String>) -> some View {
-        HStack(spacing: Spacing.xs) {
-            ForEach(options, id: \.self) { option in
-                SelectableChip(option[keyPath: title], isSelected: selection.wrappedValue == option) { selection.wrappedValue = option }
+    /// One line of choices sharing the width equally, so a row can never run past the edge of the
+    /// screen. At accessibility text sizes the choices wrap onto further lines instead of shrinking.
+    @ViewBuilder
+    private func choices<T: Hashable & RawRepresentable<String>>(
+        _ options: [T],
+        selection: Binding<T>,
+        title: KeyPath<T, String>,
+        id: String
+    ) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            FlowLayout(spacing: Spacing.xs) {
+                ForEach(options, id: \.self) { option in
+                    SelectableChip(option[keyPath: title], isSelected: selection.wrappedValue == option) { selection.wrappedValue = option }
+                        .accessibilityIdentifier("\(id).\(option.rawValue)")
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: Spacing.xxs) {
+                ForEach(options, id: \.self) { option in
+                    let isSelected = selection.wrappedValue == option
+                    Button { selection.wrappedValue = option } label: {
+                        Text(option[keyPath: title])
+                            .font(Typography.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .padding(.horizontal, Spacing.xs)
+                            .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget - Spacing.xs)
+                            .foregroundStyle(isSelected ? colors.textOnSelected : colors.textPrimary)
+                            .background(isSelected ? colors.selected : Color.clear, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                    .accessibilityIdentifier("\(id).\(option.rawValue)")
+                }
+            }
+            .padding(Spacing.xxs)
+            .background(colors.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
+            .animation(Motion.snappy(reduceMotion: reduceMotion), value: selection.wrappedValue)
         }
     }
 }

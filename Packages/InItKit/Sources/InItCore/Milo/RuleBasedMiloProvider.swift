@@ -21,6 +21,25 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
                 mood: .thinking
             )
         }
+        if matches(text, ["make it easier", "start smaller", "lower the target", "less time", "make it smaller"]),
+           let previous = history.reversed().compactMap(\.proposal).first {
+            return smallerCommitment(from: previous)
+        }
+        if matches(text, ["recommend a community", "find a community", "recommend a circle", "find a circle"]) {
+            guard !context.recommendedCommunities.isEmpty else {
+                return MiloReply(text: "I don't have a community match right now. You can browse Explore by interest.", mood: .thinking)
+            }
+            let names = context.recommendedCommunities.joined(separator: ", ")
+            return MiloReply(text: "Try looking for \(names) in Explore, \(name). See which one feels right to you.")
+        }
+        if matches(text, ["routine", "build a habit"]) {
+            guard let goal = context.goals.first(where: { !$0.snapshot.isComplete })?.goal else {
+                return MiloReply(text: "Pick one thing you want to work on, then give it a regular time in your day.")
+            }
+            return MiloReply(
+                text: "Try fitting \(goal.title) after something you already do, \(name). Choose an easy cue, like finishing breakfast, and set out what you'll need the night before."
+            )
+        }
         if matches(text, ["plan my day", "what should i do", "today", "what's next", "whats next"]) {
             return planDay(name: name, context: context)
         }
@@ -55,6 +74,37 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
     }
 
     // MARK: Intents
+
+    private func smallerCommitment(from proposal: GoalProposal) -> MiloReply {
+        let original = proposal.target
+        let target: GoalTarget
+        switch original.metric {
+        case .completion:
+            guard original.cadence == .daily else {
+                return MiloReply(text: "Try giving the first check-in a specific time that fits your week.")
+            }
+            target = .completion(cadence: .weekly)
+        case .duration:
+            target = GoalTarget(metric: .duration, value: max(60, (original.value / 120).rounded(.down) * 60), cadence: original.cadence)
+        case .count:
+            target = GoalTarget(metric: original.metric, value: max(1, (original.value / 2).rounded(.down)), cadence: original.cadence)
+        case .quantity:
+            target = GoalTarget(metric: original.metric, value: original.value / 2, cadence: original.cadence)
+        }
+        guard target.cadence != original.cadence || target.value < original.value else {
+            return MiloReply(text: "The target is already small. Try putting the first check-in right after something you already do.")
+        }
+        return MiloReply(
+            text: "Let's start smaller. Try this for one commitment period, then see how it fits.",
+            proposal: GoalProposal(
+                title: "Small start: \(proposal.category.displayName)",
+                category: proposal.category,
+                target: target,
+                rationale: "A gentler first step toward \(proposal.title). You can adjust it as you go.",
+                milestones: []
+            )
+        )
+    }
 
     private func planDay(name: String, context: MiloContext) -> MiloReply {
         let open = context.goals.filter { !$0.snapshot.isComplete }

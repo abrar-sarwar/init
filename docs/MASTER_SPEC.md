@@ -103,9 +103,11 @@ dependents; documented retention; verify Apple's current auth and deletion requi
 
 ## 8. Onboarding
 
-Must work with no friends; never force contact invites. Flow: welcome → account → username and
-identity → interests → initial goal → commitment → meet Milo → participation preference (start
-independently / with friends / find a community) → Today. Categories include fitness, education,
+Must work with no friends; never force contact invites. Flow: welcome, where Milo introduces
+himself → account → username and identity → interests → initial goal → commitment → Apple Health
+(optional, offered to everyone; see `TRACKING.md`) → shared pod introduction → participation
+preference (start independently / with friends / find a community) → Today. Customizing Milo is
+not part of onboarding; it lives in the wardrobe. Categories include fitness, education,
 career, financial discipline, creativity, music, reading, technology, programming, sports,
 hobbies, personal projects, sleep, general wellness, habit reduction, recovery, custom. Request
 permissions contextually, never all at once. Keep onboarding short; optional configuration later.

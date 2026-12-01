@@ -10,10 +10,15 @@ public enum AppEnvironment: String, Sendable, CaseIterable, Codable {
 public struct SupabaseConfiguration: Sendable, Hashable {
     public let url: URL
     public let anonKey: String
+    /// Profiles live on the server. Off until the project has the profile-sync migration
+    /// (`supabase/migrations/0005_profile_sync.sql`): without it the server can neither return a
+    /// full profile nor check a username, so profiles stay on the device, as they did before.
+    public let syncsProfiles: Bool
 
-    public init(url: URL, anonKey: String) {
+    public init(url: URL, anonKey: String, syncsProfiles: Bool = false) {
         self.url = url
         self.anonKey = anonKey
+        self.syncsProfiles = syncsProfiles
     }
 }
 

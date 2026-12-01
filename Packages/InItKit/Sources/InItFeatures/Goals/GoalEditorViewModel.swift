@@ -20,7 +20,7 @@ public final class GoalEditorViewModel {
             case .count: "Times"
             case .duration: "Minutes"
             case .quantity: "Amount"
-            case .completion: "Done / not done"
+            case .completion: "Check off"
             }
         }
 
@@ -51,17 +51,25 @@ public final class GoalEditorViewModel {
         }
     }
 
-    public var title = ""
+    public var title = "" {
+        didSet { suggestCategory() }
+    }
+
     public var detail = ""
-    public var category: GoalCategory = .fitness {
+    /// The area the goal belongs to. Until the person picks one, it follows what the name suggests.
+    public var category: GoalCategory = .other {
         didSet {
+            if !suppressCategoryTracking {
+                userChoseCategory = true
+            }
             if !userChoseVisibility {
                 visibility = GoalVisibility.default(for: category)
             }
         }
     }
 
-    public var metricKind: MetricKind = .count
+    /// A new goal starts as a simple check-off, so a name is all it needs.
+    public var metricKind: MetricKind = .completion
     public var unitLabel = ""
     public var targetText = ""
     public var cadence: CadenceKind = .weekly
@@ -87,21 +95,37 @@ public final class GoalEditorViewModel {
     public let isEditing: Bool
     private var userChoseVisibility = false
     private var suppressVisibilityTracking = false
+    private var userChoseCategory = false
+    private var suppressCategoryTracking = false
+    /// Where the area starts when the name gives no clue.
+    private var baseCategory: GoalCategory = .other
     private let existing: Goal?
     private let ownerID: UserID
+    private let newGoalID: GoalID
     private let repository: any GoalRepository
     private let trackingStore: any TrackingStore
     private let now: () -> Date
 
-    public init(dependencies: AppDependencies, goal: Goal? = nil, category: GoalCategory? = nil, now: @escaping () -> Date = Date.init) {
+    public init(
+        dependencies: AppDependencies,
+        goal: Goal? = nil,
+        category: GoalCategory? = nil,
+        proposal: GoalProposal? = nil,
+        newGoalID: GoalID = GoalID(),
+        now: @escaping () -> Date = Date.init
+    ) {
         ownerID = dependencies.currentUserID
+        self.newGoalID = newGoalID
         repository = dependencies.goals
         trackingStore = dependencies.tracking.store
         existing = goal
         isEditing = goal != nil
         self.now = now
         suppressVisibilityTracking = true
-        if let goal {
+        suppressCategoryTracking = true
+        if let goal = goal ?? proposal?.makeGoal(ownerID: ownerID, now: now()) {
+            // An existing goal, or a proposal, already says what it is.
+            userChoseCategory = true
             title = goal.title
             detail = goal.detail ?? ""
             self.category = goal.category
@@ -125,12 +149,24 @@ public final class GoalEditorViewModel {
             trackingSource = goal.trackingSource
             userChoseVisibility = true
         } else if let category {
+            baseCategory = category
             self.category = category
             visibility = GoalVisibility.default(for: category)
         } else {
             visibility = GoalVisibility.default(for: self.category)
         }
         suppressVisibilityTracking = false
+        suppressCategoryTracking = false
+    }
+
+    /// Keeps the area in step with the name while the person hasn't chosen one themselves.
+    private func suggestCategory() {
+        guard !isEditing, !userChoseCategory, !suppressCategoryTracking else { return }
+        let suggested = GoalCategory.suggested(forTitle: title) ?? baseCategory
+        guard suggested != category else { return }
+        suppressCategoryTracking = true
+        category = suggested
+        suppressCategoryTracking = false
     }
 
     /// Sources that fit what is being measured right now. Empty means manual check-ins only.
@@ -244,6 +280,7 @@ public final class GoalEditorViewModel {
             return goal
         }
         return Goal(
+            id: newGoalID,
             ownerID: ownerID,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             detail: detail.isEmpty ? nil : detail,

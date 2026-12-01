@@ -12,7 +12,7 @@ public struct RootTabView: View {
     @State private var selection: AppTab
     @State private var visited: Set<AppTab>
     @State private var today: TodayViewModel
-    @State private var explore: ExploreViewModel
+    @State private var explore: ClipsFeedViewModel
     @State private var milo: MiloViewModel
     @State private var circles: CirclesViewModel
     @State private var profile: ProfileViewModel
@@ -32,7 +32,7 @@ public struct RootTabView: View {
         _selection = State(initialValue: initialTab)
         _visited = State(initialValue: [initialTab])
         _today = State(initialValue: TodayViewModel(dependencies: dependencies))
-        _explore = State(initialValue: ExploreViewModel(dependencies: dependencies))
+        _explore = State(initialValue: ClipsFeedViewModel(dependencies: dependencies))
         _milo = State(initialValue: MiloViewModel(dependencies: dependencies))
         _circles = State(initialValue: CirclesViewModel(dependencies: dependencies))
         _profile = State(initialValue: ProfileViewModel(dependencies: dependencies))
@@ -143,9 +143,27 @@ public struct RootTabView: View {
     private func content(for tab: AppTab) -> some View {
         switch tab {
         case .today: TodayView(viewModel: today, dependencies: dependencies)
-        case .explore: ExploreView(viewModel: explore, dependencies: dependencies)
+        case .explore:
+            ClipsFeedView(
+                viewModel: explore,
+                embedded: true,
+                isVisible: selection == .explore,
+                dependencies: dependencies,
+                onAskMilo: { proposal in
+                    milo.discussJourney(proposal)
+                    selection = .milo
+                }
+            ) {
+                Task { await today.load() }
+            }
+            .accessibilityIdentifier(AppTab.explore.accessibilityIdentifier)
         case .milo: MiloView(viewModel: milo) { Task { await today.load() } }
-        case .circles: CirclesView(viewModel: circles, dependencies: dependencies)
+        case .circles:
+            CirclesView(
+                viewModel: circles,
+                dependencies: dependencies,
+                recommendFirst: session?.profile?.participation == .findCommunity
+            )
         case .profile: ProfileView(viewModel: profile, dependencies: dependencies, session: session)
         }
     }

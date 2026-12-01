@@ -5,13 +5,14 @@ import InItCore
     import HealthKit
 
     /// Reads steps, workouts, walking distance and sleep from Apple Health. Read-only: InIt never
-    /// writes to Health. Access is requested per source, from an explicit user action on a goal.
+    /// writes to Health. Access is requested together after an explicit user action.
     ///
     /// ⚠️ Needs the HealthKit entitlement and a device with Health data. The simulator has an empty
     /// Health store, so this type is exercised there only for availability and the permission prompt.
     /// See docs/TRACKING.md for what still has to be verified on a real iPhone.
-    public final class HealthKitTrackingProvider: TrackingProvider, TrackingChangeObserving, @unchecked Sendable {
+    public final class HealthKitTrackingProvider: AppleHealthAuthorizing, TrackingChangeObserving, @unchecked Sendable {
         private let store = HKHealthStore()
+        private let authorizationGate = SerialGate()
         private let calendar: Calendar
         /// How far back the first read goes.
         private let lookbackDays: Int
@@ -65,14 +66,41 @@ import InItCore
         }
 
         public func requestAuthorization(for source: TrackingSourceID) async -> TrackingAuthorization {
-            guard let type = sampleType(for: source), HKHealthStore.isHealthDataAvailable() else {
-                return .unavailable(reason: "Health data isn't available on this device.")
+            guard sourceIDs.contains(source) else { return .unavailable(reason: "Not a Health source.") }
+            return await requestHealthAuthorization()
+        }
+
+        static var readTypes: Set<HKObjectType> {
+            [
+                HKQuantityType(.stepCount),
+                HKQuantityType(.distanceWalkingRunning),
+                HKObjectType.workoutType(),
+                HKCategoryType(.sleepAnalysis)
+            ]
+        }
+
+        public func healthAuthorizationStatus() async -> TrackingAuthorization {
+            guard HKHealthStore.isHealthDataAvailable() else {
+                return .unavailable(reason: "Apple Health isn't available on this device.")
             }
             do {
-                try await store.requestAuthorization(toShare: [], read: [type])
-                return .requested
+                let status = try await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)
+                return status == .unnecessary ? .requested : .notDetermined
             } catch {
-                return .unavailable(reason: error.localizedDescription)
+                return .unavailable(reason: "Couldn't check Apple Health access.")
+            }
+        }
+
+        public func requestHealthAuthorization() async -> TrackingAuthorization {
+            await authorizationGate.run {
+                let status = await self.healthAuthorizationStatus()
+                guard status.canAsk else { return status }
+                do {
+                    try await self.store.requestAuthorization(toShare: [], read: Self.readTypes)
+                    return .requested
+                } catch {
+                    return .unavailable(reason: "Couldn't request Apple Health access. You can try again in Tracking Settings.")
+                }
             }
         }
 

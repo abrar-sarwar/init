@@ -39,6 +39,17 @@ public actor InMemoryGoalRepository: GoalRepository {
     }
 }
 
+/// Corrections work in previews and tests the way they do on the device store.
+extension InMemoryGoalRepository: EntryDeleting, ArchivedGoalsProviding {
+    public func deleteEntry(id: ProgressEntryID) async {
+        entries.removeAll { $0.id == id }
+    }
+
+    public func archivedGoals(ownedBy userID: UserID) async -> [Goal] {
+        goals.values.filter { $0.ownerID == userID && $0.isArchived }.sorted { $0.createdAt < $1.createdAt }
+    }
+}
+
 public actor InMemoryCircleRepository: CircleRepository {
     private let memberships: [UserID: [Circle]]
     private let discoverable: [Circle]

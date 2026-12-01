@@ -7,43 +7,55 @@ import SwiftUI
 public struct CirclesView: View {
     @State private var viewModel: CirclesViewModel
     private let dependencies: AppDependencies
+    private enum Section: String, CaseIterable {
+        case mine = "My Circles"
+        case recommended = "Recommended"
+        case discover = "Discover"
+    }
+
+    @State private var discovery: ExploreViewModel
+    @State private var section: Section
+    @State private var challengeReload = 0
     @State private var showCreate = false
     @State private var showJoin = false
     @State private var code = ""
     @Environment(\.colors) private var colors
-    @Environment(\.selectTab) private var selectTab
 
-    public init(viewModel: CirclesViewModel, dependencies: AppDependencies) {
+    public init(viewModel: CirclesViewModel, dependencies: AppDependencies, recommendFirst: Bool = false) {
         _viewModel = State(initialValue: viewModel)
         self.dependencies = dependencies
+        _discovery = State(initialValue: ExploreViewModel(dependencies: dependencies))
+        _section = State(initialValue: recommendFirst ? .recommended : .mine)
     }
 
     public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
-                    HeroTitle("Your circles", eyebrow: "Better together")
-                        .padding(.top, Spacing.md)
-                    actions
-                    LoadStateView(viewModel.circles, retry: viewModel.load) { circles in
-                        if circles.isEmpty {
-                            EmptyState(
-                                .emptyPod,
-                                title: "Find your people whenever you're ready.",
-                                message: "Start a circle with friends, join one with a code, or look around Explore. There's no rush.",
-                                actionTitle: "Look around Explore"
-                            ) { selectTab(.explore) }
-                        } else {
-                            LazyVStack(spacing: Spacing.md) {
-                                ForEach(circles) { circle in
-                                    NavigationLink(value: circle) {
-                                        CirclePodCard(circle: circle, pod: viewModel.pods[circle.id], caption: circle.messageOfTheDay)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
-                                }
+                    HStack(alignment: .top) {
+                        HeroTitle("Circles", eyebrow: "Better together")
+                        Spacer()
+                        MessagesShortcut(dependencies: dependencies)
+                    }
+                    .padding(.top, Spacing.md)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.sm) {
+                            ForEach(Section.allCases, id: \.self) { tab in
+                                SelectableChip(tab.rawValue, isSelected: section == tab) { section = tab }
+                                    .accessibilityIdentifier("circles.section.\(String(describing: tab))")
                             }
                         }
+                    }
+                    if section == .mine {
+                        actions
+                        myCircles
+                    } else {
+                        CommunityDiscoveryView(
+                            viewModel: discovery,
+                            dependencies: dependencies,
+                            recommended: section == .recommended,
+                            challengeReload: challengeReload
+                        )
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -54,12 +66,24 @@ public struct CirclesView: View {
             .clearingFloatingTabBar()
             .reloadingWhenPeopleChange { await viewModel.load() }
             .navigationDestination(for: InItCore.Circle.self) { circle in
-                CircleDetailView(circle: circle, dependencies: dependencies) { Task { await viewModel.load() } }
+                CircleDetailView(circle: circle, dependencies: dependencies) {
+                    Task {
+                        await viewModel.load()
+                        await discovery.load()
+                    }
+                }
+            }
+            .navigationDestination(for: SponsoredChallenge.self) { challenge in
+                SponsoredChallengeDetailView(challenge: challenge, dependencies: dependencies)
             }
             .navigationDestination(for: ChallengeID.self) { id in
-                ChallengeDetailView(challengeID: id, dependencies: dependencies) { Task { await viewModel.load() } }
+                ChallengeDetailView(challengeID: id, dependencies: dependencies) { challengeReload += 1 }
             }
-            .refreshable { await viewModel.load() }
+            .refreshable {
+                await viewModel.load()
+                await discovery.load()
+                challengeReload += 1
+            }
         }
         .sheet(isPresented: $showCreate) {
             CircleEditorView(viewModel: CircleEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }
@@ -86,6 +110,33 @@ public struct CirclesView: View {
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.circles.accessibilityIdentifier)
+    }
+
+    private var myCircles: some View {
+        LoadStateView(viewModel.circles, retry: viewModel.load) { circles in
+            if circles.isEmpty {
+                EmptyState(
+                    .emptyPod,
+                    title: "Find your people whenever you're ready.",
+                    message: "Start a circle with friends, join one with a code, or browse open communities.",
+                    actionTitle: "Discover circles"
+                ) { section = .discover }
+            } else {
+                LazyVStack(spacing: Spacing.md) {
+                    ForEach(circles) { circle in
+                        NavigationLink(value: circle) {
+                            CirclePodCard(
+                                circle: circle,
+                                pod: viewModel.pods[circle.id],
+                                caption: viewModel.activeChallenges[circle.id].map { "Challenge: \($0.title)" } ?? circle.messageOfTheDay
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
+                    }
+                }
+            }
+        }
     }
 
     private var actions: some View {

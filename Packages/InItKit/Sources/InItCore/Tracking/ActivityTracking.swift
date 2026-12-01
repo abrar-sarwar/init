@@ -12,7 +12,7 @@ public enum TrackingAccess: String, Sendable, Codable {
 /// the user turns on automatic tracking for a steps goal. Raw samples never leave the device.
 public protocol ActivityTrackingProviding: Sendable {
     var access: TrackingAccess { get async }
-    /// Presents the system permission sheet for step counts only.
+    /// Presents the system permissions sheet for the device tracking provider.
     func requestAccess() async throws
     func stepCount(from start: Date, to end: Date) async throws -> Double
 }

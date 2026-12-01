@@ -6,7 +6,8 @@ final class ChallengeUITests: XCTestCase {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        UITestSupport.tab("Explore", in: app).tap()
+        UITestSupport.tab("Circles", in: app).tap()
+        UITestSupport.tap("circles.section.discover", in: app)
         let sprint = app.buttons["challenge.row.Two-week consistency sprint"]
         var swipes = 0
         while !(sprint.waitForExistence(timeout: 3) && sprint.isHittable), swipes < 6 {
@@ -17,7 +18,12 @@ final class ChallengeUITests: XCTestCase {
         UITestSupport.snap("70-explore-challenges", in: self)
         sprint.tap()
         XCTAssertTrue(app.buttons["challenge.join"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Leaderboard"].exists, "a competitive challenge shows its board")
+        // Looking in from outside, who is taking part and how they are doing stays hidden (ADR 0010).
+        XCTAssertTrue(
+            app.descendants(matching: .any)["challenge.peopleHidden"].exists,
+            "people and standings are hidden until the viewer joins"
+        )
+        XCTAssertFalse(app.staticTexts["Leaderboard"].exists)
         UITestSupport.snap("71-challenge-detail", in: self)
         app.buttons["challenge.join"].tap()
         XCTAssertTrue(app.buttons["challenge.join.confirm"].waitForExistence(timeout: 5))
@@ -26,6 +32,7 @@ final class ChallengeUITests: XCTestCase {
         app.buttons["challenge.join.confirm"].tap()
         XCTAssertTrue(app.buttons["challenge.leave"].waitForExistence(timeout: 8), "joined")
         XCTAssertTrue(app.staticTexts["Your part"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Leaderboard"].waitForExistence(timeout: 4), "a competitive challenge shows its board to those in it")
         UITestSupport.snap("73-challenge-joined", in: self)
 
         // The challenge follows the user to Today.

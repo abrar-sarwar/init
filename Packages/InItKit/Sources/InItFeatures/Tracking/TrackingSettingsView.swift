@@ -11,6 +11,8 @@ public final class TrackingSettingsViewModel {
     public private(set) var usesSampleData = false
     public private(set) var report: TrackingCoordinator.Report?
     public private(set) var isSyncing = false
+    public private(set) var healthAuthorization: TrackingAuthorization?
+    public private(set) var isConnectingHealth = false
     public private(set) var results: [PlaceResult] = []
     public private(set) var searchMessage: String?
     public private(set) var isSearching = false
@@ -47,8 +49,21 @@ public final class TrackingSettingsViewModel {
             }
         }
         statuses = loaded
+        healthAuthorization = await coordinator.healthAuthorizationStatus()
         gym = await dependencies.tracking.store.gymSettings()
         usesSampleData = await dependencies.tracking.store.usesSampleData()
+    }
+
+    public func connectAppleHealth() async {
+        guard !isConnectingHealth else { return }
+        isConnectingHealth = true
+        defer { isConnectingHealth = false }
+        let result = await coordinator.connectAppleHealth()
+        if result == .requested {
+            await sync()
+        } else {
+            healthAuthorization = result
+        }
     }
 
     public func connect(_ source: TrackingSourceID) async {
@@ -127,6 +142,8 @@ public final class TrackingSettingsViewModel {
 @MainActor
 public struct TrackingSettingsView: View {
     @State private var viewModel: TrackingSettingsViewModel
+    @State private var showHealthInstructions = false
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
@@ -147,7 +164,6 @@ public struct TrackingSettingsView: View {
                     if viewModel.canUseSampleData {
                         sampleData
                     }
-                    syncSection
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.lg)
@@ -160,6 +176,11 @@ public struct TrackingSettingsView: View {
             }
         }
         .task { await viewModel.load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await viewModel.load() }
+            }
+        }
         .accessibilityIdentifier("screen.tracking")
     }
 
@@ -169,6 +190,32 @@ public struct TrackingSettingsView: View {
             ForEach(viewModel.healthStatuses) { status in
                 sourceRow(status)
             }
+            if case let .unavailable(reason) = viewModel.healthAuthorization {
+                Text(reason).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            }
+            if viewModel.healthAuthorization == .requested {
+                Text("Access requested. Apple Health controls which data InIt can read.")
+                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                Button("Manage Health Access") { showHealthInstructions = true }
+                    .buttonStyle(.inItSecondary)
+            } else if viewModel.healthStatuses.contains(where: { $0.availability.isAvailable && !$0.usingSampleData }) {
+                Button("Connect Apple Health") { Task { await viewModel.connectAppleHealth() } }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .disabled(viewModel.isConnectingHealth)
+                    .accessibilityIdentifier("tracking.health.connect")
+            }
+            if let date = viewModel.healthStatuses.filter({ !$0.usingSampleData }).compactMap(\.lastSync).max() {
+                Text("Latest data sync: \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(Typography.caption).foregroundStyle(colors.textSecondary)
+            }
+            Text("To change permissions, open Health, tap Summary and your profile picture, then Apps under Privacy, and select InIt.")
+                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            syncSection
+        }
+        .alert("Manage Health Access", isPresented: $showHealthInstructions) {
+            Button("Done", role: .cancel) {}
+        } message: {
+            Text("Open Health, tap Summary and your profile picture, then tap Apps under Privacy and select InIt.")
         }
     }
 
@@ -180,15 +227,9 @@ public struct TrackingSettingsView: View {
                     Text(status.source.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                     Text(status.summary).font(Typography.caption)
                         .foregroundStyle(status.isActive ? colors.success : colors.textSecondary)
-                    if status.authorization == .requested, !status.usingSampleData {
-                        Text(
-                            "iOS doesn't tell apps whether Health access was granted. If nothing appears, check Settings › Health › Data Access."
-                        )
-                        .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                    }
                 }
                 Spacer(minLength: 0)
-                if status.canConnect {
+                if status.source.permission != .health, status.canConnect {
                     Button("Connect") { Task { await viewModel.connect(status.source.id) } }
                         .buttonStyle(.inItTertiary)
                         .accessibilityIdentifier("tracking.connect.\(status.source.id.rawValue)")
@@ -305,7 +346,7 @@ public struct TrackingSettingsView: View {
             .accessibilityIdentifier("tracking.sync")
             if let report = viewModel.report {
                 Text(report
-                    .recorded == 0 ? "Up to date. Nothing new to record." :
+                    .recorded == 0 ? "No new progress was recorded." :
                     "Recorded \(report.recorded) new \(report.recorded == 1 ? "entry" : "entries").")
                     .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                     .accessibilityIdentifier("tracking.report")
@@ -348,7 +389,7 @@ struct GoalTrackingCard: View {
                                 .accessibilityIdentifier("goal.tracking.settings")
                         }
                         if status.canConnect {
-                            Button("Connect \(status.source.title)") {
+                            Button(status.source.permission == .health ? "Connect Apple Health" : "Connect \(status.source.title)") {
                                 run { await TrackingCoordinator(dependencies: dependencies).connect(status.source.id) }
                             }
                             .buttonStyle(.inIt(.tertiary, fullWidth: true))

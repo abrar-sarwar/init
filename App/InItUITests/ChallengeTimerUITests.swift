@@ -8,7 +8,8 @@ final class ChallengeTimerUITests: XCTestCase {
     func testJoinSponsoredChallengeShowsDisclosureAndAddsPrivateGoal() {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
-        UITestSupport.tab("Explore", in: app).tap()
+        UITestSupport.tab("Circles", in: app).tap()
+        UITestSupport.tap("circles.section.discover", in: app)
         XCTAssertTrue(app.staticTexts["Challenges"].waitForExistence(timeout: 8))
         let card = app.staticTexts["30-Day Reading Sprint"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -36,9 +37,7 @@ final class ChallengeTimerUITests: XCTestCase {
         app.buttons["milo.send"].tap()
         UITestSupport.tap("milo.approve", in: app)
         UITestSupport.tab("Today", in: app).tap()
-        let goal = app.staticTexts["Study 45 minutes a day"].firstMatch
-        XCTAssertTrue(goal.waitForExistence(timeout: 5))
-        goal.tap()
+        UITestSupport.open(app.staticTexts["Study 45 minutes a day"].firstMatch, in: app)
         UITestSupport.tap("goal.timer", in: app)
         UITestSupport.tap("timer.toggle", in: app)
         let clock = app.staticTexts["timer.clock"]

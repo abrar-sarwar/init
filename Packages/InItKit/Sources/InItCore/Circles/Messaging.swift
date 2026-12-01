@@ -17,6 +17,7 @@ public struct CircleMessage: Identifiable, Sendable, Codable, Hashable {
     public let kind: Kind
     public let sentAt: Date
     public var replyTo: MessageID?
+    public let cheerRecipientID: UserID?
     /// emoji → users who reacted
     public var reactions: [String: [UserID]]
     public var editedAt: Date?
@@ -32,7 +33,8 @@ public struct CircleMessage: Identifiable, Sendable, Codable, Hashable {
         replyTo: MessageID? = nil,
         reactions: [String: [UserID]] = [:],
         editedAt: Date? = nil,
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        cheerRecipientID: UserID? = nil
     ) {
         self.id = id
         self.circleID = circleID
@@ -41,6 +43,7 @@ public struct CircleMessage: Identifiable, Sendable, Codable, Hashable {
         self.kind = kind
         self.sentAt = sentAt
         self.replyTo = replyTo
+        self.cheerRecipientID = cheerRecipientID
         self.reactions = reactions
         self.editedAt = editedAt
         self.deletedAt = deletedAt
@@ -138,10 +141,34 @@ public enum MessageError: Error, Sendable, Hashable, LocalizedError {
 public protocol MessageRepository: Sendable {
     /// Newest `limit` messages at or before `before`, oldest first.
     func messages(in circleID: CircleID, before: Date?, limit: Int) async throws -> [CircleMessage]
+    func messages(in circleID: CircleID, viewer: UserID, before: Date?, limit: Int) async throws -> [CircleMessage]
     func send(_ message: CircleMessage) async throws
     func edit(messageID: MessageID, text: String, by userID: UserID) async throws
     func delete(messageID: MessageID, by userID: UserID) async throws
     func toggleReaction(messageID: MessageID, emoji: String, by userID: UserID) async throws
     /// Emits the full current conversation whenever it changes.
     func updates(in circleID: CircleID) -> AsyncStream<[CircleMessage]>
+}
+
+public extension MessageRepository {
+    /// Remote providers enforce viewer access with their authenticated session.
+    func messages(in circleID: CircleID, viewer: UserID, before: Date?, limit: Int) async throws -> [CircleMessage] {
+        try await messages(in: circleID, before: before, limit: limit)
+    }
+}
+
+public struct ConversationPreference: Sendable, Codable, Equatable {
+    public var lastReadAt: Date?
+    public var isPinned: Bool
+
+    public init(lastReadAt: Date? = nil, isPinned: Bool = false) {
+        self.lastReadAt = lastReadAt
+        self.isPinned = isPinned
+    }
+}
+
+public protocol MessageInboxMetadataProviding: Sendable {
+    func conversationPreference(for circleID: CircleID, viewer: UserID) async -> ConversationPreference?
+    func markRead(through date: Date, in circleID: CircleID, viewer: UserID) async
+    func setPinned(_ pinned: Bool, in circleID: CircleID, viewer: UserID) async
 }

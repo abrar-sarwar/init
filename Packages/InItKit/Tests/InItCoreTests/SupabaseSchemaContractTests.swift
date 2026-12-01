@@ -342,9 +342,18 @@ struct SupabaseSchemaContractTests {
         // The column default and the domain default agree: shown unless the person turns it off.
         #expect(sql.contains("add column if not exists shows_milo_to_others boolean not null default true"))
         #expect(UserProfile(handle: "sam", displayName: "Sam").sharesMilo)
-        // public_profiles is defined exactly once, in 0001, and its pinned column list has no Milo.
+        // Check every version of the public projection, including policy-only revisions.
         let views = try Self.captures(#"create\s+(?:or\s+replace\s+)?view\s+public\.([a-z_]+)"#, in: sql)
-        #expect(views == ["public_profiles"])
+        #expect(Set(views) == ["public_profiles"])
+        let projections = try Self.captures(
+            #"view\s+public\.public_profiles\s+as\s+select\s+([^;]+?)\s+from\s+public\.profiles"#,
+            in: sql
+        )
+        #expect(projections.count == views.count)
+        for projection in projections {
+            let columns = projection.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            #expect(columns == ["p.id", "p.handle", "p.display_name", "p.bio", "p.avatar_url", "p.banner_url"])
+        }
         // A stored look is bounded, so a profile row can't be used to park arbitrary data.
         #expect(sql.contains("octet_length(milo_appearance::text) <= 2048"))
         let encoded = try JSONEncoder().encode(MiloAppearance(
@@ -377,7 +386,7 @@ struct SupabaseSchemaContractTests {
         #expect(!callable.contains("is_blocked_with"))
     }
 
-    @Test("circle_pod is members-only, block-aware, honours a hidden Milo and is capped")
+    @Test("circle_pod migration declares its projection, predicates, seat cap and grants")
     func circlePodRules() throws {
         let sql = try Self.loadSQL()
         let regex = try Regex(#"create\s+or\s+replace\s+function\s+public\.circle_pod\((.*?)\$\$(.*?)\$\$"#)

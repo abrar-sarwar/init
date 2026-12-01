@@ -13,6 +13,50 @@ extension View {
         #endif
     }
 
+    /// Keeps a list's reorder handles and remove buttons showing, for screens that exist to rearrange.
+    func activeEditMode() -> some View {
+        #if os(iOS)
+            environment(\.editMode, .constant(.active))
+        #else
+            self
+        #endif
+    }
+
+    /// A "Done" key above keyboards that have no return key of their own (the number pad).
+    func keyboardDoneButton() -> some View {
+        #if os(iOS)
+            toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .accessibilityIdentifier("keyboard.done")
+                }
+            }
+        #else
+            self
+        #endif
+    }
+
+    /// The account field of a sign-in form: an email keyboard, offered to password managers as the user name.
+    func accountField() -> some View {
+        #if os(iOS)
+            textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+        #else
+            autocorrectionDisabled()
+        #endif
+    }
+
+    /// Lets AutoFill and password managers fill a saved password, or offer to create and save a new one.
+    func passwordField(isNew: Bool) -> some View {
+        #if os(iOS)
+            textContentType(isNew ? .newPassword : .password).textInputAutocapitalization(.never).autocorrectionDisabled()
+        #else
+            autocorrectionDisabled()
+        #endif
+    }
+
     func plainTextField() -> some View {
         #if os(iOS)
             textInputAutocapitalization(.never).autocorrectionDisabled()
