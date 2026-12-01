@@ -58,6 +58,8 @@ public struct AppDependencies: Sendable {
     public var contactMatcher: (any ContactMatching)?
     /// Challenges with friends, kept on the server. `nil` without the backend.
     public var groupChallenges: (any GroupChallengeRepository)?
+    /// One-to-one messages between friends. `nil` without the backend.
+    public var directMessages: (any DirectMessageRepository)?
     /// The device's address book. `nil` where Contacts isn't available.
     public var contactBook: (any ContactBookReading)?
     /// Shared focus rooms. Solo-only on the device; friends, circle and invited rooms need the backend.

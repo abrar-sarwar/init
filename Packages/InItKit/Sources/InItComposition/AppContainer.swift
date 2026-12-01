@@ -100,6 +100,7 @@ public struct AppContainer: Sendable {
         var focusRooms: (any FocusRoomRepository)?
         var contactMatcher: (any ContactMatching)?
         var groupChallenges: (any GroupChallengeRepository)?
+        var directMessages: (any DirectMessageRepository)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         let backendDescription: String
@@ -113,6 +114,7 @@ public struct AppContainer: Sendable {
                 blocks = SupabaseBlockRepository(client: client, configuration: supabase, local: localBlocks)
                 contactMatcher = SupabaseContactMatcher(client: client, configuration: supabase)
                 groupChallenges = SupabaseGroupChallengeRepository(client: client, configuration: supabase)
+                directMessages = SupabaseDirectMessageRepository(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
@@ -183,6 +185,7 @@ public struct AppContainer: Sendable {
         wired.blocks = blocks
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
+        wired.directMessages = directMessages
         #if canImport(Contacts) && os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.contactBook = DeviceContactBook()

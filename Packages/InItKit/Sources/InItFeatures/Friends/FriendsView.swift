@@ -260,7 +260,12 @@ public struct FriendsView: View {
     private func row(_ viewModel: FriendsViewModel, _ person: FriendProfile, status: FriendConnection.Status?) -> some View {
         HStack(spacing: Spacing.md) {
             NavigationLink {
-                FriendProfileView(person: person, status: status, presence: viewModel.presence(of: person)) { action in
+                FriendProfileView(
+                    person: person,
+                    status: status,
+                    presence: viewModel.presence(of: person),
+                    dependencies: dependencies
+                ) { action in
                     switch action {
                     case let .friendship(change): await viewModel.apply(change, to: person)
                     case .block: await viewModel.block(person)
@@ -334,6 +339,7 @@ struct FriendProfileView: View {
     let person: FriendProfile
     let status: FriendConnection.Status?
     let presence: FriendPresence
+    var dependencies: AppDependencies?
     let perform: (Action) async -> Void
     @State private var confirmBlock = false
     @Environment(\.dismiss) private var dismiss
@@ -369,6 +375,13 @@ struct FriendProfileView: View {
                     case .outgoing:
                         button("Cancel request", .friendship(.remove), variant: .secondary, id: "friend.cancel")
                     case .friends:
+                        if let dependencies {
+                            NavigationLink { DirectChatView(friend: person, dependencies: dependencies) } label: {
+                                Label("Message", systemImage: "bubble.left")
+                            }
+                            .buttonStyle(.inIt(.primary, fullWidth: true))
+                            .accessibilityIdentifier("friend.message")
+                        }
                         ShareLink(item: "Find me on InIt: @\(person.handle)") { Label("Share profile", systemImage: "square.and.arrow.up") }
                             .buttonStyle(.inIt(.secondary, fullWidth: true))
                         button("Remove friend", .friendship(.remove), variant: .secondary, id: "friend.remove")

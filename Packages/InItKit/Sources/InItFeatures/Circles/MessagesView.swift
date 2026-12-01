@@ -147,15 +147,51 @@ struct MessagesView: View {
     @State private var viewModel: MessagesViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
+    @State private var directConversations: [DirectConversation] = []
 
     init(dependencies: AppDependencies) {
         self.dependencies = dependencies
         _viewModel = State(initialValue: MessagesViewModel(dependencies: dependencies))
     }
 
+    private func loadDirect() async {
+        guard let repository = dependencies.directMessages else { return }
+        let hidden = await dependencies.blocks.hidden(from: dependencies.currentUserID)
+        directConversations = await ((try? repository.conversations(viewer: dependencies.currentUserID)) ?? [])
+            .filter { !hidden.contains($0.other.id) }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
+                if !directConversations.isEmpty {
+                    LazyVStack(alignment: .leading, spacing: Spacing.sm) {
+                        SectionHeader("Friends")
+                        ForEach(directConversations) { conversation in
+                            NavigationLink { DirectChatView(friend: conversation.other, dependencies: dependencies) } label: {
+                                Card(padding: Spacing.md) {
+                                    HStack(spacing: Spacing.md) {
+                                        FriendAvatar(person: conversation.other, presence: nil)
+                                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                            Text(conversation.other.displayName).font(Typography.bodyEmphasis)
+                                                .foregroundStyle(colors.textPrimary)
+                                            Text(conversation.lastBody
+                                                .map { (conversation.lastFromViewer ? "You: " : "") + $0 } ?? "Say hi")
+                                                .font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                        if let at = conversation.lastAt {
+                                            Text(at, style: .relative).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                        }
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("messages.direct.\(conversation.other.handle)")
+                        }
+                    }
+                    .padding([.horizontal, .top], Spacing.screenMargin)
+                }
                 LoadStateView(viewModel.state, retry: viewModel.load) { conversations in
                     if conversations.isEmpty {
                         EmptyState(
@@ -188,6 +224,7 @@ struct MessagesView: View {
             }
             .refreshable { await viewModel.load() }
             .task { await viewModel.load() }
+            .task { await loadDirect() }
             .accessibilityIdentifier("screen.messages")
         }
     }
