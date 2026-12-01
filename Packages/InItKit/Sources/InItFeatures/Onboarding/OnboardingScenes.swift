@@ -638,6 +638,25 @@ struct ReadyScene: View {
                 Text("No goal yet, and that's fine. Add one from Today whenever something comes to mind.")
                     .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
             }
+            if !viewModel.interests.isEmpty {
+                // The leaves on the plant, named: what the person said they want to grow.
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text("Growing").font(Typography.label).tracking(Typography.eyebrowTracking)
+                        .foregroundStyle(colors.textTertiary)
+                    FlowLayout(spacing: Spacing.sm) {
+                        ForEach(viewModel.interests, id: \.self) { interest in
+                            HStack(spacing: Spacing.xxs) {
+                                InterestArt(interest.rawValue, size: 30)
+                                Text(OnboardingArt.label(interest)).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                .padding(.top, Spacing.xs)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("onboarding.ready.growing")
+            }
         }
         .task {
             // Milo looks at what's grown, then turns to you.

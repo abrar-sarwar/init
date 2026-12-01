@@ -18,6 +18,10 @@ public struct OnboardingFlowView: View {
     #endif
     @State private var showEditor = false
     @State private var showFindFriends = false
+    /// The bubble's height and the band's width, measured, so the garden leaves exactly enough room
+    /// above Milo for whatever he's saying, at any text size.
+    @State private var bubbleHeight: CGFloat = 0
+    @State private var bandWidth: CGFloat = 0
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -118,10 +122,11 @@ public struct OnboardingFlowView: View {
         let compact = verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
         let base: CGFloat = switch viewModel.scene {
         case .name, .interests, .firstGoal: 1.15
-        case .appleHealth, .friends, .meetMilo: 1.1
+        case .appleHealth, .meetMilo: 1.1
+        case .friends: 1.18
         case .circles, .participation: 1
         // The ending gives the garden the stage.
-        case .ready: 1.12
+        case .ready: 1.25
         }
         return compact ? base * 0.8 : base
     }
@@ -135,7 +140,7 @@ public struct OnboardingFlowView: View {
                 isWide: viewModel.scene == .ready,
                 zoom: gardenZoom,
                 // Room above for Milo's bubble.
-                headroom: viewModel.line.isEmpty ? 8 : 58,
+                headroom: bubbleHeadroom,
                 featuresMilo: viewModel.scene == .ready
             )
             .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
@@ -143,14 +148,27 @@ public struct OnboardingFlowView: View {
             if !viewModel.line.isEmpty {
                 SpeechBubble(viewModel.line, tail: .bottom)
                     .frame(maxWidth: 290, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bubbleHeight = $0 }
                     .id(viewModel.line)
                     .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
                     .padding(.leading, Spacing.screenMargin)
                     .accessibilityIdentifier("onboarding.milo.line")
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bandWidth = $0 }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
         .animation(Motion.scene(reduceMotion: reduceMotion), value: gardenZoom)
+    }
+
+    /// The bubble's measured height, turned into the garden's design units (which depend on how
+    /// wide the band is and how closely it's framed), plus a little air. Never less than the two
+    /// lines most of Milo's lines take, so the garden doesn't jump while a bubble is measured.
+    private var bubbleHeadroom: CGFloat {
+        guard !viewModel.line.isEmpty else { return 8 }
+        guard bandWidth > 0, bubbleHeight > 0 else { return 58 }
+        let pointsPerUnit = bandWidth / (GardenView.designSize.width / gardenZoom)
+        return max(58, bubbleHeight / pointsPerUnit + 10)
     }
 
     @ViewBuilder private var stage: some View {

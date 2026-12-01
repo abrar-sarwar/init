@@ -149,7 +149,7 @@ public struct GardenView: View {
                 PodMember(id: "sample-\(index)", name: "A friend", style: style, state: index == 1 ? .waving : .happy)
             }
             PodView(members: members, style: .garden, mood: .calm, width: (featuresMilo ? 136 : 160) * k, maximumPeaSize: 42 * k)
-                .position(x: (featuresMilo ? 84 : 96) * k, y: (Self.ground - (featuresMilo ? 52 : 46)) * k)
+                .position(x: (featuresMilo ? 104 : 96) * k, y: (Self.ground - (featuresMilo ? 52 : 46)) * k)
                 .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                 .accessibilityHidden(true)
         } else {
