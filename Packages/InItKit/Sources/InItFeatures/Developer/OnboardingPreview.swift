@@ -40,7 +40,17 @@
         let health: PreviewHealthState
         private let opensCommitment: Bool
 
-        init(scene: OnboardingScene = .meetMilo, opensCommitment: Bool = false, health: PreviewHealthState = .notConnected) {
+        /// - Parameters:
+        ///   - interests: what is already picked. `nil` uses three sample interests.
+        ///   - interrupted: the draft says it stopped further along than its answers allow, as an
+        ///     onboarding closed halfway would; resuming has to bring it back to the right scene.
+        init(
+            scene: OnboardingScene = .meetMilo,
+            opensCommitment: Bool = false,
+            health: PreviewHealthState = .notConnected,
+            interests: [GoalCategory]? = nil,
+            interrupted: Bool = false
+        ) {
             let userID = UserID()
             let goal = Goal(
                 ownerID: userID,
@@ -53,7 +63,7 @@
                 scene: scene,
                 displayName: "Alex Green",
                 handle: "alex.preview",
-                interests: [.fitness, .reading, .sleep],
+                interests: interrupted ? [] : (interests ?? [.fitness, .reading, .sleep]),
                 goalID: seedGoal ? goal.id : nil,
                 // A jump past Apple Health stands in for someone who already answered it.
                 answeredAppleHealth: scene.index > OnboardingScene.appleHealth.index,

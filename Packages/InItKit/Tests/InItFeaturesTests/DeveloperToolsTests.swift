@@ -128,7 +128,7 @@ struct DeveloperToolsTests {
 
         @Test("Every jump opens the real scene with valid temporary prerequisites")
         func jumpToSteps() async {
-            for scene in OnboardingScene.allCases {
+            for scene in OnboardingScene.flow {
                 let preview = OnboardingPreview(scene: scene)
                 await preview.start()
                 #expect(preview.model.scene == scene)

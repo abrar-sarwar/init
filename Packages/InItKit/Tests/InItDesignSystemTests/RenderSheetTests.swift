@@ -1,0 +1,130 @@
+import Foundation
+import SwiftUI
+import Testing
+@testable import InItDesignSystem
+
+/// Renders design sheets to PNG for visual review. Runs only when `INIT_RENDER_DIR` names a
+/// folder, so ordinary test runs stay fast and write nothing:
+///
+///     INIT_RENDER_DIR=/tmp/sheets swift test --filter RenderSheetTests
+@Suite("Design sheets")
+@MainActor
+struct RenderSheetTests {
+    nonisolated static var directory: URL? {
+        ProcessInfo.processInfo.environment["INIT_RENDER_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    static func render(_ name: String, scale: CGFloat = 2, @ViewBuilder _ content: () -> some View) {
+        guard let directory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let renderer = ImageRenderer(content: content().environment(\.colors, ResolvedColors(palette: .podLight)))
+        renderer.scale = scale
+        #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]) else { return }
+            try? png.write(to: directory.appendingPathComponent("\(name).png"))
+        #endif
+    }
+
+    @Test("Milo character sheet", .enabled(if: directory != nil))
+    func characterSheet() {
+        Self.render("milo-states") {
+            let states = MiloAnimationState.allCases
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(stride(from: 0, to: states.count, by: 6)), id: \.self) { start in
+                    HStack(spacing: 16) {
+                        ForEach(states[start ..< min(start + 6, states.count)]) { state in
+                            VStack(spacing: 6) {
+                                MiloAvatarView(state: state, size: 110, animated: false)
+                                Text(state.rawValue).font(.system(size: 13, weight: .semibold, design: .rounded))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(24)
+            .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+        }
+    }
+
+    static func leaves(_ count: Int) -> [GardenState.Leaf] {
+        (0 ..< count).map { GardenState.Leaf(id: "leaf\($0)", tone: $0, accent: GardenPalette.Accent.allCases[$0 % 6]) }
+    }
+
+    /// The onboarding garden at each step of the story, in order.
+    static let story: [(String, GardenState, MiloAnimationState)] = [
+        ("soil", .empty, .carrying),
+        ("planted", GardenState(isPlanted: true, growth: 0), .planting),
+        ("sprout", GardenState(isPlanted: true, growth: 0.16), .watching),
+        ("1 interest", GardenState(isPlanted: true, growth: GardenState.growth(forLeaves: 1), leaves: leaves(1)), .curious),
+        ("4 interests", GardenState(isPlanted: true, growth: GardenState.growth(forLeaves: 4), leaves: leaves(4)), .flexing),
+        ("goal", GardenState(isPlanted: true, growth: 0.78, leaves: leaves(4), hasBud: true), .watering),
+        ("commitment", GardenState(isPlanted: true, growth: 0.8, leaves: leaves(4), hasBud: true, hasSupport: true), .proud),
+        ("friends", GardenState(isPlanted: true, growth: 0.85, leaves: leaves(4), hasBud: true, hasSupport: true, companions: 3), .waving),
+        (
+            "together",
+            GardenState(
+                isPlanted: true,
+                growth: 0.9,
+                leaves: leaves(4),
+                hasBud: true,
+                hasSupport: true,
+                companions: 3,
+                companionsTogether: true
+            ),
+            .proud
+        ),
+        (
+            "pod",
+            GardenState(
+                isPlanted: true,
+                growth: 1,
+                leaves: leaves(4),
+                hasBud: true,
+                hasSupport: true,
+                companions: 3,
+                companionsTogether: true,
+                hasPod: true
+            ),
+            .celebrating
+        ),
+        ("17 interests", GardenState(isPlanted: true, growth: GardenState.growth(forLeaves: 17), leaves: leaves(17)), .excited),
+    ]
+
+    @Test("Onboarding garden sheet", .enabled(if: directory != nil))
+    func gardenSheet() {
+        Self.render("garden-story") {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(300), spacing: 20), count: 3), spacing: 20) {
+                ForEach(Self.story, id: \.0) { step in
+                    VStack(spacing: 4) {
+                        GardenView(state: step.1, milo: step.2).frame(width: 300)
+                        Text(step.0).font(.system(size: 13, weight: .semibold, design: .rounded))
+                    }
+                }
+            }
+            .padding(24)
+            .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+        }
+    }
+
+    @Test("Interest illustration sheet", .enabled(if: directory != nil))
+    func interestSheet() {
+        Self.render("interest-art") {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach([0.0, 0.5], id: \.self) { phase in
+                    Text(phase == 0 ? "At rest" : "Mid-reaction").font(.system(size: 15, weight: .bold, design: .rounded))
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 9), spacing: 12) {
+                        ForEach(InterestArt.keys, id: \.self) { key in
+                            VStack(spacing: 4) {
+                                InterestArt(key, phase: phase, size: 80)
+                                Text(key).font(.system(size: 11, weight: .medium, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(24)
+            .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+        }
+    }
+}

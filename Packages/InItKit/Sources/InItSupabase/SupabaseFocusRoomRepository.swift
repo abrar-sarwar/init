@@ -33,7 +33,7 @@ public actor SupabaseFocusRoomRepository: FocusRoomRepository {
         let sharedNote: String?
     }
 
-    private struct OpenParameters: Encodable {
+    struct OpenParameters: Encodable {
         let room_id: UUID
         let room_title: String
         let room_access: String
@@ -42,13 +42,42 @@ public actor SupabaseFocusRoomRepository: FocusRoomRepository {
         let starts_in_seconds: Int
         let planned: Int?
         let note: String?
+
+        /// PostgREST picks a function by the keys sent, and synthesized Encodable leaves nil out:
+        /// write every key, nil as null, or the call matches no function.
+        private enum CodingKeys: String,
+            CodingKey { case room_id, room_title, room_access, room_circle, invitees, starts_in_seconds, planned, note }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(room_id, forKey: .room_id)
+            try container.encode(room_title, forKey: .room_title)
+            try container.encode(room_access, forKey: .room_access)
+            try container.encode(room_circle, forKey: .room_circle)
+            try container.encode(invitees, forKey: .invitees)
+            try container.encode(starts_in_seconds, forKey: .starts_in_seconds)
+            try container.encode(planned, forKey: .planned)
+            try container.encode(note, forKey: .note)
+        }
     }
 
-    private struct EventParameters: Encodable {
+    struct EventParameters: Encodable {
         let target: UUID
         let event_kind: String
         let event_id: UUID
         let note: String?
+
+        /// PostgREST picks a function by the keys sent, and synthesized Encodable leaves nil out:
+        /// write every key, nil as null, or the call matches no function.
+        private enum CodingKeys: String, CodingKey { case target, event_kind, event_id, note }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(target, forKey: .target)
+            try container.encode(event_kind, forKey: .event_kind)
+            try container.encode(event_id, forKey: .event_id)
+            try container.encode(note, forKey: .note)
+        }
     }
 
     private let client: SupabaseClient

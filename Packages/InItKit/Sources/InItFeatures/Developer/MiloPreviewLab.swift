@@ -12,8 +12,7 @@
         @State private var replay = 0
         @State private var animator = MiloAnimator(resting: .happy)
         @Environment(\.reducedMotionEnabled) private var reduceMotion
-        @State private var scene: OnboardingScene = .meetMilo
-        @State private var growLeaves = false
+        @State private var gardenStep = 0
 
         var body: some View {
             Form {
@@ -51,20 +50,17 @@
                     NavigationLink("Expressions, poses and outfits") { MiloCharacterSheet() }
                         .accessibilityIdentifier("developer.milo.sheet")
                 }
-                Section("Growing vine") {
-                    OnboardingVine(
-                        scene: scene,
-                        interests: growLeaves ? [.fitness, .reading, .music, .sleep] : [],
-                        hasGoal: scene.index >= OnboardingScene.firstGoal.index
-                    )
-                    Picker("Growth stage", selection: $scene) {
-                        ForEach(OnboardingScene.allCases) { Text($0.previewTitle).tag($0) }
+                Section("Onboarding garden") {
+                    GardenView(state: GardenStory.allCases[gardenStep].state, milo: GardenStory.allCases[gardenStep].milo)
+                        .frame(maxWidth: .infinity)
+                    Picker("Story step", selection: $gardenStep) {
+                        ForEach(Array(GardenStory.allCases.enumerated()), id: \.offset) { index, step in
+                            Text(step.rawValue).tag(index)
+                        }
                     }
-                    Toggle("Grow leaves", isOn: $growLeaves)
-                    Button("Restart vine") {
-                        scene = .meetMilo
-                        growLeaves = false
-                    }
+                    .accessibilityIdentifier("developer.garden.step")
+                    Button("Next step") { gardenStep = (gardenStep + 1) % GardenStory.allCases.count }
+                        .accessibilityIdentifier("developer.garden.next")
                 }
             }
             .navigationTitle("Milo Preview")

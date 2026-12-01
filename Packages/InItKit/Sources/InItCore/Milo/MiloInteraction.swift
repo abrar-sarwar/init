@@ -10,8 +10,9 @@ import Foundation
 // anyone in; the caller does that and reports the outcome as an event.
 
 /// The scenes of onboarding, in order. Milo's introduction and sign-in come before these on the
-/// welcome screen; choosing a commitment is part of `firstGoal`. `appleHealth` follows it for
-/// everyone, whatever they picked: the step is offered, never assumed and never skipped.
+/// welcome screen; choosing a commitment and its rhythm is part of `firstGoal`. `appleHealth`
+/// follows it for everyone, whatever they picked: the step is offered, never assumed and never
+/// skipped.
 public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiable {
     case meetMilo
     case name
@@ -19,24 +20,31 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
     case firstGoal
     case appleHealth
     case circles
-    case participation
+    /// "Who are you growing with?": optional, and never asks for contacts on its own.
+    case friends
     case ready
+    /// How someone wants to grow is now chosen inside `circles`. Kept so an onboarding saved by an
+    /// earlier build still loads; it resumes at `circles`.
+    case participation
+
+    /// The scenes people actually move through, in order.
+    public static let flow: [OnboardingScene] = [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready]
 
     public var id: String {
         rawValue
     }
 
+    /// Where the scene stands in the flow. A retired scene stands where it now lives.
     public var index: Int {
-        Self.allCases.firstIndex(of: self) ?? 0
+        Self.flow.firstIndex(of: self == .participation ? .circles : self) ?? 0
     }
 
     public var next: OnboardingScene? {
-        let all = Self.allCases
-        return index + 1 < all.count ? all[index + 1] : nil
+        index + 1 < Self.flow.count ? Self.flow[index + 1] : nil
     }
 
     public var previous: OnboardingScene? {
-        index > 0 ? Self.allCases[index - 1] : nil
+        index > 0 ? Self.flow[index - 1] : nil
     }
 }
 
@@ -58,6 +66,13 @@ public enum MiloCue: String, Sendable, Codable, CaseIterable {
     case listening
     case proud
     case relaxed
+    case sitting
+    case watering
+    case carrying
+    case planting
+    case watching
+    case flexing
+    case grooving
 }
 
 public enum MiloHaptic: String, Sendable, Codable {
@@ -136,25 +151,40 @@ public enum MiloScript {
         case .name:
             [MiloReaction(line: "What should I call you?", cue: .curious)]
         case .interests:
-            [MiloReaction(line: "What are you into?", cue: .curious)]
+            [MiloReaction(line: "What should we grow?", cue: .watching)]
         case .firstGoal:
-            [MiloReaction(line: "What's something you've been wanting to do?", cue: .curious)]
+            [MiloReaction(line: "What's one thing you'd like to start?", cue: .curious)]
         case .appleHealth:
-            [MiloReaction(line: "I can keep track while you focus on growing!", cue: .encouraging)]
-        case .circles:
+            [MiloReaction(line: "I can keep count while you get on with it.", cue: .watching)]
+        case .circles, .participation:
             [
-                MiloReaction(line: "Growing on your own is great...", cue: .happy),
-                MiloReaction(line: "...but it's even better when we grow together.", cue: .excited, haptic: .light),
+                MiloReaction(line: "Growing on your own is great...", cue: .sitting),
+                MiloReaction(line: "Things are better with your people.", cue: .excited, haptic: .light),
             ]
-        case .participation:
-            [MiloReaction(line: "So, how would you like to grow?", cue: .curious)]
+        case .friends:
+            [MiloReaction(line: "Know someone you'd like to grow with?", cue: .curious)]
         case .ready:
             [
-                MiloReaction(line: "Look what we've started.", cue: .proud),
-                MiloReaction(line: "Let's get to it.", cue: .excited, haptic: .light),
+                MiloReaction(line: "Look what we've started.", cue: .watching),
+                MiloReaction(line: "We're in it together.", cue: .proud, haptic: .light),
             ]
         }
     }
+
+    /// Said when an interest is picked for the first time, for the interests that have a line of
+    /// their own. Milo reacts to every pick with a gesture; he only speaks now and then.
+    public static let interestLines: [GoalCategory: String] = [
+        .fitness: "Getting stronger? I'm in.",
+        .education: "Let's make time for it.",
+        .programming: "We're building something.",
+        .reading: "Ooh, what are we reading?",
+        .music: "Now we've got a soundtrack.",
+        .creative: "Let's make something.",
+        .sleep: "Rest is growing too.",
+        .finance: "Small amounts add up.",
+        .relationships: "The people are the best part.",
+    ]
+    public static let manyInterests = "A little bit of everything. I like it."
 
     public static let firstInterest = "That's a good one!"
     public static let secondInterest = "We've got plenty to explore."
@@ -174,11 +204,12 @@ public enum MiloScript {
     public static let goalChosen = "{title}. I like it."
     public static let commitmentOffer = "Let's make it easy to start. How about {summary}?"
     public static let commitmentAdjusted = ["{summary}. That works.", "You know yourself best. {summary} it is."]
-    public static let goalSaved = "It's on your list. We start small."
+    public static let goalSaved = "Goal set. Let's get to it!"
+    public static let rhythmPrompt = "Let's find a rhythm that works for you."
     public static let goalCleared = "No rush. Pick whatever feels right."
     /// Said after the Apple Health request. Health never says what was granted, so neither does Milo.
     public static let healthRequested = "That setup step is done! I'll use any data you choose to share."
-    public static let completed = "Let's get InIt!"
+    public static let completed = "Let's get to it!"
     public static let participation: [ParticipationPreference: String] = [
         .independently: "Just us, then. I'm good company.",
         .withFriends: "Friends make everything easier to keep up.",
@@ -191,6 +222,8 @@ public enum MiloScript {
 public struct MiloInteractionEngine: Sendable, Hashable {
     private var greetedName: String?
     private var interestLine = 0
+    private var spokenInterests: Set<GoalCategory> = []
+    private var saidManyInterests = false
     private var commitmentLine = 0
 
     public init() {}
@@ -202,6 +235,20 @@ public struct MiloInteractionEngine: Sendable, Hashable {
         let letters = first.filter { $0.isLetter || $0 == "-" || $0 == "'" }
         guard letters.count >= 2 else { return nil }
         return String(letters.prefix(24))
+    }
+
+    /// How Milo moves when an interest is picked: he flexes for fitness, grooves to music, gets
+    /// focused for code and curious about a book.
+    public static func cue(for category: GoalCategory) -> MiloCue {
+        switch category {
+        case .fitness, .sports: .flexing
+        case .music, .creative: .grooving
+        case .programming, .technology, .education, .career, .personalProjects: .focused
+        case .reading: .curious
+        case .sleep, .wellness, .recovery: .relaxed
+        case .finance, .habitReduction: .thinking
+        case .hobby, .relationships, .other: .excited
+        }
     }
 
     public mutating func handle(_ event: OnboardingEvent) -> MiloReaction {
@@ -239,20 +286,20 @@ public struct MiloInteractionEngine: Sendable, Hashable {
             }
 
         case let .interestSelected(category, total):
-            let line: String
-            switch total {
-            case ...1:
-                line = MiloScript.firstInterest
-            case 2:
-                line = MiloScript.secondInterest
-            default:
-                line = Self.fill(
-                    MiloScript.moreInterests[interestLine % MiloScript.moreInterests.count],
-                    ["interest": category.displayName.lowercased()]
-                )
-                interestLine += 1
+            // Every pick gets a gesture that fits it. Words are rarer: the first time an interest
+            // with a line of its own is picked, and once when the list gets varied.
+            let cue = Self.cue(for: category)
+            if total >= 3, !saidManyInterests {
+                saidManyInterests = true
+                return MiloReaction(line: MiloScript.manyInterests, cue: .excited, haptic: .selection)
             }
-            return MiloReaction(line: line, cue: total >= 3 ? .excited : .happy, haptic: .selection)
+            if let line = MiloScript.interestLines[category], spokenInterests.insert(category).inserted {
+                return MiloReaction(line: line, cue: cue, haptic: .selection)
+            }
+            if total == 1 {
+                return MiloReaction(line: MiloScript.firstInterest, cue: cue, haptic: .selection)
+            }
+            return MiloReaction(cue: cue, haptic: .selection)
 
         case let .interestDeselected(_, total):
             return total == 0
@@ -275,7 +322,7 @@ public struct MiloInteractionEngine: Sendable, Hashable {
             return MiloReaction(line: Self.sentenceCased(Self.fill(template, ["summary": summary])), cue: .happy, haptic: .selection)
 
         case .goalSaved:
-            return MiloReaction(line: MiloScript.goalSaved, cue: .proud, haptic: .success, flourish: .hop)
+            return MiloReaction(line: MiloScript.goalSaved, cue: .watering, haptic: .success)
 
         case .goalCleared:
             return MiloReaction(line: MiloScript.goalCleared, cue: .relaxed)

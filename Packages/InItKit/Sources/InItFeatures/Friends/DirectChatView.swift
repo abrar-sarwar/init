@@ -114,6 +114,7 @@ struct DirectChatView: View {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.directChat")
     }
 

@@ -2,12 +2,21 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Welcome → Continue with Google / Continue with Email.
+/// The welcome: the first scene of the onboarding garden, then sign-in.
+///
+/// Milo walks in carrying a seed, plants it in a patch of soil and turns to say hello; the name
+/// and two choices follow. A tap anywhere skips straight to the finished picture, and under Reduce
+/// Motion that picture is all there is. "Let's grow" and "I already have an account" open the
+/// same two ways in (Google or email), the email form set to create or to sign in accordingly.
 @MainActor
 public struct AuthFlowView: View {
     @Bindable private var session: SessionController
     @State private var showEmail = false
-    @State private var miloArrived = false
+    @State private var emailSignsUp = true
+    /// Which way in was asked for: `nil` until one of the two buttons is tapped.
+    @State private var choosing: Bool?
+    /// 0 nothing yet · 1 Milo walks in with the seed · 2 he plants it · 3 he says hello.
+    @State private var intro = 0
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
@@ -18,63 +27,66 @@ public struct AuthFlowView: View {
     public var body: some View {
         NavigationStack {
             welcome
-                .navigationDestination(isPresented: $showEmail) { EmailAuthView(session: session) }
+                .navigationDestination(isPresented: $showEmail) { EmailAuthView(session: session, startsWithSignUp: emailSignsUp) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.auth")
     }
 
-    /// The seed and Milo introduce the growing environment before sign-in.
+    private var miloState: MiloAnimationState {
+        switch intro {
+        case 0, 1: .carrying
+        case 2: .planting
+        default: .waving
+        }
+    }
+
+    private var isFinished: Bool {
+        intro >= 3
+    }
+
     private var welcome: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: Spacing.xl) {
-                    HStack {
-                        Wordmark(size: 34)
-                        Spacer()
-                    }
-                    Spacer(minLength: Spacing.sm)
-                    VStack(spacing: Spacing.md) {
-                        SpeechBubble("Hey! I'm Milo.", tail: .bottom)
-                        ZStack(alignment: .bottom) {
-                            OnboardingVine(scene: .meetMilo, interests: [], hasGoal: false, isScene: true)
-                            MiloAvatarView(state: .waving, size: Size.miloStage, style: .classic, grounded: true)
-                                .offset(x: miloArrived ? 0 : -Spacing.xxl)
-                                .opacity(miloArrived ? 1 : 0)
-                        }
-                        .task {
-                            if !reduceMotion {
-                                try? await Task.sleep(for: .milliseconds(180))
-                            }
-                            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { miloArrived = true }
+                VStack(alignment: .leading, spacing: Spacing.lg) {
+                    Wordmark(size: 30)
+                    ZStack(alignment: .topLeading) {
+                        GardenView(
+                            state: GardenState(isPlanted: intro >= 2),
+                            milo: miloState,
+                            miloX: intro == 0 ? -0.15 : 0.44,
+                            showsMilo: true,
+                            zoom: 1.5,
+                            headroom: 64
+                        )
+                        if isFinished {
+                            SpeechBubble("Hey, I'm Milo.", tail: .bottom)
+                                .padding(.leading, Spacing.xl)
+                                .padding(.top, Spacing.xl)
+                                .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
+                                .accessibilityIdentifier("auth.milo.line")
                         }
                     }
-                    VStack(spacing: Spacing.sm) {
-                        HeroTitle("We're in it together.", alignment: .center)
-                        Text("Small steps. Real growth. Pick a goal, bring your friends, and Milo will be right there with you.")
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { finishIntro() }
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        Text("Good things grow together.")
+                            .font(Typography.hero)
+                            .tracking(Typography.tightTracking)
+                            .foregroundStyle(colors.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Pick something you want to grow. Milo and your people help it along.")
                             .font(Typography.body)
                             .foregroundStyle(colors.textSecondary)
-                            .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .opacity(isFinished ? 1 : 0)
+                    .offset(y: isFinished ? 0 : 10)
                     Spacer(minLength: Spacing.sm)
-                    VStack(spacing: Spacing.md) {
-                        if let message = session.errorMessage, !showEmail {
-                            NoticeBanner(message, kind: .error)
-                        }
-                        GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
-                        Button {
-                            session.clearError()
-                            showEmail = true
-                        } label: {
-                            Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("auth.email.continue")
-                        Text("Free forever. No subscriptions.")
-                            .font(Typography.caption)
-                            .foregroundStyle(colors.textTertiary)
-                    }
+                    actions
+                        .opacity(isFinished ? 1 : 0.001)
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.lg)
@@ -82,6 +94,67 @@ public struct AuthFlowView: View {
             }
         }
         .background(colors.background.ignoresSafeArea())
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: intro)
+        .animation(Motion.snappy(reduceMotion: reduceMotion), value: choosing)
+        .task { await playIntro() }
+    }
+
+    private var actions: some View {
+        VStack(spacing: Spacing.md) {
+            if let message = session.errorMessage, !showEmail {
+                NoticeBanner(message, kind: .error)
+            }
+            if let signsUp = choosing {
+                GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
+                Button {
+                    session.clearError()
+                    emailSignsUp = signsUp
+                    showEmail = true
+                } label: {
+                    Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.inIt(.primary, fullWidth: true))
+                .accessibilityIdentifier("auth.email.continue")
+                Button(signsUp ? "I already have an account" : "I'm new here") { choosing = !signsUp }
+                    .buttonStyle(.inItTertiary)
+                    .accessibilityIdentifier(signsUp ? "auth.signIn" : "auth.start")
+            } else {
+                Button("Let's grow") { choose(signUp: true) }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .accessibilityIdentifier("auth.start")
+                Button("I already have an account") { choose(signUp: false) }
+                    .buttonStyle(.inIt(.tertiary, fullWidth: true))
+                    .accessibilityIdentifier("auth.signIn")
+            }
+            Text("Free forever. No subscriptions.")
+                .font(Typography.caption)
+                .foregroundStyle(colors.textTertiary)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func choose(signUp: Bool) {
+        finishIntro()
+        session.clearError()
+        choosing = signUp
+    }
+
+    private func finishIntro() {
+        intro = 3
+    }
+
+    /// Walk in, plant, turn and wave. Each beat is short; the whole thing is under three seconds.
+    private func playIntro() async {
+        guard intro == 0 else { return }
+        guard !reduceMotion else {
+            intro = 3
+            return
+        }
+        for (step, pause) in [(1, 0.25), (2, 1.35), (3, 1.0)] {
+            try? await Task.sleep(for: .seconds(pause))
+            guard !Task.isCancelled, intro < step else { return }
+            intro = step
+        }
     }
 }
 
@@ -125,10 +198,15 @@ private struct GoogleButton: View {
 @MainActor
 private struct EmailAuthView: View {
     @Bindable var session: SessionController
-    @State private var isSignUp = true
+    @State private var isSignUp: Bool
     @State private var email = ""
     @State private var password = ""
     @Environment(\.colors) private var colors
+
+    init(session: SessionController, startsWithSignUp: Bool = true) {
+        self.session = session
+        _isSignUp = State(initialValue: startsWithSignUp)
+    }
 
     private var charactersShort: Int {
         AuthValidation.charactersShort(password: password)

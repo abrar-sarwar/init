@@ -35,7 +35,7 @@ public struct SupabaseGroupChallengeRepository: GroupChallengeRepository {
         let status: String
     }
 
-    private struct CreateParameters: Encodable {
+    struct CreateParameters: Encodable {
         let challenge_id: UUID
         let challenge_title: String
         let challenge_detail: String
@@ -46,6 +46,27 @@ public struct SupabaseGroupChallengeRepository: GroupChallengeRepository {
         let challenge_circle: UUID?
         let starts: Date
         let ends: Date
+
+        /// PostgREST picks a function by the keys sent, and synthesized Encodable leaves nil out:
+        /// write every key, nil as null, or the call matches no function.
+        private enum CodingKeys: String,
+            CodingKey { case challenge_id, challenge_title, challenge_detail, challenge_kind, challenge_measure, challenge_target,
+                         challenge_categories, challenge_circle, starts, ends
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(challenge_id, forKey: .challenge_id)
+            try container.encode(challenge_title, forKey: .challenge_title)
+            try container.encode(challenge_detail, forKey: .challenge_detail)
+            try container.encode(challenge_kind, forKey: .challenge_kind)
+            try container.encode(challenge_measure, forKey: .challenge_measure)
+            try container.encode(challenge_target, forKey: .challenge_target)
+            try container.encode(challenge_categories, forKey: .challenge_categories)
+            try container.encode(challenge_circle, forKey: .challenge_circle)
+            try container.encode(starts, forKey: .starts)
+            try container.encode(ends, forKey: .ends)
+        }
     }
 
     private struct InviteParameters: Encodable {
