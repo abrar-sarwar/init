@@ -278,10 +278,9 @@ public final class TodayViewModel {
             }
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
+            // New unlocks are celebrated by the app-wide AchievementCelebrationCoordinator (queued, and
+            // held back while a focus session or an editor is open), not by a card on this screen.
             let achievements = await AchievementCenter(dependencies: dependencies).refresh()
-            for achievement in achievements.newlyEarned where !celebration.contains(achievement) {
-                celebration.append(achievement)
-            }
             circleMoments = await loadCircleMoments(now: now)
             contributions = await CollectiveService(dependencies: dependencies).contributions()
             recentLog = await Array(ActivityLogService(dependencies: dependencies)

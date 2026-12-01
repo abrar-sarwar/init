@@ -55,6 +55,16 @@ public struct Achievement: Identifiable, Sendable, Hashable {
     }
 }
 
+extension Achievement {
+    /// A catalog entry as the display-only shape older screens (notifications, activity log) read.
+    init(definition: AchievementDefinition) {
+        self.init(
+            id: definition.id, title: definition.title, detail: definition.detail, symbolName: definition.symbolName,
+            threshold: definition.target, measure: { _ in 0 }
+        )
+    }
+}
+
 /// Plain counts the achievement rules read. Assembled from the user's own data by the app; the
 /// engine never sees goal titles, health samples or locations.
 public struct AchievementStats: Sendable, Hashable {
@@ -158,7 +168,7 @@ public enum AchievementCatalog {
             symbolName: "checkmark.seal.fill", threshold: 1, measure: \.commitmentsCompleted
         ),
         Achievement(
-            id: .firstFocusSession, title: "Locked in", detail: "Finish a focus session with the timer.",
+            id: .firstFocusSession, title: "Deep focus", detail: "Finish a focus session with the timer.",
             symbolName: "timer", threshold: 1, measure: \.focusSessions
         ),
         Achievement(
@@ -187,8 +197,10 @@ public enum AchievementCatalog {
         ),
     ]
 
+    /// The original nine by their stats rules; any other catalog entry as a display-only value
+    /// (its rule is evaluated by `AchievementEvaluator`, not by `measure`).
     public static func achievement(_ id: AchievementID) -> Achievement? {
-        all.first { $0.id == id }
+        all.first { $0.id == id } ?? definition(id).map(Achievement.init(definition:))
     }
 }
 

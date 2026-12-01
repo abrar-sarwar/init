@@ -1,11 +1,65 @@
 import Foundation
 import InItCore
 
-/// Works out what the signed-in user has earned from their own data, records it, and hands out the
-/// free cosmetics that go with it. Safe to call often: recording and granting are idempotent.
+/// Gathers everything already on the device as achievement events: goals and entries, circles,
+/// challenges, Health observations (local only) and Milo's wardrobe. Every event uses the key the live
+/// publisher uses for the same fact, so replaying this next to live events never counts twice.
+struct AchievementHistory: Sendable {
+    let dependencies: AppDependencies
+
+    func events(now: Date) async -> [AchievementEvent] {
+        let userID = dependencies.currentUserID
+        let calendar = dependencies.engine.calendar
+        var goals = await (try? dependencies.goals.goals(ownedBy: userID)) ?? []
+        if let maintenance = dependencies.goalMaintenance {
+            goals += await maintenance.archivedGoals(ownedBy: userID)
+        }
+        var entries: [GoalID: [ProgressEntry]] = [:]
+        for goal in goals {
+            entries[goal.id] = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+        }
+        var events = AchievementBackfill.events(goals: goals, entries: entries, calendar: calendar, now: now)
+
+        // Circles. The time someone joined is not kept on this device, so a membership is dated when it
+        // is first seen; the founder's circle is dated by its creation.
+        for circle in await ((try? dependencies.circles.circles(containing: userID)) ?? []) {
+            if circle.ownerID == userID {
+                events.append(.circleCreated(circleID: circle.id, at: circle.createdAt))
+                events.append(.circleJoined(circleID: circle.id, at: circle.createdAt, atCreation: true))
+            } else {
+                events.append(.circleJoined(circleID: circle.id, at: now, atCreation: false))
+            }
+        }
+
+        events += await ChallengeService(dependencies: dependencies).achievementEvents()
+
+        // Health observations stay on this phone: they become events here and never leave the ledger.
+        let sources: [TrackingSourceID] = [.healthSteps, .healthDistance, .healthFlightsClimbed, .healthMindfulMinutes, .healthWorkouts]
+        var observations: [TrackingEvent] = []
+        for source in sources {
+            observations += await dependencies.tracking.store.events(source: source)
+                .filter { $0.healthOwnerID == nil || $0.healthOwnerID == userID }
+        }
+        events += AchievementBackfill.trackingEvents(from: observations, calendar: calendar)
+
+        // Milo: pieces of the wardrobe beyond the free ones.
+        let owned = await dependencies.achievements.ownedCosmetics(for: userID)
+        let extras = owned.filter { ref in dependencies.cosmetics.item(ref.slot, ref.id).map { !$0.isDefault && $0.unlock != .free } ?? false }
+        if !extras.isEmpty {
+            events.append(.miloMilestone(.costumesOwned, value: extras.count, at: now))
+        }
+        return events
+    }
+}
+
+/// Works out what the signed-in user has earned, records it, and hands out the free cosmetics that go
+/// with it. Safe to call often: publishing is idempotent.
 ///
-/// ⚠️ In development the device decides. With a backend the same rules run server-side and this
-/// becomes a read of the result.
+/// The rules live in `AchievementEvaluator`; this replays the person's own history through the same
+/// `AchievementEventPublisher` the live code paths use, then keeps the original stats-based rules for
+/// the achievements they covered, so nothing earned before is lost.
+///
+/// ⚠️ In development the device decides. Server-eligible unlocks are checked again by the backend.
 public struct AchievementCenter: Sendable {
     private let dependencies: AppDependencies
 
@@ -39,32 +93,39 @@ public struct AchievementCenter: Sendable {
         public let newlyEarned: [Achievement]
     }
 
-    /// Records anything newly earned and returns it so the UI can celebrate.
+    /// Records anything newly earned and returns it.
     @discardableResult
     public func refresh() async -> Summary {
         let userID = dependencies.currentUserID
+        let now = dependencies.dateProvider.now()
+        let publisher = AchievementEventPublisher(dependencies: dependencies)
+        let history = await AchievementHistory(dependencies: dependencies).events(now: now)
+        let published = await publisher.publish(history)
+
         let stats = await stats()
         let already = await dependencies.achievements.earned(for: userID)
-        let fresh = AchievementEngine.newlyEarned(
+        let legacy = AchievementEngine.newlyEarned(
             stats: stats,
-            alreadyEarned: Set(already.map(\.achievementID)),
-            now: dependencies.dateProvider.now()
+            alreadyEarned: Set(already.map(\.achievementID)).union(published.map(\.achievementID)),
+            now: now
         )
-        if !fresh.isEmpty {
-            await dependencies.achievements.record(fresh, for: userID)
+        if !legacy.isEmpty {
+            await dependencies.achievements.record(legacy, for: userID)
         }
         // Reconcile rewards for everything earned, not only what is new: if an earlier run recorded
         // the achievement but stopped before the grant, this run completes it. Granting is idempotent.
-        let rewards = (already + fresh).reduce(into: Set<CosmeticRef>()) {
+        let earned = await dependencies.achievements.earned(for: userID)
+        let rewards = earned.reduce(into: Set<CosmeticRef>()) {
             $0.formUnion(dependencies.cosmetics.rewards(for: $1.achievementID))
         }
         if !rewards.isEmpty {
             await dependencies.achievements.grant(rewards, to: userID)
         }
+        let freshIDs = published.map(\.achievementID) + legacy.map(\.achievementID)
         return Summary(
             stats: stats,
-            earned: already + fresh,
-            newlyEarned: fresh.compactMap { AchievementCatalog.achievement($0.achievementID) }
+            earned: earned,
+            newlyEarned: freshIDs.compactMap { AchievementCatalog.achievement($0) }
         )
     }
 }

@@ -85,6 +85,8 @@ public struct AppContainer: Sendable {
             store: store,
             seed: isDevelopment ? (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships) : nil
         )
+        // Circle creation and joining publish achievement events through this wrapper (set up at the end).
+        let achievementHook = AchievementPublishingHook()
         let profiles: any ProfileRepository
         let goals = LocalGoalRepository(
             store: store,
@@ -101,6 +103,7 @@ public struct AppContainer: Sendable {
         var contactMatcher: (any ContactMatching)?
         var groupChallenges: (any GroupChallengeRepository)?
         var directMessages: (any DirectMessageRepository)?
+        var achievementSync: (any AchievementRemoteSyncing)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         let backendDescription: String
@@ -115,6 +118,8 @@ public struct AppContainer: Sendable {
                 contactMatcher = SupabaseContactMatcher(client: client, configuration: supabase)
                 groupChallenges = SupabaseGroupChallengeRepository(client: client, configuration: supabase)
                 directMessages = SupabaseDirectMessageRepository(client: client, configuration: supabase)
+                // Needs migration 0017; gated with the other server-side social features.
+                achievementSync = SupabaseAchievementRepository(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
@@ -139,7 +144,7 @@ public struct AppContainer: Sendable {
         var wired = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
             goals: goals,
-            circles: circles,
+            circles: AchievementCircleManager(circles, hook: achievementHook),
             profiles: profiles,
             auth: auth,
             milo: FixtureMiloGuidance(),
@@ -153,7 +158,7 @@ public struct AppContainer: Sendable {
             media: LocalMediaRepository(store: store),
             videos: LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : []),
             sponsoredChallenges: sponsored,
-            circleManager: circles,
+            circleManager: AchievementCircleManager(circles, hook: achievementHook),
             goalMaintenance: goals,
             messages: LocalMessageRepository(
                 store: store,
@@ -170,6 +175,8 @@ public struct AppContainer: Sendable {
             save: { await store.save($0, key: "focus-rooms") }
         )
         wired.achievements = LocalAchievementRepository(store: store)
+        wired.achievementLedger = LocalAchievementLedgerStore(store: store)
+        wired.achievementSync = achievementSync
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
             access: ChallengeLedger.access(from: circles),
@@ -208,6 +215,13 @@ public struct AppContainer: Sendable {
         wired.identityProviders = identityProviders(for: configuration)
         wired.activity = activityProvider(tracking: wired.tracking)
         (wired.bodyMeasurements, wired.nutritionHealth) = healthReaders(tracking: wired.tracking)
+        let published = wired
+        achievementHook.connect { userID, events in
+            // Scoped to whoever the circle change belongs to, not to whoever was signed in at launch.
+            var scoped = published
+            scoped.currentUserID = userID
+            await AchievementEventPublisher(dependencies: scoped).publish(events)
+        }
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")
         return AppContainer(configuration: configuration, dependencies: wired, warnings: [])
     }

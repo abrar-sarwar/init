@@ -220,6 +220,33 @@ public struct ChallengeService: Sendable {
         await dependencies.challenges.leave(challenge.id, userID: dependencies.currentUserID, now: dependencies.dateProvider.now())
     }
 
+    /// The same facts as `achievementCounts`, one event per challenge, keyed by the challenge so
+    /// asking again never counts one twice. Joining is dated by the enrolment; a finish by the end
+    /// date (`collective` means the shared target was reached), or the moment a shared target was first seen to be met.
+    public func achievementEvents() async -> [AchievementEvent] {
+        let userID = dependencies.currentUserID
+        let now = dependencies.dateProvider.now()
+        var events: [AchievementEvent] = []
+        for challenge in await dependencies.challenges.challenges(joinedBy: userID) {
+            let id = challenge.id.description
+            let enrolment = await dependencies.challenges.participants(of: challenge.id).first { $0.userID == userID }
+            events.append(.challengeJoined(challengeID: id, at: min(now, enrolment?.joinedAt ?? challenge.startDate)))
+            let loaded = await progress(for: challenge)
+            let own = loaded.progress.standing(of: userID)?.contribution ?? 0
+            if challenge.kind == .collective, own > 0 {
+                events.append(.challengeContributed(challengeID: id, at: now))
+            }
+            let targetMet = challenge.kind == .collective && loaded.progress.isComplete
+            if own > 0, challenge.hasEnded(now) || targetMet {
+                events.append(.challengeCompleted(
+                    challengeID: id, collective: targetMet,
+                    at: challenge.hasEnded(now) ? challenge.endDate : now
+                ))
+            }
+        }
+        return events
+    }
+
     /// Counts for achievements: joined, finished, and contributed to a shared total.
     public func achievementCounts() async -> (joined: Int, completed: Int, contributions: Int) {
         let userID = dependencies.currentUserID

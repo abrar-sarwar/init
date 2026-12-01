@@ -58,6 +58,7 @@ public struct CommitmentService: Sendable {
         }
         let entry = calendar.checkOff(for: goal, at: moment, note: note)
         try await dependencies.goals.record(entry)
+        await AchievementEventPublisher(dependencies: dependencies).progressRecorded(entry, for: goal)
         await settle(goal)
         return entry
     }
@@ -70,6 +71,7 @@ public struct CommitmentService: Sendable {
             return try await checkOff(goal, on: entry.recordedAt, note: entry.note)
         }
         try await dependencies.goals.record(entry)
+        await AchievementEventPublisher(dependencies: dependencies).progressRecorded(entry, for: goal)
         await settle(goal)
         return entry
     }
@@ -92,7 +94,10 @@ public struct CommitmentService: Sendable {
         }
         let reached = calendar.completions(for: goal, entries: known, asOf: now)
         guard !reached.isEmpty else { return [] }
-        return await dependencies.completions.record(reached)
+        let added = await dependencies.completions.record(reached)
+        // Only periods that were new this time are announced; asking again publishes nothing.
+        await AchievementEventPublisher(dependencies: dependencies).periodsCompleted(added, for: goal, entries: known)
+        return added
     }
 
     /// Settles every goal the person has. Cheap enough to run whenever Today loads, which is what

@@ -74,6 +74,10 @@ public struct AppDependencies: Sendable {
     public var goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)?
     /// Earned achievements and the cosmetics they unlock.
     public var achievements: any AchievementRepository = InMemoryAchievementRepository()
+    /// The achievement engine's state: events seen, unlocks, what waits to be celebrated, what waits to sync.
+    public var achievementLedger: any AchievementLedgerStore = InMemoryAchievementLedgerStore()
+    /// Sends unlock ids (never events or health values) to the server and reads them back. `nil` without the backend.
+    public var achievementSync: (any AchievementRemoteSyncing)?
     /// Automatic tracking: providers, device-local store, place search.
     public var tracking = TrackingServices(sampleProvider: SampleHealthTrackingProvider(), places: FixturePlaceSearch())
     /// Challenges, participation and saved rankings.
