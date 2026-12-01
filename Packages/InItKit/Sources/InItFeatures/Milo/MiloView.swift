@@ -118,6 +118,7 @@ public struct MiloView: View {
 
     @ViewBuilder private var home: some View {
         stage
+        growthRow
         if let advice = viewModel.advice {
             adviceCard(advice)
         }
@@ -155,6 +156,33 @@ public struct MiloView: View {
         .padding(.top, Spacing.sm)
     }
 
+    /// Milo's growth as a companion: a stage name and a quiet bar. It only ever fills up.
+    private var growthRow: some View {
+        let growth = viewModel.growth
+        return HStack(spacing: Spacing.md) {
+            Image(systemName: growth.stage.symbolName)
+                .font(Typography.title3).foregroundStyle(colors.accentStrong)
+                .frame(width: 32, height: 32)
+                .background(colors.surfaceTinted, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                HStack {
+                    Text(growth.stage.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    Spacer(minLength: 0)
+                    Text(growth.next.map { "\(growth.pointsToNext) to \($0.name)" } ?? "Fully grown")
+                        .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                }
+                ProgressView(value: growth.fraction).tint(colors.accent)
+            }
+        }
+        .padding(Spacing.sm)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Milo is a \(growth.stage.name). \(growth.stage.blurb)")
+        .accessibilityIdentifier("milo.growth")
+    }
+
     private func adviceCard(_ advice: MiloSuggestion) -> some View {
         Card(style: .tinted) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -173,7 +201,7 @@ public struct MiloView: View {
             door("Talk to Milo", detail: "Plan, reflect or just say hi", symbol: "bubble.left.fill", tint: .green, id: "talk") {
                 composing = true
             }
-            door("My wardrobe", detail: "Colours, hats, outfits. All free", symbol: "tshirt.fill", tint: .lavender, id: "wardrobe") {
+            door("My wardrobe", detail: viewModel.newWardrobeItems > 0 ? "\(viewModel.newWardrobeItems) new to try on" : "Colours, hats, outfits. All free", symbol: "tshirt.fill", tint: .lavender, id: "wardrobe") {
                 showCustomize = true
             }
             door("My journey", detail: "Look how far you've grown", symbol: "leaf.fill", tint: .butter, id: "journey") {

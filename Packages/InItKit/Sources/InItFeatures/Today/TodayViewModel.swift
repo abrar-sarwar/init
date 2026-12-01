@@ -123,6 +123,8 @@ public final class TodayViewModel {
     /// Milo's reaction to the most recent check-in. Replaces his standing line for a moment.
     public private(set) var reaction: MiloReaction?
     public private(set) var reactionCount = 0
+    /// True while a check-in decides Milo's reaction itself, so the feed is read afterwards, not during load.
+    private var holdsReactionFeed = false
     public let animator: MiloAnimator
     public let greeting: String
     private let dependencies: AppDependencies
@@ -192,6 +194,16 @@ public final class TodayViewModel {
         reaction = new
         reactionCount += 1
         animator.react(MiloAnimationState(cue: new.cue.rawValue))
+    }
+
+    /// A new badge and the item that comes with it are already shown by the achievement celebration
+    /// overlay (which carries Milo's line and the item), so Today leaves those for the Milo screen and
+    /// speaks about everything else.
+    private static let isSpokenOnToday: @Sendable (PostedMiloReaction) -> Bool = { posted in
+        switch posted.moment {
+        case .achievementEarned, .cosmeticUnlocked: false
+        default: true
+        }
     }
 
     /// Returns Milo to his line for the day once a reaction has had its moment.
@@ -281,6 +293,11 @@ public final class TodayViewModel {
             // New unlocks are celebrated by the app-wide AchievementCelebrationCoordinator (queued, and
             // held back while a focus session or an editor is open), not by a card on this screen.
             let achievements = await AchievementCenter(dependencies: dependencies).refresh()
+            // Milo's reactions to real events (a finished commitment, a milestone, a new badge or item,
+            // a welcome back) were posted by the publisher and centers; Today only shows the oldest one.
+            if !holdsReactionFeed, reaction == nil, let posted = await dependencies.miloReactions.take(where: Self.isSpokenOnToday) {
+                react(posted.reaction)
+            }
             circleMoments = await loadCircleMoments(now: now)
             contributions = await CollectiveService(dependencies: dependencies).contributions()
             recentLog = await Array(ActivityLogService(dependencies: dependencies)
@@ -500,17 +517,29 @@ public final class TodayViewModel {
     public func progressRecorded(on goal: Goal) async {
         let wasComplete = items.first { $0.goal.id == goal.id }?.snapshot.isComplete ?? false
         let hadEntries = totalEntries
+        holdsReactionFeed = true
         await load()
+        holdsReactionFeed = false
         guard let item = items.first(where: { $0.goal.id == goal.id }) else { return }
         // Completing is celebrated when the period is recorded as complete, which happens once.
         // Removing an entry and logging it again shows the goal as done without a second cheer.
         let completed = !wasComplete && item.snapshot.isComplete && newlyCompleted.contains(goal.id)
-        react(MiloMoments.checkIn(.init(
+        let checkIn = MiloMoments.checkIn(.init(
             isFirstEver: hadEntries == 0 && totalEntries > 0,
             completedGoal: completed,
             completedEverything: completed && open.isEmpty,
             goalTitle: goal.title
-        )))
+        ))
+        if completed || hadEntries == 0 {
+            // The check-in line already celebrates this finish; the feed's duplicate is dropped.
+            await dependencies.miloReactions.discard(keyPrefix: "complete:")
+            react(checkIn)
+        } else if let posted = await dependencies.miloReactions.take(where: Self.isSpokenOnToday) {
+            // A progress milestone, a new badge or a new item says more than "every bit counts".
+            react(posted.reaction)
+        } else {
+            react(checkIn)
+        }
     }
 
     public static func canQuickCheckIn(_ goal: Goal) -> Bool {

@@ -82,6 +82,14 @@ public struct AppDependencies: Sendable {
     public var achievementLedger: any AchievementLedgerStore = InMemoryAchievementLedgerStore()
     /// Sends unlock ids (never events or health values) to the server and reads them back. `nil` without the backend.
     public var achievementSync: (any AchievementRemoteSyncing)?
+    /// What the person owns from the reward system (achievements, consistency, growth, seasons). Local.
+    public var rewardInventory: any RewardInventoryStore = InMemoryRewardInventoryStore()
+    /// Confirms achievement-sourced rewards against the server's own records. `nil` without the backend.
+    public var rewardRemote: (any RewardRemoteSyncing)?
+    /// Every reward there is.
+    public var rewardCatalog: RewardCatalog = .standard
+    /// Milo's reactions to things that really happened, waiting to be spoken. In memory.
+    public var miloReactions = MiloReactionFeed()
     /// Automatic tracking: providers, device-local store, place search.
     public var tracking = TrackingServices(sampleProvider: SampleHealthTrackingProvider(), places: FixturePlaceSearch())
     /// Challenges, participation and saved rankings.

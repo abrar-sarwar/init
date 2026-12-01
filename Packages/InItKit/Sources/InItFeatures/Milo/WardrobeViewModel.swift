@@ -9,8 +9,22 @@ public final class WardrobeViewModel {
     public struct Entry: Identifiable, Sendable, Hashable {
         public let item: CosmeticItem
         public let state: CosmeticState
+        /// Owned, and not opened in the wardrobe yet. Never set for history that was replayed quietly.
+        public var isNew = false
+        /// The reward behind it (rarity, preview copy, how it is earned), when it is an earned item.
+        public var reward: RewardDefinition?
         public var id: CosmeticRef {
             item.ref
+        }
+    }
+
+    /// A profile frame or banner: collected here, owned or not.
+    public struct ProfileEntry: Identifiable, Sendable, Hashable {
+        public let reward: RewardDefinition
+        public let isOwned: Bool
+        public var isNew = false
+        public var id: String {
+            reward.id
         }
     }
 
@@ -29,6 +43,9 @@ public final class WardrobeViewModel {
     private var previewedLockedItem: CosmeticItem?
     private var engine = MiloInteractionEngine()
     private var owned: Set<CosmeticRef> = []
+    /// Reward ids owned and not yet opened.
+    public private(set) var newRewardIDs: Set<String> = []
+    private var ownedRewardIDs: Set<String> = []
     private var earned: Set<AchievementID> = []
     private let dependencies: AppDependencies
     private let look: MiloLookModel
@@ -81,6 +98,10 @@ public final class WardrobeViewModel {
         await look.load()
         costumeProgress = await RewardCenter(dependencies: dependencies).current().progress
         owned = await dependencies.achievements.ownedCosmetics(for: dependencies.currentUserID)
+        let grants = dependencies.rewardGrants
+        await grants.adoptLegacyOwnership(for: dependencies.currentUserID, now: dependencies.dateProvider.now())
+        newRewardIDs = await grants.newRewardIDs(for: dependencies.currentUserID)
+        ownedRewardIDs = await grants.owned(for: dependencies.currentUserID)
         if !hasChanges {
             draft = look.appearance
         }
@@ -91,8 +112,42 @@ public final class WardrobeViewModel {
     public func entries(in slot: CosmeticSlot) -> [Entry] {
         let now = dependencies.dateProvider.now()
         return catalog.items(in: slot).map {
-            Entry(item: $0, state: catalog.state(of: $0, owned: owned, earned: earned, now: now, calendar: dependencies.engine.calendar))
+            let state = catalog.state(of: $0, owned: owned, earned: earned, now: now, calendar: dependencies.engine.calendar)
+            return Entry(
+                item: $0, state: state, isNew: state == .owned && newRewardIDs.contains($0.ref.description),
+                reward: dependencies.rewardCatalog.definition(for: $0.ref)
+            )
         }
+    }
+
+    /// Profile frames and banners, in catalog order.
+    public var profileEntries: [ProfileEntry] {
+        dependencies.rewardCatalog.profileRewards.map {
+            ProfileEntry(reward: $0, isOwned: ownedRewardIDs.contains($0.id), isNew: newRewardIDs.contains($0.id))
+        }
+    }
+
+    /// How many owned items are still waiting to be opened, for a badge on the entry point.
+    public var newCount: Int {
+        newRewardIDs.count
+    }
+
+    /// The person looked at these: they are no longer new. Called when a category is left and when the
+    /// wardrobe closes, so an item stays marked while it is on screen.
+    public func markViewed(slot: CosmeticSlot?) async {
+        let viewed: Set<String>
+        if let slot {
+            viewed = Set(entries(in: slot).filter(\.isNew).map { $0.item.ref.description })
+        } else {
+            viewed = Set(profileEntries.filter(\.isNew).map(\.id))
+        }
+        await markSeen(viewed)
+    }
+
+    private func markSeen(_ ids: Set<String>) async {
+        guard !ids.isEmpty else { return }
+        newRewardIDs.subtract(ids)
+        await dependencies.rewardGrants.markSeen(ids, for: dependencies.currentUserID, now: dependencies.dateProvider.now())
     }
 
     public func isSelected(_ item: CosmeticItem) -> Bool {
@@ -118,7 +173,11 @@ public final class WardrobeViewModel {
                 }
             }
             previewState = .curious
-            comment = "That one isn't mine yet. It's earned, never bought."
+            if let reward = entry.reward, !reward.previewCopy.isEmpty {
+                comment = "\(reward.previewCopy) It's \(reward.rarity.title.lowercased()), and earned, never bought."
+            } else {
+                comment = "That one isn't mine yet. It's earned, never bought."
+            }
             return
         }
         // Tapping what's already on takes it off (except colour and face, which always have a value).
@@ -128,6 +187,14 @@ public final class WardrobeViewModel {
             previewState = .happy
             react(to: entry.item.slot, id: entry.item.slot.defaultID, name: entry.item.name)
             return
+        }
+        if entry.isNew {
+            let id = entry.item.ref.description
+            newRewardIDs.remove(id)
+            let grants = dependencies.rewardGrants
+            let user = dependencies.currentUserID
+            let now = dependencies.dateProvider.now()
+            Task { await grants.markSeen([id], for: user, now: now) }
         }
         let removed = catalog.equip(entry.item, on: &draft)
         notice = removed.isEmpty ? nil : "Took off \(removed.map(\.name).joined(separator: " and ")) to make room for \(entry.item.name)."
@@ -176,6 +243,10 @@ public final class WardrobeViewModel {
         }
         if !claimed.isEmpty {
             await dependencies.achievements.grant(claimed, to: dependencies.currentUserID)
+            // Through the grant service too, so an in-season pickup is one idempotent inventory entry.
+            await dependencies.rewardGrants.grant(
+                claimed.map { .seasonalPickup($0) }, for: dependencies.currentUserID, now: now, quiet: true
+            )
             owned.formUnion(claimed)
         }
         guard await look.save(draft) else {

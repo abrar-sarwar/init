@@ -86,6 +86,17 @@ public struct RewardCenter: Sendable {
         let earned = Set(account.entitlements.map { CosmeticRef(.outfit, $0.outfitID) })
         if !earned.isEmpty {
             await dependencies.achievements.grant(earned, to: me)
+            // Into the reward inventory too. An outfit whose celebration is still waiting is announced
+            // (shows as New in the wardrobe); one already celebrated is recorded quietly.
+            let now = dependencies.dateProvider.now()
+            let grants = dependencies.rewardGrants
+            await grants.grant(
+                account.entitlements.filter { $0.celebratedAt == nil }.map { .consistencyCompleted($0.track) }, for: me, now: now
+            )
+            await grants.grant(
+                account.entitlements.filter { $0.celebratedAt != nil }.map { .consistencyCompleted($0.track) }, for: me, now: now,
+                quiet: true
+            )
         }
         let owned = await dependencies.achievements.ownedCosmetics(for: me)
         let progress = RewardSummary.progress(account: account, activeGoals: activeGoals, owned: owned, catalog: dependencies.costumes)

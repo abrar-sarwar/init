@@ -7,6 +7,7 @@ import SwiftUI
 public struct WardrobeView: View {
     @State private var viewModel: WardrobeViewModel
     @State private var focusedSlot: CosmeticSlot = .bodyColor
+    @State private var showingProfile = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,11 +27,17 @@ public struct WardrobeView: View {
                         .accessibilityIdentifier("wardrobe.notice")
                 }
                 ScrollView {
-                    section(focusedSlot)
-                        .padding(.horizontal, Spacing.screenMargin)
-                        .padding(.vertical, Spacing.md)
+                    Group {
+                        if showingProfile {
+                            profileSection
+                        } else {
+                            section(focusedSlot)
+                        }
+                    }
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .padding(.vertical, Spacing.md)
                 }
-                .id(focusedSlot)
+                .id(showingProfile ? "profile" : focusedSlot.rawValue)
                 footer
             }
             .background(colors.background)
@@ -48,6 +55,7 @@ public struct WardrobeView: View {
             }
         }
         .task { await viewModel.load() }
+        .onDisappear { Task { await viewModel.markViewed(slot: showingProfile ? nil : focusedSlot) } }
         .hapticOnChange(viewModel.draft)
         .accessibilityIdentifier("screen.wardrobe")
     }
@@ -99,17 +107,74 @@ public struct WardrobeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.sm) {
                 ForEach(viewModel.slots) { slot in
-                    SelectableChip(slot.title, systemImage: slot.symbolName, isSelected: focusedSlot == slot) {
+                    SelectableChip(slot.title, systemImage: slot.symbolName, isSelected: !showingProfile && focusedSlot == slot) {
+                        leaveCategory()
                         focusedSlot = slot
+                        showingProfile = false
                         viewModel.stopPreviewingLockedOutfit()
                     }
+                    .overlay(alignment: .topTrailing) { newDot(viewModel.entries(in: slot).contains(where: \.isNew)) }
                     .accessibilityIdentifier("wardrobe.category.\(slot.rawValue)")
                 }
+                SelectableChip("Profile", systemImage: "person.crop.square", isSelected: showingProfile) {
+                    leaveCategory()
+                    showingProfile = true
+                    viewModel.stopPreviewingLockedOutfit()
+                }
+                .overlay(alignment: .topTrailing) { newDot(viewModel.profileEntries.contains(where: \.isNew)) }
+                .accessibilityIdentifier("wardrobe.category.profile")
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.vertical, Spacing.sm)
         }
         .background(colors.background)
+    }
+
+    /// A small dot on a category that holds something not opened yet.
+    @ViewBuilder private func newDot(_ show: Bool) -> some View {
+        if show {
+            Circle().fill(colors.accent).frame(width: 9, height: 9).offset(x: -2, y: 2)
+                .accessibilityLabel("Has new items")
+        }
+    }
+
+    /// Leaving a category counts as having looked at what was new in it.
+    private func leaveCategory() {
+        let slot: CosmeticSlot? = showingProfile ? nil : focusedSlot
+        Task { await viewModel.markViewed(slot: slot) }
+    }
+
+    /// Frames and banners are collected here. Showing them on the profile screen is not built yet, and the
+    /// copy says so instead of pretending.
+    private var profileSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            Text("Profile frames and banners").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("Earned as Milo grows. They'll show on your profile in a coming update.")
+                .font(Typography.caption).foregroundStyle(colors.textSecondary)
+            ForEach(viewModel.profileEntries) { entry in
+                HStack(spacing: Spacing.md) {
+                    ProfileRewardSwatch(reward: entry.reward, isOwned: entry.isOwned)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        HStack(spacing: Spacing.xs) {
+                            Text(entry.reward.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                            if entry.isNew { NewBadge() }
+                        }
+                        Text(entry.isOwned ? entry.reward.previewCopy : entry.reward.requirement)
+                            .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    if !entry.isOwned {
+                        Image(systemName: "lock.fill").foregroundStyle(colors.textTertiary)
+                    }
+                }
+                .padding(Spacing.sm)
+                .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("wardrobe.profile.\(entry.reward.id)")
+            }
+        }
     }
 
     private func section(_ slot: CosmeticSlot) -> some View {
@@ -144,7 +209,7 @@ public struct WardrobeView: View {
 
     private func label(for entry: WardrobeViewModel.Entry) -> String {
         switch entry.state {
-        case .owned: entry.item.name
+        case .owned: entry.isNew ? "\(entry.item.name), new" : entry.item.name
         case let .available(note): "\(entry.item.name). \(note)"
         case let .locked(requirement):
             if let progress = viewModel.costumeProgress.first(where: { entry.item.unlock == .consistency($0.track.id) }) {
@@ -202,6 +267,9 @@ private struct WardrobeTile: View {
             }
             .opacity(isLocked ? 0.45 : 1)
             .overlay(alignment: .topTrailing) { badge }
+            .overlay(alignment: .topLeading) {
+                if entry.isNew { NewBadge() }
+            }
             if entry.item.slot != .bodyColor {
                 Text(entry.item.name.replacingOccurrences(of: " Milo", with: ""))
                     .font(Typography.label)
@@ -235,6 +303,41 @@ private struct WardrobeTile: View {
             Image(systemName: "lock.fill").font(Typography.label).foregroundStyle(colors.textSecondary)
                 .padding(Spacing.xs).background(colors.surfaceTinted, in: Circle())
         }
+    }
+}
+
+/// "New": owned and not opened yet.
+private struct NewBadge: View {
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        Text("New").font(Typography.label).foregroundStyle(colors.textOnAccent)
+            .padding(.horizontal, Spacing.xs).padding(.vertical, 1)
+            .background(colors.accent, in: Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+/// A ring or a banner swatch for a profile reward, drawn from tokens.
+private struct ProfileRewardSwatch: View {
+    let reward: RewardDefinition
+    let isOwned: Bool
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        ZStack {
+            if reward.kind == .profileBanner {
+                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                    .fill(LinearGradient(colors: [colors.accent.opacity(0.35), colors.surfaceTinted], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: 56, height: 36)
+            } else {
+                Circle().strokeBorder(colors.accent, lineWidth: reward.rarity >= .epic ? 5 : 3).frame(width: 44, height: 44)
+                Image(systemName: "person.fill").foregroundStyle(colors.textTertiary)
+            }
+        }
+        .frame(width: 56, height: 48)
+        .opacity(isOwned ? 1 : 0.45)
+        .accessibilityHidden(true)
     }
 }
 
