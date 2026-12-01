@@ -316,6 +316,16 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.tracking")
+                Divider().padding(.leading, Spacing.xxxl)
+                NavigationLink { FriendsView(dependencies: dependencies) } label: {
+                    SettingsRow(
+                        systemImage: "person.2",
+                        title: "Friends",
+                        detail: dependencies.friends == nil ? "Needs an account" : "Find and manage"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.friends")
             }
             .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))

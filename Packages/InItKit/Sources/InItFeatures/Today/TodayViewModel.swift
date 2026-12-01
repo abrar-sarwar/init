@@ -89,6 +89,22 @@ public final class TodayViewModel {
     public private(set) var recentLog: [ActivityLogItem] = []
     /// Something in the app is waiting for the person (a join request, a circle milestone, unread messages).
     public private(set) var hasNotifications = false
+    /// Friends who are online or focusing right now, as far as they share it. Never fabricated:
+    /// empty without the backend or when nobody shares presence.
+    public private(set) var activeFriends: [ActiveFriend] = []
+    /// Focus sessions the person may join now.
+    public private(set) var joinableFocus: [FocusRoomSummary] = []
+    /// The session the person is in, when they minimised it.
+    public private(set) var ongoingFocus: FocusRoomSummary?
+
+    public struct ActiveFriend: Identifiable, Sendable, Hashable {
+        public let profile: FriendProfile
+        public let presence: FriendPresence
+        public var id: UserID {
+            profile.id
+        }
+    }
+
     public private(set) var encouragement: String?
     public private(set) var lastQuickCheckIn: GoalID?
     /// Achievements earned since the last look, waiting to be celebrated.
@@ -271,6 +287,7 @@ public final class TodayViewModel {
             recentLog = await Array(ActivityLogService(dependencies: dependencies)
                 .items(goals: goals, entries: entriesByGoal, earned: achievements.earned, now: now).prefix(5))
             hasNotifications = await NotificationsViewModel.needsAttention(NotificationsViewModel.items(dependencies: dependencies))
+            await loadFriendsRightNow(now: now)
         } catch {
             state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
@@ -343,6 +360,32 @@ public final class TodayViewModel {
             moments.append(CircleMoment(circle: circle, pod: pod, completedToday: completed))
         }
         return moments
+    }
+
+    // MARK: Friends right now
+
+    private func loadFriendsRightNow(now: Date) async {
+        let me = dependencies.currentUserID
+        let rooms = await (try? dependencies.focusRooms.rooms(visibleTo: me, now: now)) ?? []
+        ongoingFocus = rooms.first { $0.isOpen && $0.participation(of: me).map { $0.state != .left } == true }
+        joinableFocus = Array(rooms.filter { $0.isOpen && $0.participation(of: me) == nil && $0.room.hostID != me }.prefix(3))
+        guard let friends = dependencies.friends, let presence = friends as? any FriendPresenceProviding else {
+            activeFriends = []
+            return
+        }
+        let connections = await (try? friends.connections(viewer: me)) ?? []
+        let statuses = await (try? presence.presence(viewer: me)) ?? []
+        let byID = Dictionary(statuses.map { ($0.userID, $0.status) }, uniquingKeysWith: { first, _ in first })
+        let hidden = await dependencies.blocks.hidden(from: me)
+        activeFriends = connections
+            .filter { $0.status == .friends && !hidden.contains($0.person.id) }
+            .compactMap { connection in
+                guard let status = byID[connection.person.id], status == .online || status == .focusing else { return nil }
+                return ActiveFriend(profile: connection.person, presence: status)
+            }
+            .sorted {
+                ($0.presence == .focusing ? 0 : 1, $0.profile.displayName) < ($1.presence == .focusing ? 0 : 1, $1.profile.displayName)
+            }
     }
 
     // MARK: Celebrations

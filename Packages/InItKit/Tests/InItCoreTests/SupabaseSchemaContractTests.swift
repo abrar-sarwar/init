@@ -195,6 +195,16 @@ struct SupabaseSchemaContractTests {
         }
     }
 
+    @Test("Presence is per device, four statuses only, and visible only through the friends function")
+    func presenceDevices() throws {
+        let sql = try Self.loadSQL()
+        #expect(sql.contains("constraint friend_presence_devices_pkey primary key (user_id, device_id)"))
+        #expect(sql.contains("status text not null check (status in ('online', 'away', 'focusing', 'offline'))"))
+        #expect(sql.contains("grant select on table public.friend_presence_devices to authenticated;"))
+        #expect(!sql.contains("on public.friend_presence_devices for insert"), "devices are written only through publish_device_presence")
+        #expect(sql.contains("revoke execute on function public.publish_device_presence(text, text) from public, anon, authenticated;"))
+    }
+
     @Test("Goals and circles default to private visibility")
     func privateByDefault() throws {
         let sql = try Self.loadSQL()

@@ -179,7 +179,13 @@ struct MessagesView: View {
             .background(colors.background)
             .navigationTitle("Messages")
             .searchable(text: $viewModel.query, prompt: "Search conversations")
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    NavigationLink { FriendsView(dependencies: dependencies) } label: { Label("Friends", systemImage: "person.2") }
+                        .accessibilityIdentifier("messages.friends")
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
             .refreshable { await viewModel.load() }
             .task { await viewModel.load() }
             .accessibilityIdentifier("screen.messages")

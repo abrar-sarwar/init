@@ -24,6 +24,7 @@ public struct TodayView: View {
     @State private var showLog = false
     @State private var showDashboardEditor = false
     @State private var showTracking = false
+    @State private var showLockIn = false
     @State private var showNotifications = false
     @State private var challengeReload = 0
     @State private var animatingCostume = false
@@ -86,6 +87,12 @@ public struct TodayView: View {
                             }
                         }
                     }
+                    FriendsRightNow(
+                        friends: viewModel.activeFriends,
+                        rooms: viewModel.joinableFocus,
+                        ongoing: viewModel.ongoingFocus,
+                        onLockIn: { showLockIn = true }
+                    )
                     circles
                     recentActivity
                     if !viewModel.items.isEmpty {
@@ -158,6 +165,9 @@ public struct TodayView: View {
         })
         .sheet(isPresented: $showTracking, onDismiss: { Task { await viewModel.load() } }, content: {
             TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
+        })
+        .sheet(isPresented: $showLockIn, onDismiss: { Task { await viewModel.load() } }, content: {
+            LockInView(viewModel: LockInViewModel(dependencies: dependencies))
         })
         .sheet(isPresented: $showNotifications, onDismiss: { Task { await viewModel.load() } }, content: {
             NotificationsView(viewModel: NotificationsViewModel(dependencies: dependencies), dependencies: dependencies)

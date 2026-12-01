@@ -1,3 +1,4 @@
+import Foundation
 import InItConfiguration
 import InItCore
 import Supabase
@@ -56,9 +57,14 @@ public struct SupabaseFriendRepository: FriendRepository, FriendPresenceProvidin
         guard changed else { throw RepositoryError.unauthorized }
     }
 
+    /// Reports this device's status. Each installation reports separately, so a phone that goes
+    /// offline doesn't hide an iPad that is still focusing (migration 0010).
     public func publishPresence(_ status: FriendPresence, viewer: UserID) async throws {
         let api = try await database(viewer)
-        _ = try await api.rpc("publish_friend_presence", params: ["new_status": status.rawValue]).execute()
+        _ = try await api.rpc("publish_device_presence", params: [
+            "new_status": status.rawValue,
+            "device": PresenceDevice.identifier,
+        ]).execute()
         try verify(viewer)
     }
 
@@ -74,5 +80,26 @@ public struct SupabaseFriendRepository: FriendRepository, FriendPresenceProvidin
             headers: ["apikey": configuration.anonKey, "Authorization": "Bearer \(session.accessToken)"],
             logger: nil
         )
+    }
+}
+
+/// A random identifier for this installation, used only to keep its presence separate from the
+/// person's other devices. Not derived from any hardware identifier; reinstalling makes a new one.
+enum PresenceDevice {
+    private static let key = "init.presence.device"
+
+    static var identifier: String {
+        let defaults = UserDefaults.standard
+        if let existing = defaults.string(forKey: key), isValid(existing) {
+            return existing
+        }
+        let made = UUID().uuidString
+        defaults.set(made, forKey: key)
+        return made
+    }
+
+    /// The same rule the server applies (`friend_presence_devices_device_format`).
+    static func isValid(_ value: String) -> Bool {
+        (8 ... 64).contains(value.count) && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
     }
 }

@@ -97,12 +97,18 @@ public struct AppContainer: Sendable {
         // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
         let auth: any AuthRepository
         var friends: (any FriendRepository)?
+        var focusRooms: (any FocusRoomRepository)?
+        let localBlocks = LocalBlockRepository(store: store)
+        var blocks: any BlockRepository = localBlocks
         let backendDescription: String
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
             auth = SupabaseAuthRepository(client: client)
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
+                focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
+                // With friends on the server, blocks have to be there too, where they're enforced.
+                blocks = SupabaseBlockRepository(client: client, configuration: supabase, local: localBlocks)
             }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
@@ -150,6 +156,13 @@ public struct AppContainer: Sendable {
             )
         )
         wired.friends = friends
+        // Without the backend, focus rooms live on this device and are solo: nobody else can be
+        // shown as present, because nobody else's activity is known here.
+        wired.focusRooms = focusRooms ?? FocusLedger(
+            access: { _, _ in FocusLedger.Access(isFriend: false, isCircleMember: false, isBlocked: false) },
+            load: { await store.load(FocusBook.self, key: "focus-rooms") },
+            save: { await store.save($0, key: "focus-rooms") }
+        )
         wired.achievements = LocalAchievementRepository(store: store)
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
@@ -163,7 +176,7 @@ public struct AppContainer: Sendable {
         )
         wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
         wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
-        wired.blocks = LocalBlockRepository(store: store)
+        wired.blocks = blocks
         wired.collective = LocalCollectiveRepository(
             store: store,
             seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil

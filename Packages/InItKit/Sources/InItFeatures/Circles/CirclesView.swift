@@ -35,9 +35,9 @@ public struct CirclesView: View {
                     HStack(alignment: .top) {
                         HeroTitle("Circles", eyebrow: "Better together")
                         Spacer()
-                        if let friends = dependencies.friends {
+                        if dependencies.friends != nil {
                             NavigationLink {
-                                FriendsView(repository: friends, viewer: dependencies.currentUserID)
+                                FriendsView(dependencies: dependencies)
                             } label: {
                                 Image(systemName: "person.2.fill")
                                     .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)

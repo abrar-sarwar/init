@@ -54,6 +54,12 @@ public struct AppDependencies: Sendable {
     /// Circle conversations. `nil` where messaging isn't available.
     public var messages: (any MessageRepository)?
     public var friends: (any FriendRepository)?
+    /// Shared focus rooms. Solo-only on the device; friends, circle and invited rooms need the backend.
+    public var focusRooms: any FocusRoomRepository = FocusLedger { _, _ in FocusLedger.Access(
+        isFriend: false,
+        isCircleMember: false,
+        isBlocked: false
+    ) }
     /// Full circle lifecycle (create, join, roles). `nil` when the backing store can't manage circles.
     public var circleManager: (any CircleManaging)?
     /// Owner-side goal maintenance (delete an entry, list archived goals).
