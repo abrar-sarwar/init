@@ -50,7 +50,13 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, events, unlocks, progress, unseen, pendingSync, showcase
+        case schemaVersion
+        case events
+        case unlocks
+        case progress
+        case unseen
+        case pendingSync
+        case showcase
     }
 
     public init(from decoder: any Decoder) throws {
@@ -143,9 +149,15 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
             )
             unlocks[key] = unlock
             fresh.append(unlock)
-            if celebrate(unlock) { unseen.append(key) }
+            if celebrate(unlock) {
+                unseen.append(key)
+            }
             if Self.syncs(definition, visibility: unlock.visibility) {
-                pendingSync.append(PendingUnlockSync(achievementID: definition.id, idempotencyKey: unlock.idempotencyKey, nextAttemptAt: now))
+                pendingSync.append(PendingUnlockSync(
+                    achievementID: definition.id,
+                    idempotencyKey: unlock.idempotencyKey,
+                    nextAttemptAt: now
+                ))
             }
         }
         return fresh.sorted { ($0.unlockedAt, $0.achievementID.rawValue) < ($1.unlockedAt, $1.achievementID.rawValue) }
@@ -171,7 +183,12 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
 
     /// Changes who sees an unlock. Widening a health-derived one queues it for sync; narrowing never
     /// removes what the server already has (the server hides it by the new visibility on next sync).
-    public mutating func setVisibility(_ visibility: AchievementVisibility, for id: AchievementID, definition: AchievementDefinition?, now: Date) {
+    public mutating func setVisibility(
+        _ visibility: AchievementVisibility,
+        for id: AchievementID,
+        definition: AchievementDefinition?,
+        now: Date
+    ) {
         guard var unlock = unlocks[id.rawValue], unlock.visibility != visibility else { return }
         unlock.visibility = visibility
         unlocks[id.rawValue] = unlock
@@ -199,7 +216,8 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
     public mutating func markSyncFailed(_ key: String, now: Date) {
         guard let position = pendingSync.firstIndex(where: { $0.idempotencyKey == key }) else { return }
         pendingSync[position].attempts += 1
-        pendingSync[position].nextAttemptAt = now.addingTimeInterval(AchievementSyncPolicy.delay(afterFailures: pendingSync[position].attempts))
+        pendingSync[position].nextAttemptAt = now
+            .addingTimeInterval(AchievementSyncPolicy.delay(afterFailures: pendingSync[position].attempts))
     }
 
     // MARK: Cross-device reconcile

@@ -22,7 +22,9 @@ public enum AchievementEvaluator {
         var byKey: [String: AchievementEvent] = [:]
         for event in ordered(events) {
             if let existing = byKey[event.idempotencyKey] {
-                if existing.isSuperseded(by: event) { byKey[event.idempotencyKey] = event }
+                if existing.isSuperseded(by: event) {
+                    byKey[event.idempotencyKey] = event
+                }
             } else {
                 byKey[event.idempotencyKey] = event
             }
@@ -35,7 +37,9 @@ public enum AchievementEvaluator {
         var fold = Fold(rule: definition.rule)
         var unlockedAt: Date?
         for event in events {
-            if let window = definition.window, !window.contains(event.occurredAt) { continue }
+            if let window = definition.window, !window.contains(event.occurredAt) {
+                continue
+            }
             guard fold.consume(event) else { continue }
             if unlockedAt == nil, fold.value >= definition.target {
                 unlockedAt = event.occurredAt
@@ -82,7 +86,9 @@ public enum AchievementEvaluator {
                       let ordinal = DayKey(rawValue: day).ordinal else { return false }
                 if completionDaySet.insert(ordinal).inserted {
                     // Events arrive in time order, so the previous completion day is the last one seen.
-                    if let previous = completionDays.last, ordinal - previous - 1 >= gap { value += 1 }
+                    if let previous = completionDays.last, ordinal - previous - 1 >= gap {
+                        value += 1
+                    }
                     completionDays.append(ordinal)
                 }
                 return true
@@ -94,42 +100,45 @@ public enum AchievementEvaluator {
         }
 
         private mutating func consumeCount(_ counter: AchievementCounter, _ event: AchievementEvent) -> Bool {
-            let identity: String?
-            switch (counter, event.payload) {
-            case let (.goalsCreated, .commitmentCreated(goal)): identity = goal
-            case let (.commitmentsCompleted, .commitmentCompleted(goal, period, _, _, _, _)): identity = "\(goal)|\(period)"
+            let identity: String? = switch (counter, event.payload) {
+            case let (.goalsCreated, .commitmentCreated(goal)): goal
+            case let (.commitmentsCompleted, .commitmentCompleted(goal, period, _, _, _, _)): "\(goal)|\(period)"
             case let (.circleCommitmentsCompleted, .commitmentCompleted(goal, period, _, circle, _, _)) where circle != nil:
-                identity = "\(goal)|\(period)"
-            case let (.circlesJoinedOrCreated, .circleJoined(circle, _)): identity = circle
-            case let (.circlesJoinedOrCreated, .circleCreated(circle)): identity = circle
-            case let (.circlesCreated, .circleCreated(circle)): identity = circle
-            case let (.circlesAtCreation, .circleJoined(circle, atCreation)) where atCreation: identity = circle
-            case let (.circlesAtCreation, .circleCreated(circle)): identity = circle
-            case let (.challengesJoined, .challengeJoined(challenge)): identity = challenge
-            case let (.challengesCompleted, .challengeCompleted(challenge, _)): identity = challenge
-            case let (.collectiveChallengesCompleted, .challengeCompleted(challenge, collective)) where collective: identity = challenge
-            case let (.challengeContributions, .challengeContributed(challenge)): identity = challenge
-            case let (.journeysShared, .journeyShared(journey)): identity = journey
-            case let (.focusSessions, .focusSessionCompleted(session, _, _)): identity = session
-            case let (.activeDays, .commitmentProgressUpdated(_, day)): identity = day
-            case let (.activeDays, .commitmentCompleted(_, _, day, _, _, _)): identity = day
-            case let (.verifiedWorkoutDays, .workoutCompleted(day, verified)) where verified: identity = day
-            case let (.earlyMorningDays, .commitmentCompleted(_, _, day, _, _, early)) where early: identity = day
-            case let (.anyActivity, .commitmentCreated(goal)): identity = "c|\(goal)"
-            case let (.anyActivity, .commitmentCompleted(goal, period, _, _, _, _)): identity = "d|\(goal)|\(period)"
-            case let (.anyActivity, .commitmentProgressUpdated(goal, day)): identity = "p|\(goal)|\(day)"
-            case let (.anyActivity, .focusSessionCompleted(session, _, _)): identity = "f|\(session)"
-            default: identity = nil
+                "\(goal)|\(period)"
+            case let (.circlesJoinedOrCreated, .circleJoined(circle, _)): circle
+            case let (.circlesJoinedOrCreated, .circleCreated(circle)): circle
+            case let (.circlesCreated, .circleCreated(circle)): circle
+            case let (.circlesAtCreation, .circleJoined(circle, atCreation)) where atCreation: circle
+            case let (.circlesAtCreation, .circleCreated(circle)): circle
+            case let (.challengesJoined, .challengeJoined(challenge)): challenge
+            case let (.challengesCompleted, .challengeCompleted(challenge, _)): challenge
+            case let (.collectiveChallengesCompleted, .challengeCompleted(challenge, collective)) where collective: challenge
+            case let (.challengeContributions, .challengeContributed(challenge)): challenge
+            case let (.journeysShared, .journeyShared(journey)): journey
+            case let (.focusSessions, .focusSessionCompleted(session, _, _)): session
+            case let (.activeDays, .commitmentProgressUpdated(_, day)): day
+            case let (.activeDays, .commitmentCompleted(_, _, day, _, _, _)): day
+            case let (.verifiedWorkoutDays, .workoutCompleted(day, verified)) where verified: day
+            case let (.earlyMorningDays, .commitmentCompleted(_, _, day, _, _, early)) where early: day
+            case let (.anyActivity, .commitmentCreated(goal)): "c|\(goal)"
+            case let (.anyActivity, .commitmentCompleted(goal, period, _, _, _, _)): "d|\(goal)|\(period)"
+            case let (.anyActivity, .commitmentProgressUpdated(goal, day)): "p|\(goal)|\(day)"
+            case let (.anyActivity, .focusSessionCompleted(session, _, _)): "f|\(session)"
+            default: nil
             }
             guard let identity else { return false }
-            if seen.insert(identity).inserted { value += 1 }
+            if seen.insert(identity).inserted {
+                value += 1
+            }
             return true
         }
 
         private mutating func consumeSum(_ sum: AchievementSum, _ event: AchievementEvent) -> Bool {
             switch (sum, event.payload) {
             case let (.focusMinutes, .focusSessionCompleted(session, minutes, _)):
-                if seen.insert(session).inserted { value += max(0, minutes) }
+                if seen.insert(session).inserted {
+                    value += max(0, minutes)
+                }
                 return true
             case let (_, .healthDayTotal(metric, day, amount)) where metric.sum == sum:
                 // A day counts once, at its highest total, so a growing step count never double counts.
@@ -154,7 +163,9 @@ extension DayKey {
         guard parts.count == 3 else { return nil }
         var year = parts[0]
         let month = parts[1], day = parts[2]
-        if month <= 2 { year -= 1 }
+        if month <= 2 {
+            year -= 1
+        }
         let era = (year >= 0 ? year : year - 399) / 400
         let yearOfEra = year - era * 400
         let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1

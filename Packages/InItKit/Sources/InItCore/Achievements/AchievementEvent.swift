@@ -24,7 +24,14 @@ public enum HealthTotalMetric: String, Sendable, Codable, Hashable, CaseIterable
 public struct AchievementEvent: Sendable, Codable, Hashable, Identifiable {
     public enum Payload: Sendable, Codable, Hashable {
         case commitmentCreated(goalID: String)
-        case commitmentCompleted(goalID: String, periodKey: String, dayKey: String, circleID: String?, scheduledDaily: Bool, beforeNineAM: Bool)
+        case commitmentCompleted(
+            goalID: String,
+            periodKey: String,
+            dayKey: String,
+            circleID: String?,
+            scheduledDaily: Bool,
+            beforeNineAM: Bool
+        )
         case commitmentProgressUpdated(goalID: String, dayKey: String)
         case circleJoined(circleID: String, atCreation: Bool)
         case circleCreated(circleID: String)
@@ -119,7 +126,11 @@ public extension AchievementEvent {
     }
 
     static func challengeJoined(challengeID: String, at date: Date) -> AchievementEvent {
-        AchievementEvent(idempotencyKey: "challenge-joined:\(challengeID)", occurredAt: date, payload: .challengeJoined(challengeID: challengeID))
+        AchievementEvent(
+            idempotencyKey: "challenge-joined:\(challengeID)",
+            occurredAt: date,
+            payload: .challengeJoined(challengeID: challengeID)
+        )
     }
 
     static func challengeContributed(challengeID: String, at date: Date) -> AchievementEvent {

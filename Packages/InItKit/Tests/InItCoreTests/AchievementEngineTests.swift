@@ -74,7 +74,7 @@ struct AchievementEngineTests {
                 return .encouragementSent(to: "person\(i)", tapID: "t", at: at(i), dayKey: dayKey)
             case let .comeback(gap):
                 // Completions `gap + 1` days apart: each one after the first is a comeback.
-                let when = begin.addingTimeInterval(Double(i * (gap + 1)) * 86400)
+                let when = begin.addingTimeInterval(Double(i * (gap + 1)) * 86_400)
                 return .commitmentCompleted(
                     goalID: goal, periodKey: "p\(i)", at: when, dayKey: Self.day(when), scheduledDaily: true, beforeNineAM: false
                 )
@@ -179,9 +179,9 @@ struct AchievementEngineTests {
     }
 
     @Test("Events outside a seasonal window do not count")
-    func windowsAreRespected() {
-        let winter = AchievementCatalog.definition(.winterSprout)!
-        let before = AchievementSeason.winter2026.start.addingTimeInterval(-86400 * 40)
+    func windowsAreRespected() throws {
+        let winter = try #require(AchievementCatalog.definition(.winterSprout))
+        let before = AchievementSeason.winter2026.start.addingTimeInterval(-86_400 * 40)
         let outside = Self.sample(winter, count: winter.target, start: before)
         #expect(unlockTime(winter, outside) == nil)
         let inside = Self.sample(winter, count: winter.target)
@@ -191,9 +191,9 @@ struct AchievementEngineTests {
     }
 
     @Test("Day One only counts activity inside the launch window")
-    func dayOne() {
-        let definition = AchievementCatalog.definition(.dayOne)!
-        let late = AchievementSeason.launch.end.addingTimeInterval(86400)
+    func dayOne() throws {
+        let definition = try #require(AchievementCatalog.definition(.dayOne))
+        let late = AchievementSeason.launch.end.addingTimeInterval(86_400)
         #expect(unlockTime(definition, [.commitmentCreated(goalID: GoalID(Self.uuid(1)), at: late)]) == nil)
         #expect(unlockTime(definition, [.commitmentCreated(goalID: GoalID(Self.uuid(1)), at: Self.base)]) == Self.base)
     }
@@ -201,10 +201,15 @@ struct AchievementEngineTests {
     // MARK: Encourager
 
     @Test("Repeated taps on one person count once per day")
-    func encouragerRepeatTaps() {
-        let definition = AchievementCatalog.definition(.theEncourager)!
+    func encouragerRepeatTaps() throws {
+        let definition = try #require(AchievementCatalog.definition(.theEncourager))
         let taps = (0 ..< 40).map {
-            AchievementEvent.encouragementSent(to: "alex", tapID: "tap\($0)", at: Self.base.addingTimeInterval(Double($0)), dayKey: Self.day(Self.base))
+            AchievementEvent.encouragementSent(
+                to: "alex",
+                tapID: "tap\($0)",
+                at: Self.base.addingTimeInterval(Double($0)),
+                dayKey: Self.day(Self.base)
+            )
         }
         let state = AchievementEvaluator.evaluate(definition, events: AchievementEvaluator.unique(taps))
         #expect(state.value == 1)
@@ -212,10 +217,10 @@ struct AchievementEngineTests {
     }
 
     @Test("At most five different people a day count; the same five on the next day count again")
-    func encouragerDailyCap() {
-        let definition = AchievementCatalog.definition(.theEncourager)!
+    func encouragerDailyCap() throws {
+        let definition = try #require(AchievementCatalog.definition(.theEncourager))
         func day(_ offset: Int, people: Int) -> [AchievementEvent] {
-            let date = Self.base.addingTimeInterval(Double(offset) * 86400)
+            let date = Self.base.addingTimeInterval(Double(offset) * 86_400)
             return (0 ..< people).map {
                 .encouragementSent(to: "p\($0)", tapID: "t", at: date.addingTimeInterval(Double($0)), dayKey: Self.day(date))
             }
@@ -232,12 +237,13 @@ struct AchievementEngineTests {
     // MARK: Comeback
 
     @Test("A comeback is a daily completion after at least seven days with none")
-    func comebackBoundary() {
-        let definition = AchievementCatalog.definition(.comebackSeason)!
+    func comebackBoundary() throws {
+        let definition = try #require(AchievementCatalog.definition(.comebackSeason))
         func completion(_ dayOffset: Int) -> AchievementEvent {
-            let date = Self.base.addingTimeInterval(Double(dayOffset) * 86400)
+            let date = Self.base.addingTimeInterval(Double(dayOffset) * 86_400)
             return .commitmentCompleted(
-                goalID: GoalID(Self.uuid(1)), periodKey: "p\(dayOffset)", at: date, dayKey: Self.day(date), scheduledDaily: true, beforeNineAM: false
+                goalID: GoalID(Self.uuid(1)), periodKey: "p\(dayOffset)", at: date, dayKey: Self.day(date), scheduledDaily: true,
+                beforeNineAM: false
             )
         }
         // Six empty days between: not yet.
@@ -246,8 +252,8 @@ struct AchievementEngineTests {
         #expect(unlockTime(definition, [completion(0), completion(8)]) == completion(8).occurredAt)
         // Non-daily commitments never make a comeback (a monthly goal is not "away").
         let monthly = AchievementEvent.commitmentCompleted(
-            goalID: GoalID(Self.uuid(2)), periodKey: "m1", at: Self.base.addingTimeInterval(30 * 86400),
-            dayKey: Self.day(Self.base.addingTimeInterval(30 * 86400)), scheduledDaily: false, beforeNineAM: false
+            goalID: GoalID(Self.uuid(2)), periodKey: "m1", at: Self.base.addingTimeInterval(30 * 86_400),
+            dayKey: Self.day(Self.base.addingTimeInterval(30 * 86_400)), scheduledDaily: false, beforeNineAM: false
         )
         #expect(unlockTime(definition, [completion(0), monthly]) == nil)
         #expect(!definition.detail.lowercased().contains("miss"))
@@ -290,7 +296,7 @@ struct AchievementEngineTests {
     }
 
     @Test("Seven scheduled days with rest days between unlock Locked In at the seventh completion")
-    func lockedInWithRestDays() {
+    func lockedInWithRestDays() throws {
         var goal = monWedFriGoal()
         goal = Goal(
             id: goal.id, ownerID: goal.ownerID, title: goal.title, category: .music, target: goal.target,
@@ -303,7 +309,7 @@ struct AchievementEngineTests {
         }
         let now = AchievementSeason.utc(2026, 12, 15)
         let events = AchievementBackfill.events(goals: [goal], entries: [goal.id: entries], calendar: Self.utc, now: now)
-        let definition = AchievementCatalog.definition(.lockedIn)!
+        let definition = try #require(AchievementCatalog.definition(.lockedIn))
         let sixth = events.filter { $0.occurredAt < AchievementSeason.utc(2026, 12, 14) }
         #expect(unlockTime(definition, sixth) == nil)
         #expect(unlockTime(definition, events) == AchievementSeason.utc(2026, 12, 14).addingTimeInterval(10 * 3600))
@@ -312,8 +318,8 @@ struct AchievementEngineTests {
     // MARK: Health
 
     @Test("A growing day total counts once, at its highest value")
-    func healthDayTotalsDoNotDoubleCount() {
-        let definition = AchievementCatalog.definition(.roadRunner)!
+    func healthDayTotalsDoNotDoubleCount() throws {
+        let definition = try #require(AchievementCatalog.definition(.roadRunner))
         let day = Self.day(Self.base)
         var ledger = AchievementLedger()
         ledger.apply([.healthDayTotal(.steps, dayKey: day, value: 4000, at: Self.base)], definitions: [definition], now: Self.base)
@@ -330,13 +336,15 @@ struct AchievementEngineTests {
             target: GoalTarget(metric: .completion, value: 1, cadence: .daily), createdAt: AchievementSeason.utc(2026, 1, 1)
         )
         let manual = ProgressEntry(goalID: goal.id, value: 1, recordedAt: Self.base, source: .manual)
-        let device = ProgressEntry(goalID: goal.id, value: 1, recordedAt: Self.base.addingTimeInterval(86400), source: .healthKit)
-        let visit = ProgressEntry(goalID: goal.id, value: 1, recordedAt: Self.base.addingTimeInterval(2 * 86400), source: .location)
+        let device = ProgressEntry(goalID: goal.id, value: 1, recordedAt: Self.base.addingTimeInterval(86_400), source: .healthKit)
+        let visit = ProgressEntry(goalID: goal.id, value: 1, recordedAt: Self.base.addingTimeInterval(2 * 86_400), source: .location)
         let events = AchievementBackfill.events(
-            goals: [goal], entries: [goal.id: [manual, device, visit]], calendar: Self.utc, now: Self.base.addingTimeInterval(5 * 86400)
+            goals: [goal], entries: [goal.id: [manual, device, visit]], calendar: Self.utc, now: Self.base.addingTimeInterval(5 * 86_400)
         )
         let verified = events.filter {
-            if case .workoutCompleted(_, true) = $0.payload { return true }
+            if case .workoutCompleted(_, true) = $0.payload {
+                return true
+            }
             return false
         }
         #expect(verified.count == 2, "manual check-offs are not corroborated")
@@ -392,15 +400,15 @@ struct AchievementLedgerTests {
             live.apply([event], definitions: definitions, now: event.occurredAt)
         }
         var replayed = AchievementLedger()
-        replayed.apply(events, definitions: definitions, now: base.addingTimeInterval(400 * 86400))
+        replayed.apply(events, definitions: definitions, now: base.addingTimeInterval(400 * 86_400))
         #expect(live.unlocks == replayed.unlocks)
         let showedUp = replayed.unlock(.firstCommitment)
         #expect(showedUp?.unlockedAt == events.first?.occurredAt)
-        #expect(showedUp?.unlockedAt != base.addingTimeInterval(400 * 86400))
+        #expect(showedUp?.unlockedAt != base.addingTimeInterval(400 * 86_400))
     }
 
     @Test("Out-of-order and late events land where they belong")
-    func outOfOrder() {
+    func outOfOrder() throws {
         let events = completions(7)
         var ordered = AchievementLedger()
         ordered.apply(events, definitions: definitions, now: base)
@@ -413,15 +421,15 @@ struct AchievementLedgerTests {
         // An offline device delivers the earliest completion last: the unlock moves earlier, never later.
         var late = AchievementLedger()
         late.apply(Array(events.dropFirst()), definitions: definitions, now: base)
-        let before = late.unlock(.firstCommitment)!.unlockedAt
+        let before = try #require(late.unlock(.firstCommitment)?.unlockedAt)
         late.apply([events[0]], definitions: definitions, now: base)
-        #expect(late.unlock(.firstCommitment)!.unlockedAt == events[0].occurredAt)
-        #expect(late.unlock(.firstCommitment)!.unlockedAt < before)
+        #expect(late.unlock(.firstCommitment)?.unlockedAt == events[0].occurredAt)
+        #expect(try #require(late.unlock(.firstCommitment)?.unlockedAt) < before)
     }
 
     @Test("A version bump that raises a target keeps earned unlocks; one that lowers it unlocks from history")
-    func versionBump() {
-        let original = AchievementCatalog.definition(.betterTogether)!
+    func versionBump() throws {
+        let original = try #require(AchievementCatalog.definition(.betterTogether))
         let events = AchievementEngineTests.sample(original, count: 7)
         var ledger = AchievementLedger()
         ledger.apply(events, definitions: [original], now: base)
@@ -500,8 +508,8 @@ struct AchievementLedgerTests {
     }
 
     @Test("Health-derived unlocks are not synced unless the person widens their visibility")
-    func healthUnlocksStayLocal() {
-        let definition = AchievementCatalog.definition(.atPeace)!
+    func healthUnlocksStayLocal() throws {
+        let definition = try #require(AchievementCatalog.definition(.atPeace))
         var ledger = AchievementLedger()
         ledger.apply(
             [.healthDayTotal(.mindfulMinutes, dayKey: AchievementEngineTests.day(base), value: 120, at: base)],
@@ -516,7 +524,7 @@ struct AchievementLedgerTests {
     @Test("Reconcile takes the union and the earliest unlock time, and does not celebrate again")
     func crossDeviceReconcile() {
         var phone = AchievementLedger()
-        phone.apply(completions(1, from: base.addingTimeInterval(86400)), definitions: definitions, now: base)
+        phone.apply(completions(1, from: base.addingTimeInterval(86_400)), definitions: definitions, now: base)
         let remote = [
             AchievementUnlock(achievementID: .firstCommitment, unlockedAt: base, definitionVersion: 1, visibility: .friends),
             AchievementUnlock(achievementID: .firstCircle, unlockedAt: base, definitionVersion: 1, visibility: .friends),

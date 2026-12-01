@@ -44,14 +44,24 @@ public enum AchievementBackfill {
                 events.append(completionEvent(completion, goal: goal, calendar: own, scheduledDaily: daily))
             }
             for milestone in ConsistencyStreak.milestones(for: goal, entries: all, calendar: calendar, now: now) {
-                events.append(.consistencyMilestone(goalID: goal.id, streakDays: milestone.streak, at: milestone.completedAt, dayKey: milestone.day))
+                events.append(.consistencyMilestone(
+                    goalID: goal.id,
+                    streakDays: milestone.streak,
+                    at: milestone.completedAt,
+                    dayKey: milestone.day
+                ))
             }
         }
         return events
     }
 
     /// The event for one completed period. Shared with the live publisher.
-    public static func completionEvent(_ completion: PeriodCompletion, goal: Goal, calendar: Calendar, scheduledDaily: Bool? = nil) -> AchievementEvent {
+    public static func completionEvent(
+        _ completion: PeriodCompletion,
+        goal: Goal,
+        calendar: Calendar,
+        scheduledDaily: Bool? = nil
+    ) -> AchievementEvent {
         let own = CommitmentCalendar(calendar: calendar).ownCalendar(for: goal)
         return .commitmentCompleted(
             goalID: goal.id, periodKey: completion.periodKey, at: completion.completedAt,
@@ -78,8 +88,8 @@ public enum AchievementBackfill {
     /// A workout that a device corroborated: a Health workout or a detected gym visit, on a
     /// movement goal. A manual check-off never counts here, however honest it is.
     public static func isVerifiedWorkout(_ entry: ProgressEntry, in goal: Goal) -> Bool {
-        guard goal.category == .fitness || goal.category == .sports else { return false }
-        guard entry.source == .healthKit || entry.source == .location else { return false }
+        guard goal.category == .fitness || goal.category == .sports,
+              entry.source == .healthKit || entry.source == .location else { return false }
         return entry.evidence == .deviceCorroborated || entry.evidence == .attendanceDetected
     }
 
@@ -101,7 +111,11 @@ public enum AchievementBackfill {
                 events.append(.healthDayTotal(.mindfulMinutes, dayKey: day, value: observation.measurement / 60, at: at))
             case .healthWorkouts:
                 let verified = observation.evidence == .deviceCorroborated || observation.evidence == .attendanceDetected
-                events.append(.workoutCompleted(dayKey: DayKey(observation.timestamp, calendar: calendar), verified: verified, at: observation.timestamp))
+                events.append(.workoutCompleted(
+                    dayKey: DayKey(observation.timestamp, calendar: calendar),
+                    verified: verified,
+                    at: observation.timestamp
+                ))
             default:
                 continue
             }
