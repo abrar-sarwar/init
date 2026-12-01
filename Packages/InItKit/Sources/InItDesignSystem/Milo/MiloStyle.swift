@@ -53,6 +53,12 @@ public struct MiloStyle: Sendable, Hashable {
         case astronaut
         case musician
         case cozy
+        case runner
+        case bookworm
+        case photographer
+        case artist
+        case linguist
+        case founder
         public var id: String {
             rawValue
         }

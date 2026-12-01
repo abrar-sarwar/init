@@ -80,7 +80,7 @@ struct NutritionTests {
             220
         ])
 
-        #expect(throws: NutritionError.empty) { try book.save(meal("Nothing", at: at(0, 12))) }
+        #expect(throws: NutritionError.empty) { try book.save(meal("  ", at: at(0, 12))) }
         #expect(throws: NutritionError.invalidAmount) { try book.save(meal("Typo", kcal: -5, at: at(0, 12))) }
         #expect(throws: NutritionError.invalidAmount) { try book.save(meal("Typo", kcal: 250_000, at: at(0, 12))) }
 

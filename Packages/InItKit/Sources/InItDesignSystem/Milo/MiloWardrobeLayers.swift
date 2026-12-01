@@ -123,8 +123,26 @@ struct MiloWardrobeLayer: View {
 
     @ViewBuilder private var garment: some View {
         switch style.outfit {
-        case .classic, .scholar, .cozy, .musician:
+        case .classic, .scholar, .cozy, .musician, .photographer, .artist, .linguist:
             EmptyView()
+        case .runner:
+            // A singlet with a race bib, and a sun visor's band across the forehead.
+            strip(ink(0x4A7BD0))
+            PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.02), s: s).frame(width: s * 0.24, height: s * 0.13).miloAt(0, 0.37, s)
+            Capsule().fill(line).frame(width: s * 0.1, height: s * 0.02).miloAt(0, 0.35, s)
+            Capsule().fill(line).frame(width: s * 0.14, height: s * 0.02).miloAt(0, 0.39, s)
+            Capsule().fill(ink(0xF2C14E)).frame(width: s * 1.1, height: s * 0.08).miloAt(0, -0.28, s)
+        case .bookworm:
+            // A cardigan over a pale shirt.
+            strip(ink(0x8A5A3C))
+            MiloPoly([(-0.1, 0.27), (0.1, 0.27), (0, 0.4)], s: s).fill(ink(0xF8F6F0))
+            Circle().fill(ink(0x5C3D22)).frame(width: s * 0.03).miloAt(0, 0.44, s)
+        case .founder:
+            // A blazer, an open collar and a tie.
+            strip(ink(0x2F3B52))
+            MiloPoly([(-0.11, 0.27), (0.11, 0.27), (0, 0.42)], s: s).fill(ink(0xF8F6F0))
+            MiloPoly([(-0.035, 0.28), (0.035, 0.28), (0.025, 0.33), (0.05, 0.44), (0, 0.49), (-0.05, 0.44), (-0.025, 0.33)], s: s)
+                .fill(ink(0xC9544F))
         case .gym:
             strip(ink(0xE2706B))
             Rectangle().fill(Color.white.opacity(0.9)).frame(width: s * 1.1, height: s * 0.03).miloAt(0, 0.34, s)
@@ -191,7 +209,7 @@ struct MiloWardrobeLayer: View {
     }
 
     @ViewBuilder private var face: some View {
-        if style.outfit == .scholar || style.accessory == .glasses {
+        if style.outfit == .scholar || style.outfit == .bookworm || style.accessory == .glasses {
             // Lenses are centred on the eyes (x ±0.15, y −0.07), joined by a short bridge.
             Circle().strokeBorder(line, lineWidth: s * 0.022).frame(width: s * 0.22).miloAt(-0.15, -0.07, s)
             Circle().strokeBorder(line, lineWidth: s * 0.022).frame(width: s * 0.22).miloAt(0.15, -0.07, s)
@@ -230,6 +248,22 @@ struct MiloWardrobeLayer: View {
         if style.outfit == .winter {
             scarf(0x5B8DB8, 0x4A769C)
         }
+        if style.outfit == .linguist {
+            scarf(0x4F9D69, 0x3F7E54)
+        }
+        if style.outfit == .photographer {
+            // A camera on a strap, resting on the chest.
+            MiloCurve(start: (-0.3, 0.12), segments: [((-0.2, 0.3), (-0.1, 0.33))], s: s)
+                .stroke(line.opacity(0.75), style: StrokeStyle(lineWidth: max(0.5, s * 0.025), lineCap: .round))
+            MiloCurve(start: (0.3, 0.12), segments: [((0.2, 0.3), (0.1, 0.33))], s: s)
+                .stroke(line.opacity(0.75), style: StrokeStyle(lineWidth: max(0.5, s * 0.025), lineCap: .round))
+            RoundedRectangle(cornerRadius: s * 0.025).fill(ink(0x2B2D35)).frame(width: s * 0.1, height: s * 0.05).miloAt(-0.06, 0.25, s)
+            RoundedRectangle(cornerRadius: s * 0.035).fill(ink(0x3A3F58)).frame(width: s * 0.3, height: s * 0.19).miloAt(0, 0.35, s)
+            Circle().fill(ink(0xC9CED6)).frame(width: s * 0.13).miloAt(0, 0.355, s)
+            Circle().fill(ink(0x2B2D35)).frame(width: s * 0.08).miloAt(0, 0.355, s)
+            Circle().fill(Color.white.opacity(0.55)).frame(width: s * 0.025).miloAt(-0.015, 0.34, s)
+            Circle().fill(ink(0xE2706B)).frame(width: s * 0.03).miloAt(0.11, 0.29, s)
+        }
         if style.accessory == .bow {
             MiloPoly([(-0.13, 0.29), (0, 0.345), (0.13, 0.29), (0.13, 0.43), (0, 0.375), (-0.13, 0.43)], s: s).fill(ink(0xD06A8E))
             Circle().fill(ink(0xB3507A)).frame(width: s * 0.06).miloAt(0, 0.36, s)
@@ -243,8 +277,15 @@ struct MiloWardrobeLayer: View {
 
     @ViewBuilder private var outfitHeadwear: some View {
         switch style.outfit {
-        case .classic, .gym, .programmer, .cozy:
+        case .classic, .gym, .programmer, .cozy, .bookworm, .photographer, .linguist, .founder:
             EmptyView()
+        case .runner:
+            // The visor's peak, out past the forehead band.
+            Ellipse().fill(ink(0xDDA63A)).frame(width: s * 0.5, height: s * 0.11).miloAt(0.3, -0.25, s)
+        case .artist:
+            // A beret, worn at a tilt.
+            Capsule().fill(ink(0x8E3B38)).frame(width: s * 0.035, height: s * 0.08).miloAt(-0.02, -0.6, s)
+            Ellipse().fill(ink(0xC9544F)).frame(width: s * 0.7, height: s * 0.25).rotationEffect(.degrees(-10)).miloAt(-0.07, -0.47, s)
         case .scholar:
             RoundedRectangle(cornerRadius: s * 0.03).fill(ink(0x2A3442)).frame(width: s * 0.42, height: s * 0.13).miloAt(0, -0.45, s)
             MiloPoly([(-0.44, -0.53), (0, -0.64), (0.44, -0.53), (0, -0.42)], s: s).fill(ink(0x364356))
@@ -359,6 +400,46 @@ struct MiloWardrobeLayer: View {
     }
 
     @ViewBuilder private var handheld: some View {
+        if style.outfit == .bookworm {
+            // An open book held at the side.
+            ZStack {
+                RoundedRectangle(cornerRadius: s * 0.02).fill(ink(0x4F9D69)).frame(width: s * 0.36, height: s * 0.24)
+                PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.015), s: s).frame(width: s * 0.15, height: s * 0.2).offset(x: -s * 0.08)
+                PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.015), s: s).frame(width: s * 0.15, height: s * 0.2).offset(x: s * 0.08)
+                ForEach([-1.0, 1.0], id: \.self) { side in
+                    ForEach(0 ..< 3, id: \.self) { row in
+                        Capsule().fill(ink(0xB9B3A5)).frame(width: s * 0.09, height: s * 0.012)
+                            .offset(x: CGFloat(side) * s * 0.08, y: (CGFloat(row) - 1) * s * 0.05)
+                    }
+                }
+            }
+            .frame(width: s * 0.4, height: s * 0.3)
+            .rotationEffect(.degrees(-8))
+            .miloAt(0.4, 0.27, s)
+        }
+        if style.outfit == .artist {
+            // A palette with three colours and a thumb hole.
+            ZStack {
+                Ellipse().fill(ink(0xC98A4B)).frame(width: s * 0.36, height: s * 0.27)
+                Circle().fill(ink(0xF8F6F0)).frame(width: s * 0.06).offset(x: s * 0.09, y: s * 0.05)
+                Circle().fill(ink(0xE2706B)).frame(width: s * 0.07).offset(x: -s * 0.09, y: -s * 0.04)
+                Circle().fill(ink(0x5B8DB8)).frame(width: s * 0.07).offset(x: 0, y: -s * 0.07)
+                Circle().fill(ink(0xE5B65A)).frame(width: s * 0.07).offset(x: s * 0.09, y: -s * 0.03)
+                Circle().fill(ink(0x4F9D69)).frame(width: s * 0.06).offset(x: -s * 0.06, y: s * 0.06)
+            }
+            .frame(width: s * 0.4, height: s * 0.3)
+            .rotationEffect(.degrees(-14))
+            .miloAt(0.42, 0.24, s)
+        }
+        if style.outfit == .linguist {
+            // Two little speech bubbles: a conversation under way.
+            Image(systemName: "bubble.left.fill").font(.system(size: s * 0.2)).foregroundStyle(ink(0x5B8DB8)).miloAt(0.58, -0.46, s)
+            Image(systemName: "character.bubble.fill").font(.system(size: s * 0.24)).foregroundStyle(ink(0xE5B65A)).miloAt(-0.6, -0.34, s)
+        }
+        if style.outfit == .founder {
+            // An idea.
+            Image(systemName: "lightbulb.fill").font(.system(size: s * 0.22)).foregroundStyle(ink(0xE5B65A)).miloAt(0.52, -0.5, s)
+        }
         if style.outfit == .musician {
             ZStack {
                 Capsule().fill(ink(0x6E4A2A)).frame(width: s * 0.05, height: s * 0.3).miloAt(0, -0.2, s)

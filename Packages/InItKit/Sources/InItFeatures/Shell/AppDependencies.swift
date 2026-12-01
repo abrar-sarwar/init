@@ -81,80 +81,11 @@ public struct AppDependencies: Sendable {
     public var completions: any CompletionRepository = InMemoryCompletionRepository()
     /// Goal reminders on this device. `nil` where they can't be delivered.
     public var reminders: (any ReminderScheduling)?
-
-    public init(
-        currentUserID: UserID,
-        goals: any GoalRepository,
-        circles: any CircleRepository,
-        profiles: any ProfileRepository,
-        auth: any AuthRepository,
-        milo: any MiloGuidanceProviding,
-        dateProvider: any DateProviding = SystemDateProvider(),
-        engine: ProgressionEngine = ProgressionEngine(),
-        buildInfo: BuildInfo,
-        media: any MediaRepository = InMemoryMediaRepository(),
-        videos: (any VideoRepository)? = nil,
-        sponsoredChallenges: (any SponsoredChallengeRepository)? = nil,
-        circleManager: (any CircleManaging)? = nil,
-        goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)? = nil,
-        messages: (any MessageRepository)? = nil
-    ) {
-        self.currentUserID = currentUserID
-        self.goals = goals
-        self.circles = circles
-        self.profiles = profiles
-        self.auth = auth
-        self.milo = milo
-        self.dateProvider = dateProvider
-        self.engine = engine
-        self.buildInfo = buildInfo
-        self.media = media
-        self.videos = videos
-        self.sponsoredChallenges = sponsoredChallenges
-        self.circleManager = circleManager
-        self.goalMaintenance = goalMaintenance
-        self.messages = messages
-    }
-
-    /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.
-    public static var preview: AppDependencies {
-        var deps = AppDependencies(
-            currentUserID: DevelopmentFixtures.currentUserID,
-            goals: InMemoryGoalRepository(
-                goals: DevelopmentFixtures.goals + DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
-                entries: DevelopmentFixtures.entries + DevelopmentFixtures.challengeSampleEntries(now: DevelopmentFixtures.referenceDate)
-            ),
-            circles: InMemoryCircleRepository(
-                memberships: [DevelopmentFixtures.currentUserID: DevelopmentFixtures.memberCircles],
-                discoverable: DevelopmentFixtures.discoverableCircles
-            ),
-            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile] + DevelopmentFixtures.sampleProfiles),
-            auth: OfflineAuthRepository(),
-            milo: FixtureMiloGuidance(),
-            dateProvider: FixedDateProvider(DevelopmentFixtures.referenceDate),
-            buildInfo: BuildInfo(
-                environmentName: "preview",
-                isDevelopment: true,
-                version: "0.0.0",
-                build: "0",
-                backendDescription: "Offline fixtures"
-            )
-        )
-        deps.challenges = ChallengeLedger(
-            seed: DevelopmentFixtures.sampleChallengeBook(now: DevelopmentFixtures.referenceDate),
-            access: DevelopmentFixtures.fixtureChallengeAccess
-        )
-        return deps
-    }
-}
-
-private struct DependenciesKey: EnvironmentKey {
-    static let defaultValue: AppDependencies = .preview
-}
-
-public extension EnvironmentValues {
-    var dependencies: AppDependencies {
-        get { self[DependenciesKey.self] }
-        set { self[DependenciesKey.self] = newValue }
-    }
-}
+    /// Private body measurements, the optional health profile and weight plans. Device-local.
+    public var healthRecords: any HealthRecordsRepository = InMemoryHealthRecordsRepository()
+    /// Weight and height from Apple Health, behind their own permission. `nil` where Health can't supply them.
+    public var bodyMeasurements: (any BodyMeasurementReading)?
+    /// Consistency days credited toward Milo's outfits, and the outfits earned.
+    public var rewards: any RewardRepository = InMemoryRewardRepository()
+    /// Which outfit each kind of goal counts toward.
+    public var costumes: CostumeTrackCatalog = .standard

@@ -89,6 +89,26 @@ public actor InMemoryNutritionRepository: NutritionRepository {
     public func isInUse(by user: UserID) async -> Bool {
         book.isInUse(by: user)
     }
+
+    public func settings(for user: UserID) async -> NutritionSettings {
+        book.settings(for: user)
+    }
+
+    public func setSettings(_ settings: NutritionSettings, for user: UserID) async {
+        book.setSettings(settings, for: user)
+    }
+
+    public func savedMeals(for user: UserID) async -> [SavedMeal] {
+        book.savedMeals(for: user)
+    }
+
+    public func save(_ meal: SavedMeal) async {
+        book.save(meal)
+    }
+
+    public func deleteSavedMeal(id: UUID, owner: UserID) async {
+        book.deleteSavedMeal(id: id, owner: owner)
+    }
 }
 
 /// In-memory dashboard arrangements for previews and tests.

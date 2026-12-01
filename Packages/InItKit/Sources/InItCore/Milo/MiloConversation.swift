@@ -103,18 +103,34 @@ public struct GoalProposal: Sendable, Hashable, Identifiable {
     public var target: GoalTarget
     public var rationale: String
     public var milestones: [String]
+    /// Set when the suggestion is one of the health goals with its own setup. Approving it opens
+    /// that setup, where the person fills in and confirms the details; nothing is created before then.
+    public var healthKind: HealthGoalKind?
+    /// What comes with it: how it can be tracked, what is optional, which outfit it counts toward.
+    public var notes: [String]
 
-    public init(id: UUID = UUID(), title: String, category: GoalCategory, target: GoalTarget, rationale: String, milestones: [String]) {
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        category: GoalCategory,
+        target: GoalTarget,
+        rationale: String,
+        milestones: [String],
+        healthKind: HealthGoalKind? = nil,
+        notes: [String] = []
+    ) {
         self.id = id
         self.title = title
         self.category = category
         self.target = target
         self.rationale = rationale
         self.milestones = milestones
+        self.healthKind = healthKind
+        self.notes = notes
     }
 
     public func makeGoal(ownerID: UserID, now: Date = Date()) -> Goal {
-        Goal(ownerID: ownerID, title: title, detail: rationale, category: category, target: target, createdAt: now)
+        Goal(ownerID: ownerID, title: title, detail: rationale, category: category, target: target, healthKind: healthKind, createdAt: now)
     }
 }
 
@@ -155,25 +171,70 @@ public struct MiloContext: Sendable {
         }
     }
 
+    /// Where one of Milo's outfits stands, read off the reward ledger.
+    public struct OutfitState: Sendable, Hashable {
+        public let name: String
+        public let area: String
+        public let days: Int
+        public let required: Int
+        public let isUnlocked: Bool
+        public let hasActiveGoal: Bool
+
+        public init(name: String, area: String, days: Int, required: Int, isUnlocked: Bool, hasActiveGoal: Bool) {
+            self.name = name
+            self.area = area
+            self.days = days
+            self.required = required
+            self.isUnlocked = isUnlocked
+            self.hasActiveGoal = hasActiveGoal
+        }
+
+        public init(_ progress: CostumeProgress) {
+            self.init(
+                name: progress.track.name, area: progress.track.areaPhrase, days: progress.days, required: progress.required,
+                isUnlocked: progress.isUnlocked, hasActiveGoal: progress.hasActiveGoal
+            )
+        }
+    }
+
+    /// What the person has logged today, when they track nutrition. Only what they entered.
+    public struct NutritionGlance: Sendable, Hashable {
+        public var proteinToday: Double?
+        public var proteinTarget: Double?
+
+        public init(proteinToday: Double? = nil, proteinTarget: Double? = nil) {
+            self.proteinToday = proteinToday
+            self.proteinTarget = proteinTarget
+        }
+    }
+
     public var displayName: String
     public var interests: [GoalCategory]
     public var goals: [GoalState]
     public var now: Date
     /// Names of eligible discoverable communities, ranked for this user.
     public var recommendedCommunities: [String]
+    /// Outfits earned through consistency and where the person stands on each.
+    public var outfits: [OutfitState]
+    /// `nil` unless the person has turned nutrition tracking on.
+    public var nutrition: NutritionGlance?
 
     public init(
         displayName: String,
         interests: [GoalCategory],
         goals: [GoalState],
         now: Date,
-        recommendedCommunities: [String] = []
+        recommendedCommunities: [String] = [],
+        outfits: [OutfitState] = [],
+        nutrition: NutritionGlance? = nil
     ) {
         self.displayName = displayName
         self.interests = interests
         self.goals = goals
         self.now = now
         self.recommendedCommunities = recommendedCommunities
+        self.outfits = outfits
+        self.nutrition = nutrition
     }
 }
 

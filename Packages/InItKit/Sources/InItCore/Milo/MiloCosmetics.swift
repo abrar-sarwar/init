@@ -82,6 +82,9 @@ public enum CosmeticUnlock: Sendable, Hashable {
     /// Owned by everyone from the start.
     case free
     case achievement(AchievementID)
+    /// Earned with thirty days of consistency on goals in a costume track. Making a goal does not
+    /// unlock it; keeping one does. Once issued it is in `owned` and stays there.
+    case consistency(CostumeTrackID)
     /// Can be picked up during these calendar months (1...12); once picked up it stays.
     case seasonal(months: [Int], seasonName: String)
     /// Handed out by a challenge or campaign reward.
@@ -169,6 +172,27 @@ public struct CosmeticCatalog: Sendable {
                 : .locked(requirement: "Comes back in \(seasonName).")
         case let .reward(description):
             return .locked(requirement: description)
+        case let .consistency(track):
+            // Ownership is recorded when the outfit is issued, so reaching here means not yet.
+            return .locked(
+                requirement: CostumeTrackCatalog.standard.track(track)?.requirement
+                    ?? "Build \(ConsistencyEngine.requiredDays) days of consistency to unlock this outfit."
+            )
+        }
+    }
+
+    /// The outfit a costume track earns.
+    public func item(for track: CostumeTrackID) -> CosmeticItem? {
+        items.first { $0.unlock == .consistency(track) }
+    }
+
+    /// Outfits that are earned through consistency rather than owned from the start.
+    public var earnedOutfits: [CosmeticItem] {
+        items.filter {
+            if case .consistency = $0.unlock {
+                return true
+            }
+            return false
         }
     }
 
@@ -226,14 +250,14 @@ public extension CosmeticCatalog {
     ]
 
     static let standard = CosmeticCatalog(items: [
-        // Outfits
+        // Outfits. The ones tied to an area of life are earned with thirty days of consistency there.
         CosmeticItem(.outfit, "classic", "Default Milo"),
-        CosmeticItem(.outfit, "gym", "Gym Milo", regions: [.head, .torso]),
-        CosmeticItem(.outfit, "scholar", "Scholar Milo", regions: [.head, .face]),
-        CosmeticItem(.outfit, "programmer", "Programmer Milo", unlock: .achievement(.firstFocusSession), regions: [.torso]),
-        CosmeticItem(.outfit, "sleepy", "Sleepy Milo", regions: [.head, .torso]),
-        CosmeticItem(.outfit, "explorer", "Explorer Milo", regions: [.head, .torso]),
-        CosmeticItem(.outfit, "chef", "Chef Milo", regions: [.head, .torso]),
+        CosmeticItem(.outfit, "gym", "Gym Milo", unlock: .consistency(.gym), regions: [.head, .torso]),
+        CosmeticItem(.outfit, "scholar", "Scholar Milo", unlock: .consistency(.scholar), regions: [.head, .face]),
+        CosmeticItem(.outfit, "programmer", "Developer Milo", unlock: .consistency(.developer), regions: [.torso]),
+        CosmeticItem(.outfit, "sleepy", "Sleepy Milo", unlock: .consistency(.rested), regions: [.head, .torso]),
+        CosmeticItem(.outfit, "explorer", "Explorer Milo", unlock: .consistency(.explorer), regions: [.head, .torso]),
+        CosmeticItem(.outfit, "chef", "Chef Milo", unlock: .consistency(.chef), regions: [.head, .torso]),
         CosmeticItem(.outfit, "gamer", "Gamer Milo", regions: [.head, .torso]),
         CosmeticItem(.outfit, "cowboy", "Cowboy Milo", unlock: .achievement(.firstChallenge), regions: [.head, .neck]),
         CosmeticItem(
@@ -242,8 +266,14 @@ public extension CosmeticCatalog {
             regions: [.head, .neck]
         ),
         CosmeticItem(.outfit, "astronaut", "Astronaut Milo", unlock: .achievement(.sevenDays), regions: [.head, .neck, .torso]),
-        CosmeticItem(.outfit, "musician", "Musician Milo", unlock: .achievement(.firstSharedJourney), regions: [.head, .hand]),
+        CosmeticItem(.outfit, "musician", "Musician Milo", unlock: .consistency(.musician), regions: [.head, .hand]),
         CosmeticItem(.outfit, "cozy", "Cozy Milo", regions: [.neck]),
+        CosmeticItem(.outfit, "runner", "Runner Milo", unlock: .consistency(.runner), regions: [.head, .torso]),
+        CosmeticItem(.outfit, "bookworm", "Bookworm Milo", unlock: .consistency(.bookworm), regions: [.face, .hand]),
+        CosmeticItem(.outfit, "photographer", "Photographer Milo", unlock: .consistency(.photographer), regions: [.neck, .torso]),
+        CosmeticItem(.outfit, "artist", "Artist Milo", unlock: .consistency(.artist), regions: [.head, .hand]),
+        CosmeticItem(.outfit, "linguist", "Language Explorer Milo", unlock: .consistency(.linguist), regions: [.neck, .torso]),
+        CosmeticItem(.outfit, "founder", "Founder Milo", unlock: .consistency(.founder), regions: [.neck, .torso]),
 
         // Colours
         CosmeticItem(.bodyColor, "matcha", "Pea green"),

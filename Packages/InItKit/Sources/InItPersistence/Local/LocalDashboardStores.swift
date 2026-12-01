@@ -158,6 +158,33 @@ public actor LocalNutritionRepository: NutritionRepository {
     public func isInUse(by user: UserID) async -> Bool {
         await loaded().isInUse(by: user)
     }
+
+    public func settings(for user: UserID) async -> NutritionSettings {
+        await loaded().settings(for: user)
+    }
+
+    public func setSettings(_ settings: NutritionSettings, for user: UserID) async {
+        var value = await loaded()
+        guard value.settings(for: user) != settings else { return }
+        value.setSettings(settings, for: user)
+        await persist(value)
+    }
+
+    public func savedMeals(for user: UserID) async -> [SavedMeal] {
+        await loaded().savedMeals(for: user)
+    }
+
+    public func save(_ meal: SavedMeal) async {
+        var value = await loaded()
+        value.save(meal)
+        await persist(value)
+    }
+
+    public func deleteSavedMeal(id: UUID, owner: UserID) async {
+        var value = await loaded()
+        value.deleteSavedMeal(id: id, owner: owner)
+        await persist(value)
+    }
 }
 
 /// Each account's Today dashboard arrangement.

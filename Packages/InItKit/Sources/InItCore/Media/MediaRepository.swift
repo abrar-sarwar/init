@@ -8,6 +8,8 @@ public enum MediaKind: String, Sendable, Codable, CaseIterable {
     case circleBanner
     case video
     case thumbnail
+    /// A photo kept with a meal record. Private, and kept on the device.
+    case mealPhoto
 
     public var maxBytes: Int {
         switch self {

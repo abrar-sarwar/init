@@ -11,8 +11,9 @@ import InItCore
     /// Health store, so this type is exercised there only for availability and the permission prompt.
     /// See docs/TRACKING.md for what still has to be verified on a real iPhone.
     public final class HealthKitTrackingProvider: AppleHealthAuthorizing, TrackingChangeObserving, @unchecked Sendable {
-        private let store = HKHealthStore()
-        private let authorizationGate = SerialGate()
+        /// The one Health store the app uses. Body measurements and nutrition read through it too.
+        let store = HKHealthStore()
+        let authorizationGate = SerialGate()
         private let calendar: Calendar
         /// How far back the first read goes.
         private let lookbackDays: Int

@@ -15,11 +15,28 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
                 mood: .happy
             )
         }
-        if matches(text, ["diagnos", "depress", "anxiety", "suicid", "self harm", "medication", "eating disorder", "chest pain"]) {
+        if matches(text, [
+            "diagnos", "depress", "anxiety", "suicid", "self harm", "medication", "eating disorder", "chest pain", "anorex", "bulimi",
+        ]) {
             return MiloReply(
                 text: "That sounds like a lot, \(name), and it matters. I'm not able to give medical or mental-health advice. Please reach out to a doctor, a counsellor, or someone you trust. If you're in danger right now, call your local emergency number. I'm still here for the small daily stuff whenever you want.",
                 mood: .thinking
             )
+        }
+        if Self.isUnsafeWeightRequest(text) {
+            return MiloReply(
+                text: "I can't help with losing weight fast, very low calorie plans or going without food, \(name). Those can do real harm. What I can do is set up a steady plan: a target you choose, a gentle check-in once a week, no deadline. For anything faster or more specific, a doctor or dietitian is the right person.",
+                mood: .thinking
+            )
+        }
+        if matches(text, ["how many calories", "how much should i eat", "what should i eat", "calorie deficit", "how much protein", "how few"]) {
+            return MiloReply(
+                text: "I can't tell you how much to eat. That depends on things I can't know, and it's a question for a doctor or dietitian. In Nutrition you can set a daily target yourself, and adults can ask for an estimate from a standard formula. It's labelled as an estimate, and you can change it.",
+                mood: .thinking
+            )
+        }
+        if matches(text, ["unlock", "outfit", "costume", "how close"]), text.contains("milo") || matches(text, ["outfit", "costume"]) {
+            return outfitProgress(text: text, context: context)
         }
         if matches(text, ["make it easier", "start smaller", "lower the target", "less time", "make it smaller"]),
            let previous = history.reversed().compactMap(\.proposal).first {
@@ -48,6 +65,9 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
         }
         if matches(text, ["pep talk", "motivat", "encourag", "i can't", "i cant", "give up", "tired", "behind", "missed", "failed"]) {
             return pepTalk(name: name, context: context)
+        }
+        if let kind = Self.healthKind(for: text) {
+            return healthReply(kind, text: text, name: name, context: context)
         }
         if let proposal = Self.proposal(for: text) {
             return MiloReply(
@@ -157,6 +177,127 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
             text += " If you want one tiny win: \(easiest.goal.title). Even five minutes counts."
         }
         return MiloReply(text: text, mood: .happy)
+    }
+
+    // MARK: Health goals and outfits
+
+    /// Requests no plan here should serve: speed, starvation, purging. Matched before anything is proposed.
+    static func isUnsafeWeightRequest(_ text: String) -> Bool {
+        let aboutWeight = ["weight", "calorie", "diet", "fat", "eat", "kg", "kilo", "pound", "lbs", "bulk"].contains { text.contains($0) }
+        guard aboutWeight else { return false }
+        return [
+            "starv", "purg", "crash diet", "as fast as", "fast as possible", "quickly as possible", "weight fast", "fat fast", "rapid",
+            "stop eating", "skip meals", "skipping meals", "not eating", "without eating", "laxative", "diet pill", "fewest calories",
+            "500 calories", "600 calories", "800 calories", "1000 calories", "in a week", "in one week", "in two weeks", "in 2 weeks",
+            "in 10 days", "in a month", "by next week", "dirty bulk",
+        ].contains { text.contains($0) }
+    }
+
+    /// The health goal a sentence is asking for, if any. Weight first, so "lose weight and get fit"
+    /// is a weight plan rather than a gym one.
+    static func healthKind(for text: String) -> HealthGoalKind? {
+        let intents: [(keys: [String], kind: HealthGoalKind)] = [
+            (["lose weight", "weight loss", "lose some weight", "slim down", "lose fat", "drop weight", "lose a few"], .loseWeight),
+            (["gain weight", "put on weight", "bulk up", "weight gain", "gain some weight"], .gainWeight),
+            (["maintain my weight", "maintain weight", "keep my weight", "hold my weight", "stay at my weight"], .maintainWeight),
+            (["muscle"], .buildMuscle),
+            (["stronger", "strength"], .improveStrength),
+            (["endurance", "stamina", "cardio"], .improveEndurance),
+            (["steps", "walk more", "walking more"], .increaseSteps),
+            ([
+                "protein", "calorie", "macro", "nutrition", "what i eat", "eat better", "eat health", "eating better", "eating health",
+                "my diet", "track my food", "track food", "track meals", "track my meals",
+            ], .improveNutrition),
+            (["hydrat", "drink more water", "more water", "drink water"], .stayHydrated),
+            (["sleep", "bedtime"], .improveSleep),
+            (["gym", "workout", "work out", "exercise", "get fit", "in shape"], .exerciseConsistently),
+        ]
+        let asking = ["want", "i'd like", "id like", "help me", "start", "goal", "track", "need to", "trying to", "get better", "more"]
+            .contains { text.contains($0) }
+        guard asking else { return nil }
+        return intents.first { intent in intent.keys.contains { text.contains($0) } }?.kind
+    }
+
+    /// A health goal as a proposal. Approving it opens that goal's own setup, so nothing is created
+    /// until the person has filled in and confirmed the details there.
+    public static func proposal(for kind: HealthGoalKind) -> GoalProposal {
+        let commitment = kind.commitment
+        let target = commitment.target(for: commitment.suggested)
+        let amount = commitment.suggested.formatted(.number.grouping(.automatic).precision(.fractionLength(0)))
+        let title = switch kind {
+        case .loseWeight, .gainWeight, .maintainWeight: kind.title
+        case .buildMuscle: "Strength train \(amount) times a week"
+        case .improveStrength: "Lift \(amount) times a week"
+        case .exerciseConsistently: "Move \(amount) times a week"
+        case .improveEndurance: "Cardio \(amount) times a week"
+        case .increaseSteps: "Walk \(amount) steps a day"
+        case .improveSleep: "Sleep \((commitment.suggested / 60).formatted(.number.precision(.fractionLength(0 ... 1)))) hours a night"
+        case .improveNutrition: "Log what I eat"
+        case .stayHydrated: "Drink \(amount) glasses of water a day"
+        }
+        var notes = [kind.trackingNote]
+        if kind.offersNutritionTracking {
+            notes.append("Meal logging is optional, with or without calories, and stays private.")
+        }
+        let goal = Goal(ownerID: UserID(), title: title, category: kind.category, target: target, healthKind: kind)
+        if let track = CostumeTrackCatalog.standard.track(for: goal) {
+            notes.append("Counts toward \(track.name): \(ConsistencyEngine.requiredDays) days of consistency earns the outfit.")
+        }
+        return GoalProposal(
+            title: title, category: kind.category, target: target, rationale: kind.rationale, milestones: [], healthKind: kind,
+            notes: notes
+        )
+    }
+
+    private func healthReply(_ kind: HealthGoalKind, text: String, name: String, context: MiloContext) -> MiloReply {
+        var lead: String
+        switch kind {
+        case .loseWeight, .gainWeight, .maintainWeight:
+            lead = "I can help with that, \(name). Here's a steady plan: you choose the target, check in once a week, and there's no deadline. I'll ask a few things when you set it up, and you can skip most of them."
+        case .improveNutrition where ["protein", "calorie", "macro"].contains(where: { text.contains($0) }):
+            lead = "You can track that in Nutrition: you set the daily amount yourself and log it with your meals. It's optional and private, and I never fill in numbers for you."
+            if let logged = context.nutrition?.proteinToday, text.contains("protein") {
+                let amount = logged.formatted(.number.precision(.fractionLength(0)))
+                lead += context.nutrition?.proteinTarget.map {
+                    " So far today you've logged \(amount) g of \($0.formatted(.number.precision(.fractionLength(0)))) g of protein."
+                } ?? " So far today you've logged \(amount) g of protein."
+            }
+            lead += " If you'd like a goal to go with it, here's a small one."
+        default:
+            lead = "Love that, \(name). Here's a starting plan. It's small on purpose, because small is what sticks. You can change anything when you set it up."
+        }
+        return MiloReply(text: lead, proposal: Self.proposal(for: kind), mood: .cheering)
+    }
+
+    /// "How close am I to unlocking Gym Milo?", answered from the ledger and nothing else.
+    private func outfitProgress(text: String, context: MiloContext) -> MiloReply {
+        let rule = "Days don't need to be in a row, and rest days your plan leaves free count when you keep the plan."
+        func line(_ outfit: MiloContext.OutfitState) -> String {
+            let left = max(0, outfit.required - outfit.days)
+            return "\(outfit.name): \(outfit.days) of \(outfit.required) consistency days, \(left) more to unlock."
+        }
+        let named = context.outfits.first { outfit in
+            let name = outfit.name.lowercased()
+            return text.contains(name) || text.contains(name.replacingOccurrences(of: " milo", with: "") + " ")
+        }
+        if let named {
+            if named.isUnlocked {
+                return MiloReply(text: "\(named.name) is already yours. It's in the wardrobe whenever you want to wear it.", mood: .cheering)
+            }
+            if named.days == 0, !named.hasActiveGoal {
+                return MiloReply(
+                    text: "You haven't started on \(named.name) yet. It's earned with \(named.required) days of consistency on a goal for \(named.area). Making the goal doesn't unlock it; keeping it does."
+                )
+            }
+            return MiloReply(text: "\(line(named)) \(rule)")
+        }
+        let underway = context.outfits.filter { !$0.isUnlocked && ($0.days > 0 || $0.hasActiveGoal) }.sorted { $0.days > $1.days }
+        guard !underway.isEmpty else {
+            return MiloReply(
+                text: "Outfits are earned, never bought: \(ConsistencyEngine.requiredDays) days of consistency on a goal unlocks the one that goes with it. Start a goal and I'll keep count."
+            )
+        }
+        return MiloReply(text: underway.prefix(3).map(line).joined(separator: "\n") + "\n" + rule)
     }
 
     // MARK: Helpers

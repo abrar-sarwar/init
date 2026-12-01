@@ -38,20 +38,44 @@ struct CosmeticsTests {
                 .filter { catalog.state(of: $0, owned: [], earned: [], now: now, calendar: calendar) == .owned }
             #expect(free.count >= 3, "\(slot) offers real choice from day one")
         }
-        #expect(catalog.items(in: .outfit).filter { $0.unlock == .free }.count >= 7)
+        // Outfits tied to an area of life are earned; the rest of the wardrobe stays free from day one.
+        #expect(catalog.items(in: .outfit).filter { $0.unlock == .free }.count >= 3)
+    }
+
+    @Test("Outfits tied to a goal are earned by consistency: locked until issued, never unlocked by an achievement")
+    func earnedOutfits() throws {
+        let now = date(2026, 7, 1)
+        let everyAchievement = Set(AchievementCatalog.all.map(\.id))
+        for id in ["gym", "scholar", "programmer", "musician", "chef", "explorer", "runner", "bookworm", "founder"] {
+            let item = try #require(catalog.item(.outfit, id))
+            guard case let .locked(requirement) = catalog.state(of: item, owned: [], earned: everyAchievement, now: now, calendar: calendar) else {
+                Issue.record("\(item.name) should start locked, whatever achievements are held")
+                continue
+            }
+            #expect(requirement.contains("30 days of consistency"), "\(item.name): \(requirement)")
+            #expect(catalog.state(of: item, owned: [item.ref], earned: [], now: now, calendar: calendar) == .owned)
+        }
+        #expect(catalog.item(.outfit, "programmer")?.name == "Developer Milo")
+        for achievement in AchievementCatalog.all {
+            #expect(catalog.rewards(for: achievement.id).isDisjoint(with: Set(catalog.earnedOutfits.map(\.ref))))
+        }
+        // A look that wears an outfit not yet earned is put back to the default; an earned one is kept.
+        let worn = MiloAppearance(colorID: "sky", outfitID: "gym")
+        #expect(catalog.sanitized(worn, owned: [], earned: [], now: now, calendar: calendar).outfitID == "classic")
+        #expect(catalog.sanitized(worn, owned: [CosmeticRef(.outfit, "gym")], earned: [], now: now, calendar: calendar).outfitID == "gym")
     }
 
     @Test("Achievements unlock their cosmetics; locked pieces explain how")
     func achievementUnlocks() throws {
-        let programmer = try #require(catalog.item(.outfit, "programmer"))
+        let cowboy = try #require(catalog.item(.outfit, "cowboy"))
         let now = date(2026, 7, 1)
-        guard case let .locked(requirement) = catalog.state(of: programmer, owned: [], earned: [], now: now, calendar: calendar) else {
-            Issue.record("Programmer Milo should start locked")
+        guard case let .locked(requirement) = catalog.state(of: cowboy, owned: [], earned: [], now: now, calendar: calendar) else {
+            Issue.record("Cowboy Milo should start locked")
             return
         }
-        #expect(requirement.contains("Locked in"))
-        #expect(catalog.state(of: programmer, owned: [], earned: [.firstFocusSession], now: now, calendar: calendar) == .owned)
-        #expect(catalog.rewards(for: .firstFocusSession) == [CosmeticRef(.outfit, "programmer")])
+        #expect(requirement.contains("Game on"))
+        #expect(catalog.state(of: cowboy, owned: [], earned: [.firstChallenge], now: now, calendar: calendar) == .owned)
+        #expect(catalog.rewards(for: .firstChallenge) == [CosmeticRef(.outfit, "cowboy")])
         for item in catalog.items {
             if case let .achievement(id) = item.unlock {
                 #expect(AchievementCatalog.achievement(id) != nil, "\(item.name) points at a real achievement")
