@@ -222,7 +222,8 @@ public struct WrappedShareCard: View {
                         .foregroundStyle(ink.opacity(0.9))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                        .frame(width: (size + 10) * unit)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: (size + 24) * unit)
                 }
             }
         }

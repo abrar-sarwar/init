@@ -112,6 +112,8 @@ public struct AppDependencies: Sendable {
     public var rewards: any RewardRepository = InMemoryRewardRepository()
     /// Which outfit each kind of goal counts toward.
     public var costumes: CostumeTrackCatalog = .standard
+    /// Wrapped: device-local sharing preferences and the optional "your week is ready" notification (ADR 0019).
+    public var wrapped = WrappedServices()
 
     public init(
         currentUserID: UserID,

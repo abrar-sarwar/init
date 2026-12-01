@@ -33,7 +33,8 @@ public final class RecapViewModel {
     public private(set) var circleRecaps: [CircleID: CircleRecap] = [:]
     public private(set) var appearance: MiloAppearance = .default
     public private(set) var isLoaded = false
-    private let dependencies: AppDependencies
+    /// Internal (was private) so the Wrapped entry in `RecapView` can open with the same dependencies.
+    let dependencies: AppDependencies
 
     /// - Parameter subject: who the recap opens on. A circle recap is opened from that circle.
     public init(dependencies: AppDependencies, subject: Subject = .personal) {
