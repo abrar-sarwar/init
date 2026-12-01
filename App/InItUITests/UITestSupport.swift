@@ -192,8 +192,8 @@ enum UITestSupport {
     @discardableResult
     static func createAccount(_ app: XCUIApplication, test: XCTestCase, screenshots: Bool = false) -> Int {
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
-        XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 10), "welcome offers Google")
-        XCTAssertTrue(app.staticTexts["Hey! I'm Milo."].exists, "Milo introduces himself before sign-in")
+        openSignUp(app)
+        XCTAssertTrue(app.staticTexts["Hey, I'm Milo."].exists, "Milo introduces himself before sign-in")
         if screenshots {
             snap("01-welcome", in: test)
         }
@@ -217,6 +217,21 @@ enum UITestSupport {
         return stamp
     }
 
+    /// The welcome's two doors: "Let's grow" (new) or "I already have an account". Either one shows
+    /// the ways in, Google and email.
+    static func openSignUp(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["auth.start"].waitForExistence(timeout: 10), "the welcome offers Let's grow")
+        tap("auth.start", in: app)
+        XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5), "welcome offers Google")
+        XCTAssertTrue(app.buttons["auth.email.continue"].exists, "and email")
+    }
+
+    static func openSignIn(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["auth.signIn"].waitForExistence(timeout: 10), "the welcome offers signing in")
+        tap("auth.signIn", in: app)
+        XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5))
+    }
+
     /// A destination in the floating tab bar, by its visible title ("Today", "Explore", ...).
     /// The bar is the app's own, so its buttons are addressed directly rather than through the
     /// system tab-bar query.
@@ -238,7 +253,7 @@ enum UITestSupport {
             line: line
         )
         XCTAssertTrue(everything["onboarding.milo.line"].exists, "Milo is on the Apple Health step", file: file, line: line)
-        XCTAssertTrue(app.staticTexts["Less tracking. More growing."].exists, file: file, line: line)
+        XCTAssertTrue(app.staticTexts["Less logging. More living."].exists, file: file, line: line)
         for title in ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"] {
             let labelled = everything.matching(NSPredicate(format: "label == %@", title)).firstMatch
             XCTAssertTrue(labelled.exists, "missing Apple Health category \(title)", file: file, line: line)
@@ -261,7 +276,7 @@ enum UITestSupport {
     }
 
     /// Onboarding after sign-in, from the personal introduction to the app:
-    /// name → interests → first goal and commitment → Apple Health → shared pod → participation → ready.
+    /// name → interests → first goal and commitment → Apple Health → shared pod and how to grow → friends → ready.
     /// - Parameters:
     ///   - participation: How the person prefers to grow. Today opens after setup.
     ///   - connectHealth: tap Connect on the Apple Health step instead of "Maybe later". Only for
@@ -329,8 +344,9 @@ enum UITestSupport {
         let selected = NSPredicate(format: "isSelected == true")
         let picked = interests.map { XCTNSPredicateExpectation(predicate: selected, object: app.buttons["onboarding.interest.\($0)"]) }
         XCTAssertEqual(XCTWaiter().wait(for: picked, timeout: 4), .completed, "the tapped interests are the selected ones")
-        if !interests.contains("finance") {
-            XCTAssertFalse(app.buttons["onboarding.interest.finance"].isSelected)
+        // Interests beyond the first nine sit under "More to grow"; one not picked may not be on screen.
+        if !interests.contains("music"), app.buttons["onboarding.interest.music"].exists {
+            XCTAssertFalse(app.buttons["onboarding.interest.music"].isSelected)
         }
         shot("05-onboarding-interests")
 
@@ -354,7 +370,7 @@ enum UITestSupport {
         shot("08-onboarding-apple-health")
     }
 
-    /// From the Apple Health step to the app: Connect or "Maybe later" → shared pod → participation → ready.
+    /// From the Apple Health step to the app: Connect or "Maybe later" → shared pod → friends → ready.
     static func finishOnboarding(
         _ app: XCUIApplication,
         test: XCTestCase,
@@ -382,21 +398,20 @@ enum UITestSupport {
             proceed(to: "circles")
         }
 
-        // 6. Circles: the pod fills by itself; skipping is always allowed.
+        // 6. Circles: friends arrive and come together; how to grow is chosen here.
         XCTAssertFalse(scene("personalize", in: app).exists, "onboarding has no customize-Milo step")
+        shot("10-onboarding-circles-start")
         if screenshots {
-            shot("10-onboarding-circles-start")
-            let skip = app.buttons["onboarding.circles.skip"]
-            if skip.exists, skip.isHittable {
-                skip.tap()
-            }
+            // Let the other peas settle into the pod before the second picture.
+            _ = app.staticTexts["Things are better with your people."].waitForExistence(timeout: 4)
             shot("11-onboarding-circles-pod")
         }
-
-        // 7. How to grow
-        proceed(to: "participation")
         tap("onboarding.participation.\(participation)", in: app)
         shot("12-onboarding-participation")
+
+        // 7. Who are you growing with?
+        proceed(to: "friends")
+        shot("12b-onboarding-friends")
 
         // 8. Ready
         proceed(to: "ready")
