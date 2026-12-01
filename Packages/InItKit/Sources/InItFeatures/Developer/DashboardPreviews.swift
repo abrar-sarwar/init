@@ -12,6 +12,7 @@
         case nutrition = "Nutrition dashboard"
         case academic = "Academic dashboard"
         case multipleGoals = "Multiple goals"
+        case costumeDay29 = "Costume: day 29 of 30"
         case costumeUnlock = "Costume unlock"
         case missingData = "Missing tracking data"
 
@@ -227,9 +228,18 @@
 
         // MARK: Today
 
-        static func today(_ scenario: TodayPreviewScenario, now: Date = Date()) async -> DashboardPreview {
+        /// - Parameters:
+        ///   - now: the moment the preview's data is built around.
+        ///   - calendar: the calendar its days are counted in.
+        ///   - freezesClock: when true the preview account's clock stays at `now`, so what Today shows
+        ///     depends only on these arguments. Tests pass true; in the app a preview follows real time.
+        static func today(
+            _ scenario: TodayPreviewScenario,
+            now: Date = Date(),
+            calendar: Calendar = .autoupdatingCurrent,
+            freezesClock: Bool = false
+        ) async -> DashboardPreview {
             let user = UserID()
-            let calendar = Calendar.autoupdatingCurrent
             func ago(_ days: Double, _ hours: Double = 1) -> Date {
                 let wholeDays = Int(days)
                 let day = calendar.date(byAdding: .day, value: -wholeDays, to: now) ?? now
@@ -313,11 +323,14 @@
                         daysAgo: spec.5
                     )
                 }
-            case .costumeUnlock:
+            case .costumeDay29, .costumeUnlock:
+                // 29 kept days are already credited. On day 30 today's practice is logged too.
                 interests = [.music]
                 let guitar = goal(user, "Practice guitar", .music, .duration, 20 * 60, now: now)
                 goals = [guitar]
-                log(guitar, 20 * 60, daysAgo: [0])
+                if scenario == .costumeUnlock {
+                    log(guitar, 20 * 60, daysAgo: [0])
+                }
             case .missingData:
                 interests = [.fitness, .sleep]
                 goals = [
@@ -328,7 +341,11 @@
                 tracking.providers = [ScriptedAppleHealthProvider(status: .requested)]
             }
 
-            let isolated = dependencies(user: user, interests: interests, goals: goals, entries: entries, tracking: tracking)
+            var isolated = dependencies(user: user, interests: interests, goals: goals, entries: entries, tracking: tracking)
+            if freezesClock {
+                isolated.dateProvider = FixedDateProvider(now)
+                isolated.engine = ProgressionEngine(calendar: calendar)
+            }
             switch scenario {
             case .nutrition:
                 await isolated.nutrition.setTarget(
@@ -357,7 +374,7 @@
                     ),
                     for: user
                 )
-            case .costumeUnlock:
+            case .costumeDay29, .costumeUnlock:
                 let recent = Set((1 ..< ConsistencyEngine.requiredDays).map { DayKey(ago(Double($0)), calendar: calendar) })
                 await isolated.rewards.credit([.musician: recent], to: user, today: DayKey(now, calendar: calendar), now: now)
             case .missingData:

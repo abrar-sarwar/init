@@ -76,17 +76,15 @@ struct ConsistencyEngineTests {
         #expect(days(gym, [workout, again, tuesday], now: 6) == [key(1), key(2)])
     }
 
-    @Test("A three-day-a-week plan that is kept counts the whole week: rest days are part of the plan")
-    func plannedRestDays() {
+    @Test("A weekly plan counts the days trained, up to the plan; a kept week earns no extra days")
+    func weeklyActivityDays() {
         let gym = goal("Go to the gym", .fitness, sessions3)
         let kept = [0, 2, 4].map { entry(gym, day: $0) }
-        #expect(days(gym, kept, now: 6) == Set((0 ... 6).map(key)))
-        // Midweek, with the plan already complete, only the days that have arrived count.
-        let early = [0, 1, 2].map { entry(gym, day: $0) }
-        #expect(days(gym, early, now: 3) == Set((0 ... 3).map(key)))
-        // Two of three sessions: the days trained count, the rest of the week doesn't yet.
+        #expect(days(gym, kept, now: 6) == [key(0), key(2), key(4)], "the days between sessions are rest, not credit")
         let partial = [0, 2].map { entry(gym, day: $0) }
         #expect(days(gym, partial, now: 6) == [key(0), key(2)])
+        // A rest week later costs nothing: the first week's days still count.
+        #expect(days(gym, kept, now: 13) == [key(0), key(2), key(4)])
     }
 
     @Test("Training more than the plan asks for earns nothing extra")
@@ -94,15 +92,29 @@ struct ConsistencyEngineTests {
         let gym = goal("Go to the gym", .fitness, sessions3)
         let planned = [0, 2, 4].map { entry(gym, day: $0) }
         let everyDay = (0 ... 6).map { entry(gym, day: $0) } + (0 ... 6).map { entry(gym, day: $0, hour: 18) }
-        #expect(days(gym, planned, now: 6) == days(gym, everyDay, now: 6))
-        #expect(days(gym, everyDay, now: 6).count == 7)
+        #expect(days(gym, everyDay, now: 6).count == 3, "seven days of a three-a-week plan is three qualifying days")
+        #expect(days(gym, planned, now: 6).count == days(gym, everyDay, now: 6).count)
     }
 
-    @Test("Rest days are not counted from before the goal existed")
-    func restDaysStartWithTheGoal() {
-        let gym = goal("Go to the gym", .fitness, sessions3, startDay: 3)
-        let entries = [3, 4, 5].map { entry(gym, day: $0) }
-        #expect(days(gym, entries, now: 6) == Set((3 ... 6).map(key)))
+    @Test("A monthly plan counts activity days up to the plan, month by month")
+    func monthlyActivityDays() {
+        let books = goal("Read two books", .reading, GoalTarget(metric: .count(unitLabel: "books"), value: 2, cadence: .monthly))
+        let entries = [1, 3, 9, 20].map { entry(books, day: $0) }
+        #expect(days(books, entries, now: 25).count == 2, "four finishes in one month of a two-a-month plan is two days")
+    }
+
+    @Test("A goal counted in its own time zone keeps its days when the device moves")
+    func ownTimeZone() throws {
+        var tokyo = goal("Practice guitar", .music, practice20)
+        tokyo.schedule = GoalSchedule(timeZoneIdentifier: "Asia/Tokyo")
+        // 20:00 UTC on day 1 is already day 2 in Tokyo.
+        let session = [entry(tokyo, day: 1, hour: 20, value: 1200)]
+        var newYork = utc
+        newYork.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        let fromUTC = ConsistencyEngine.qualifyingDays(for: tokyo, entries: session, calendar: utc, now: at(3))
+        let fromNewYork = ConsistencyEngine.qualifyingDays(for: tokyo, entries: session, calendar: newYork, now: at(3))
+        #expect(fromUTC == fromNewYork, "the device's zone doesn't move the goal's day")
+        #expect(fromUTC.count == 1)
     }
 
     @Test("Missing days costs nothing already earned, and days don't need to be in a row")
@@ -168,18 +180,17 @@ struct ConsistencyEngineTests {
         #expect(more == result, "creating another goal grants no credit")
     }
 
-    @Test("Thirty kept days on a three-a-week plan arrive in about a month, the same as a daily plan")
+    @Test("Thirty qualifying days are thirty days of real activity, whatever the plan's rhythm")
     func thirtyDays() {
         let gym = goal("Go to the gym", .fitness, sessions3)
         var entries: [ProgressEntry] = []
-        for week in 0 ..< 5 {
+        for week in 0 ..< 10 {
             entries += [0, 2, 4].map { entry(gym, day: week * 7 + $0) }
         }
-        // Four kept weeks are 28 days; the fifth week's first two sessions make it 30.
-        #expect(days(gym, entries, now: 27).count == 28)
-        #expect(days(gym, entries, now: 28).count == 29)
-        #expect(days(gym, entries, now: 30).count == ConsistencyEngine.requiredDays)
-        // Someone who met a daily target every one of those days is at 31 by then: the same month.
+        // Each week's three sessions are three days; ten kept weeks are thirty.
+        #expect(days(gym, entries, now: 27).count == 12)
+        #expect(days(gym, entries, now: 66).count == 29)
+        #expect(days(gym, entries, now: 67).count == ConsistencyEngine.requiredDays)
         let daily = goal("Move every day", .fitness, practice20)
         let everyDay = (0 ... 30).map { entry(daily, day: $0, value: 1200) }
         #expect(days(daily, everyDay, now: 30).count == 31)

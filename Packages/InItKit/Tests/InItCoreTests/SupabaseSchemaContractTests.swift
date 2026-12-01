@@ -171,12 +171,27 @@ struct SupabaseSchemaContractTests {
         expected += TrackingPreference.allCases.map(\.rawValue)
         // Enums with associated values are not CaseIterable; their case names are listed by hand.
         expected += ["count", "duration", "quantity", "completion"] // GoalMetric
-        expected += ["daily", "weekly", "total"] // GoalCadence
+        expected += ["daily", "weekly", "monthly", "total"] // GoalCadence
         expected += ["manual", "timer", "healthKit", "motion", "location", "integration"] // ProgressSource
 
         for value in expected {
             let literal = "'\(Self.snakeCase(value))'"
             #expect(sql.contains(literal), "SQL is missing enum literal \(literal)")
+        }
+    }
+
+    @Test("A goal period is completed at most once, insert-only, by the goal's owner")
+    func periodCompletionsAreUniqueAndOwnerOnly() throws {
+        let sql = try Self.loadSQL()
+        #expect(sql.contains("constraint goal_period_completions_pkey primary key (goal_id, period_key)"))
+        #expect(!sql.contains("on public.goal_period_completions for update"), "a completion is never rewritten")
+        #expect(!sql.contains("on public.goal_period_completions for delete"))
+        #expect(sql.contains("grant select, insert on table public.goal_period_completions to authenticated;"))
+        #expect(sql.contains("where g.id = goal_period_completions.goal_id and g.owner_id = (select auth.uid())"))
+        // The period keys the app writes match the format the table accepts.
+        let regex = try Regex(#"^(d:\d{4}-\d{2}-\d{2}|w:\d{4}-\d{2}-\d{2}|m:\d{4}-\d{2}|whole)$"#)
+        for key in ["d:2026-12-01", "w:2026-11-29", "m:2026-12", "whole"] {
+            #expect(key.wholeMatch(of: regex) != nil, "\(key)")
         }
     }
 

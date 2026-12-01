@@ -63,10 +63,24 @@ public enum ConsistencyEngine {
     public static let milestones = [1, 10, 20, 25, 30]
 
     /// The days on which `goal`'s commitment was kept, from its recorded progress.
+    ///
+    /// Days are calendar days in the goal's own time zone (`CommitmentCalendar.ownCalendar`), so a
+    /// record keeps its day when the device's clock or time zone changes: the ledger only ever
+    /// adds, and a record that moved to another day would otherwise be credited twice.
+    ///
+    /// - Daily goals: scheduled days whose target was met. Rest days ask nothing and earn nothing,
+    ///   and take nothing away.
+    /// - Weekly and monthly goals: days with real activity in the period. A goal that counts
+    ///   sessions credits at most as many days per period as the plan asks for, so training every
+    ///   day of a three-a-week plan earns three, and a completed period earns nothing further.
+    /// - One-time goals: days progress was made.
+    ///
+    /// The `calendar` argument is the device's; it is used only for goals without a zone of their own.
     public static func qualifyingDays(for goal: Goal, entries: [ProgressEntry], calendar: Calendar, now: Date) -> Set<DayKey> {
         // Weight plans record weigh-ins. Supportive routines have their own goals and can earn credit.
         guard goal.healthKind?.isWeightManagement != true else { return [] }
         let commitments = CommitmentCalendar(calendar: calendar)
+        let own = commitments.ownCalendar(for: goal)
         // The same record delivered twice (a re-import, a retried save) is one record.
         var unique: [ProgressEntryID: ProgressEntry] = [:]
         for entry in entries
@@ -76,7 +90,7 @@ public enum ConsistencyEngine {
         }
         var totals: [Date: Double] = [:]
         for entry in unique.values {
-            totals[calendar.startOfDay(for: entry.recordedAt), default: 0] += entry.value * entry.evidence.progressWeight
+            totals[own.startOfDay(for: entry.recordedAt), default: 0] += entry.value * entry.evidence.progressWeight
         }
         let target = goal.target.value
         var days: Set<Date> = []
@@ -85,44 +99,27 @@ public enum ConsistencyEngine {
             days = Set(totals.filter { $0.value >= target && commitments.isScheduled(goal, on: $0.key) }.keys)
         case .total:
             days = Set(totals.keys)
-        case .weekly:
-            days = weeklyDays(totals: totals, goal: goal, calendar: calendar, now: now)
-        case .monthly:
-            let completed = Set(commitments.completions(for: goal, entries: entries, asOf: now).map(\.periodKey))
-            let eligible = unique.values.filter { entry in
-                commitments.isActive(goal, on: entry.recordedAt)
-                    && completed.contains(commitments.period(for: goal, containing: entry.recordedAt).key)
-            }
-            days = Set(eligible.map { calendar.startOfDay(for: $0.recordedAt) })
+        case .weekly, .monthly:
+            days = periodDays(totals: totals, goal: goal, commitments: commitments)
         }
-        return Set(days.map { DayKey($0, calendar: calendar) })
+        return Set(days.map { DayKey($0, calendar: own) })
     }
 
-    private static func weeklyDays(totals: [Date: Double], goal: Goal, calendar: Calendar, now: Date) -> Set<Date> {
-        let target = goal.target.value
-        let today = calendar.startOfDay(for: now)
-        let firstDay = calendar.startOfDay(for: goal.startDate)
-        var weeks: [Date: [Date]] = [:]
+    /// Activity days per week or month, at most the planned number of sessions for goals that count them.
+    private static func periodDays(totals: [Date: Double], goal: Goal, commitments: CommitmentCalendar) -> Set<Date> {
+        var periods: [String: [Date]] = [:]
         for day in totals.keys {
-            let week = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? day
-            weeks[week, default: []].append(day)
+            periods[commitments.period(for: goal, containing: day).key, default: []].append(day)
         }
         // Sessions are counted one per day, up to the number the plan asks for.
-        var planned: Int? = switch goal.target.metric {
-        case .count, .completion: max(1, Int(target.rounded(.up)))
+        let planned: Int? = switch goal.target.metric {
+        case .count, .completion: max(1, Int(goal.target.value.rounded(.up)))
         case .duration, .quantity: nil
         }
         var result: Set<Date> = []
-        for (week, active) in weeks {
+        for active in periods.values {
             let ordered = active.sorted()
             result.formUnion(planned.map { ordered.prefix($0) } ?? ordered[...])
-            guard ordered.reduce(0, { $0 + (totals[$1] ?? 0) }) >= target else { continue }
-            // The plan for the week was kept, so its rest days are part of keeping it. Only days
-            // that have arrived, and none from before the goal existed.
-            for offset in 0 ..< 7 {
-                guard let day = calendar.date(byAdding: .day, value: offset, to: week), day >= firstDay, day <= today else { continue }
-                result.insert(day)
-            }
         }
         return result
     }

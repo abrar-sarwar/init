@@ -350,6 +350,30 @@ public final class GoalEditorViewModel {
         }
     }
 
+    /// What the row on the short form says under the headline: the reading, and the gym if one counts.
+    public var trackingRowDetail: String {
+        guard let source = healthSource else { return "" }
+        if case let .unavailable(reason) = healthStatus {
+            return reason
+        }
+        var parts: [String] = []
+        if tracksWithHealth, isHealthConnected {
+            parts.append(source.title)
+        } else if isHealthConnected {
+            parts.append("Off for this goal")
+        } else {
+            parts.append("Connect to count \(source.title.lowercased()) for you")
+        }
+        if canCountGymVisits {
+            if isCountingGymVisits, let gym = gymLocations.first {
+                parts.append(gymLocations.count == 1 ? "visits to \(gym.name) count too" : "gym visits count too")
+            } else if gymLocations.isEmpty {
+                parts.append("add your gym")
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// The switch on the goal. Counts as the person's own choice from then on.
     public func setTracksWithHealth(_ isOn: Bool) {
         userChoseTracking = true

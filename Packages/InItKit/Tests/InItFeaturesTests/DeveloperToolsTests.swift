@@ -1,3 +1,4 @@
+import Foundation
 import InItCore
 import InItFixtures
 import Testing
@@ -138,6 +139,42 @@ struct DeveloperToolsTests {
             }
         }
 
+        /// Moments where "an hour ago" or "yesterday" crosses a calendar boundary. Built on the device
+        /// calendar, the one the previews and Today count days in.
+        nonisolated static let boundaryMoments: [(label: String, parts: DateComponents)] = [
+            ("just after midnight", DateComponents(year: 2026, month: 12, day: 1, hour: 0, minute: 0, second: 30)),
+            ("half past midnight", DateComponents(year: 2026, month: 12, day: 1, hour: 0, minute: 30)),
+            ("end of the day", DateComponents(year: 2026, month: 12, day: 1, hour: 23, minute: 59, second: 30)),
+            ("first minutes of a month", DateComponents(year: 2026, month: 11, day: 1, hour: 0, minute: 20)),
+            ("first minutes of a year", DateComponents(year: 2027, month: 1, day: 1, hour: 0, minute: 10)),
+            ("spring-forward day", DateComponents(year: 2026, month: 3, day: 8, hour: 0, minute: 30)),
+            ("fall-back day", DateComponents(year: 2026, month: 11, day: 1, hour: 1, minute: 30)),
+        ]
+
+        @Test("Today previews put today's records on today at any time of day", arguments: 0 ..< boundaryMoments.count)
+        func previewsAcrossDayBoundaries(index: Int) async throws {
+            let calendar = Calendar.autoupdatingCurrent
+            let moment = Self.boundaryMoments[index]
+            let now = try #require(calendar.date(from: moment.parts), "\(moment.label)")
+            let academic = await DashboardPreview.today(.academic, now: now, calendar: calendar, freezesClock: true)
+            let study = TodayViewModel(dependencies: academic.dependencies)
+            await study.load()
+            let focus = study.modules.first { $0.module.kind == .focusTime }
+            #expect(focus?.headline == "25m", "\(moment.label): this morning's session is today's")
+            #expect(study.modules.first { $0.module.kind == .studySessions }?.headline == "1", "\(moment.label)")
+
+            let many = await DashboardPreview.today(.multipleGoals, now: now, calendar: calendar, freezesClock: true)
+            let today = TodayViewModel(dependencies: many.dependencies)
+            await today.load()
+            #expect(today.items.count == 7, "\(moment.label)")
+            #expect(today.summary.done >= 2, "\(moment.label): today's check-ins land on today")
+            // Every record the preview made is on or before now, and nothing meant for today slid to yesterday.
+            for goal in try await many.dependencies.goals.goals(ownedBy: many.dependencies.currentUserID) {
+                let entries = try await many.dependencies.goals.entries(for: goal.id)
+                #expect(entries.allSatisfy { $0.recordedAt <= now }, "\(moment.label): \(goal.title) has a future record")
+            }
+        }
+
         @Test("Every Today preview is a disposable account that shows what its name says", arguments: TodayPreviewScenario.allCases)
         func todayPreviews(scenario: TodayPreviewScenario) async throws {
             let real = AppDependencies.preview
@@ -175,6 +212,13 @@ struct DeveloperToolsTests {
             case .multipleGoals:
                 #expect(today.items.count == 7)
                 #expect(today.summary.done >= 2)
+            case .costumeDay29:
+                #expect(today.costumeCelebration == nil, "day 29 is not an unlock")
+                let reward = await preview.dependencies.rewards.account(for: preview.dependencies.currentUserID)
+                #expect(reward.dayCount(for: .musician) == ConsistencyEngine.requiredDays - 1)
+                #expect(reward.entitlement(for: .musician) == nil)
+                let progress = await RewardCenter(dependencies: preview.dependencies).current().progress(for: .musician)
+                #expect(progress?.remaining == 1)
             case .costumeUnlock:
                 #expect(today.costumeCelebration?.outfitID == "musician")
                 let reward = await preview.dependencies.rewards.account(for: preview.dependencies.currentUserID)

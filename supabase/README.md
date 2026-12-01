@@ -26,6 +26,7 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | `migrations/0001_initial_schema.sql` | Phase 01 schema: `profiles` (+ `public_profiles` view), `goals`, `progress_entries`, `circles`, `circle_members`, `circle_join_requests`, `goal_circle_shares`, helper predicates, triggers and all RLS policies. |
 | `migrations/0002_product_expansion.sql` | Additive: the `attendance_detected` evidence class and `goals.tracking_source`. |
 | `migrations/0003_pea_pod_redesign.sql` | Additive: a person's Milo and its visibility on `profiles`, a circle's pod look, the `user_blocks` table, and `circle_pod()`. **Written against the contract tests only; not yet applied to any database, local or hosted.** Run `supabase db reset` on a local stack before it goes anywhere else. |
+| `migrations/0009_goal_periods.sql` | Additive: the `monthly` cadence, `goals.schedule` (days, end date, reminders, time zone), and `goal_period_completions`, one insert-only row per goal and period whose target was reached; its primary key `(goal_id, period_key)` is the duplicate guard. **Not applied to any hosted database.** |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
 asserts that every table enables RLS and has policies, that table grants are explicit and match

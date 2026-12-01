@@ -65,6 +65,10 @@
                                 .accessibilityIdentifier("developer.circle.\(scenario)")
                         }
                     }
+                    Section("Goal periods") {
+                        NavigationLink("Preview goal periods and locking") { CommitmentPreviewList() }
+                            .accessibilityIdentifier("developer.commitments")
+                    }
                     Section("Milo and pods") {
                         NavigationLink("Preview Milo and animations") { MiloPreviewLab() }
                         NavigationLink("Preview shared Milo pod") { PodPreviewLab() }

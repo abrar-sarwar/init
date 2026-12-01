@@ -2,26 +2,66 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// How a goal is tracked, on the goal itself while it is being set up.
+/// One row on the new-goal form saying how the goal is tracked.
 ///
-/// Shown whenever Apple Health has a reading that fits the goal, so nobody has to open "More
-/// options" to learn whether Health is involved. For a goal that counts workouts it also asks which
-/// gym the person goes to: a visit there then counts as a session too, and a session that was both
-/// recorded in Health and spent at the gym is still one session (`GymPickup`).
+/// Shown whenever Apple Health has a reading that fits the goal, so nobody has to go looking to
+/// learn whether Health is involved: the row says "Tracking with Apple Health" (or that it could
+/// be), names the gym when visits count too, and opens the full setup. One row, so the form still
+/// fits on one screen.
+struct GoalTrackingRow: View {
+    let viewModel: GoalEditorViewModel
+    let action: () -> Void
+    @Environment(\.colors) private var colors
+
+    private var isOn: Bool {
+        viewModel.tracksWithHealth && viewModel.isHealthConnected
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.md) {
+                Image(systemName: "heart.fill").foregroundStyle(isOn ? colors.coral : colors.textTertiary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(viewModel.healthHeadline).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                        .accessibilityIdentifier("goal.health.headline")
+                    Text(viewModel.trackingRowDetail).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        .multilineTextAlignment(.leading)
+                        .accessibilityIdentifier("goal.health.detail")
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(Typography.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(Spacing.md)
+            .frame(minHeight: Size.minimumTouchTarget)
+            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                isOn ? colors.accentStrong : colors.border,
+                lineWidth: isOn ? Spacing.xxs : Size.hairline
+            ))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens tracking for this goal")
+        .accessibilityIdentifier("goal.tracking.row")
+    }
+}
+
+/// How a goal is tracked, in full: Apple Health, and for a goal that counts workouts, the gym.
+///
+/// Opened from the row on the form. For a goal that counts workouts it asks which gym the person
+/// goes to: a visit there then counts as a session too, and a session that was both recorded in
+/// Health and spent at the gym is still one session (`GymPickup`).
 ///
 /// Nothing is requested by showing this. Health is asked from "Connect Apple Health", and location
 /// when a gym is saved, because saving a gym is the ask to notice visits there.
 @MainActor
 struct GoalTrackingSetup: View {
     @Bindable var viewModel: GoalEditorViewModel
-    /// The person asked to add a gym on a goal that isn't plainly about one.
-    @State private var askedForGym = false
     @Environment(\.colors) private var colors
 
-    /// The search is open for a gym goal, or once a place is saved. Any other workout goal gets one
-    /// quiet row, so "Walk the dog" isn't handed a form about gyms.
+    /// The form keeps to one row, so by the time this page is open the person asked for the detail.
     private var showsGymDetails: Bool {
-        askedForGym || viewModel.looksLikeGymGoal || !viewModel.gymLocations.isEmpty
+        true
     }
 
     var body: some View {
@@ -55,7 +95,7 @@ struct GoalTrackingSetup: View {
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(viewModel.healthHeadline).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                        .accessibilityIdentifier("goal.health.headline")
+                        .accessibilityIdentifier("goal.health.status")
                     Text(viewModel.healthDetail).font(Typography.caption).foregroundStyle(colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if viewModel.isHealthSimulated {
@@ -109,12 +149,6 @@ struct GoalTrackingSetup: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                if !showsGymDetails {
-                    Button("Add") { askedForGym = true }
-                        .buttonStyle(.inItTertiary)
-                        .accessibilityLabel("Add your gym")
-                        .accessibilityIdentifier("goal.gym.add")
-                }
             }
             if showsGymDetails {
                 gymDetails

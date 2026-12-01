@@ -11,6 +11,7 @@ import SwiftUI
 public struct GoalEditorView: View {
     @State private var viewModel: GoalEditorViewModel
     @State private var showOptions = false
+    @State private var showTracking = false
     private let onSaved: (Goal) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
@@ -36,6 +37,7 @@ public struct GoalEditorView: View {
                     }
                 }
                 .navigationDestination(isPresented: $showOptions) { options }
+                .navigationDestination(isPresented: $showTracking) { trackingPage }
         }
         // A half-typed goal isn't lost to a stray downward swipe; Cancel still closes it.
         .interactiveDismissDisabled(hasTitle && !viewModel.isEditing)
@@ -115,11 +117,10 @@ public struct GoalEditorView: View {
                         }
                     }
                 }
-                // Whether Apple Health fills this goal in is said here, not behind "More options".
-                // It waits for a name: an untitled goal isn't about anything yet, and the empty
-                // form stays short enough to fit the screen.
+                // Whether Apple Health fills this goal in is said here, in one row, not behind
+                // "More options". It waits for a name: an untitled goal isn't about anything yet.
                 if viewModel.healthSource != nil, hasTitle || viewModel.isEditing {
-                    GoalTrackingSetup(viewModel: viewModel)
+                    GoalTrackingRow(viewModel: viewModel) { showTracking = true }
                 }
                 Button { showOptions = true } label: {
                     HStack(spacing: Spacing.md) {
@@ -234,6 +235,36 @@ public struct GoalEditorView: View {
         .padding(.top, Spacing.sm)
         .padding(.bottom, Spacing.md)
         .background(colors.background)
+    }
+
+    // MARK: Tracking
+
+    /// Apple Health and the gym, in full. Reached from the row on the form.
+    private var trackingPage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.xl) {
+                MiloSays(
+                    viewModel.canCountGymVisits
+                        ? "Tell me which gym you go to and I'll notice when you've been."
+                        : "I can keep count for you, so you can get on with it.",
+                    state: .encouraging,
+                    size: Size.miloRow + Spacing.md
+                )
+                GoalTrackingSetup(viewModel: viewModel)
+                Button("Done") { showTracking = false }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .accessibilityIdentifier("goal.tracking.done")
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.vertical, Spacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(colors.background)
+        .navigationTitle("Tracking")
+        .inlineTitle()
+        .keyboardDoneButton()
+        .accessibilityIdentifier("goal.tracking.page")
     }
 
     // MARK: More options
