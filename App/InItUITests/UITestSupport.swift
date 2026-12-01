@@ -111,6 +111,12 @@ enum UITestSupport {
         let window = app.windows.firstMatch.frame
         let frame = element.frame
         guard !frame.isEmpty, window.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
+        // The floating tab bar sits over the content, and isHittable still says yes for what's
+        // underneath it: a tap there lands on the bar. Treat that strip as covered.
+        let tab = app.buttons["tab.today"]
+        if tab.exists, !element.identifier.hasPrefix("tab."), frame.midY > tab.frame.minY - 8 {
+            return false
+        }
         return element.isHittable
     }
 

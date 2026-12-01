@@ -48,6 +48,12 @@ final class TwoAccountUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["screen.friends"].waitForExistence(timeout: 8))
     }
 
+    /// `waitForExistence` returns at once while something is still there; this waits for it to go.
+    private func gone(_ element: XCUIElement, within timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -126,7 +132,10 @@ final class TwoAccountUITests: XCTestCase {
         UITestSupport.tap("today.lockIn", in: app)
         UITestSupport.type("Swift", into: app.textFields["lockin.note"])
         UITestSupport.dismissKeyboard(app)
-        UITestSupport.tap("lockin.join", in: app)
+        // Today's row is still in the hierarchy under the sheet: join from the sheet itself.
+        let join = element("screen.lockIn", in: app).buttons["lockin.join"]
+        XCTAssertTrue(join.waitForExistence(timeout: 8))
+        join.tap()
         XCTAssertTrue(element("lockin.clock", in: app).waitForExistence(timeout: 10), "Bea is in the session")
         let people = app.descendants(matching: .any).matching(identifier: "lockin.person")
         let both = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: people)
@@ -158,7 +167,7 @@ final class TwoAccountUITests: XCTestCase {
         UITestSupport.tap("groupChallenge.invite.beaverify", in: app)
         UITestSupport.snap("two-05-alex-reviews-draft", in: self)
         UITestSupport.tap("groupChallenge.create", in: app)
-        XCTAssertFalse(element("screen.groupChallengeEditor", in: app).waitForExistence(timeout: 3), "created after confirming")
+        XCTAssertTrue(gone(element("screen.groupChallengeEditor", in: app), within: 15), "created after confirming")
     }
 
     func test06_BeaAcceptsTheChallengeInvitation() {
@@ -174,7 +183,7 @@ final class TwoAccountUITests: XCTestCase {
         XCTAssertTrue(invitation.exists, "the invitation reached Bea; she isn't enrolled yet")
         UITestSupport.snap("two-06-bea-invitation", in: self)
         UITestSupport.tap("groupChallenge.accept", in: app)
-        XCTAssertFalse(invitation.waitForExistence(timeout: 3))
+        XCTAssertTrue(gone(invitation, within: 15), "the invitation is answered")
         UITestSupport.snap("two-06-bea-joined", in: self)
     }
 
