@@ -200,6 +200,18 @@ public struct ChallengeEngine: Sendable {
                     }
                     week = calendar.dateInterval(of: .weekOfYear, for: interval.end)
                 }
+            case .monthly:
+                // The same rule as a week, one calendar month at a time.
+                var month = calendar.dateInterval(of: .month, for: window.start)
+                while let interval = month, interval.start < end {
+                    let unitEnd = min(interval.end, window.end)
+                    let value = credit(DateInterval(start: max(interval.start, window.start), end: unitEnd))
+                    if unitEnd <= end || value >= 1 {
+                        planned += 1
+                        completed += value
+                    }
+                    month = calendar.dateInterval(of: .month, for: interval.end)
+                }
             case .total:
                 planned += 1
                 completed += credit(DateInterval(start: window.start, end: window.end))

@@ -77,6 +77,10 @@ public struct AppDependencies: Sendable {
     public var nutritionHealth: (any NutritionHealthReading)?
     /// Each account's Today dashboard arrangement.
     public var dashboards: any DashboardStoring = InMemoryDashboardStore()
+    /// That a goal's target was reached in a period: one record per goal and period, written once.
+    public var completions: any CompletionRepository = InMemoryCompletionRepository()
+    /// Goal reminders on this device. `nil` where they can't be delivered.
+    public var reminders: (any ReminderScheduling)?
 
     public init(
         currentUserID: UserID,

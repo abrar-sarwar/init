@@ -62,13 +62,25 @@ public struct VisibilityChip: View {
 public struct GoalProgressItem: Identifiable, Sendable, Hashable {
     public let goal: Goal
     public let snapshot: ProgressSnapshot
+    /// Where the commitment stands on the goal's own calendar: complete for the period, a rest
+    /// day, when the next one opens. `nil` where only the amounts are known.
+    public var commitment: CommitmentStatus?
     public var id: GoalID {
         goal.id
     }
 
-    public init(goal: Goal, snapshot: ProgressSnapshot) {
+    public init(goal: Goal, snapshot: ProgressSnapshot, commitment: CommitmentStatus? = nil) {
         self.goal = goal
         self.snapshot = snapshot
+        self.commitment = commitment
+    }
+
+    /// Nothing is asked of this goal right now: a scheduled rest day, or outside its dates.
+    public var isResting: Bool {
+        switch commitment?.state {
+        case .restDay, .notStarted, .ended: true
+        case .open, .partial, .complete, nil: false
+        }
     }
 }
 
@@ -77,9 +89,28 @@ public struct GoalCard: View {
     private let trailing: AnyView?
     @Environment(\.colors) private var colors
 
-    public init(_ item: GoalProgressItem, trailing: AnyView? = nil) {
+    /// The moment the row is being shown at, for "Next: tomorrow". Rows built without one say when by date.
+    private let now: Date?
+
+    public init(_ item: GoalProgressItem, trailing: AnyView? = nil, now: Date? = nil) {
         self.item = item
         self.trailing = trailing
+        self.now = now
+    }
+
+    /// "Completed for today", "Rest day": what replaces the bare period name once there is more to say.
+    private var commitmentLine: String? {
+        item.commitment.flatMap(CommitmentFormatter.headline)
+    }
+
+    /// "Next: tomorrow", once the commitment is answered or resting.
+    private var nextLine: String? {
+        guard let commitment = item.commitment, let now else { return nil }
+        var calendar = Calendar.autoupdatingCurrent
+        if let zone = item.goal.schedule?.timeZone {
+            calendar.timeZone = zone
+        }
+        return CommitmentFormatter.next(commitment, now: now, calendar: calendar)
     }
 
     private var isDone: Bool {
@@ -110,12 +141,20 @@ public struct GoalCard: View {
                     ProgressBar(progress: item.snapshot.completionFraction)
                 }
                 FlowLayout(spacing: Spacing.sm) {
-                    Text(ProgressFormatter.summary(item.snapshot, metric: item.goal.target.metric))
-                        .font(Typography.numeralSmall)
-                        .foregroundStyle(colors.textPrimary)
-                    Text(ProgressFormatter.cadence(item.goal.target.cadence))
+                    // "Completed for today" already says a yes/no goal is done; "Done" beside it would say it twice.
+                    if item.goal.target.metric != .completion || commitmentLine == nil {
+                        Text(ProgressFormatter.summary(item.snapshot, metric: item.goal.target.metric))
+                            .font(Typography.numeralSmall)
+                            .foregroundStyle(colors.textPrimary)
+                    }
+                    Text(commitmentLine ?? ProgressFormatter.cadence(item.goal.target.cadence))
                         .font(Typography.footnote)
-                        .foregroundStyle(colors.textSecondary)
+                        .foregroundStyle(item.commitment?.isComplete == true ? colors.success : colors.textSecondary)
+                        .accessibilityIdentifier("goal.commitment")
+                    if let nextLine {
+                        Text(nextLine).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            .accessibilityIdentifier("goal.next")
+                    }
                     if let streak = ProgressFormatter.streak(item.snapshot.currentStreak) {
                         Label(streak, systemImage: "flame.fill").font(Typography.caption).foregroundStyle(colors.warning)
                     }

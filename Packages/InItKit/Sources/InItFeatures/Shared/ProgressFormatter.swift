@@ -26,6 +26,7 @@ public enum ProgressFormatter {
         let when: String = switch goal.target.cadence {
         case .daily: "every day"
         case .weekly: "every week"
+        case .monthly: "every month"
         case let .total(deadline?): "by \(deadline.formatted(date: .abbreviated, time: .omitted))"
         case .total(nil): "in total"
         }
@@ -37,6 +38,7 @@ public enum ProgressFormatter {
         switch cadence {
         case .daily: "Every day"
         case .weekly: "Every week"
+        case .monthly: "Every month"
         case .total: "One-time target"
         }
     }
@@ -45,6 +47,7 @@ public enum ProgressFormatter {
         switch cadence {
         case .daily: "Today"
         case .weekly: "This week"
+        case .monthly: "This month"
         case let .total(deadline?): "By \(deadline.formatted(date: .abbreviated, time: .omitted))"
         case .total(nil): "Overall"
         }

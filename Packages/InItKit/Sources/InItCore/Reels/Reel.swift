@@ -77,6 +77,7 @@ public struct ReelJourneyTemplate: Identifiable, Sendable, Codable, Hashable {
         switch cadence {
         case .daily: return "\(amount) daily"
         case .weekly: return "\(amount) a week"
+        case .monthly: return "\(amount) a month"
         case .total: return "\(amount) in total"
         }
     }

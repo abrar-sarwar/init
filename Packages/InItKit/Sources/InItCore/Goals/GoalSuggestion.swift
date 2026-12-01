@@ -49,11 +49,12 @@ public struct GoalSuggestion: Identifiable, Sendable, Hashable {
         let period = switch cadence {
         case .daily: "a day"
         case .weekly: "a week"
+        case .monthly: "a month"
         case .total: "in total"
         }
         switch metric {
         case .completion:
-            return cadence == .weekly ? "once a week" : "once a day"
+            return cadence == .weekly ? "once a week" : (cadence == .monthly ? "once a month" : "once a day")
         case .duration:
             return "\(Self.number(amount)) \(amount == 1 ? "minute" : "minutes") \(period)"
         case let .count(unit), let .quantity(unit):

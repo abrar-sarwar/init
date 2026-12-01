@@ -37,6 +37,7 @@ public final class GoalEditorViewModel {
     public enum CadenceKind: String, CaseIterable, Sendable, Identifiable {
         case daily
         case weekly
+        case monthly
         case total
         public var id: String {
             rawValue
@@ -46,6 +47,7 @@ public final class GoalEditorViewModel {
             switch self {
             case .daily: "Every day"
             case .weekly: "Every week"
+            case .monthly: "Every month"
             case .total: "One big target"
             }
         }
@@ -93,17 +95,75 @@ public final class GoalEditorViewModel {
     public private(set) var validationMessage: String?
     public private(set) var isSaving = false
     public let isEditing: Bool
+
+    // MARK: Apple Health and the person's gym
+
+    /// Where Apple Health stands on this device. `nil` until `loadTrackingContext()` has asked.
+    public private(set) var healthStatus: TrackingAuthorization?
+    public private(set) var isConnectingHealth = false
+    /// True when the Health answers come from a labelled stand-in (development previews, UI tests).
+    public private(set) var isHealthSimulated = false
+    /// Places saved for noticing gym visits. They belong to the device, not to this goal.
+    public private(set) var gymLocations: [GymLocation] = []
+    public private(set) var gymResults: [PlaceResult] = []
+    public private(set) var gymSearchMessage: String?
+    public private(set) var isSearchingGym = false
+    /// Where location access stands. `nil` when this build has nothing that can notice a visit.
+    public private(set) var locationStatus: TrackingAuthorization?
+    public var gymQuery = ""
+
+    // MARK: Schedule
+
+    /// How a daily commitment picks its days.
+    public enum DayPattern: String, CaseIterable, Sendable, Identifiable {
+        case everyDay
+        case chosenDays
+        case everyFewDays
+        public var id: String {
+            rawValue
+        }
+
+        public var title: String {
+            switch self {
+            case .everyDay: "Every day"
+            case .chosenDays: "Certain days"
+            case .everyFewDays: "Every few days"
+            }
+        }
+    }
+
+    public var dayPattern: DayPattern = .everyDay
+    /// Weekdays the commitment is on, in `Calendar`'s numbering (1 is Sunday). The rest are rest days.
+    public var weekdays: Set<Int> = [2, 3, 4, 5, 6]
+    public var dayInterval = 2
+    /// When the commitment begins. `nil` means when the goal is created.
+    public var startDate: Date?
+    /// The last day it runs. `nil` means it is ongoing.
+    public var endDate: Date?
+    public private(set) var reminders: [ReminderTime] = []
+    /// The time zone the goal's days are counted in.
+    public private(set) var timeZoneIdentifier: String = TimeZone.autoupdatingCurrent.identifier
+    /// Where reminders stand with the system. `nil` when this build can't deliver them.
+    public private(set) var reminderAuthorization: ReminderAuthorization?
+
     private var userChoseVisibility = false
     private var suppressVisibilityTracking = false
     private var userChoseCategory = false
     private var suppressCategoryTracking = false
     /// Where the area starts when the name gives no clue.
     private var baseCategory: GoalCategory = .other
+    /// The person switched tracking themselves. Until they do, a new goal follows what is connected.
+    private var userChoseTracking = false
+    /// Tracking is on because Health was already connected, not because anyone tapped anything.
+    private var followsTrackingDefault = false
+    /// The person's answer to "count visits for this goal". `nil` follows the default.
+    private var gymPickupChoice: Bool?
     private let existing: Goal?
     private let ownerID: UserID
     private let newGoalID: GoalID
     private let repository: any GoalRepository
     private let trackingStore: any TrackingStore
+    private let dependencies: AppDependencies
     private let now: () -> Date
 
     public init(
@@ -118,6 +178,7 @@ public final class GoalEditorViewModel {
         self.newGoalID = newGoalID
         repository = dependencies.goals
         trackingStore = dependencies.tracking.store
+        self.dependencies = dependencies
         existing = goal
         isEditing = goal != nil
         self.now = now
@@ -141,6 +202,7 @@ public final class GoalEditorViewModel {
             switch goal.target.cadence {
             case .daily: cadence = .daily
             case .weekly: cadence = .weekly
+            case .monthly: cadence = .monthly
             case let .total(deadline): cadence = .total
                 self.deadline = deadline
             }
@@ -148,6 +210,22 @@ public final class GoalEditorViewModel {
             tracking = goal.tracking
             trackingSource = goal.trackingSource
             userChoseVisibility = true
+            if self.existing != nil {
+                startDate = goal.startDate
+            }
+            if let schedule = goal.schedule {
+                if schedule.hasRestDays {
+                    dayPattern = .chosenDays
+                    weekdays = schedule.weekdays
+                } else if let interval = schedule.dayInterval {
+                    dayPattern = .everyFewDays
+                    dayInterval = interval
+                }
+                endDate = schedule.endDate
+                reminders = schedule.reminders
+                // A goal saved without a zone has always followed the device, and keeps doing so.
+                timeZoneIdentifier = schedule.timeZoneIdentifier ?? timeZoneIdentifier
+            }
         } else if let category {
             baseCategory = category
             self.category = category
@@ -205,7 +283,234 @@ public final class GoalEditorViewModel {
     }
 
     public func loadTrackingContext() async {
-        workoutPlace = await trackingStore.gymSettings().preference
+        let settings = await trackingStore.gymSettings()
+        workoutPlace = settings.preference
+        gymLocations = settings.locations
+        if let existing {
+            gymPickupChoice = settings.countsVisits(for: existing.id)
+        }
+        let coordinator = TrackingCoordinator(dependencies: dependencies)
+        healthStatus = await coordinator.healthAuthorizationStatus()
+        isHealthSimulated = coordinator.isHealthAuthorizationFixture
+        locationStatus = await dependencies.tracking.gymMonitor?.authorization()
+        reminderAuthorization = await dependencies.reminders?.authorization()
+        applyTrackingDefault()
+    }
+
+    // MARK: Apple Health
+
+    /// The Apple Health reading that fits this goal as it stands, if one does.
+    public var healthSource: TrackingSource? {
+        suitableSources.first { $0.permission == .health }
+    }
+
+    /// This goal is set to be filled in from Apple Health.
+    public var tracksWithHealth: Bool {
+        guard tracking == .automaticWhenAuthorized, let trackingSource else { return false }
+        return TrackingSource.source(trackingSource)?.permission == .health && suitableSources.contains { $0.id == trackingSource }
+    }
+
+    public var isHealthConnected: Bool {
+        healthStatus?.mayHaveAccess ?? false
+    }
+
+    /// The system can still be asked. After an answer it never is again; Settings is where it changes.
+    public var canConnectHealth: Bool {
+        healthSource != nil && (healthStatus?.canAsk ?? false)
+    }
+
+    /// Said plainly on the goal while it is being set up, so nobody has to open "More options" to
+    /// find out whether Apple Health is involved.
+    public var healthHeadline: String {
+        if tracksWithHealth {
+            return isHealthConnected ? "Tracking with Apple Health" : "Apple Health isn't connected yet"
+        }
+        return "Track with Apple Health"
+    }
+
+    public var healthDetail: String {
+        guard let source = healthSource else { return "" }
+        if case let .unavailable(reason) = healthStatus {
+            return "\(reason) Check-ins by hand count just the same."
+        }
+        let reading = source.title.lowercased()
+        if tracksWithHealth, isHealthConnected {
+            return "\(source.detail) You can still check in by hand."
+        }
+        if isHealthConnected {
+            return "Apple Health is connected. Turn this on and \(reading) fill this goal in for you."
+        }
+        switch healthStatus {
+        case .denied, .restricted:
+            return "Health access is off for InIt in Settings. Check-ins by hand count just the same."
+        default:
+            return "Connect Apple Health and \(reading) fill this goal in for you. Read-only, and never used for ads."
+        }
+    }
+
+    /// The switch on the goal. Counts as the person's own choice from then on.
+    public func setTracksWithHealth(_ isOn: Bool) {
+        userChoseTracking = true
+        followsTrackingDefault = false
+        if isOn, let healthSource {
+            tracking = .automaticWhenAuthorized
+            trackingSource = healthSource.id
+        } else {
+            tracking = .manual
+        }
+    }
+
+    /// The switch under "More options", for any automatic source.
+    public func setTracksAutomatically(_ isOn: Bool) {
+        userChoseTracking = true
+        followsTrackingDefault = false
+        tracking = isOn ? .automaticWhenAuthorized : .manual
+    }
+
+    /// Asks the system for Health access. Only ever called from the button on this goal.
+    public func connectAppleHealth() async {
+        guard !isConnectingHealth, healthSource != nil else { return }
+        isConnectingHealth = true
+        defer { isConnectingHealth = false }
+        healthStatus = await TrackingCoordinator(dependencies: dependencies).connectAppleHealth()
+        if isHealthConnected {
+            setTracksWithHealth(true)
+        }
+    }
+
+    /// Call when the goal's area, measure or unit changes: the source is kept valid, and a new goal
+    /// nobody has set tracking on follows what is connected.
+    public func shapeChanged() {
+        reconcileTrackingSource()
+        applyTrackingDefault()
+    }
+
+    /// A new goal that Apple Health can fill in starts out tracked by it when Health is already
+    /// connected, and says so on the goal. Nothing is requested here, and an existing goal or a
+    /// choice the person made is never overridden.
+    private func applyTrackingDefault() {
+        guard !isEditing, !userChoseTracking else { return }
+        if let healthSource, isHealthConnected {
+            guard tracking == .manual || followsTrackingDefault else { return }
+            followsTrackingDefault = true
+            tracking = .automaticWhenAuthorized
+            trackingSource = healthSource.id
+        } else if followsTrackingDefault {
+            followsTrackingDefault = false
+            tracking = .manual
+        }
+    }
+
+    // MARK: The gym
+
+    /// Whether a visit to a saved gym could count for a goal of this shape.
+    public var canCountGymVisits: Bool {
+        GymPickup.suits(metric: currentMetric, category: category)
+    }
+
+    /// Whether visits count toward this goal. Until the person says, a new goal that is plainly
+    /// about the gym counts them and any other goal does not: a run is not a gym visit.
+    public var countsGymVisits: Bool {
+        get { gymPickupChoice ?? (!isEditing && Self.soundsLikeGym(title)) }
+        set { gymPickupChoice = newValue }
+    }
+
+    /// Visits are counted for the goal exactly as it would be saved now.
+    public var isCountingGymVisits: Bool {
+        canCountGymVisits && countsGymVisits && !gymLocations.isEmpty && tracksWithHealth && trackingSource == .healthWorkouts
+    }
+
+    public var canAddGym: Bool {
+        gymLocations.count < GymSettings.maximumLocations
+    }
+
+    /// One honest line about whether a visit can actually be noticed right now.
+    public var gymStatusLine: String? {
+        guard !gymLocations.isEmpty else { return nil }
+        guard let locationStatus else { return "This build can't notice visits. Check-ins by hand count just the same." }
+        switch locationStatus {
+        case .authorized, .requested: return "Milo counts a visit after 20 minutes there, while InIt is open."
+        case .notDetermined: return "Allow location so Milo can notice when you're there."
+        case .denied: return "Location is off for InIt in Settings, so visits can't be noticed. Check-ins still count."
+        case .restricted: return "Location is restricted on this device, so visits can't be noticed."
+        case let .unavailable(reason): return reason
+        }
+    }
+
+    public var canAskForLocation: Bool {
+        !gymLocations.isEmpty && (locationStatus?.canAsk ?? false)
+    }
+
+    /// The goal is plainly about the gym, going by its name.
+    public var looksLikeGymGoal: Bool {
+        Self.soundsLikeGym(title)
+    }
+
+    static func soundsLikeGym(_ title: String) -> Bool {
+        let text = title.lowercased()
+        return ["gym", "lift", "weights", "strength", "workout", "work out"].contains { text.contains($0) }
+    }
+
+    public func searchGyms() async {
+        let text = gymQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 2 else {
+            gymResults = []
+            gymSearchMessage = nil
+            return
+        }
+        guard let places = dependencies.tracking.places else {
+            gymSearchMessage = "Place search isn't available in this build."
+            return
+        }
+        isSearchingGym = true
+        defer { isSearchingGym = false }
+        do {
+            gymResults = try await places.search(text)
+            gymSearchMessage = gymResults.isEmpty ? "No places found for \"\(text)\"." : nil
+        } catch {
+            gymResults = []
+            gymSearchMessage = "Couldn't search right now. Check your connection and try again."
+        }
+    }
+
+    /// Saves the place on this device and counts visits for this goal. Saving a gym is the ask to
+    /// notice visits there, so this is also the one moment the system is asked for location.
+    public func addGym(_ place: PlaceResult) async {
+        var settings = await trackingStore.gymSettings()
+        guard settings.locations.count < GymSettings.maximumLocations,
+              !settings.locations.contains(where: { $0.name == place.name && $0.latitude == place.latitude }) else { return }
+        settings.locations.append(GymLocation(name: place.name, latitude: place.latitude, longitude: place.longitude))
+        await trackingStore.saveGymSettings(settings)
+        gymLocations = await trackingStore.gymSettings().locations
+        gymResults = []
+        gymQuery = ""
+        gymSearchMessage = nil
+        gymPickupChoice = true
+        await allowLocation()
+    }
+
+    public func removeGym(_ location: GymLocation) async {
+        var settings = await trackingStore.gymSettings()
+        settings.locations.removeAll { $0.id == location.id }
+        await trackingStore.saveGymSettings(settings)
+        gymLocations = await trackingStore.gymSettings().locations
+        await dependencies.tracking.gymMonitor?.monitor(gymLocations)
+    }
+
+    /// Asks for location if it has never been asked, then starts watching the saved places.
+    public func allowLocation() async {
+        guard let monitor = dependencies.tracking.gymMonitor else {
+            locationStatus = nil
+            return
+        }
+        var status = await monitor.authorization()
+        if status.canAsk {
+            status = await monitor.requestAuthorization()
+        }
+        locationStatus = status
+        if status.mayHaveAccess {
+            await monitor.monitor(gymLocations)
+        }
     }
 
     public var isSensitive: Bool {
@@ -247,8 +552,117 @@ public final class GoalEditorViewModel {
             validationMessage = "Pick a deadline in the future."
             return false
         }
+        if cadence == .daily, dayPattern == .chosenDays, weekdays.isEmpty {
+            validationMessage = "Pick at least one day of the week."
+            return false
+        }
+        if cadence != .total, let endDate, endDate < (startDate ?? existing?.startDate ?? now()) {
+            validationMessage = "The end date needs to be after the start."
+            return false
+        }
         validationMessage = nil
         return true
+    }
+
+    // MARK: Schedule
+
+    /// The schedule as the goal would be saved with it now.
+    public var schedule: GoalSchedule {
+        let isDaily = cadence == .daily
+        return GoalSchedule(
+            weekdays: isDaily && dayPattern == .chosenDays ? weekdays : [],
+            dayInterval: isDaily && dayPattern == .everyFewDays ? dayInterval : nil,
+            // A one-time goal ends at its deadline; everything else may have a last day.
+            endDate: cadence == .total ? nil : endDate,
+            reminders: reminders,
+            timeZoneIdentifier: timeZoneIdentifier
+        )
+    }
+
+    /// The device's zone, when the goal is counted in a different one.
+    public var deviceTimeZoneIfDifferent: TimeZone? {
+        let device = TimeZone.autoupdatingCurrent
+        return device.identifier == timeZoneIdentifier ? nil : device
+    }
+
+    /// "New York time", for the zone the goal's days are counted in.
+    public var timeZoneName: String {
+        Self.name(of: TimeZone(identifier: timeZoneIdentifier) ?? .autoupdatingCurrent)
+    }
+
+    static func name(of zone: TimeZone) -> String {
+        let city = zone.identifier.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") }
+        return "\(city ?? zone.identifier) time"
+    }
+
+    /// Counts the goal's days in the device's current time zone from now on.
+    public func useDeviceTimeZone() {
+        timeZoneIdentifier = TimeZone.autoupdatingCurrent.identifier
+    }
+
+    public func toggleWeekday(_ weekday: Int) {
+        if weekdays.contains(weekday) {
+            weekdays.remove(weekday)
+        } else {
+            weekdays.insert(weekday)
+        }
+    }
+
+    public var canAddReminder: Bool {
+        reminders.count < GoalSchedule.maximumReminders
+    }
+
+    /// Adds a reminder time. Adding the first one is the moment the system is asked whether
+    /// notifications are allowed; a refusal keeps the time on the goal and is said on screen.
+    public func addReminder(hour: Int, minute: Int) async {
+        let time = ReminderTime(hour: hour, minute: minute)
+        guard canAddReminder, !reminders.contains(time) else { return }
+        reminders = (reminders + [time]).sorted()
+        guard let scheduler = dependencies.reminders else {
+            reminderAuthorization = nil
+            return
+        }
+        var status = await scheduler.authorization()
+        if status.canAsk {
+            status = await scheduler.requestAuthorization()
+        }
+        reminderAuthorization = status
+    }
+
+    public func removeReminder(_ time: ReminderTime) {
+        reminders.removeAll { $0 == time }
+    }
+
+    /// One honest line about whether the reminders on this goal will actually arrive.
+    public var reminderNote: String? {
+        guard !reminders.isEmpty else { return nil }
+        switch reminderAuthorization {
+        case nil, .unavailable: return "This build can't deliver reminders. The times are saved with the goal."
+        case .denied: return "Notifications are off for InIt in Settings, so these won't arrive until they're on."
+        case .notDetermined: return "You'll be asked to allow notifications."
+        case .authorized: return "Only on days this goal is scheduled, and not once it's done."
+        }
+    }
+
+    /// "Mon, Wed, Fri", "ends Dec 31", "2 reminders": what the schedule adds, for the summary row.
+    public var scheduleSummary: [String] {
+        var parts: [String] = []
+        if cadence == .daily {
+            switch dayPattern {
+            case .everyDay: break
+            case .chosenDays:
+                let symbols = Calendar.autoupdatingCurrent.shortWeekdaySymbols
+                parts.append((1 ... 7).filter(weekdays.contains).map { symbols[$0 - 1] }.joined(separator: " "))
+            case .everyFewDays: parts.append("every \(dayInterval) days")
+            }
+        }
+        if cadence != .total, let endDate {
+            parts.append("ends \(endDate.formatted(date: .abbreviated, time: .omitted))")
+        }
+        if !reminders.isEmpty {
+            parts.append(reminders.count == 1 ? "1 reminder" : "\(reminders.count) reminders")
+        }
+        return parts
     }
 
     public func buildGoal() -> Goal? {
@@ -262,6 +676,7 @@ public final class GoalEditorViewModel {
         let goalCadence: GoalCadence = switch cadence {
         case .daily: .daily
         case .weekly: .weekly
+        case .monthly: .monthly
         case .total: .total(deadline: deadline)
         }
         let target = GoalTarget(metric: metric, value: value, cadence: goalCadence)
@@ -277,6 +692,17 @@ public final class GoalEditorViewModel {
                 goal.trackingSince = resolvedTrackingSource == nil ? nil : now()
             }
             goal.trackingSource = resolvedTrackingSource
+            if let startDate {
+                goal.startDate = startDate
+            }
+            // A goal that never had a schedule and still doesn't need one stays without one, so it
+            // goes on following the device as it always has.
+            let edited = schedule
+            let unchangedDefault = goal.schedule == nil
+                && GoalSchedule(weekdays: edited.weekdays, dayInterval: edited.dayInterval, endDate: edited.endDate, reminders: edited.reminders)
+                .isDefault
+                && edited.timeZoneIdentifier == TimeZone.autoupdatingCurrent.identifier
+            goal.schedule = unchangedDefault ? nil : edited
             return goal
         }
         return Goal(
@@ -289,7 +715,10 @@ public final class GoalEditorViewModel {
             visibility: visibility,
             tracking: tracking,
             trackingSource: resolvedTrackingSource,
-            createdAt: now()
+            createdAt: now(),
+            startDate: startDate,
+            // A new goal remembers the time zone it was made in, so its days stay its days.
+            schedule: schedule
         )
     }
 
@@ -300,11 +729,22 @@ public final class GoalEditorViewModel {
         defer { isSaving = false }
         do {
             try await repository.save(goal)
-            if asksWorkoutPlace, let workoutPlace {
-                var settings = await trackingStore.gymSettings()
+            var settings = await trackingStore.gymSettings()
+            var changed = false
+            if asksWorkoutPlace, let workoutPlace, settings.preference != workoutPlace {
                 settings.preference = workoutPlace
+                changed = true
+            }
+            // Which goals count gym visits is kept with the places, on this device.
+            let counts = GymPickup.applies(to: goal) && countsGymVisits && !settings.locations.isEmpty
+            if settings.countsVisits(for: goal.id) != counts {
+                settings.setCountsVisits(counts, for: goal.id)
+                changed = true
+            }
+            if changed {
                 await trackingStore.saveGymSettings(settings)
             }
+            await GoalReminderService(dependencies: dependencies).refresh(goal)
             return goal
         } catch {
             validationMessage = "Couldn't save the goal. Please try again."

@@ -101,6 +101,12 @@ public struct GoalEditorView: View {
                         }
                     }
                 }
+                // Whether Apple Health fills this goal in is said here, not behind "More options".
+                // It waits for a name: an untitled goal isn't about anything yet, and the empty
+                // form stays short enough to fit the screen.
+                if viewModel.healthSource != nil, hasTitle || viewModel.isEditing {
+                    GoalTrackingSetup(viewModel: viewModel)
+                }
                 Button { showOptions = true } label: {
                     HStack(spacing: Spacing.md) {
                         Image(systemName: "slider.horizontal.3").foregroundStyle(colors.accentStrong)
@@ -134,9 +140,9 @@ public struct GoalEditorView: View {
         .safeAreaInset(edge: .bottom) { saveBar }
         .keyboardDoneButton()
         .task { await viewModel.loadTrackingContext() }
-        .onChange(of: viewModel.metricKind) { _, _ in viewModel.reconcileTrackingSource() }
-        .onChange(of: viewModel.category) { _, _ in viewModel.reconcileTrackingSource() }
-        .onChange(of: viewModel.unitLabel) { _, _ in viewModel.reconcileTrackingSource() }
+        .onChange(of: viewModel.metricKind) { _, _ in viewModel.shapeChanged() }
+        .onChange(of: viewModel.category) { _, _ in viewModel.shapeChanged() }
+        .onChange(of: viewModel.unitLabel) { _, _ in viewModel.shapeChanged() }
     }
 
     /// One line saying what the options are set to, so nothing behind the row is a surprise.
@@ -144,13 +150,17 @@ public struct GoalEditorView: View {
         var parts = [viewModel.visibility.displayName]
         if viewModel.tracking == .automaticWhenAuthorized,
            let source = viewModel.suitableSources.first(where: { $0.id == viewModel.trackingSource }) {
-            parts.append("tracked from \(source.title.lowercased())")
+            parts.append(source.permission == .health ? "tracked with Apple Health" : "tracked from \(source.title.lowercased())")
+            if viewModel.isCountingGymVisits {
+                parts.append("gym visits count")
+            }
         } else {
             parts.append("manual check-ins")
         }
         if viewModel.cadence == .total, let deadline = viewModel.deadline {
             parts.append("by \(deadline.formatted(date: .abbreviated, time: .omitted))")
         }
+        parts += viewModel.scheduleSummary
         if !viewModel.detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             parts.append("note added")
         }
@@ -212,6 +222,9 @@ public struct GoalEditorView: View {
                         }
                     }
                 }
+                group("Schedule") {
+                    GoalScheduleOptions(viewModel: viewModel)
+                }
                 group("Who can see it?") {
                     choices(GoalVisibility.allCases, selection: $viewModel.visibility, title: \.displayName, id: "goal.visibility")
                     Text(visibilityNote).font(Typography.caption).foregroundStyle(colors.textTertiary)
@@ -225,7 +238,7 @@ public struct GoalEditorView: View {
                 group("Tracking") {
                     Toggle(isOn: Binding(
                         get: { viewModel.tracking == .automaticWhenAuthorized },
-                        set: { viewModel.tracking = $0 ? .automaticWhenAuthorized : .manual }
+                        set: { viewModel.setTracksAutomatically($0) }
                     )) {
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("Track automatically when possible").font(Typography.bodyEmphasis)

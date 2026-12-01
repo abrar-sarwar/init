@@ -106,6 +106,10 @@ public struct AchievementStats: Sendable, Hashable {
                 completed += metPeriods(own, target: goal.target.value) {
                     calendar.dateInterval(of: .weekOfYear, for: $0)?.start ?? calendar.startOfDay(for: $0)
                 }
+            case .monthly:
+                completed += metPeriods(own, target: goal.target.value) {
+                    calendar.dateInterval(of: .month, for: $0)?.start ?? calendar.startOfDay(for: $0)
+                }
             case let .total(deadline):
                 let counted = own.filter { deadline == nil || $0.recordedAt < deadline! }
                 if counted.reduce(0, { $0 + $1.value }) >= goal.target.value {

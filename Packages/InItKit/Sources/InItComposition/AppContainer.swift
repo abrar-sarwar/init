@@ -166,6 +166,7 @@ public struct AppContainer: Sendable {
         wired.nutrition = LocalNutritionRepository(store: store)
         wired.nutritionHealth = nutritionHealthReader()
         wired.dashboards = LocalDashboardStore(store: store)
+        wired.completions = LocalCompletionRepository(store: store)
         wired.identityProviders = identityProviders(for: configuration)
         wired.activity = activityProvider(tracking: wired.tracking)
         logger.info("Bootstrapped \(configuration.environment.rawValue, privacy: .public) · \(backendDescription, privacy: .public)")

@@ -10,7 +10,25 @@ public final class GoalDetailViewModel {
     public private(set) var snapshot: ProgressSnapshot?
     public private(set) var isLoading = false
     public private(set) var healthAccess: TrackingAccess = .unavailable
+    /// Where the current commitment stands on the goal's own calendar.
+    public private(set) var commitment: CommitmentStatus?
     private let dependencies: AppDependencies
+
+    /// The moment the screen was last read at.
+    public var now: Date {
+        dependencies.dateProvider.now()
+    }
+
+    public var commitments: CommitmentCalendar {
+        dependencies.engine.commitments
+    }
+
+    /// A yes/no commitment that can't be answered right now, and why: already done for the
+    /// period, a rest day, or outside the goal's dates. `nil` when checking in is possible.
+    public var lockedLine: String? {
+        guard let commitment, commitment.isBinary, !commitment.acceptsCompletion else { return nil }
+        return CommitmentFormatter.headline(commitment)
+    }
 
     public init(goal: Goal, dependencies: AppDependencies) {
         self.goal = goal
@@ -33,6 +51,9 @@ public final class GoalDetailViewModel {
         }
         entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).sorted { $0.recordedAt > $1.recordedAt }
         snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: dependencies.dateProvider.now())
+        commitment = commitments.status(for: goal, entries: entries, asOf: dependencies.dateProvider.now())
+        // Whatever brought the entries here, a period that reached its target is recorded once.
+        await CommitmentService(dependencies: dependencies).settle(goal, entries: entries)
         healthAccess = await dependencies.activity?.access ?? .unavailable
     }
 
@@ -67,6 +88,8 @@ public final class GoalDetailViewModel {
         updated.isArchived = archived
         try? await dependencies.goals.save(updated)
         goal = updated
+        // An archived goal stops reminding; a restored one picks its reminders up again.
+        await GoalReminderService(dependencies: dependencies).refresh(updated)
     }
 }
 
@@ -76,6 +99,8 @@ public struct GoalDetailView: View {
     private let dependencies: AppDependencies
     private let onChanged: () -> Void
     @State private var showCheckIn = false
+    /// The day a check-in is for, when it isn't today (picked on the calendar).
+    @State private var checkInDate: Date?
     @State private var showTimer = false
     @State private var showEditor = false
     @State private var confirmArchive = false
@@ -95,6 +120,12 @@ public struct GoalDetailView: View {
                 actions
                 miloLine
                 stats
+                GoalCalendarCard(
+                    goal: viewModel.goal, entries: viewModel.entries, now: viewModel.now, commitments: viewModel.commitments
+                ) { day in
+                    checkInDate = day
+                    showCheckIn = true
+                }
                 GoalTrackingCard(goal: viewModel.goal, dependencies: dependencies) {
                     Task { await viewModel.load()
                         onChanged()
@@ -125,12 +156,15 @@ public struct GoalDetailView: View {
                     .accessibilityIdentifier("goal.menu")
             }
         }
-        .sheet(isPresented: $showCheckIn) {
-            CheckInSheet(viewModel: CheckInViewModel(goal: viewModel.goal, dependencies: dependencies)) { _ in
+        .sheet(isPresented: $showCheckIn, onDismiss: { checkInDate = nil }, content: {
+            CheckInSheet(viewModel: CheckInViewModel(goal: viewModel.goal, dependencies: dependencies, date: checkInDate)) { _ in
                 Task { await viewModel.load()
                     onChanged()
                 }
             }
+        })
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            Task { @MainActor in await viewModel.load() }
         }
         .sheet(isPresented: $showTimer) {
             FocusTimerView(viewModel: FocusTimerViewModel(goal: viewModel.goal, dependencies: dependencies)) {
@@ -236,9 +270,14 @@ public struct GoalDetailView: View {
 
     private var actions: some View {
         HStack(spacing: Spacing.sm) {
-            Button { showCheckIn = true } label: { Label("Check in", systemImage: "plus.circle.fill") }
-                .buttonStyle(.inIt(.primary, fullWidth: true))
-                .accessibilityIdentifier("goal.checkIn")
+            // A yes/no commitment already answered for the period says so here instead of offering
+            // a button that would do nothing.
+            Button { showCheckIn = true } label: {
+                Label(viewModel.lockedLine ?? "Check in", systemImage: viewModel.lockedLine == nil ? "plus.circle.fill" : "checkmark.circle.fill")
+            }
+            .buttonStyle(.inIt(.primary, fullWidth: true))
+            .disabled(viewModel.lockedLine != nil)
+            .accessibilityIdentifier("goal.checkIn")
             if case .duration = viewModel.goal.target.metric {
                 Button { showTimer = true } label: { Label("Timer", systemImage: "timer") }
                     .buttonStyle(.inItSecondary)

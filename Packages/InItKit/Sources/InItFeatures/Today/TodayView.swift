@@ -15,6 +15,8 @@ public struct TodayView: View {
     private let dependencies: AppDependencies
     @State private var showEditor = false
     @State private var checkInGoal: Goal?
+    /// The day a check-in is for, when it isn't today (a correction made from an earlier day).
+    @State private var checkInDate: Date?
     @State private var showDone = false
     @State private var showWardrobe = false
     @State private var showRecap = false
@@ -46,13 +48,26 @@ public struct TodayView: View {
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         summaryCard
                         if !viewModel.week.isEmpty {
-                            WeekStrip(days: viewModel.week)
+                            WeekStrip(
+                                days: viewModel.week,
+                                selected: viewModel.selectedDay,
+                                isCurrentWeek: viewModel.isShowingCurrentWeek,
+                                onSelect: { day in
+                                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { viewModel.select(day.isToday ? nil : day.date) }
+                                },
+                                onShift: { weeks in viewModel.shiftWeek(by: weeks) }
+                            )
                         }
-                        quickActions
-                        dashboard
-                        if !items.isEmpty {
-                            commitments
-                            completed
+                        if viewModel.selectedDay != nil {
+                            // Another day: what it held, in place of today's actions.
+                            dayPlan
+                        } else {
+                            quickActions
+                            dashboard
+                            if !items.isEmpty {
+                                commitments
+                                completed
+                            }
                         }
                     }
                     circles
@@ -104,10 +119,18 @@ public struct TodayView: View {
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }
         }
-        .sheet(item: $checkInGoal) { goal in
-            CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies)) { _ in
+        .sheet(item: $checkInGoal, onDismiss: { checkInDate = nil }, content: { goal in
+            CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies, date: checkInDate)) { _ in
                 Task { await viewModel.progressRecorded(on: goal) }
             }
+        })
+        // The day changed while the app was open (midnight, or the clock or time zone moved): the
+        // next commitment opens by the calendar, so Today is read again rather than counted down to.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            Task { @MainActor in await viewModel.load() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            Task { @MainActor in await viewModel.load() }
         }
         .sheet(isPresented: $showWardrobe) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
@@ -280,6 +303,10 @@ public struct TodayView: View {
         Task {
             if await viewModel.quickCheckIn(goal) == false {
                 checkInGoal = goal
+            } else if viewModel.done.contains(where: { $0.goal.id == goal.id }) {
+                // It just moved to Done: open that group so "Completed for today" and when the
+                // next one opens are on screen rather than behind "Show".
+                withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showDone = true }
             }
         }
     }
@@ -333,18 +360,69 @@ public struct TodayView: View {
 
     private var commitments: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader(
-                "Today",
-                subtitle: viewModel.open.isEmpty ? "Everything's done for now." : "\(viewModel.open.count) to go · \(viewModel.completedCount) done"
-            )
+            SectionHeader("Today", subtitle: commitmentsSubtitle)
             ForEach(viewModel.open) { item in
                 NavigationLink(value: item.goal) {
-                    GoalCard(item, trailing: quickAction(for: item.goal))
+                    GoalCard(item, trailing: quickAction(for: item.goal), now: viewModel.now)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
+            }
+            // Nothing is asked of these today, so there is nothing to tap: the row says why and what is next.
+            ForEach(viewModel.resting) { item in
+                NavigationLink(value: item.goal) {
+                    GoalCard(item, trailing: restingMark, now: viewModel.now)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
             }
         }
+    }
+
+    private var commitmentsSubtitle: String {
+        var parts = viewModel.open.isEmpty ? ["Everything's done for now."] : ["\(viewModel.open.count) to go", "\(viewModel.completedCount) done"]
+        if !viewModel.resting.isEmpty {
+            parts.append("\(viewModel.resting.count) resting")
+        }
+        return parts.joined(separator: viewModel.open.isEmpty ? " " : " · ")
+    }
+
+    private var restingMark: AnyView {
+        AnyView(
+            Image(systemName: "moon.zzz")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(colors.textTertiary)
+                .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                .accessibilityHidden(true)
+        )
+    }
+
+    // MARK: Another day
+
+    /// The picked day: every goal that had a commitment, a rest day or some activity on it.
+    private var dayPlan: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            SectionHeader(
+                viewModel.selectedDayTitle ?? "",
+                subtitle: viewModel.dayPlan.isEmpty ? "Nothing was scheduled." : nil,
+                actionTitle: "Back to today"
+            ) {
+                withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { viewModel.shiftWeek(by: 0) }
+            }
+            ForEach(viewModel.dayPlan) { commitment in
+                NavigationLink(value: commitment.goal) {
+                    DayCommitmentRow(commitment: commitment) {
+                        // Midday of that day, so the entry belongs to it whatever the hour is now.
+                        checkInDate = commitment.day.date.addingTimeInterval(12 * 3600)
+                        checkInGoal = commitment.goal
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today.day.\(commitment.goal.id.rawValue.uuidString)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.dayPlan")
     }
 
     @ViewBuilder
@@ -356,7 +434,7 @@ public struct TodayView: View {
                 }
                 if showDone || viewModel.open.isEmpty {
                     ForEach(viewModel.done) { item in
-                        NavigationLink(value: item.goal) { GoalCard(item) }.buttonStyle(.plain)
+                        NavigationLink(value: item.goal) { GoalCard(item, now: viewModel.now) }.buttonStyle(.plain)
                             .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
                     }
                 }
@@ -490,15 +568,62 @@ public struct TodayView: View {
     }
 }
 
-/// The current week as seven small days: today stands out, and a pea marks each day something was logged.
+/// A week as seven small days: today stands out, and a pea marks each day something was logged.
+///
+/// With `onSelect` each day is a button that shows that day's commitments, and with `onShift` the
+/// ends of the strip step to the week before and after.
 struct WeekStrip: View {
     let days: [TodayViewModel.Day]
+    /// The day being looked at, when it isn't today.
+    var selected: Date?
+    var isCurrentWeek = true
+    var onSelect: ((TodayViewModel.Day) -> Void)?
+    /// Called with -1 or 1 to move a week, and 0 to come back to this one.
+    var onShift: ((Int) -> Void)?
     @Environment(\.colors) private var colors
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
+            if let onShift {
+                step("chevron.left", label: "Previous week", id: "today.week.previous") { onShift(-1) }
+            }
             ForEach(days) { day in
-                VStack(spacing: Spacing.xs) {
+                if let onSelect {
+                    Button { onSelect(day) } label: { cell(day) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(label(for: day))
+                        .accessibilityAddTraits(day.date == selected || (selected == nil && day.isToday) ? .isSelected : [])
+                        .accessibilityIdentifier("today.week.day.\(day.date.formatted(.dateTime.day()))")
+                } else {
+                    cell(day)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(label(for: day))
+                }
+            }
+            if let onShift {
+                step("chevron.right", label: "Next week", id: "today.week.next") { onShift(1) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("today.week")
+    }
+
+    private func step(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(Typography.footnote.weight(.bold))
+                .foregroundStyle(colors.textSecondary)
+                .frame(width: Spacing.xl, height: Size.minimumTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func cell(_ day: TodayViewModel.Day) -> some View {
+        let isSelected = day.date == selected
+        return VStack(spacing: Spacing.xs) {
                     Text(day.date.formatted(.dateTime.weekday(.narrow)))
                         .font(Typography.label)
                         .foregroundStyle(day.isToday ? colors.textOnAccent.opacity(0.85) : colors.textTertiary)
@@ -509,20 +634,20 @@ struct WeekStrip: View {
                         .fill(day.hasProgress ? (day.isToday ? colors.navigationSelected : colors.highlight) : Color.clear)
                         .frame(width: 8, height: 7)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Spacing.sm)
-                .background(day.isToday ? colors.accent : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay {
-                    if !day.isToday {
-                        RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(label(for: day))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.sm)
+        .background(
+            day.isToday ? colors.accent : (isSelected ? colors.accentSoft : colors.surface),
+            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.accentStrong, lineWidth: Spacing.xxs)
+            } else if !day.isToday {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.week")
+        .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 
     private func label(for day: TodayViewModel.Day) -> String {

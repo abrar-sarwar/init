@@ -128,6 +128,7 @@ public enum TrackingImporter {
                     let period: Date = switch goal.target.cadence {
                     case .daily: calendar.startOfDay(for: recordedAt)
                     case .weekly: calendar.dateInterval(of: .weekOfYear, for: recordedAt)?.start ?? calendar.startOfDay(for: recordedAt)
+                    case .monthly: calendar.dateInterval(of: .month, for: recordedAt)?.start ?? calendar.startOfDay(for: recordedAt)
                     case .total: goal.startDate
                     }
                     guard completionPeriods.insert(period).inserted else { return nil }

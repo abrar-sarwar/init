@@ -28,7 +28,13 @@ public struct CheckInSheet: View {
                         MiloAvatarView(state: .encouraging, size: Size.miloRow + Spacing.lg, animated: false)
                             .accessibilityHidden(true)
                     }
-                    valueEditor
+                    if let reason = viewModel.lockedReason {
+                        // Already answered for that day: said plainly, with when the next one opens.
+                        NoticeBanner(reason, kind: .success)
+                            .accessibilityIdentifier("checkin.locked")
+                    } else {
+                        valueEditor
+                    }
                     VStack(alignment: .leading, spacing: Spacing.sm) {
                         Text("When").font(Typography.headline)
                         DatePicker("When", selection: $viewModel.recordedAt, in: ...Date(), displayedComponents: [.date, .hourAndMinute])
@@ -62,7 +68,7 @@ public struct CheckInSheet: View {
                         }
                     }
                     .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .disabled(viewModel.isSaving)
+                    .disabled(viewModel.isSaving || viewModel.lockedReason != nil)
                     .accessibilityIdentifier("checkin.save")
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -73,6 +79,8 @@ public struct CheckInSheet: View {
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .task { await viewModel.refreshStatus() }
+        .onChange(of: viewModel.recordedAt) { _, _ in Task { await viewModel.refreshStatus() } }
     }
 
     private var valueEditor: some View {

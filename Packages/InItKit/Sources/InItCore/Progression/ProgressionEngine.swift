@@ -72,29 +72,15 @@ public struct ProgressionEngine: Sendable {
         }
     }
 
-    func currentPeriod(for goal: Goal, asOf now: Date) -> Period {
-        switch goal.target.cadence {
-        case .daily:
-            let start = calendar.startOfDay(for: now)
-            return Period(start: start, end: calendar.date(byAdding: .day, value: 1, to: start))
-        case .weekly:
-            let interval = calendar.dateInterval(of: .weekOfYear, for: now)
-                ?? DateInterval(start: calendar.startOfDay(for: now), duration: 7 * 86_400)
-            return Period(start: interval.start, end: interval.end)
-        case let .total(deadline):
-            return Period(start: goal.startDate, end: deadline)
-        }
+    /// The goal's calendar: its periods and which days it is scheduled on.
+    public var commitments: CommitmentCalendar {
+        CommitmentCalendar(calendar: calendar)
     }
 
-    private func previousPeriod(before period: Period, cadence: GoalCadence) -> Period? {
-        let component: Calendar.Component
-        switch cadence {
-        case .daily: component = .day
-        case .weekly: component = .weekOfYear
-        case .total: return nil
-        }
-        guard let start = calendar.date(byAdding: component, value: -1, to: period.start) else { return nil }
-        return Period(start: start, end: period.start)
+    /// The period `now` falls in, by the goal's own calendar and time zone (`CommitmentCalendar`).
+    func currentPeriod(for goal: Goal, asOf now: Date) -> Period {
+        let period = commitments.period(for: goal, containing: now)
+        return Period(start: period.start, end: period.end)
     }
 
     // MARK: Streaks
@@ -104,24 +90,28 @@ public struct ProgressionEngine: Sendable {
     /// not checked in *yet today* does not see their streak vanish at midnight.
     func streak(for goal: Goal, entries: [ProgressEntry], asOf now: Date) -> Int {
         let target = goal.target.value
-        var period = currentPeriod(for: goal, asOf: now)
+        let commitments = commitments
+        var period = commitments.period(for: goal, containing: now)
         var count = 0
 
-        func total(in period: Period) -> Double {
+        func total(in period: CommitmentPeriod) -> Double {
             entries.filter { period.contains($0.recordedAt) }.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
         }
 
         if total(in: period) >= target {
             count += 1
         }
-        // Walk backwards until a period misses the target or we pass the goal's start.
+        // Walk backwards until a scheduled period misses the target or we pass the goal's start.
         var guardCounter = 0
-        while let previous = previousPeriod(before: period, cadence: goal.target.cadence), guardCounter < 10_000 {
+        while let previous = commitments.period(before: period, for: goal), guardCounter < 10_000 {
             guardCounter += 1
             guard let end = previous.end, end > goal.startDate else { break }
+            period = previous
             if total(in: previous) >= target {
                 count += 1
-                period = previous
+            } else if commitments.isRestDay(goal, on: previous.start) {
+                // A scheduled rest day asks for nothing, so it neither adds to a streak nor ends one.
+                continue
             } else {
                 break
             }

@@ -19,6 +19,9 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
     public var trackingSince: Date?
     /// The journey this goal was started from (for example from a reel). `nil` for goals made from scratch.
     public var journeyID: UUID?
+    /// Which days the commitment is on, when it ends, its reminders and its time zone.
+    /// `nil` means every day, ongoing, in the device's time zone. See `GoalSchedule`.
+    public var schedule: GoalSchedule?
     public let createdAt: Date
     public var startDate: Date
     public var isArchived: Bool
@@ -41,7 +44,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         createdAt: Date = Date(),
         startDate: Date? = nil,
         isArchived: Bool = false,
-        sharedWith: [CircleID] = []
+        sharedWith: [CircleID] = [],
+        schedule: GoalSchedule? = nil
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -57,6 +61,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         self.startDate = startDate ?? createdAt
         self.isArchived = isArchived
         self.sharedWith = sharedWith
+        self.schedule = schedule
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -71,6 +76,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         case trackingSource
         case trackingSince
         case journeyID
+        case schedule
         case createdAt
         case startDate
         case isArchived
@@ -90,6 +96,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         trackingSource = try c.decodeIfPresent(TrackingSourceID.self, forKey: .trackingSource)
         trackingSince = try c.decodeIfPresent(Date.self, forKey: .trackingSince)
         journeyID = try c.decodeIfPresent(UUID.self, forKey: .journeyID)
+        schedule = try c.decodeIfPresent(GoalSchedule.self, forKey: .schedule)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         startDate = try c.decode(Date.self, forKey: .startDate)
         isArchived = try c.decode(Bool.self, forKey: .isArchived)

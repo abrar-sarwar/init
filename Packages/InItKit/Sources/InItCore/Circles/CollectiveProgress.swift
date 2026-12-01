@@ -308,6 +308,14 @@ public struct CollectiveEngine: Sendable {
         case .weekly:
             let value = sum(window)
             return (ratio(value), value > 0)
+        case .monthly:
+            // A month's target is measured over the month the week falls in, so the figure climbs
+            // through the month rather than restarting every week.
+            let month = calendar.dateInterval(of: .month, for: min(now, week.end.addingTimeInterval(-1)))
+                ?? DateInterval(start: week.start, duration: 30 * 86_400)
+            let start = max(month.start, calendar.startOfDay(for: share.sharedAt))
+            guard start < month.end else { return (0, false) }
+            return (ratio(sum(DateInterval(start: start, end: month.end))), sum(window) > 0)
         case let .total(deadline):
             // One long push: how far along the whole of it is. A week is not a meaningful slice.
             let end = min(now.addingTimeInterval(1), deadline ?? .distantFuture)

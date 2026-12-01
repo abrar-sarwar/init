@@ -365,6 +365,8 @@ struct GoalTrackingCard: View {
     let dependencies: AppDependencies
     let onChanged: () -> Void
     @State private var status: TrackingCoordinator.SourceStatus?
+    /// Set when visits to a saved gym count toward this goal as well.
+    @State private var gymLine: String?
     @State private var showSettings = false
     @State private var busy = false
     @Environment(\.colors) private var colors
@@ -379,9 +381,16 @@ struct GoalTrackingCard: View {
                         HStack(spacing: Spacing.md) {
                             IconBadge(systemImage: status.source.symbolName, tint: status.isActive ? .green : .neutral, size: Size.miloRow)
                             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                                Text("Tracked by \(status.source.title)").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                Text(status.summary).font(Typography.caption)
+                                Text(status.source
+                                    .permission == .health ? "Tracked with Apple Health" : "Tracked by \(status.source.title)")
+                                    .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                                Text(status.source.permission == .health ? "\(status.source.title) · \(status.summary)" : status.summary)
+                                    .font(Typography.caption)
                                     .foregroundStyle(status.isActive ? colors.success : colors.textSecondary)
+                                if let gymLine {
+                                    Text(gymLine).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                        .accessibilityIdentifier("goal.tracking.gym")
+                                }
                             }
                             Spacer(minLength: 0)
                             Button { showSettings = true } label: { Image(systemName: "gearshape") }
@@ -414,9 +423,15 @@ struct GoalTrackingCard: View {
     private func refresh() async {
         guard goal.tracking == .automaticWhenAuthorized, let source = goal.trackingSource else {
             status = nil
+            gymLine = nil
             return
         }
         status = await TrackingCoordinator(dependencies: dependencies).status(for: source)
+        let gym = await dependencies.tracking.store.gymSettings()
+        let names = gym.locations.map(\.name)
+        gymLine = GymPickup.applies(to: goal) && gym.countsVisits(for: goal.id) && !names.isEmpty
+            ? "Visits to \(names.count == 1 ? names[0] : "your saved places") count too."
+            : nil
     }
 
     private func run(_ action: @escaping () async -> Void) {

@@ -51,7 +51,35 @@ public final class TodayViewModel {
         public var weeklyTotal = 0
     }
 
+    /// One goal on a day other than today: what was asked of it and what was logged.
+    public struct DayCommitment: Identifiable, Sendable, Hashable {
+        public let goal: Goal
+        public let day: CommitmentDay
+        public var id: GoalID {
+            goal.id
+        }
+
+        /// A past day something can still be logged for (a correction), or today.
+        public var canLog: Bool {
+            switch day.state {
+            case .missed, .partial, .open: true
+            case .completed: goal.target.metric != .completion
+            case .rest, .upcoming, .quiet, .outside: false
+            }
+        }
+    }
+
     public private(set) var state: LoadState<[GoalProgressItem]> = .idle
+    /// The day picked on the week strip, when it isn't today. `nil` is today.
+    public private(set) var selectedDay: Date?
+    /// What the picked day held: every goal that had a commitment or any activity on it.
+    public private(set) var dayPlan: [DayCommitment] = []
+    /// The week the strip is showing, when it isn't the current one.
+    private var weekAnchor: Date?
+    private var entriesByGoal: [GoalID: [ProgressEntry]] = [:]
+    private var goals: [Goal] = []
+    /// Goals whose current period was recorded as complete by the most recent load.
+    private var newlyCompleted: Set<GoalID> = []
     public private(set) var summary = Summary()
     /// The dashboard modules chosen for this account, with what each shows right now.
     public private(set) var modules: [DashboardModuleState] = []
@@ -88,9 +116,19 @@ public final class TodayViewModel {
         state.value ?? []
     }
 
-    /// Commitments still open in their current period, most urgent (daily) first.
+    /// Commitments still open in their current period, most urgent (daily) first. A goal on a
+    /// scheduled rest day, or outside its dates, is not "to go".
     public var open: [GoalProgressItem] {
-        items.filter { !$0.snapshot.isComplete }
+        items.filter { !$0.snapshot.isComplete && !$0.isResting }
+    }
+
+    /// Goals nothing is asked of today: a scheduled rest day, not started yet, or ended.
+    public var resting: [GoalProgressItem] {
+        items.filter { !$0.snapshot.isComplete && $0.isResting }
+    }
+
+    public var now: Date {
+        dependencies.dateProvider.now()
     }
 
     public var done: [GoalProgressItem] {
@@ -166,14 +204,27 @@ public final class TodayViewModel {
             var snapshots: [ProgressSnapshot] = []
             var entryDates: [Date] = []
             var entriesByGoal: [GoalID: [ProgressEntry]] = [:]
+            let commitments = CommitmentService(dependencies: dependencies)
+            var completedNow: Set<GoalID> = []
             for goal in goals {
                 let entries = try await dependencies.goals.entries(for: goal.id)
                 let snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)
                 snapshots.append(snapshot)
                 entryDates.append(contentsOf: entries.map(\.recordedAt))
                 entriesByGoal[goal.id] = entries
-                items.append(GoalProgressItem(goal: goal, snapshot: snapshot))
+                let status = commitments.calendar.status(for: goal, entries: entries, asOf: now)
+                items.append(GoalProgressItem(goal: goal, snapshot: snapshot, commitment: status))
+                // A period that reached its target is recorded once, however the progress arrived
+                // (a tap, an import, a restore). Only a period recorded just now is news.
+                if await commitments.settle(goal, entries: entries).contains(where: { $0.periodKey == status.period.key }) {
+                    completedNow.insert(goal.id)
+                }
             }
+            newlyCompleted = completedNow
+            self.goals = goals
+            self.entriesByGoal = entriesByGoal
+            // Today's reminder for something already done is taken back, and the days ahead are kept planned.
+            await GoalReminderService(dependencies: dependencies).refresh(goals, entries: entriesByGoal)
             items.sort { lhs, rhs in
                 if lhs.snapshot.isComplete != rhs.snapshot.isComplete {
                     return !lhs.snapshot.isComplete
@@ -184,8 +235,13 @@ public final class TodayViewModel {
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
             totalEntries = entryDates.count
-            week = Self.week(containing: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
-            summary = Self.summary(of: items, week: week)
+            week = Self.week(containing: weekAnchor ?? now, today: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
+            // The day's numbers are about what is asked today: a goal on a rest day is neither done nor to go.
+            summary = Self.summary(
+                of: items.filter { !$0.isResting },
+                week: Self.week(containing: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
+            )
+            dayPlan = selectedDay.map { plan(for: $0, now: now) } ?? []
             modules = await dashboard.states(for: chosen, items: items)
             state = .loaded(items)
             loadCount += 1
@@ -230,8 +286,14 @@ public final class TodayViewModel {
 
     /// The seven days of the current week, marking today and the days progress was recorded.
     static func week(containing now: Date, entryDates: [Date], calendar: Calendar) -> [Day] {
+        week(containing: now, today: now, entryDates: entryDates, calendar: calendar)
+    }
+
+    /// The seven days of the week `anchor` falls in. `today` is marked wherever it is, so an
+    /// earlier or later week shows no day as today.
+    static func week(containing anchor: Date, today now: Date, entryDates: [Date], calendar: Calendar) -> [Day] {
         let today = calendar.startOfDay(for: now)
-        let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? today
+        let start = calendar.dateInterval(of: .weekOfYear, for: anchor)?.start ?? calendar.startOfDay(for: anchor)
         let active = Set(entryDates.map { calendar.startOfDay(for: $0) })
         return (0 ..< 7).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
@@ -290,15 +352,78 @@ public final class TodayViewModel {
     // MARK: Check-ins
 
     /// +1 / done for count and completion goals, straight from the row.
+    ///
+    /// A yes/no goal that is already answered for the period, or resting today, is left alone:
+    /// the tap is taken as handled, nothing is written, and the row already says why.
     public func quickCheckIn(_ goal: Goal) async -> Bool {
-        guard let entry = CheckInViewModel.quickEntry(for: goal, now: dependencies.dateProvider.now()) else { return false }
+        let commitments = CommitmentService(dependencies: dependencies)
+        guard let entry = CheckInViewModel.quickEntry(for: goal, now: dependencies.dateProvider.now(), calendar: commitments.calendar)
+        else { return false }
         do {
-            try await dependencies.goals.record(entry)
+            try await commitments.record(entry, for: goal)
             lastQuickCheckIn = goal.id
             await progressRecorded(on: goal)
             return true
+        } catch is CommitmentError {
+            await load()
+            return true
         } catch {
             return false
+        }
+    }
+
+    // MARK: Days
+
+    /// Shows another day's commitments in place of today's. Passing today, or `nil`, goes back.
+    public func select(_ date: Date?) {
+        let calendar = dependencies.engine.calendar
+        let now = dependencies.dateProvider.now()
+        if let date, !calendar.isDate(date, inSameDayAs: now) {
+            selectedDay = calendar.startOfDay(for: date)
+            dayPlan = plan(for: date, now: now)
+        } else {
+            selectedDay = nil
+            dayPlan = []
+        }
+    }
+
+    /// Moves the week strip back or forward by whole weeks. Zero returns to the current week and to today.
+    public func shiftWeek(by weeks: Int) {
+        let calendar = dependencies.engine.calendar
+        let now = dependencies.dateProvider.now()
+        if weeks == 0 {
+            weekAnchor = nil
+            select(nil)
+        } else {
+            let from = weekAnchor ?? now
+            let moved = calendar.date(byAdding: .weekOfYear, value: weeks, to: from) ?? from
+            weekAnchor = calendar.isDate(moved, equalTo: now, toGranularity: .weekOfYear) ? nil : moved
+        }
+        let dates = entriesByGoal.values.flatMap { $0.map(\.recordedAt) }
+        week = Self.week(containing: weekAnchor ?? now, today: now, entryDates: dates, calendar: calendar)
+    }
+
+    /// True while the strip shows the week today is in.
+    public var isShowingCurrentWeek: Bool {
+        weekAnchor == nil
+    }
+
+    /// "Sunday, November 29" for the picked day.
+    public var selectedDayTitle: String? {
+        selectedDay?.formatted(.dateTime.weekday(.wide).month(.wide).day())
+    }
+
+    /// Every goal that had a commitment, a rest day or any activity on `date`.
+    private func plan(for date: Date, now: Date) -> [DayCommitment] {
+        let calendar = dependencies.engine.commitments
+        // Midday, so a goal counted in another time zone is asked about the same calendar date.
+        let moment = dependencies.engine.calendar.startOfDay(for: date).addingTimeInterval(12 * 3600)
+        return goals.compactMap { goal in
+            guard let day = calendar.day(for: goal, entries: entriesByGoal[goal.id] ?? [], on: moment, asOf: now) else { return nil }
+            switch day.state {
+            case .outside, .quiet: return nil
+            case .completed, .partial, .rest, .missed, .upcoming, .open: return DayCommitment(goal: goal, day: day)
+            }
         }
     }
 
@@ -309,16 +434,22 @@ public final class TodayViewModel {
         let hadEntries = totalEntries
         await load()
         guard let item = items.first(where: { $0.goal.id == goal.id }) else { return }
+        // Completing is celebrated when the period is recorded as complete, which happens once.
+        // Removing an entry and logging it again shows the goal as done without a second cheer.
+        let completed = !wasComplete && item.snapshot.isComplete && newlyCompleted.contains(goal.id)
         react(MiloMoments.checkIn(.init(
             isFirstEver: hadEntries == 0 && totalEntries > 0,
-            completedGoal: !wasComplete && item.snapshot.isComplete,
-            completedEverything: !wasComplete && item.snapshot.isComplete && open.isEmpty,
+            completedGoal: completed,
+            completedEverything: completed && open.isEmpty,
             goalTitle: goal.title
         )))
     }
 
     public static func canQuickCheckIn(_ goal: Goal) -> Bool {
-        CheckInViewModel.quickEntry(for: goal) != nil
+        switch goal.target.metric {
+        case .count, .completion: true
+        case .duration, .quantity: false
+        }
     }
 
     static func greeting(for date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {

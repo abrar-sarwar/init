@@ -24,12 +24,14 @@ public enum GoalMetric: Sendable, Codable, Hashable {
 public enum GoalCadence: Sendable, Codable, Hashable {
     case daily
     case weekly
+    /// The target resets on the first day of each calendar month.
+    case monthly
     /// A one-off cumulative target, optionally due by a deadline.
     case total(deadline: Date?)
 
     public var isRecurring: Bool {
         switch self {
-        case .daily, .weekly: true
+        case .daily, .weekly, .monthly: true
         case .total: false
         }
     }

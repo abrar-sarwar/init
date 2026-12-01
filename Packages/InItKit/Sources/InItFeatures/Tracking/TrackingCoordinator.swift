@@ -288,14 +288,56 @@ public struct TrackingCoordinator: Sendable {
                 guard let fresh = try? await dependencies.goals.goal(id: goal.id), fresh.trackingSource == sourceID,
                       fresh.tracking == .automaticWhenAuthorized, !fresh.isArchived else { continue }
                 let imported = TrackingImporter.entries(from: events, for: fresh, now: now, calendar: dependencies.engine.calendar)
+                var known = Array(existing.values)
                 for entry in imported where existing[entry.id] != entry {
+                    // A yes/no commitment already answered for the period (checked off by hand,
+                    // say) is not answered again by a reading that turns up for the same period.
+                    guard !dependencies.engine.commitments.repeatsCompletion(entry, for: fresh, existing: known) else { continue }
                     if await (try? dependencies.goals.record(entry)) != nil {
                         report.recorded += 1
+                        known.removeAll { $0.id == entry.id }
+                        known.append(entry)
                     }
                 }
             }
         }
+        report.recorded += await pickUpGymVisits(goals, now: now)
         return report
+    }
+
+    /// Counts visits to a saved gym on the workout goals that asked for it. Runs after the sources
+    /// are read, so a workout that arrived in this sync already accounts for the stay it overlaps.
+    /// It does not depend on Health being connected: with no workouts to compare against, every
+    /// qualifying stay simply counts.
+    private func pickUpGymVisits(_ goals: [Goal], now: Date) async -> Int {
+        let settings = await services.store.gymSettings()
+        let chosen = goals.filter { settings.countsVisits(for: $0.id) && GymPickup.applies(to: $0) }
+        guard !chosen.isEmpty, !settings.locations.isEmpty else { return 0 }
+        let visits = await services.store.visits()
+        let workouts = await services.store.events(source: .healthWorkouts).filter { $0.healthOwnerID == dependencies.currentUserID }
+        var recorded = 0
+        for goal in chosen {
+            // Read the goal again: it may have been edited while the sources were being read.
+            guard let fresh = try? await dependencies.goals.goal(id: goal.id), GymPickup.applies(to: fresh) else { continue }
+            let plan = GymPickup.plan(for: fresh, visits: visits, workouts: workouts, calendar: dependencies.engine.calendar, now: now)
+            let existing = await Dictionary(
+                ((try? dependencies.goals.entries(for: fresh.id)) ?? []).map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            var known = Array(existing.values)
+            for entry in plan.record where existing[entry.id] != entry {
+                guard !dependencies.engine.commitments.repeatsCompletion(entry, for: fresh, existing: known) else { continue }
+                if await (try? dependencies.goals.record(entry)) != nil {
+                    recorded += 1
+                    known.removeAll { $0.id == entry.id }
+                    known.append(entry)
+                }
+            }
+            for id in plan.superseded where existing[id] != nil {
+                await dependencies.goalMaintenance?.deleteEntry(id: id)
+            }
+        }
+        return recorded
     }
 
     /// Turning sample data off removes the progress it created, so nothing fake lingers.
