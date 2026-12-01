@@ -31,9 +31,9 @@ struct AchievementSeedTests {
     }
 
     static var seed: String {
-        let header = "insert into public.achievement_definitions\n  (id, version, title, detail, artwork_id, category, rarity, target, default_visibility, reward_id, window_start, window_end, server_eligible, health_derived)\nvalues\n"
+        let header = "insert into public.achievement_definitions\n  (id, version, title, detail, artwork_id, category, rarity, target, default_sharing, reward_id, window_start, window_end, server_eligible, health_derived)\nvalues\n"
         let rows = AchievementCatalog.definitions.map(row).joined(separator: ",\n")
-        let update = "\non conflict (id) do update set version = excluded.version, title = excluded.title, detail = excluded.detail,\n  artwork_id = excluded.artwork_id, category = excluded.category, rarity = excluded.rarity, target = excluded.target,\n  default_visibility = excluded.default_visibility, reward_id = excluded.reward_id, window_start = excluded.window_start,\n  window_end = excluded.window_end, server_eligible = excluded.server_eligible, health_derived = excluded.health_derived\n  where public.achievement_definitions.version <= excluded.version;\n"
+        let update = "\non conflict (id) do update set version = excluded.version, title = excluded.title, detail = excluded.detail,\n  artwork_id = excluded.artwork_id, category = excluded.category, rarity = excluded.rarity, target = excluded.target,\n  default_sharing = excluded.default_sharing, reward_id = excluded.reward_id, window_start = excluded.window_start,\n  window_end = excluded.window_end, server_eligible = excluded.server_eligible, health_derived = excluded.health_derived\n  where public.achievement_definitions.version <= excluded.version;\n"
         return header + rows + update
     }
 
@@ -89,7 +89,7 @@ struct AchievementSeedTests {
             // The words appear only in comments and definition copy, never as an event kind or a column.
             #expect(!sql.contains("kind = '\(word)"), "\(word)")
         }
-        #expect(sql.contains("not health_derived or default_visibility = 'private'"))
+        #expect(sql.contains("not health_derived or default_sharing = 'private'"))
         #expect(sql.contains("not (health_derived and server_eligible)"))
         #expect(sql.contains("or def.health_derived"), "progress for a health achievement is refused")
         for definition in AchievementCatalog.definitions where definition.healthDerived {

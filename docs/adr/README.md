@@ -16,3 +16,4 @@
 | [0012](0012-collective-progress-and-dashboard.md) | Collective progress comes from opted-in commitments; Today is assembled from the same stores |
 - [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server
 | [0015](0015-onboarding-garden-and-milo-character.md) | Onboarding is one growing garden, and Milo is a drawn character system |
+| [0016](0016-achievement-engine.md) | Achievements are a pure fold over idempotent events; health is evaluated only on the device |

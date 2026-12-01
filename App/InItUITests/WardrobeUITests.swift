@@ -5,10 +5,11 @@ final class WardrobeUITests: XCTestCase {
     func testWardrobeCustomisationPersistsAcrossRelaunch() {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh()
-        UITestSupport.createAccountAndOnboard(app, test: self)
-        // The first goal from onboarding earns "First step"; Today celebrates it without blocking.
-        XCTAssertTrue(app.buttons["today.celebration.dismiss"].waitForExistence(timeout: 8), "first goal is celebrated")
+        UITestSupport.createAccountAndOnboard(app, test: self, dismissCelebrations: false)
+        // The first goal from onboarding earns "First step"; the unlock celebration shows it once.
+        XCTAssertTrue(app.buttons["achievement.celebration.dismiss"].waitForExistence(timeout: 8), "first goal is celebrated")
         UITestSupport.snap("50-today-achievement", in: self)
+        UITestSupport.dismissAchievementCelebrations(app)
 
         UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.wardrobe", in: app)

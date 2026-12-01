@@ -26,7 +26,7 @@ create table public.achievement_definitions (
     ('consistency', 'social', 'activity', 'productivity', 'personal', 'special', 'seasonal', 'circle')),
   rarity text not null check (rarity in ('common', 'uncommon', 'rare', 'epic', 'legendary')),
   target integer not null check (target > 0),
-  default_visibility text not null default 'friends' check (default_visibility in ('private', 'friends', 'circles')),
+  default_sharing text not null default 'friends' check (default_sharing in ('private', 'friends', 'circles')),
   reward_id text check (reward_id is null or reward_id ~ '^[a-z]+:[a-z0-9-]+$'),
   window_start timestamptz,
   window_end timestamptz,
@@ -38,7 +38,7 @@ create table public.achievement_definitions (
   constraint achievement_definitions_window check (
     (window_start is null and window_end is null) or (window_start is not null and window_end > window_start)
   ),
-  constraint achievement_definitions_health_private check (not health_derived or default_visibility = 'private'),
+  constraint achievement_definitions_health_private check (not health_derived or default_sharing = 'private'),
   constraint achievement_definitions_health_not_server check (not (health_derived and server_eligible))
 );
 
@@ -48,7 +48,7 @@ create table public.user_achievements (
   achievement_id text not null references public.achievement_definitions (id),
   unlocked_at timestamptz not null,
   definition_version integer not null check (definition_version >= 1),
-  visibility text not null default 'private' check (visibility in ('private', 'friends', 'circles')),
+  visibility text not null check (visibility in ('private', 'friends', 'circles')),
   -- `unlock:<achievement id>`: sending the same unlock twice is one unlock.
   idempotency_key text not null check (idempotency_key = 'unlock:' || achievement_id),
   -- True when the server checked it against its own data; false when the device evaluated it.
@@ -347,7 +347,7 @@ grant execute on function public.list_my_achievements() to authenticated;
 
 -- Catalog seed (generated from InItCore.AchievementCatalog; AchievementSeedTests keeps them equal) ----
 insert into public.achievement_definitions
-  (id, version, title, detail, artwork_id, category, rarity, target, default_visibility, reward_id, window_start, window_end, server_eligible, health_derived)
+  (id, version, title, detail, artwork_id, category, rarity, target, default_sharing, reward_id, window_start, window_end, server_eligible, health_derived)
 values
   ('first-goal', 1, 'First step', 'Create your first commitment.', 'seedling', 'personal', 'common', 1, 'friends', null, null, null, false, false),
   ('first-commitment', 1, 'Showed up', 'Meet a commitment for the first time.', 'sprout', 'consistency', 'common', 1, 'friends', 'hat:crown', null, null, false, false),
@@ -386,6 +386,6 @@ values
   ('year-2027', 1, 'Year of the Garden', 'Complete 200 commitments during 2027.', 'garden-year', 'seasonal', 'epic', 200, 'friends', null, timestamptz '2027-01-01T00:00:00Z', timestamptz '2028-01-01T00:00:00Z', false, false)
 on conflict (id) do update set version = excluded.version, title = excluded.title, detail = excluded.detail,
   artwork_id = excluded.artwork_id, category = excluded.category, rarity = excluded.rarity, target = excluded.target,
-  default_visibility = excluded.default_visibility, reward_id = excluded.reward_id, window_start = excluded.window_start,
+  default_sharing = excluded.default_sharing, reward_id = excluded.reward_id, window_start = excluded.window_start,
   window_end = excluded.window_end, server_eligible = excluded.server_eligible, health_derived = excluded.health_derived
   where public.achievement_definitions.version <= excluded.version;

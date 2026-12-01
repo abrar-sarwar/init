@@ -46,7 +46,7 @@ begin
   if (select count(*) from public.achievement_definitions) < 30 then
     raise exception 'the catalog is not seeded';
   end if;
-  if exists (select 1 from public.achievement_definitions where health_derived and (server_eligible or default_visibility <> 'private')) then
+  if exists (select 1 from public.achievement_definitions where health_derived and (server_eligible or default_sharing <> 'private')) then
     raise exception 'a health achievement is not private and local';
   end if;
 end;
