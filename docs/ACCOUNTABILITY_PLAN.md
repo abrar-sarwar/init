@@ -88,33 +88,36 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Security/privacy/concurrency review agents | NS |
 | Screenshots, final report | NS |
 
-## In-flight state (coordinator notes, updated 2026-12-01 ~17:45)
+## In-flight state (coordinator notes, updated 2026-12-01 ~18:00)
 
-Merged into feature/healthkit-accountability, all verified by the coordinator with `make lint` + `make package-test`
-(and an iOS compile) on the merged tree at 204d41e:
-- Phase 1 remainder (3897bee), Phase 2 backend/group modes/activity/prefs + migration 0016 (442070a),
-  Phase 3 achievements + migration 0017 (204d41e).
-- Merge conflicts were only additive (AppContainer, SupabaseSchemaContractTests, adr/README); both sides kept.
+All four worker branches are MERGED into feature/healthkit-accountability (tip ce80fcf + docs), verified by the
+coordinator on the merged tree with `make lint` (0 files need formatting; SwiftLint not installed, SwiftFormat only)
+and `make package-test` (core 441, features 192, design 52, others 22/15/10/8 tests, no failures) and an iOS compile:
+- Phase 1 (3897bee), Phase 2 backend + migration 0016 (442070a), Phase 3 + 0017 (204d41e),
+  Wrapped (ce76cb0, device-local, no 0019), Phase 4 + 0018 (ce80fcf).
+- Worker agents were stopped after reporting; none of their code has been read line by line by the coordinator.
+  Independent review agents were launched (security/RLS, privacy/HealthKit, concurrency/architecture/performance).
 
-Running now (each in an isolated worktree under ~/dev/init/.claude/worktrees/, branch worktree-agent-*):
-- Phase 4 rewards/Milo/wardrobe + migration 0018 (agent adbe65609256dcc6b).
-- Phase 5 Wrapped + share preview (+0019 only if needed) (agent af2cc911655c514ad).
+Coordinator baseline UI run (simulator "InIt Coordinator", own device) on the merged tree before Phase 4/Wrapped:
+17 of 43 UI tests done at ~18:00, 6 failures so far, all in circle / challenge / dashboard flows
+(ChallengeUITests x2, CircleChatUITests, CirclesExploreUITests x2, DashboardUITests). Suspects: the achievement
+celebration overlay blocking taps after join/create; the old Today celebration card removed (ChallengeUITests expects
+"Game on" -> Cowboy Milo); CirclesExploreUITests `circle.visibility.inviteOnly`. Not yet confirmed whether any are
+pre-existing. The machine is heavily loaded by other sessions (load average 50-300), so UI runs take ~2 min per test.
 
-Still to do by the coordinator after those merge:
-1. Circle identity: init-circles (init-bf, migration 0015) still uncommitted at last check. Merge it when committed,
-   then wire Today circle section (CircleTodaySummaryCard, CircleRelevance.rank) and Circles tab / detail
-   (CircleActivityFeedView, GroupCommitmentDetailView), pass CircleAvatar via CircleAvatarSlot. If it is still not
-   committed, build the Today/Circles integration with the slot's monogram default and document the swap.
-2. Group commitment creation + invite UI (not built), Health-to-contribution bridge (derived daily summaries via
-   SharingPolicy only), Encourager emitter (AchievementEventPublisher.encouragementSent) from the encourage control.
-3. Phase 1 follow-ups: merge the old Health block in the goal editor into the new tracking card (update
-   GymGoalSetupUITests identifiers), surface SharingPolicy.explanation in the UI.
-4. Full UI test run (make test) on a simulator of our own; fix regressions (celebration overlay blocks taps until
-   dismissed; onboard() helper dismisses by default).
-5. Review agents: architecture, security/RLS, privacy, Swift concurrency, performance, UI consistency. Fix confirmed issues.
-6. Two-account scripted test (scripts/local-two-accounts.sh) against an own local stack if possible.
-7. Simulator screenshots of every redesigned screen, review, fix. Final report.
+Still to do after review findings are fixed:
+1. Circle identity from init-circles (init-bf, migration 0015): uncommitted at last check; merge when committed, then the
+   Today circle section (CircleTodaySummaryCard, CircleRelevance.rank) and Circles tab / circle detail entry points
+   (CircleActivityFeedView, GroupCommitmentDetailView) via CircleAvatarSlot. Note init-circles edits the same circle UI
+   tests, so reconcile those test failures there.
+2. Group commitment creation + invite UI; Health-to-contribution bridge (derived daily summaries via SharingPolicy);
+   Encourager emitter; circle-challenge-completed Milo reaction emitter.
+3. Phase 1 follow-ups: fold the old Health block in the goal editor into the tracking card; surface
+   SharingPolicy.explanation; profile frames/banners drawn on Profile; earned decorations in the circle editor.
+4. Full UI run green, fix regressions; screenshots of every new screen (gallery, celebration, wardrobe, Wrapped,
+   Automatically tracked card, group commitment, feed) reviewed and fixed; Wrapped and Rewards UI tests unrun so far.
+5. Two-account script against an own local stack; final report.
 
-Known decisions: Milo speaks in the rounded system font (owner confirmed; the Chalkboard line in the brief is stale).
+Decisions: Milo speaks in the rounded system font (owner confirmed; the Chalkboard line in the brief is stale).
 Achievement default visibility: friends for non-health, private for health-derived. Day One / seasonal dates are
-provisional (AchievementSeason). Nothing is deployed; no migration has been applied to any hosted database.
+provisional. Nothing deployed; no migration applied to any hosted database.
