@@ -200,11 +200,24 @@ enum UITestSupport {
         test: XCTestCase,
         goalTitle: String = "Read 20 pages",
         participation: String = "independently",
-        screenshots: Bool = false
+        screenshots: Bool = false,
+        dismissCelebrations: Bool = true
     ) -> XCUIApplication {
         let stamp = createAccount(app, test: test, screenshots: screenshots)
-        onboard(app, test: test, goalTitle: goalTitle, handle: "sam\(stamp)", participation: participation, screenshots: screenshots)
+        onboard(
+            app, test: test, goalTitle: goalTitle, handle: "sam\(stamp)", participation: participation, screenshots: screenshots,
+            dismissCelebrations: dismissCelebrations
+        )
         return app
+    }
+
+    /// Unlock celebrations appear over everything, once, and wait for a tap. Tests that aren't about
+    /// them dismiss whatever is queued so the screen underneath can be reached.
+    static func dismissAchievementCelebrations(_ app: XCUIApplication, timeout: TimeInterval = 4) {
+        let dismiss = app.buttons["achievement.celebration.dismiss"]
+        while dismiss.waitForExistence(timeout: timeout) {
+            dismiss.tap()
+        }
     }
 
     /// Welcome (where Milo says hello) → create an email account. Leaves the app on the personal
@@ -309,10 +322,14 @@ enum UITestSupport {
         handle: String?,
         participation: String = "independently",
         connectHealth: Bool? = nil,
-        screenshots: Bool = false
+        screenshots: Bool = false,
+        dismissCelebrations: Bool = true
     ) {
         onboardToAppleHealth(app, test: test, goalTitle: goalTitle, displayName: displayName, handle: handle, screenshots: screenshots)
         finishOnboarding(app, test: test, participation: participation, connectHealth: connectHealth, screenshots: screenshots)
+        if dismissCelebrations {
+            dismissAchievementCelebrations(app)
+        }
     }
 
     /// Advances once and verifies the destination before interacting with its controls.

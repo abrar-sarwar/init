@@ -21,6 +21,7 @@ public struct RootTabView: View {
     @State private var keyboardVisible = false
     @State private var bar = FloatingBarState()
     @State private var people = PeopleSignal()
+    @State private var celebrations: AchievementCelebrationCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,6 +39,7 @@ public struct RootTabView: View {
         _circles = State(initialValue: CirclesViewModel(dependencies: dependencies))
         _profile = State(initialValue: ProfileViewModel(dependencies: dependencies))
         _miloLook = State(initialValue: MiloLookModel(dependencies: dependencies))
+        _celebrations = State(initialValue: AchievementCelebrationCoordinator(dependencies: dependencies))
     }
 
     /// Space the floating bar occupies above the home indicator.
@@ -85,6 +87,14 @@ public struct RootTabView: View {
                         .allowsHitTesting(false)
                     }
             }
+        }
+        .overlay {
+            AchievementCelebrationOverlay(coordinator: celebrations, dependencies: dependencies) { selection = .milo }
+        }
+        .environment(\.celebrationCoordinator, celebrations)
+        .task { await celebrations.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .achievementsUnlocked)) { _ in
+            Task { await celebrations.refresh() }
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: bar.isHidden)
         .onChange(of: selection) { _, tab in
@@ -142,6 +152,8 @@ public struct RootTabView: View {
             Task {
                 await TrackingCoordinator(dependencies: dependencies).reconcilePlaces()
                 await today.load()
+                await AchievementEventPublisher(dependencies: dependencies).reconcile()
+                await celebrations.refresh()
             }
         }
     }

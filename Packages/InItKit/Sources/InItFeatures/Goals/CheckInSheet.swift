@@ -80,6 +80,7 @@ public struct CheckInSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .task { await viewModel.refreshStatus() }
+        .deferAchievementCelebrations(.editing)
         .onChange(of: viewModel.recordedAt) { _, _ in Task { await viewModel.refreshStatus() } }
     }
 

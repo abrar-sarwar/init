@@ -381,6 +381,7 @@ public struct FocusTimerView: View {
             .sheet(isPresented: $showHistory) { historySheet }
         }
         .task { await viewModel.loadHistory() }
+        .deferAchievementCelebrations(.focusSession)
         .task {
             while !Task.isCancelled {
                 viewModel.tick()

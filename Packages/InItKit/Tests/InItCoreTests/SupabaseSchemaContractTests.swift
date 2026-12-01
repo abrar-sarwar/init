@@ -571,4 +571,36 @@ struct SupabaseSchemaContractTests {
             #expect(sql.contains("'\(Self.snakeCase(category.rawValue))'"), "sensitive category \(category.rawValue)")
         }
     }
+
+    @Test("Achievements: tables, policies and CHECKs mirror the domain, writes only through functions")
+    func achievementSchema() throws {
+        let sql = try Self.loadSQL()
+        let tables = try Self.createdTables(in: sql)
+        let protected = try Self.rlsEnabledTables(in: sql)
+        let policies = try Self.policyTables(in: sql)
+        for table in ["achievement_definitions", "user_achievements", "achievement_progress", "achievement_events"] {
+            #expect(tables.contains(table), "\(table) exists")
+            #expect(protected.contains(table), "\(table) has row level security")
+            #expect(policies.contains(table), "\(table) has a policy")
+        }
+        // The CHECK constraints name exactly the domain's categories, rarities and visibilities.
+        func quoted(_ values: [String]) -> String {
+            values.map { "'\($0)'" }.joined(separator: ", ")
+        }
+        #expect(sql.contains("category in\n    (\(quoted(AchievementCategory.allCases.map(\.rawValue))))"))
+        #expect(sql.contains("rarity in (\(quoted(AchievementRarity.allCases.map(\.rawValue))))"))
+        #expect(sql.contains("visibility in (\(quoted(AchievementVisibility.allCases.map(\.rawValue))))"))
+        // Writes go through SECURITY DEFINER functions that act as auth.uid(); API roles may only call them.
+        for function in ["submit_achievement_unlock", "record_achievement_events", "report_achievement_progress", "list_my_achievements"] {
+            #expect(sql.contains("function public.\(function)("), "\(function) is declared")
+        }
+        #expect(sql
+            .contains(
+                "revoke execute on function public.submit_achievement_unlock(text, text, timestamptz, text, integer) from public, anon;"
+            ))
+        // The idempotency key is the achievement's own id, so a replay can only ever be the same unlock.
+        #expect(sql.contains("check (idempotency_key = 'unlock:' || achievement_id)"))
+        let unlock = AchievementUnlock(achievementID: .firstGoal, unlockedAt: Date(), definitionVersion: 1, visibility: .friends)
+        #expect(unlock.idempotencyKey == "unlock:first-goal")
+    }
 }

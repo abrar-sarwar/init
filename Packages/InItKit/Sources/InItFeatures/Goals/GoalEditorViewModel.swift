@@ -943,6 +943,7 @@ public final class GoalEditorViewModel {
         defer { isSaving = false }
         do {
             try await repository.save(goal)
+            await AchievementEventPublisher(dependencies: dependencies).goalCreated(goal)
             if let direction = healthKind?.weightDirection {
                 await saveWeightPlan(for: goal, direction: direction)
             }
