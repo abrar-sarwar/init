@@ -79,6 +79,11 @@ public struct MiloStyle: Sendable, Hashable {
         case balloon
         case sunglasses
         case medal
+        case ember
+        case podpin
+        case sweatband
+        case charm
+        case lei
         public var id: String {
             rawValue
         }
@@ -96,6 +101,12 @@ public struct MiloStyle: Sendable, Hashable {
         case tophat
         case party
         case crown
+        case laurel
+        case canopy
+        case gradcap
+        case frostcap
+        case tulip
+        case acorn
         public var id: String {
             rawValue
         }
@@ -107,6 +118,8 @@ public struct MiloStyle: Sendable, Hashable {
         case boots
         case slippers
         case rainboots
+        case hikers
+        case trailblazers
         public var id: String {
             rawValue
         }
@@ -120,6 +133,9 @@ public struct MiloStyle: Sendable, Hashable {
         case desk
         case night
         case stage
+        case summit
+        case firstlight
+        case garden
         public var id: String {
             rawValue
         }
@@ -133,6 +149,8 @@ public struct MiloStyle: Sendable, Hashable {
         case sunshine
         case leaves
         case snow
+        case fireflies
+        case lanterns
         public var id: String {
             rawValue
         }

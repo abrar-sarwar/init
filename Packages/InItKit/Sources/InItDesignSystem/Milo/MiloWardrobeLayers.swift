@@ -190,6 +190,7 @@ struct MiloWardrobeLayer: View {
         switch style.hat {
         case .beanie: dome(ink(0x4FA3A0))
         case .cap: dome(ink(0x4A7BD0))
+        case .frostcap: dome(ink(0xBFE0F2))
         default: EmptyView()
         }
     }
@@ -267,6 +268,35 @@ struct MiloWardrobeLayer: View {
         if style.accessory == .bow {
             MiloPoly([(-0.13, 0.29), (0, 0.345), (0.13, 0.29), (0.13, 0.43), (0, 0.375), (-0.13, 0.43)], s: s).fill(ink(0xD06A8E))
             Circle().fill(ink(0xB3507A)).frame(width: s * 0.06).miloAt(0, 0.36, s)
+        }
+        if style.accessory == .ember {
+            // A small flame on a gold pin, at the collar.
+            Circle().fill(ink(0xE5B65A)).frame(width: s * 0.1).miloAt(0.2, 0.36, s)
+            Image(systemName: "flame.fill").font(.system(size: s * 0.15)).foregroundStyle(ink(0xE2803B)).miloAt(0.2, 0.33, s)
+        }
+        if style.accessory == .podpin {
+            // A tiny pea pod: a green case with three peas inside.
+            Capsule().fill(ink(0x4F9D69)).frame(width: s * 0.26, height: s * 0.1).rotationEffect(.degrees(-18)).miloAt(0.18, 0.35, s)
+            ForEach([-1.0, 0.0, 1.0], id: \.self) { step in
+                Circle().fill(ink(0xA9D56B)).frame(width: s * 0.055)
+                    .offset(x: CGFloat(step) * s * 0.07 + s * 0.18, y: s * 0.35 - CGFloat(step) * s * 0.022)
+            }
+        }
+        if style.accessory == .charm {
+            // A heart on a thin cord.
+            MiloCurve(start: (-0.2, 0.2), segments: [((0, 0.46), (0.2, 0.2))], s: s)
+                .stroke(line.opacity(0.7), style: StrokeStyle(lineWidth: max(0.5, s * 0.02), lineCap: .round))
+            Image(systemName: "heart.fill").font(.system(size: s * 0.13)).foregroundStyle(ink(0xD06A8E)).miloAt(0, 0.4, s)
+        }
+        if style.accessory == .lei {
+            // A drooping garland of little flowers.
+            let petals: [UInt32] = [0xF0A9C0, 0xF7C4A5, 0xE5B65A, 0xF8F6F0]
+            ForEach(0 ..< 7, id: \.self) { index in
+                let x = -0.3 + CGFloat(index) * 0.1
+                Circle().fill(ink(petals[index % petals.count])).frame(width: s * 0.1)
+                    .overlay(Circle().fill(ink(0xE5B65A)).frame(width: s * 0.035))
+                    .miloAt(x, 0.27 + 0.1 * (1 - (x / 0.32) * (x / 0.32)), s)
+            }
         }
         if style.accessory == .medal {
             MiloPoly([(-0.1, 0.25), (-0.03, 0.25), (0, 0.33), (0.03, 0.25), (0.1, 0.25), (0, 0.42)], s: s).fill(ink(0x5B8DB8))
@@ -376,6 +406,47 @@ struct MiloWardrobeLayer: View {
             }
             .frame(width: s * 1.15, height: s * 1.15)
             .rotationEffect(.degrees(10))
+        case .laurel:
+            // Two sprays of gold leaves following the curve of the head.
+            ForEach([-1.0, 1.0], id: \.self) { side in
+                ForEach(0 ..< 5, id: \.self) { step in
+                    let x = 0.08 + CGFloat(step) * 0.09
+                    let y = -0.46 * (1 - (x / 0.5) * (x / 0.5)).squareRoot() + 0.01
+                    Ellipse().fill(ink(step.isMultiple(of: 2) ? 0xE5B65A : 0xD2A23F)).frame(width: s * 0.13, height: s * 0.06)
+                        .rotationEffect(.degrees(side * (18 + Double(step) * 14)))
+                        .miloAt(CGFloat(side) * x, y, s)
+                }
+            }
+        case .canopy:
+            Circle().fill(ink(0x4F9D69)).frame(width: s * 0.3).miloAt(0, -0.58, s)
+            Circle().fill(ink(0x6FB879)).frame(width: s * 0.24).miloAt(-0.2, -0.5, s)
+            Circle().fill(ink(0x6FB879)).frame(width: s * 0.24).miloAt(0.2, -0.5, s)
+            Circle().fill(ink(0x8AD08A, 0.7)).frame(width: s * 0.09).miloAt(-0.04, -0.62, s)
+            Circle().fill(ink(0xE2706B)).frame(width: s * 0.045).miloAt(0.12, -0.56, s)
+            Circle().fill(ink(0xE2706B)).frame(width: s * 0.045).miloAt(-0.24, -0.46, s)
+        case .gradcap:
+            RoundedRectangle(cornerRadius: s * 0.03).fill(ink(0x3A3F58)).frame(width: s * 0.3, height: s * 0.1).miloAt(0, -0.46, s)
+            MiloPoly([(-0.34, -0.54), (0, -0.64), (0.34, -0.54), (0, -0.44)], s: s).fill(ink(0x2B2D35))
+            MiloCurve(start: (0, -0.54), segments: [((0.2, -0.54), (0.3, -0.5))], s: s)
+                .stroke(ink(0xE5B65A), style: StrokeStyle(lineWidth: max(0.5, s * 0.015), lineCap: .round))
+            Capsule().fill(ink(0xE5B65A)).frame(width: s * 0.03, height: s * 0.12).miloAt(0.3, -0.44, s)
+        case .frostcap:
+            Capsule().fill(ink(0xBFE0F2)).frame(width: s * 0.84, height: s * 0.1).miloAt(0, -0.27, s)
+            Image(systemName: "snowflake").font(.system(size: s * 0.2, weight: .semibold)).foregroundStyle(ink(0x7DB4D8))
+                .miloAt(0, -0.5, s)
+        case .tulip:
+            Capsule().fill(ink(0x4F9D69)).frame(width: s * 0.03, height: s * 0.2).miloAt(0, -0.55, s)
+            Ellipse().fill(ink(0x6FB879)).frame(width: s * 0.12, height: s * 0.05).rotationEffect(.degrees(-30)).miloAt(-0.07, -0.54, s)
+            Ellipse().fill(ink(0x6FB879)).frame(width: s * 0.12, height: s * 0.05).rotationEffect(.degrees(30)).miloAt(0.07, -0.54, s)
+            Ellipse().fill(ink(0xE2706B)).frame(width: s * 0.15, height: s * 0.19).miloAt(0, -0.7, s)
+            MiloPoly([(-0.075, -0.74), (-0.04, -0.82), (0, -0.75), (0.04, -0.82), (0.075, -0.74)], s: s).fill(ink(0xE2706B))
+        case .acorn:
+            Ellipse().fill(ink(0x8A5A3C)).frame(width: s * 0.5, height: s * 0.22).miloAt(0, -0.4, s)
+            ForEach(0 ..< 4, id: \.self) { index in
+                Capsule().fill(ink(0x5C3D22, 0.6)).frame(width: s * 0.015, height: s * 0.14)
+                    .rotationEffect(.degrees(Double(index - 2) * 18 + 9)).miloAt(CGFloat(index - 2) * 0.1 + 0.05, -0.4, s)
+            }
+            Capsule().fill(ink(0x5C3D22)).frame(width: s * 0.035, height: s * 0.09).miloAt(0, -0.52, s)
         case .crown:
             MiloPoly([(-0.24, -0.42), (-0.24, -0.62), (-0.12, -0.52), (0, -0.66), (0.12, -0.52), (0.24, -0.62), (0.24, -0.42)], s: s)
                 .fill(ink(0xE5B65A))
@@ -392,6 +463,10 @@ struct MiloWardrobeLayer: View {
                 .rotationEffect(.degrees(-30)).miloAt(0, -0.52, s)
         case .headphones:
             headset(line, line)
+        case .sweatband:
+            Capsule().fill(ink(0xE2706B)).frame(width: s * 0.86, height: s * 0.1).miloAt(0, -0.27, s)
+            Capsule().fill(Color.white.opacity(0.85)).frame(width: s * 0.86, height: s * 0.016).miloAt(0, -0.295, s)
+            Capsule().fill(Color.white.opacity(0.85)).frame(width: s * 0.86, height: s * 0.016).miloAt(0, -0.245, s)
         case .star:
             Image(systemName: "star.fill").font(.system(size: s * 0.2)).foregroundStyle(ink(0xE5B65A)).miloAt(0.4, -0.38, s)
         default:
@@ -473,6 +548,15 @@ struct MiloWardrobeLayer: View {
             case .slippers:
                 Ellipse().fill(ink(0xF0A9C0)).frame(width: s * 0.27, height: s * 0.12).miloAt(x, 0.5, s)
                 PaperPiece(shape: Circle(), s: s).frame(width: s * 0.07).miloAt(x, 0.47, s)
+            case .hikers:
+                RoundedRectangle(cornerRadius: s * 0.04).fill(ink(0x6B7B4A)).frame(width: s * 0.23, height: s * 0.17).miloAt(x, 0.47, s)
+                Capsule().fill(ink(0x3C3A33)).frame(width: s * 0.26, height: s * 0.04).miloAt(x, 0.555, s)
+                Capsule().fill(ink(0xF8F6F0)).frame(width: s * 0.09, height: s * 0.015).miloAt(x, 0.44, s)
+                Capsule().fill(ink(0xF8F6F0)).frame(width: s * 0.09, height: s * 0.015).miloAt(x, 0.48, s)
+            case .trailblazers:
+                RoundedRectangle(cornerRadius: s * 0.05).fill(ink(0xE2803B)).frame(width: s * 0.25, height: s * 0.11).miloAt(x, 0.5, s)
+                Capsule().fill(Color.white).frame(width: s * 0.15, height: s * 0.025).miloAt(x, 0.5, s)
+                Capsule().fill(ink(0xF2C14E)).frame(width: s * 0.09, height: s * 0.02).miloAt(x - 0.03, 0.47, s)
             case .rainboots:
                 RoundedRectangle(cornerRadius: s * 0.04).fill(ink(0xE5B65A)).frame(width: s * 0.23, height: s * 0.17).miloAt(x, 0.47, s)
                 Rectangle().fill(ink(0xC99A3C)).frame(width: s * 0.23, height: s * 0.03).miloAt(x, 0.4, s)
@@ -534,6 +618,36 @@ struct MiloBackdropView: View {
                     .miloAt(stars[index].0, stars[index].1, s)
             }
             Circle().fill(ink(0xF6E3A1)).frame(width: s * 0.22).miloAt(0.44, -0.44, s)
+        case .summit:
+            LinearGradient(colors: [ink(0xBFE3F2), ink(0xEAF6FF)], startPoint: .top, endPoint: .bottom)
+            MiloPoly([(-0.8, 0.8), (-0.15, -0.3), (0.1, 0.1), (0.35, -0.15), (0.85, 0.8)], s: s).fill(ink(0x8FA3B8))
+            MiloPoly([(-0.15, -0.3), (-0.27, -0.12), (-0.16, -0.17), (-0.06, -0.1)], s: s).fill(Color.white)
+            MiloPoly([(0.35, -0.15), (0.27, -0.02), (0.35, -0.06), (0.43, 0)], s: s).fill(Color.white)
+            Ellipse().fill(ink(0x9CC49A)).frame(width: s * 1.9, height: s * 0.7).miloAt(0, 0.8, s)
+        case .firstlight:
+            LinearGradient(colors: [ink(0xBFA9E8), ink(0xF7C4A5), ink(0xF6E3A1)], startPoint: .top, endPoint: .bottom)
+            ZStack {
+                ForEach(0 ..< 7, id: \.self) { index in
+                    Rectangle().fill(Color.white.opacity(0.22)).frame(width: s * 0.07, height: s * 1.2).offset(y: -s * 0.6)
+                        .rotationEffect(.degrees(Double(index - 3) * 22))
+                }
+            }
+            .miloAt(0, 0.4, s)
+            Circle().fill(ink(0xFFF1B8)).frame(width: s * 0.5).miloAt(0, 0.4, s)
+            Ellipse().fill(ink(0x9CC49A)).frame(width: s * 1.9, height: s * 0.6).miloAt(0, 0.86, s)
+        case .garden:
+            LinearGradient(colors: [ink(0xCDEAF5), ink(0xEAF5E1)], startPoint: .top, endPoint: .bottom)
+            Ellipse().fill(ink(0x9CC49A)).frame(width: s * 1.9, height: s * 0.75).miloAt(0, 0.78, s)
+            let spots: [(CGFloat, CGFloat, UInt32)] = [
+                (-0.52, 0.46, 0xF0A9C0), (-0.3, 0.56, 0xF6E3A1), (0.3, 0.54, 0xE2706B), (0.52, 0.42, 0xC7B7E9),
+                (-0.64, 0.22, 0xE2706B), (0.64, 0.2, 0xF0A9C0),
+            ]
+            ForEach(0 ..< spots.count, id: \.self) { index in
+                Capsule().fill(ink(0x4F9D69)).frame(width: s * 0.025, height: s * 0.2).miloAt(spots[index].0, spots[index].1 + 0.1, s)
+                Circle().fill(ink(spots[index].2)).frame(width: s * 0.12)
+                    .overlay(Circle().fill(ink(0xE5B65A)).frame(width: s * 0.04))
+                    .miloAt(spots[index].0, spots[index].1, s)
+            }
         case .stage:
             ink(0x1E1B2E)
             MiloPoly([(-0.12, -0.8), (0.12, -0.8), (0.66, 0.8), (-0.66, 0.8)], s: s).fill(Color.white.opacity(0.16))
@@ -610,6 +724,18 @@ struct MiloDecorationPiece: View {
             LeafShape().fill(ink(colors[index % colors.count])).frame(width: size, height: size * 0.8)
         case .snow:
             Image(systemName: "snowflake").font(.system(size: size, weight: .semibold)).foregroundStyle(ink(0x9CC7E8))
+        case .fireflies:
+            ZStack {
+                Circle().fill(ink(0xF6E3A1, 0.3)).frame(width: size * 1.7)
+                Circle().fill(ink(0xF6E3A1)).frame(width: size * 0.5)
+            }
+        case .lanterns:
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.22).fill(ink(0xE98A4B)).frame(width: size * 0.6, height: size * 0.75)
+                Capsule().fill(ink(0x6E4A2A)).frame(width: size * 0.4, height: size * 0.09).offset(y: -size * 0.4)
+                Capsule().fill(ink(0x6E4A2A)).frame(width: size * 0.4, height: size * 0.09).offset(y: size * 0.4)
+                Circle().fill(ink(0xFFE9A8)).frame(width: size * 0.3)
+            }
         }
     }
 }
