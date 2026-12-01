@@ -68,6 +68,7 @@ struct GoalTrackingSetup: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("How it's tracked").font(Typography.subheadline.weight(.semibold)).foregroundStyle(colors.textSecondary)
                 .accessibilityAddTraits(.isHeader)
+            AutomaticallyTrackedCard(model: viewModel.trackingCardModel)
             Card(padding: Spacing.md) {
                 VStack(alignment: .leading, spacing: Spacing.md) {
                     health
@@ -78,6 +79,7 @@ struct GoalTrackingSetup: View {
                 }
             }
         }
+        .onChange(of: viewModel.suitableSources.map(\.id), initial: true) { _, _ in viewModel.syncTrackingCard() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goal.trackingSetup")
     }

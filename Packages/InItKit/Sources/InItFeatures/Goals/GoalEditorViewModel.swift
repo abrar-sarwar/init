@@ -77,6 +77,12 @@ public final class GoalEditorViewModel {
     public var unitLabel = ""
     public var targetText = ""
     public var cadence: CadenceKind = .weekly
+    /// A floor ("at least 8 hours") or a ceiling ("at most 2 hours"). Floors are the default.
+    public var bound: TargetBound = .atLeast
+    /// How a duration is typed: minutes or hours. Stored as seconds either way.
+    public var durationUnit: TargetUnit = .minutes
+    /// The person's explicit consent to count this commitment's progress in groups. Off until they turn it on.
+    public var sharesProgress = false
     public var deadline: Date?
     public var visibility: GoalVisibility = .private {
         didSet {
@@ -200,7 +206,15 @@ public final class GoalEditorViewModel {
                 unitLabel = unit
             case .completion: metricKind = .completion
             }
-            targetText = Self.format(goal.target.metric == .duration ? goal.target.value / 60 : goal.target.value)
+            bound = goal.target.bound
+            sharesProgress = goal.sharesProgress
+            if goal.target.metric == .duration {
+                // Whole hours read better as hours; everything else stays in minutes.
+                durationUnit = goal.target.value >= 3600 && goal.target.value.truncatingRemainder(dividingBy: 3600) == 0 ? .hours : .minutes
+                targetText = Self.format(goal.target.value / durationUnit.baseFactor)
+            } else {
+                targetText = Self.format(goal.target.value)
+            }
             switch goal.target.cadence {
             case .daily: cadence = .daily
             case .weekly: cadence = .weekly
@@ -292,7 +306,7 @@ public final class GoalEditorViewModel {
             gymPickupChoice = settings.countsVisits(for: existing.id)
         }
         let coordinator = TrackingCoordinator(dependencies: dependencies)
-        healthStatus = await coordinator.healthAuthorizationStatus()
+        healthStatus = await currentHealthStatus(coordinator)
         isHealthSimulated = coordinator.isHealthAuthorizationFixture
         locationStatus = await dependencies.tracking.gymMonitor?.authorization()
         reminderAuthorization = await dependencies.reminders?.authorization()
@@ -300,6 +314,60 @@ public final class GoalEditorViewModel {
     }
 
     // MARK: Apple Health
+
+    /// Where access stands for the reading this goal would use, not for the whole of Health: each
+    /// source is requested on its own, so one being connected says nothing about another.
+    private func currentHealthStatus(_ coordinator: TrackingCoordinator) async -> TrackingAuthorization {
+        if let source = healthSource, let status = await coordinator.status(for: source.id) {
+            if !status.isEnabled {
+                return .notDetermined
+            }
+            if case .unavailable = status.authorization {
+                // No reader here: say so in the words Health itself uses.
+                return await coordinator.healthAuthorizationStatus()
+            }
+            return status.authorization
+        }
+        return await coordinator.healthAuthorizationStatus()
+    }
+
+    @ObservationIgnored private var cardModel: AutomaticTrackingCardModel?
+
+    /// The "Automatically tracked" card for the goal as it is being edited. Choices follow the goal's
+    /// shape; what the card changes lands on this draft and is saved with the goal.
+    public var trackingCardModel: AutomaticTrackingCardModel {
+        if let cardModel {
+            return cardModel
+        }
+        let model = AutomaticTrackingCardModel(
+            dependencies: dependencies,
+            suitable: suitableSources,
+            source: trackingSource,
+            isTracking: tracking == .automaticWhenAuthorized && trackingSource != nil,
+            onChange: { [weak self] isTracking, source in
+                await self?.applyCardChange(isTracking: isTracking, source: source)
+            }
+        )
+        cardModel = model
+        return model
+    }
+
+    /// Brings the card's choices in line with the goal's current shape.
+    public func syncTrackingCard() {
+        cardModel?.suitable = suitableSources
+    }
+
+    private func applyCardChange(isTracking: Bool, source: TrackingSourceID?) async {
+        userChoseTracking = true
+        followsTrackingDefault = false
+        if isTracking, let source {
+            trackingSource = source
+            tracking = .automaticWhenAuthorized
+        } else {
+            tracking = .manual
+        }
+        healthStatus = await currentHealthStatus(TrackingCoordinator(dependencies: dependencies))
+    }
 
     /// The Apple Health reading that fits this goal as it stands, if one does.
     public var healthSource: TrackingSource? {
@@ -398,7 +466,11 @@ public final class GoalEditorViewModel {
         guard !isConnectingHealth, healthSource != nil else { return }
         isConnectingHealth = true
         defer { isConnectingHealth = false }
-        healthStatus = await TrackingCoordinator(dependencies: dependencies).connectAppleHealth()
+        // Only this reading's own Health type is requested, never the whole of Health.
+        if let source = healthSource {
+            await TrackingCoordinator(dependencies: dependencies).connect(source.id)
+        }
+        healthStatus = await currentHealthStatus(TrackingCoordinator(dependencies: dependencies))
         if isHealthConnected {
             setTracksWithHealth(true)
         }
@@ -585,7 +657,49 @@ public final class GoalEditorViewModel {
         }
         let cleaned = targetText.replacingOccurrences(of: ",", with: "")
         guard let value = Double(cleaned), value > 0 else { return nil }
-        return metricKind == .duration ? value * 60 : value
+        return metricKind == .duration ? value * durationUnit.baseFactor : value
+    }
+
+    /// Distance goals can be typed in kilometers, miles or meters.
+    public var distanceUnit: TargetUnit? {
+        metricKind == .quantity ? TargetUnit.distanceUnit(forLabel: unitLabel) : nil
+    }
+
+    /// What was typed before the last unit switch, so switching straight back restores it exactly
+    /// instead of showing a rounded round trip (5 km, 3.11 mi, 5 km).
+    @ObservationIgnored private var unitSwitchOrigin: (unit: TargetUnit, text: String, shown: String)?
+
+    private func carryAcross(from current: TargetUnit, to unit: TargetUnit) {
+        if let origin = unitSwitchOrigin, origin.unit == unit, targetText == origin.shown {
+            targetText = origin.text
+            unitSwitchOrigin = nil
+            return
+        }
+        let typed = targetText
+        if let value = Double(typed.replacingOccurrences(of: ",", with: "")), let converted = current.convert(value, to: unit) {
+            targetText = TargetUnit.display(converted)
+            unitSwitchOrigin = (current, typed, targetText)
+        }
+    }
+
+    /// Switches the unit and carries the number across, so "5 km" becomes "3.11 mi" rather than "5 mi".
+    public func setDistanceUnit(_ unit: TargetUnit) {
+        guard let current = distanceUnit, unit.dimension == .distance, unit != current else { return }
+        carryAcross(from: current, to: unit)
+        unitLabel = unit.label
+        shapeChanged()
+    }
+
+    /// Switches between minutes and hours, carrying the number across.
+    public func setDurationUnit(_ unit: TargetUnit) {
+        guard unit.dimension == .time, unit != durationUnit else { return }
+        carryAcross(from: durationUnit, to: unit)
+        durationUnit = unit
+    }
+
+    /// A ceiling needs an amount to stay under, so it isn't offered for a yes/no goal.
+    public var canSetBound: Bool {
+        metricKind != .completion && healthKind == nil
     }
 
     public func validate() -> Bool {
@@ -741,13 +855,14 @@ public final class GoalEditorViewModel {
         case .monthly: .monthly
         case .total: .total(deadline: deadline)
         }
-        let target = GoalTarget(metric: metric, value: value, cadence: goalCadence)
+        let target = GoalTarget(metric: metric, value: value, cadence: goalCadence, bound: canSetBound ? bound : .atLeast)
         if var goal = existing {
             goal.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             goal.detail = detail.isEmpty ? nil : detail
             goal.category = category
             goal.target = target
             goal.visibility = visibility
+            goal.sharesProgress = sharesProgress
             goal.tracking = tracking
             if goal.trackingSource != resolvedTrackingSource {
                 // A different source starts from now: what the old one already counted stays counted once.
@@ -786,7 +901,8 @@ public final class GoalEditorViewModel {
             createdAt: now(),
             startDate: startDate,
             // A new goal remembers the time zone it was made in, so its days stay its days.
-            schedule: schedule
+            schedule: schedule,
+            sharesProgress: sharesProgress
         )
     }
 
