@@ -74,7 +74,8 @@ public struct HealthGoalSync: Sendable {
     /// Reads weights from Apple Health when the person has already connected it. Never asks.
     @discardableResult
     public func importWeights(now: Date) async -> Int? {
-        guard let reader = dependencies.bodyMeasurements, await reader.authorization().mayHaveAccess else { return nil }
+        guard await dependencies.healthRecords.profile(for: me)?.importsBodyMeasurements == true,
+              let reader = dependencies.bodyMeasurements, await reader.authorization().mayHaveAccess else { return nil }
         let interval = DateInterval(start: now.addingTimeInterval(-Self.healthWindow), end: now.addingTimeInterval(1))
         guard let weights = try? await reader.weights(for: me, in: interval, now: now) else { return nil }
         return await dependencies.healthRecords.importHealthMeasurements(weights, for: me, calendar: calendar, now: now)

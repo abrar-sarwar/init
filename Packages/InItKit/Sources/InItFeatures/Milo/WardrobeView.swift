@@ -19,23 +19,18 @@ public struct WardrobeView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 preview
-                ScrollViewReader { proxy in
-                    categoryBar(proxy)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.xl) {
-                            if let notice = viewModel.notice {
-                                NoticeBanner(notice, kind: .info).accessibilityIdentifier("wardrobe.notice")
-                            }
-                            ForEach(viewModel.slots) { slot in
-                                section(slot).id(slot)
-                            }
-                            Text("Every look is free. Always. Some pieces are earned by showing up, never bought.")
-                                .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                        }
+                categoryBar
+                if let notice = viewModel.notice {
+                    NoticeBanner(notice, kind: .info)
                         .padding(.horizontal, Spacing.screenMargin)
-                        .padding(.vertical, Spacing.lg)
-                    }
+                        .accessibilityIdentifier("wardrobe.notice")
                 }
+                ScrollView {
+                    section(focusedSlot)
+                        .padding(.horizontal, Spacing.screenMargin)
+                        .padding(.vertical, Spacing.md)
+                }
+                .id(focusedSlot)
                 footer
             }
             .background(colors.background)
@@ -76,13 +71,13 @@ public struct WardrobeView: View {
             Button { viewModel.cyclePreview() } label: {
                 MiloAvatarView(
                     state: viewModel.previewState,
-                    size: Size.miloStage,
-                    style: viewModel.style,
+                    size: Size.miloStage - Spacing.lg,
+                    style: viewModel.previewStyle,
                     showsBackdrop: true,
                     grounded: true
                 )
                 .miloFlourish(viewModel.flourish, trigger: viewModel.flourishCount)
-                .frame(height: Size.miloStage + Spacing.xxxl)
+                .frame(height: Size.miloStage + Spacing.sm)
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
             }
@@ -100,13 +95,13 @@ public struct WardrobeView: View {
         .animation(.easeOut(duration: 0.18), value: viewModel.comment)
     }
 
-    private func categoryBar(_ proxy: ScrollViewProxy) -> some View {
+    private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.sm) {
                 ForEach(viewModel.slots) { slot in
                     SelectableChip(slot.title, systemImage: slot.symbolName, isSelected: focusedSlot == slot) {
                         focusedSlot = slot
-                        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { proxy.scrollTo(slot, anchor: .top) }
+                        viewModel.stopPreviewingLockedOutfit()
                     }
                     .accessibilityIdentifier("wardrobe.category.\(slot.rawValue)")
                 }
@@ -151,7 +146,12 @@ public struct WardrobeView: View {
         switch entry.state {
         case .owned: entry.item.name
         case let .available(note): "\(entry.item.name). \(note)"
-        case let .locked(requirement): "\(entry.item.name), locked. \(requirement)"
+        case let .locked(requirement):
+            if let progress = viewModel.costumeProgress.first(where: { entry.item.unlock == .consistency($0.track.id) }) {
+                "\(entry.item.name), locked. \(progress.countLine). \(requirement)"
+            } else {
+                "\(entry.item.name), locked. \(requirement)"
+            }
         }
     }
 

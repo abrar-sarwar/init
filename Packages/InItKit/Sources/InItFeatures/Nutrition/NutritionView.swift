@@ -10,6 +10,7 @@ public struct NutritionView: View {
     @State private var viewModel: NutritionViewModel
     @State private var mealDraft: MealDraft?
     @State private var showTarget = false
+    @State private var favorites: [SavedMeal] = []
     @Environment(\.colors) private var colors
 
     public init(dependencies: AppDependencies) {
@@ -34,6 +35,16 @@ public struct NutritionView: View {
                         Button { mealDraft = viewModel.newDraft() } label: { Label("Log a meal", systemImage: "plus") }
                             .buttonStyle(.inIt(.primary, fullWidth: true))
                             .accessibilityIdentifier("nutrition.log")
+                        if !favorites.isEmpty {
+                            Menu {
+                                ForEach(favorites) { meal in
+                                    Button(meal.name) { mealDraft = viewModel.draft(for: meal) }
+                                }
+                            } label: {
+                                Label("Saved meals", systemImage: "bookmark")
+                            }
+                            .accessibilityIdentifier("nutrition.favorites")
+                        }
                         records(day)
                         health
                     }
@@ -52,7 +63,10 @@ public struct NutritionView: View {
         .sheet(isPresented: $showTarget) {
             NutritionTargetSheet(viewModel: viewModel)
         }
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            favorites = await viewModel.savedMeals()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.nutrition")
     }
@@ -112,7 +126,7 @@ public struct NutritionView: View {
     }
 
     private var stats: some View {
-        HStack(alignment: .top, spacing: Spacing.sm) {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: Spacing.sm) {
             ForEach(viewModel.stats) { stat in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Label(stat.title, systemImage: stat.symbolName).font(Typography.caption).foregroundStyle(colors.textSecondary)
@@ -163,6 +177,14 @@ public struct NutritionView: View {
                 .buttonStyle(.plain)
                 .contextMenu {
                     Button { mealDraft = viewModel.draft(for: entry) } label: { Label("Edit", systemImage: "pencil") }
+                    Button {
+                        Task {
+                            await viewModel.saveAsFavorite(entry)
+                            favorites = await viewModel.savedMeals()
+                        }
+                    } label: {
+                        Label("Save as favorite", systemImage: "bookmark")
+                    }
                     Button(role: .destructive) { Task { await viewModel.delete(entry) } } label: { Label("Delete", systemImage: "trash") }
                 }
                 .accessibilityElement(children: .combine)
@@ -215,6 +237,8 @@ public struct NutritionView: View {
     private func extras(_ entry: NutritionEntry) -> String? {
         let parts = [
             entry.proteinGrams.map { "\(AmountText.whole($0)) g protein" },
+            entry.carbohydrateGrams.map { "\(AmountText.whole($0)) g carbs" },
+            entry.fatGrams.map { "\(AmountText.whole($0)) g fat" },
             entry.waterMilliliters.map { "\(AmountText.whole($0)) ml" },
         ].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

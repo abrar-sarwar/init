@@ -150,8 +150,8 @@ public enum MiloScript {
             [MiloReaction(line: "So, how would you like to grow?", cue: .curious)]
         case .ready:
             [
-                MiloReaction(line: "Every big thing starts somewhere.", cue: .proud),
-                MiloReaction(line: "Let's see how far we can grow.", cue: .excited, haptic: .light),
+                MiloReaction(line: "Look what we've started.", cue: .proud),
+                MiloReaction(line: "Let's get to it.", cue: .excited, haptic: .light),
             ]
         }
     }

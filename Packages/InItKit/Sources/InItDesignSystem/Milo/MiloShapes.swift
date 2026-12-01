@@ -22,12 +22,15 @@ public struct PeaBodyShape: InsettableShape {
             CGPoint(x: r.minX + x * w, y: r.minY + y * h)
         }
         var path = Path()
-        // Clockwise from the top. Upper curves are rounder; lower curves carry more volume.
-        path.move(to: p(0.51, 0))
-        path.addCurve(to: p(1, 0.49), control1: p(0.80, 0), control2: p(1, 0.20))
-        path.addCurve(to: p(0.49, 1), control1: p(1, 0.82), control2: p(0.79, 1))
-        path.addCurve(to: p(0, 0.52), control1: p(0.19, 1), control2: p(0, 0.83))
-        path.addCurve(to: p(0.51, 0), control1: p(0, 0.21), control2: p(0.21, 0))
+        // A shallow shoulder at the crown and a heavier lower-left edge give Milo a silhouette
+        // that still reads at icon size. The same path clips every outfit.
+        path.move(to: p(0.46, 0.045))
+        path.addCurve(to: p(0.63, 0.015), control1: p(0.54, 0.075), control2: p(0.56, 0.0))
+        path.addCurve(to: p(0.99, 0.52), control1: p(0.85, 0.035), control2: p(1.01, 0.25))
+        path.addCurve(to: p(0.51, 0.99), control1: p(0.99, 0.79), control2: p(0.78, 0.98))
+        path.addCurve(to: p(0.01, 0.56), control1: p(0.19, 1.01), control2: p(0.025, 0.87))
+        path.addCurve(to: p(0.32, 0.055), control1: p(-0.01, 0.32), control2: p(0.14, 0.11))
+        path.addQuadCurve(to: p(0.46, 0.045), control: p(0.385, 0.027))
         path.closeSubpath()
         return path
     }

@@ -19,6 +19,7 @@ public enum MiloAnimationState: String, Sendable, CaseIterable, Identifiable {
     case excited
     case concerned
     case waving
+    case walking
     case surprised
     case listening
     case proud
@@ -114,6 +115,7 @@ public struct MiloPose: Sendable, Hashable {
     /// Seconds for one hop or one half of a rock.
     public var period: Double
     public var blinks: Bool
+    public var walks: Bool
 
     public init(_ state: MiloAnimationState) {
         brows = .none
@@ -125,6 +127,7 @@ public struct MiloPose: Sendable, Hashable {
         sway = 0
         period = 2.4
         blinks = true
+        walks = false
         switch state {
         case .idle:
             eyes = .open
@@ -138,14 +141,12 @@ public struct MiloPose: Sendable, Hashable {
             mouth = .smile
             cheeks = true
         case .celebrating:
-            eyes = .stars
+            eyes = .arcs
             mouth = .openSmile
             arms = .bothUp
-            effect = .sparkles
-            cheeks = true
-            bounce = 0.12
-            sway = 4
-            period = 0.52
+            bounce = 0.105
+            sway = 2.5
+            period = 0.84
             blinks = false
         case .thinking:
             eyes = .lookUp
@@ -157,8 +158,7 @@ public struct MiloPose: Sendable, Hashable {
         case .curious:
             eyes = .lookSide
             mouth = .smallO
-            brows = .lifted
-            effect = .question
+            brows = .raised
             tilt = 7
         case .sleepy:
             eyes = .sleepy
@@ -202,6 +202,13 @@ public struct MiloPose: Sendable, Hashable {
             cheeks = true
             tilt = 3
             period = 0.5
+        case .walking:
+            eyes = .lookSide
+            mouth = .soft
+            walks = true
+            sway = 2
+            tilt = -4
+            period = 0.7
         case .surprised:
             eyes = .wide
             mouth = .smallO
@@ -223,8 +230,6 @@ public struct MiloPose: Sendable, Hashable {
             eyes = .arcs
             mouth = .grin
             arms = .hips
-            effect = .shine
-            cheeks = true
             tilt = -2
             blinks = false
         case .relaxed:
@@ -258,6 +263,7 @@ public struct MiloMotionSample: Sendable, Hashable {
     public var isBlinking: Bool
     /// Degrees the waving arm is raised from the shoulder.
     public var waveAngle: Double
+    public var stride: Double = 0
 
     public static let rest = MiloMotionSample(lift: 0, squash: 0, rotation: 0, breath: 0, isBlinking: false, waveAngle: 44)
 }
@@ -283,6 +289,10 @@ public extension MiloPose {
             sample.squash = 0.07 * pow(1 - height, 4) - 0.025 * height
         }
         sample.rotation = tilt + (sway > 0 ? sway * sin(t * .pi / period) : 0)
+        if walks {
+            sample.stride = sin(t * 2 * .pi / period)
+            sample.lift = 0.022 * abs(sample.stride)
+        }
         if arms == .wave {
             sample.waveAngle = 44 + 20 * sin(t * 2 * .pi / period)
         }

@@ -48,9 +48,11 @@ struct MealEntrySheet: View {
                         }
                         .padding(.horizontal, Size.hairline)
                     }
-                    HStack(alignment: .top, spacing: Spacing.sm) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Spacing.sm) {
                         AmountField(title: "Calories", unit: "kcal", text: $draft.energyText, identifier: "nutrition.entry.energy")
                         AmountField(title: "Protein", unit: "g", text: $draft.proteinText, identifier: "nutrition.entry.protein")
+                        AmountField(title: "Carbohydrates", unit: "g", text: $draft.carbsText, identifier: "nutrition.entry.carbs")
+                        AmountField(title: "Fat", unit: "g", text: $draft.fatText, identifier: "nutrition.entry.fat")
                         AmountField(title: "Water", unit: "ml", text: $draft.waterText, identifier: "nutrition.entry.water")
                     }
                     DatePicker(

@@ -416,7 +416,7 @@ struct OnboardingTests {
         await viewModel.advance()
 
         #expect(viewModel.scene == .ready)
-        #expect(viewModel.line == "Every big thing starts somewhere.")
+        #expect(viewModel.line == "Look what we've started.")
         #expect(viewModel.continueTitle == "Let's get InIt")
         await viewModel.advance()
 
@@ -431,7 +431,7 @@ struct OnboardingTests {
         #expect(profile.interests == [.music, .reading])
         #expect(profile.participation == .findCommunity)
         #expect(profile.miloAppearance == .default, "Milo starts as himself; the wardrobe is where he changes")
-        #expect(h.session.landingTab == .circles, "finding people opens Circles")
+        #expect(h.session.landingTab == .today, "the saved goal is on Today")
         #expect(await h.drafts.draft(for: h.userID) == nil, "the draft is cleared once onboarding is done")
     }
 
@@ -610,13 +610,9 @@ struct OnboardingTests {
         #expect(profile.miloAppearance == .default, "the wardrobe, not onboarding, is where Milo's look changes")
     }
 
-    @Test("Each way of growing opens the app somewhere useful")
+    @Test("Today opens after onboarding for every participation preference")
     func landing() async {
-        for (preference, tab) in [
-            (ParticipationPreference.independently, AppTab.today),
-            (.withFriends, .circles),
-            (.findCommunity, .circles)
-        ] {
+        for preference in ParticipationPreference.allCases {
             let h = await harness()
             let viewModel = await model(h)
             await viewModel.advance()
@@ -630,7 +626,7 @@ struct OnboardingTests {
             viewModel.choose(preference)
             await viewModel.advance()
             await viewModel.advance()
-            #expect(h.session.landingTab == tab, "\(preference) should open \(tab)")
+            #expect(h.session.landingTab == .today, "\(preference) should still open Today")
         }
     }
 

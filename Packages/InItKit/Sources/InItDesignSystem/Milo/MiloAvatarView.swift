@@ -12,8 +12,7 @@ import SwiftUI
 /// sampled from a clock (`MiloPose.motion(at:)`), so it is identical for any renderer and stops
 /// completely under Reduce Motion while the expression itself is kept.
 ///
-/// The artwork is provisional pending founder approval of the final mascot; replacing it means
-/// replacing this file and `MiloWardrobeLayers.swift`, not the call sites.
+/// The body outline and normalized attachment points are shared by every expression and outfit.
 public struct MiloAvatarView: View {
     private let state: MiloAnimationState
     private let size: CGFloat
@@ -94,7 +93,8 @@ public struct MiloAvatarView: View {
                     seated: seated,
                     blink: sample.isBlinking,
                     waveAngle: (sample.waveAngle / 2).rounded() * 2,
-                    effectPhase: pose.effect == .none ? 0 : (sample.breath * 5).rounded() / 5
+                    effectPhase: pose.effect == .none ? 0 : (sample.breath * 5).rounded() / 5,
+                    stride: (sample.stride * 12).rounded() / 12
                 )
                 .equatable()
                 .scaleEffect(
@@ -134,6 +134,7 @@ struct MiloFigure: View, Equatable {
     let blink: Bool
     let waveAngle: Double
     let effectPhase: Double
+    let stride: Double
     /// Marks around Milo (a question mark, sleepy z's) follow the theme so they read on dark surfaces.
     /// His own face and body never change with the theme.
     @Environment(\.colors) private var colors
@@ -141,7 +142,7 @@ struct MiloFigure: View, Equatable {
     /// Compares only what changes the drawing, so the environment value above doesn't defeat it.
     nonisolated static func == (lhs: MiloFigure, rhs: MiloFigure) -> Bool {
         lhs.style == rhs.style && lhs.pose == rhs.pose && lhs.size == rhs.size && lhs.seated == rhs.seated
-            && lhs.blink == rhs.blink && lhs.waveAngle == rhs.waveAngle && lhs.effectPhase == rhs.effectPhase
+            && lhs.blink == rhs.blink && lhs.waveAngle == rhs.waveAngle && lhs.effectPhase == rhs.effectPhase && lhs.stride == rhs.stride
     }
 
     /// Tiny Milos drop the parts that would turn to noise.
@@ -197,31 +198,19 @@ struct MiloFigure: View, Equatable {
     // MARK: Body
 
     private var bodyShape: some View {
-        ZStack {
-            PeaBodyShape().fill(style.body.shade.color)
-            // The main tone sits up and to the left, leaving a crescent of shade underneath.
-            PeaBodyShape().fill(style.body.fill.color)
-                .frame(width: bodyWidth * 0.95, height: bodyHeight * 0.94)
-                .offset(x: -s * 0.022, y: -s * 0.028)
-            if detail != .minimal {
-                Ellipse().fill(style.body.light.color)
-                    .frame(width: s * 0.17, height: s * 0.085)
-                    .rotationEffect(.degrees(-38))
-                    .offset(x: -s * 0.25, y: -s * 0.27)
-                Circle().fill(style.body.light.color)
-                    .frame(width: s * 0.04)
-                    .offset(x: -s * 0.36, y: -s * 0.14)
-            }
-        }
-        .frame(width: bodyWidth, height: bodyHeight)
-        .clipShape(PeaBodyShape())
+        PeaBodyShape()
+            .fill(style.body.fill.color)
+            .overlay(PeaBodyShape().strokeBorder(style.body.shade.color, lineWidth: s * 0.018))
+            .frame(width: bodyWidth, height: bodyHeight)
     }
 
     private var feet: some View {
         ForEach([-1.0, 1.0], id: \.self) { side in
-            Ellipse().fill(style.body.shade.color)
-                .frame(width: s * 0.2, height: s * 0.115)
-                .offset(x: CGFloat(side) * s * 0.19, y: s * 0.462)
+            let step = stride * side
+            Capsule().fill(style.body.shade.color)
+                .frame(width: s * (side < 0 ? 0.19 : 0.17), height: s * 0.10)
+                .rotationEffect(.degrees(side * -13 + step * 18))
+                .offset(x: CGFloat(side) * s * 0.19 + s * 0.05 * step, y: s * (0.452 - max(0, step) * 0.065))
         }
     }
 
@@ -244,8 +233,8 @@ struct MiloFigure: View, Equatable {
             EmptyView()
         case .rest:
             if !front {
-                arm(side: 1, degrees: 156)
-                arm(side: -1, degrees: 156)
+                arm(side: 1, degrees: 148 + stride * 26)
+                arm(side: -1, degrees: 163 - stride * 26)
             }
         case .open:
             if !front {
@@ -285,7 +274,7 @@ struct MiloFigure: View, Equatable {
     /// A limb anchored at the shoulder. `degrees` is measured from straight up, opening outward.
     private func arm(side: CGFloat, degrees: Double, length: CGFloat = 0.27) -> some View {
         Capsule().fill(style.body.shade.color)
-            .frame(width: s * 0.125, height: s * length)
+            .frame(width: s * 0.086, height: s * length)
             .rotationEffect(.degrees(degrees * Double(side)), anchor: .bottom)
             .offset(x: side * s * 0.43, y: s * (0.06 - length / 2))
     }
@@ -309,13 +298,13 @@ struct MiloFigure: View, Equatable {
     // MARK: Face
 
     private var eyeY: CGFloat {
-        -s * 0.07
+        -s * 0.025
     }
 
     private var eyes: some View {
         ForEach([-1.0, 1.0], id: \.self) { side in
             eye(side: CGFloat(side))
-                .offset(x: CGFloat(side) * s * 0.15 + gaze.width, y: eyeY + gaze.height)
+                .offset(x: CGFloat(side) * s * 0.135 + gaze.width + s * 0.018, y: eyeY + gaze.height + CGFloat(side) * s * 0.013)
         }
     }
 
@@ -350,31 +339,21 @@ struct MiloFigure: View, Equatable {
                 .frame(width: s * 0.105, height: s * 0.045)
                 .scaleEffect(y: -1)
         case .stars:
-            TwinkleShape().fill(line).frame(width: s * 0.16, height: s * 0.16)
+            Smile().stroke(line, style: StrokeStyle(lineWidth: s * 0.032, lineCap: .round))
+                .frame(width: s * 0.105, height: s * 0.05)
+                .scaleEffect(y: -1)
         case .wide:
-            ZStack {
-                Circle().fill(line).frame(width: s * 0.14)
-                if detail != .minimal {
-                    Circle().fill(MiloInk.glint).frame(width: s * 0.046).offset(x: s * 0.024, y: -s * 0.03)
-                    Circle().fill(MiloInk.glint).frame(width: s * 0.02).offset(x: -s * 0.028, y: s * 0.032)
-                }
-            }
+            openEye(width: 0.092, height: 0.115)
         case .determined:
-            openEye(width: 0.086, height: 0.112)
-                .mask(Rectangle().frame(width: s * 0.14, height: s * 0.112).offset(y: s * 0.034))
+            openEye(width: 0.068, height: 0.082)
+                .rotationEffect(.degrees(Double(side) * -12))
         case .open, .lookUp, .lookSide:
-            openEye(width: 0.084, height: 0.122)
+            openEye(width: 0.061, height: 0.092)
         }
     }
 
     private func openEye(width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            Ellipse().fill(MiloInk.line).frame(width: s * width, height: s * height)
-            if detail != .minimal {
-                Circle().fill(MiloInk.glint).frame(width: s * 0.032)
-                    .offset(x: s * 0.014 + gaze.width * 0.4, y: -s * 0.03 + gaze.height * 0.4)
-            }
-        }
+        Ellipse().fill(MiloInk.line).frame(width: s * width, height: s * height)
     }
 
     @ViewBuilder private var brows: some View {
@@ -400,7 +379,7 @@ struct MiloFigure: View, Equatable {
     @ViewBuilder private var mouth: some View {
         let line = MiloInk.line
         let stroke = StrokeStyle(lineWidth: s * 0.032, lineCap: .round)
-        let y = s * 0.105
+        let y = s * 0.116
         switch pose.mouth {
         case .soft:
             Smile().stroke(line, style: stroke).frame(width: s * 0.11, height: s * 0.038).offset(y: y)
@@ -411,12 +390,6 @@ struct MiloFigure: View, Equatable {
         case .openSmile:
             OpenMouth().fill(line)
                 .frame(width: s * 0.2, height: s * 0.1)
-                .overlay(alignment: .bottom) {
-                    if detail == .full {
-                        Ellipse().fill(MiloInk.tongue).frame(width: s * 0.11, height: s * 0.06).offset(y: s * 0.022)
-                    }
-                }
-                .clipShape(OpenMouth())
                 .offset(y: y + s * 0.02)
         case .flat:
             Capsule().fill(line).frame(width: s * 0.09, height: s * 0.03).offset(y: y + s * 0.01)

@@ -64,10 +64,14 @@ public enum ConsistencyEngine {
 
     /// The days on which `goal`'s commitment was kept, from its recorded progress.
     public static func qualifyingDays(for goal: Goal, entries: [ProgressEntry], calendar: Calendar, now: Date) -> Set<DayKey> {
+        // Weight plans record weigh-ins. Supportive routines have their own goals and can earn credit.
+        guard goal.healthKind?.isWeightManagement != true else { return [] }
+        let commitments = CommitmentCalendar(calendar: calendar)
         // The same record delivered twice (a re-import, a retried save) is one record.
         var unique: [ProgressEntryID: ProgressEntry] = [:]
         for entry in entries
-            where entry.goalID == goal.id && entry.value > 0 && entry.recordedAt >= goal.startDate && entry.recordedAt <= now {
+            where entry.goalID == goal.id && entry.value > 0 && entry.recordedAt >= goal.startDate && entry.recordedAt <= now
+            && commitments.isActive(goal, on: entry.recordedAt) {
             unique[entry.id] = entry
         }
         var totals: [Date: Double] = [:]
@@ -78,13 +82,12 @@ public enum ConsistencyEngine {
         var days: Set<Date> = []
         switch goal.target.cadence {
         case .daily:
-            days = Set(totals.filter { $0.value >= target }.keys)
+            days = Set(totals.filter { $0.value >= target && commitments.isScheduled(goal, on: $0.key) }.keys)
         case .total:
             days = Set(totals.keys)
         case .weekly:
             days = weeklyDays(totals: totals, goal: goal, calendar: calendar, now: now)
         case .monthly:
-            let commitments = CommitmentCalendar(calendar: calendar)
             let completed = Set(commitments.completions(for: goal, entries: entries, asOf: now).map(\.periodKey))
             let eligible = unique.values.filter { entry in
                 commitments.isActive(goal, on: entry.recordedAt)

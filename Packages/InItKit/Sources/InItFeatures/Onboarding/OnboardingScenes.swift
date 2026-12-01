@@ -22,11 +22,15 @@ struct MeetMiloScene: View {
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
                 .opacity(arrived ? 1 : 0)
                 .accessibilityIdentifier("onboarding.milo.line")
-            MiloAvatarView(state: viewModel.animator.state, size: Size.miloHero, grounded: true)
-                .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
-                .scaleEffect(arrived ? 1 : 0.2, anchor: .bottom)
-                .opacity(arrived ? 1 : 0)
-                .accessibilityHidden(true)
+            ZStack(alignment: .bottom) {
+                OnboardingVine(scene: .meetMilo, interests: [], hasGoal: false, isScene: true)
+                    .padding(.bottom, Spacing.sm)
+                MiloAvatarView(state: viewModel.animator.state, size: Size.miloHero, grounded: true)
+                    .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
+                    .scaleEffect(arrived ? 1 : 0.2, anchor: .bottom)
+                    .opacity(arrived ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
             VStack(spacing: Spacing.xs) {
                 Text("Good things start small.")
                     .font(Typography.display)
@@ -486,20 +490,17 @@ struct ReadyScene: View {
 
     var body: some View {
         HeroScene {
-            HeroTitle("Your first garden", alignment: .center)
+            HeroTitle("Look what we’ve started", alignment: .center)
             SpeechBubble(viewModel.line, tail: .bottom, emphasized: true)
                 .id(viewModel.line)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
                 .accessibilityIdentifier("onboarding.milo.line")
-            ZStack {
-                ConfettiBurst(isActive: true, spread: 170)
-                MiloAvatarView(state: viewModel.animator.state, size: Size.miloHero, grounded: true)
-                    .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
+            ZStack(alignment: .bottom) {
+                OnboardingVine(scene: .ready, interests: viewModel.interests, hasGoal: viewModel.goal != nil, isScene: true)
+                    .padding(.bottom, Spacing.sm)
+                MiloAvatarView(state: viewModel.animator.state, size: Size.miloStage, grounded: true)
                     .accessibilityLabel("Your Milo")
-            }
-            if let route = viewModel.participation, route != .independently {
-                ParticipationArt(option: route, style: viewModel.style)
-                    .accessibilityLabel("Illustration of the path you chose")
+                    .padding(.bottom, Spacing.md)
             }
             if let goal = viewModel.goal {
                 Card {

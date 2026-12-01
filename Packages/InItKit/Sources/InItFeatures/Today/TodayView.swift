@@ -45,6 +45,9 @@ public struct TodayView: View {
                     if !viewModel.celebration.isEmpty {
                         celebrationCard
                     }
+                    if let costume = viewModel.costumeCelebration {
+                        costumeUnlock(costume)
+                    }
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         summaryCard
                         if !viewModel.week.isEmpty {
@@ -70,6 +73,16 @@ public struct TodayView: View {
                                 completed
                             }
                             dashboard
+                            if items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
+                                NavigationLink {
+                                    WeightTrackingView(dependencies: dependencies)
+                                } label: {
+                                    Label("Weight history", systemImage: "chart.xyaxis.line")
+                                        .font(Typography.bodyEmphasis)
+                                        .frame(minHeight: Size.minimumTouchTarget)
+                                }
+                                .accessibilityIdentifier("today.weight")
+                            }
                         }
                     }
                     circles
@@ -119,7 +132,9 @@ public struct TodayView: View {
             }
         }
         .sheet(isPresented: $showEditor) {
-            GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }
+            GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { goal in
+                Task { await viewModel.goalCreated(goal) }
+            }
         }
         .sheet(item: $checkInGoal, onDismiss: { checkInDate = nil }, content: { goal in
             CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies, date: checkInDate)) { _ in
@@ -210,6 +225,11 @@ public struct TodayView: View {
         Card(padding: Spacing.md, style: .tinted) {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 miloHero
+                if let costume = viewModel.newGoalCostume {
+                    Label("Work toward \(costume.track.name)", systemImage: "lock")
+                        .font(Typography.footnote)
+                        .foregroundStyle(colors.textSecondary)
+                }
                 if viewModel.items.isEmpty {
                     Text("Pick one thing that matters to you. Milo can help you shape it.")
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
@@ -414,7 +434,8 @@ public struct TodayView: View {
                 NavigationLink(value: commitment.goal) {
                     DayCommitmentRow(commitment: commitment) {
                         // Midday of that day, so the entry belongs to it whatever the hour is now.
-                        checkInDate = commitment.day.date.addingTimeInterval(12 * 3600)
+                        let calendar = dependencies.engine.commitments.ownCalendar(for: commitment.goal)
+                        checkInDate = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: commitment.day.date) ?? commitment.day.date
                         checkInGoal = commitment.goal
                     }
                 }
@@ -528,6 +549,33 @@ public struct TodayView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("today.log")
         }
+    }
+
+    private func costumeUnlock(_ costume: CostumeEntitlement) -> some View {
+        let item = dependencies.cosmetics.item(.outfit, costume.outfitID)
+        return HStack(spacing: Spacing.md) {
+            MiloAvatarView(
+                state: reduceMotion ? .happy : .celebrating,
+                size: Size.miloRow,
+                style: MiloStyle(MiloAppearance(outfitID: costume.outfitID))
+            )
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(item?.name ?? "New outfit").font(Typography.headline)
+                Text("Unlocked after 30 consistency days").font(Typography.footnote)
+            }
+            Spacer(minLength: 0)
+            Button("View") {
+                Task { await viewModel.acknowledgeCostume() }
+                showWardrobe = true
+            }
+            .buttonStyle(.inItSecondary)
+            .accessibilityLabel("View unlocked outfit in wardrobe")
+            .accessibilityIdentifier("today.costume.wardrobe")
+        }
+        .foregroundStyle(colors.textPrimary)
+        .padding(Spacing.md)
+        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md))
+        .id(costume.outfitID)
     }
 
     private var celebrationCard: some View {

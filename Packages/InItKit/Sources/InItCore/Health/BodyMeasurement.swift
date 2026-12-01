@@ -234,6 +234,7 @@ public struct HealthProfile: Sendable, Codable, Hashable {
     public var heightUnit: HeightUnit
     public var heightCentimeters: Double?
     public var heightProvenance: MeasurementProvenance?
+    public var importsBodyMeasurements: Bool?
     public var ageBand: AgeBand?
     /// Only asked for when the person wants a personalised energy estimate.
     public var birthYear: Int?

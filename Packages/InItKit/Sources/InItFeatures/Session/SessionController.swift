@@ -138,25 +138,16 @@ public final class SessionController {
         }
     }
 
-    /// Where the app opens right after onboarding, from how the person said they want to grow.
+    /// Show the new commitment on Today immediately after onboarding.
     /// Read once by the shell; every later launch opens on Today.
     public private(set) var landingTab: AppTab?
 
     /// Called by onboarding once the profile is complete.
     public func completeOnboarding(with profile: UserProfile) async {
         self.profile = profile
-        landingTab = Self.landingTab(for: profile.participation)
+        landingTab = .today
         if case let .onboarding(session) = phase {
             phase = .ready(session)
-        }
-    }
-
-    /// Solo starts on Today with Milo. Friends start in Circles, where a circle is made or joined.
-    /// Finding people opens the Recommended section in Circles.
-    static func landingTab(for participation: ParticipationPreference?) -> AppTab {
-        switch participation {
-        case .withFriends, .findCommunity: .circles
-        case .independently, .none: .today
         }
     }
 

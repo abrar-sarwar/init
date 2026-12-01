@@ -51,8 +51,11 @@ public struct MealDraft: Identifiable, Equatable, Sendable {
     public var meal: MealKind
     public var energyText: String
     public var proteinText: String
+    public var carbsText: String
+    public var fatText: String
     public var waterText: String
     public var consumedAt: Date
+    public var copiedFromID: UUID?
 
     public var isNew: Bool {
         original == nil
@@ -64,6 +67,8 @@ public struct MealDraft: Identifiable, Equatable, Sendable {
         name: String = "",
         energyText: String = "",
         proteinText: String = "",
+        carbsText: String = "",
+        fatText: String = "",
         waterText: String = ""
     ) {
         id = UUID()
@@ -72,6 +77,8 @@ public struct MealDraft: Identifiable, Equatable, Sendable {
         self.meal = meal
         self.energyText = energyText
         self.proteinText = proteinText
+        self.carbsText = carbsText
+        self.fatText = fatText
         self.waterText = waterText
         self.consumedAt = consumedAt
     }
@@ -83,6 +90,9 @@ public struct MealDraft: Identifiable, Equatable, Sendable {
         meal = entry.meal
         energyText = AmountText.text(entry.energyKilocalories)
         proteinText = AmountText.text(entry.proteinGrams)
+        carbsText = AmountText.text(entry.carbohydrateGrams)
+        fatText = AmountText.text(entry.fatGrams)
+        copiedFromID = entry.copiedFromID
         waterText = AmountText.text(entry.waterMilliliters)
         consumedAt = entry.consumedAt
     }
@@ -308,6 +318,8 @@ public final class NutritionViewModel {
         guard let day else { return [] }
         return [
             stat(id: "protein", title: "Protein", symbolName: "bolt", logged: day.protein, target: day.target?.proteinGrams, unit: "g"),
+            stat(id: "carbs", title: "Carbohydrates", symbolName: "leaf", logged: day.carbohydrates, target: nil, unit: "g"),
+            stat(id: "fat", title: "Fat", symbolName: "circle.lefthalf.filled", logged: day.fat, target: nil, unit: "g"),
             stat(id: "water", title: "Water", symbolName: "drop", logged: day.water, target: day.target?.waterMilliliters, unit: "ml"),
         ]
     }
@@ -336,6 +348,34 @@ public final class NutritionViewModel {
         return MealDraft(meal: MealKind.suggested(at: moment, calendar: calendar), consumedAt: moment)
     }
 
+    public func savedMeals() async -> [SavedMeal] {
+        await dependencies.nutrition.savedMeals(for: user)
+    }
+
+    public func saveAsFavorite(_ entry: NutritionEntry) async {
+        guard entry.ownerID == user, entry.provenance.isManual else { return }
+        let saved = await savedMeals()
+        let candidate = SavedMeal(from: entry, now: now)
+        guard !saved.contains(where: { $0.name == candidate.name && $0.meal == candidate.meal
+                && $0.energyKilocalories == candidate.energyKilocalories && $0.proteinGrams == candidate.proteinGrams
+                && $0.carbohydrateGrams == candidate.carbohydrateGrams && $0.fatGrams == candidate.fatGrams
+                && $0.waterMilliliters == candidate.waterMilliliters
+        }) else { return }
+        await dependencies.nutrition.save(candidate)
+    }
+
+    public func draft(for meal: SavedMeal) -> MealDraft {
+        var draft = MealDraft(
+            meal: meal.meal, consumedAt: defaultMoment(), name: meal.name,
+            energyText: AmountText.text(meal.energyKilocalories), proteinText: AmountText.text(meal.proteinGrams),
+            carbsText: AmountText.text(meal.carbohydrateGrams), fatText: AmountText.text(meal.fatGrams),
+            waterText: AmountText.text(meal.waterMilliliters)
+        )
+        draft.copiedFromID = meal.id
+        formError = nil
+        return draft
+    }
+
     /// The form for an existing record. `nil` for records from Apple Health: those are changed in the Health app.
     public func draft(for entry: NutritionEntry) -> MealDraft? {
         guard entry.provenance.isManual else { return nil }
@@ -353,6 +393,22 @@ public final class NutritionViewModel {
         formError = nil
         let moment = now
         guard let amounts = amounts(draft.energyText, draft.proteinText, draft.waterText) else { return nil }
+        let carbs = AmountText.parse(draft.carbsText)
+        let fat = AmountText.parse(draft.fatText)
+        guard carbs != .invalid, fat != .invalid else {
+            formError = "Use numbers only for carbohydrates and fat."
+            return nil
+        }
+        let carbGrams: Double? = if case let .value(value) = carbs {
+            value
+        } else {
+            nil
+        }
+        let fatGrams: Double? = if case let .value(value) = fat {
+            value
+        } else {
+            nil
+        }
         let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let consumedAt = min(draft.consumedAt, moment)
         let entry: NutritionEntry
@@ -361,6 +417,8 @@ public final class NutritionViewModel {
             changed.meal = draft.meal
             changed.energyKilocalories = amounts.energy
             changed.proteinGrams = amounts.protein
+            changed.carbohydrateGrams = carbGrams
+            changed.fatGrams = fatGrams
             changed.waterMilliliters = amounts.water
             changed.consumedAt = consumedAt
             changed.updatedAt = moment
@@ -368,8 +426,8 @@ public final class NutritionViewModel {
         } else {
             entry = NutritionEntry(
                 id: draft.id, ownerID: user, name: name, meal: draft.meal, energyKilocalories: amounts.energy,
-                proteinGrams: amounts.protein,
-                waterMilliliters: amounts.water, consumedAt: consumedAt, createdAt: moment
+                proteinGrams: amounts.protein, carbohydrateGrams: carbGrams, fatGrams: fatGrams,
+                waterMilliliters: amounts.water, consumedAt: consumedAt, createdAt: moment, copiedFromID: draft.copiedFromID
             )
         }
         isSaving = true

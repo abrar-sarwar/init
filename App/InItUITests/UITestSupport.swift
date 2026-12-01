@@ -262,7 +262,7 @@ enum UITestSupport {
     /// Onboarding after sign-in, from the personal introduction to the app:
     /// name → interests → first goal and commitment → Apple Health → shared pod → participation → ready.
     /// - Parameters:
-    ///   - participation: `independently` lands on Today; `withFriends` and `findCommunity` on Circles.
+    ///   - participation: How the person prefers to grow. Today opens after setup.
     ///   - connectHealth: tap Connect on the Apple Health step instead of "Maybe later". Only for
     ///     launches with `--ui-test-apple-health`, where the request is a labelled stand-in.
     static func onboard(

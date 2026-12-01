@@ -19,6 +19,7 @@ final class WardrobeUITests: XCTestCase {
         // Each kind of piece has a shortcut in the bar above the list.
         UITestSupport.tap("wardrobe.category.outfit", in: app)
         UITestSupport.tap("milo.outfit.chef", in: app)
+        XCTAssertFalse(app.buttons["milo.outfit.chef"].isSelected, "previewing a locked outfit never equips it")
         UITestSupport.snap("52-wardrobe-chef", in: self)
         // Locked outfits explain themselves instead of doing nothing.
         UITestSupport.tap("milo.outfit.astronaut", in: app)
@@ -30,7 +31,9 @@ final class WardrobeUITests: XCTestCase {
         UITestSupport.tap("milo.hat.party", in: app)
         UITestSupport.tap("wardrobe.category.outfit", in: app)
         UITestSupport.tap("milo.outfit.gamer", in: app)
+        UITestSupport.tap("wardrobe.category.shoes", in: app)
         UITestSupport.tap("milo.shoes.sneakers", in: app)
+        UITestSupport.tap("wardrobe.category.background", in: app)
         UITestSupport.tap("milo.background.sunset", in: app)
         UITestSupport.snap("53-wardrobe-gamer-sunset", in: self)
         UITestSupport.tap("wardrobe.save", in: app)

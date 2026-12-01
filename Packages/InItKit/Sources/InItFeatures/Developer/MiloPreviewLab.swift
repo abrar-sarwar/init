@@ -47,6 +47,10 @@
                         replay += 1
                     }
                 }
+                Section("Character sheet") {
+                    NavigationLink("Expressions, poses and outfits") { MiloCharacterSheet() }
+                        .accessibilityIdentifier("developer.milo.sheet")
+                }
                 Section("Growing vine") {
                     OnboardingVine(
                         scene: scene,
@@ -70,6 +74,59 @@
             }
             .onChange(of: reduceMotion, initial: true) { _, enabled in animator.reduceMotion = enabled }
             .onDisappear { animator.settle() }
+        }
+    }
+
+    private struct MiloCharacterSheet: View {
+        @Environment(\.colors) private var colors
+        private let columns = [GridItem(.adaptive(minimum: Size.miloStage - Spacing.md))]
+        private let expressions: [MiloAnimationState] = [.idle, .happy, .curious, .focused, .sleepy, .proud, .excited]
+        private let poses: [MiloAnimationState] = [.waving, .walking, .celebrating]
+        private let outfits = ["gym", "scholar", "chef", "runner", "bookworm", "astronaut"]
+
+        var body: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.lg) {
+                    SectionHeader("Default Milo")
+                    MiloAvatarView(state: .idle, size: Size.miloStage, style: MiloStyle(.default), animated: false, grounded: true)
+                        .frame(maxWidth: .infinity)
+                    SectionHeader("Expressions")
+                    moodGrid(expressions)
+                    SectionHeader("Poses")
+                    moodGrid(poses)
+                    SectionHeader("Costume fit")
+                    LazyVGrid(columns: columns, spacing: Spacing.md) {
+                        ForEach(outfits, id: \.self) { id in
+                            cell(
+                                CosmeticCatalog.standard.item(.outfit, id)?.name ?? id,
+                                state: .idle,
+                                appearance: MiloAppearance(outfitID: id)
+                            )
+                        }
+                    }
+                }
+                .padding(Spacing.screenMargin)
+            }
+            .navigationTitle("Milo character sheet")
+            .background(colors.background)
+            .accessibilityIdentifier("developer.milo.characterSheet")
+        }
+
+        private func moodGrid(_ moods: [MiloAnimationState]) -> some View {
+            LazyVGrid(columns: columns, spacing: Spacing.md) {
+                ForEach(moods) { mood in
+                    cell(mood == .idle ? "Neutral" : mood.displayName, state: mood, appearance: .default)
+                }
+            }
+        }
+
+        private func cell(_ title: String, state: MiloAnimationState, appearance: MiloAppearance) -> some View {
+            VStack(spacing: Spacing.sm) {
+                MiloAvatarView(state: state, size: Size.miloRow + Spacing.md, style: MiloStyle(appearance), animated: state == .walking)
+                Text(title).font(Typography.caption).foregroundStyle(colors.textPrimary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(Spacing.sm)
         }
     }
 

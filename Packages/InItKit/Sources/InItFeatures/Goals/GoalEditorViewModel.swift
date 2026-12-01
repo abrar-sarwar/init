@@ -58,6 +58,8 @@ public final class GoalEditorViewModel {
     }
 
     public var detail = ""
+    public private(set) var healthKind: HealthGoalKind?
+    var weightSetup = WeightSetupDraft()
     /// The area the goal belongs to. Until the person picks one, it follows what the name suggests.
     public var category: GoalCategory = .other {
         didSet {
@@ -378,6 +380,38 @@ public final class GoalEditorViewModel {
         }
     }
 
+    func clearHealthGoal() {
+        healthKind = nil
+        weightSetup = WeightSetupDraft()
+    }
+
+    func selectHealthGoal(_ kind: HealthGoalKind) async {
+        guard !isEditing else { return }
+        let suggestion = kind.commitment
+        let goal = suggestion.makeGoal(ownerID: ownerID, now: now())
+        title = goal.title
+        category = kind.category
+        visibility = .private
+        healthKind = kind
+        switch goal.target.metric {
+        case .completion: metricKind = .completion
+        case .duration: metricKind = .duration
+        case let .count(unit): metricKind = .count
+            unitLabel = unit
+        case let .quantity(unit): metricKind = .quantity
+            unitLabel = unit
+        }
+        targetText = suggestion.suggested.formatted(.number.grouping(.never))
+        cadence = suggestion.cadence == .weekly ? .weekly : .daily
+        deadline = nil
+        if kind.isWeightManagement, let profile = await dependencies.healthRecords.profile(for: ownerID), healthKind == kind {
+            weightSetup.ageBand = profile.ageBand == .undisclosed ? nil : profile.ageBand
+            weightSetup.weightUnit = profile.weightUnit
+            weightSetup.heightUnit = profile.heightUnit
+        }
+        shapeChanged()
+    }
+
     /// Call when the goal's area, measure or unit changes: the source is kept valid, and a new goal
     /// nobody has set tracking on follows what is connected.
     public func shapeChanged() {
@@ -667,6 +701,10 @@ public final class GoalEditorViewModel {
 
     public func buildGoal() -> Goal? {
         guard validate(), let value = targetValue else { return nil }
+        if let direction = healthKind?.weightDirection, let issue = weightSetup.issue(for: direction) {
+            validationMessage = issue
+            return nil
+        }
         let metric: GoalMetric = switch metricKind {
         case .count: .count(unitLabel: unitLabel.trimmingCharacters(in: .whitespaces))
         case .duration: .duration
@@ -715,16 +753,47 @@ public final class GoalEditorViewModel {
             ownerID: ownerID,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             detail: detail.isEmpty ? nil : detail,
-            category: category,
+            category: healthKind?.category ?? category,
             target: target,
-            visibility: visibility,
+            visibility: healthKind == nil ? visibility : .private,
             tracking: tracking,
             trackingSource: resolvedTrackingSource,
+            healthKind: healthKind,
             createdAt: now(),
             startDate: startDate,
             // A new goal remembers the time zone it was made in, so its days stay its days.
             schedule: schedule
         )
+    }
+
+    private func saveWeightPlan(for goal: Goal, direction: WeightDirection) async {
+        let date = now()
+        let draft = weightSetup
+        var profile = await dependencies.healthRecords.profile(for: ownerID) ?? HealthProfile()
+        profile.ageBand = draft.ageBand
+        profile.weightUnit = draft.weightUnit
+        profile.heightUnit = draft.heightUnit
+        if let height = draft.centimeters {
+            profile.heightCentimeters = height
+            profile.heightProvenance = .manual
+        }
+        profile.updatedAt = date
+        await dependencies.healthRecords.setProfile(profile, for: ownerID)
+
+        let target = draft.targetKilograms ?? (direction == .maintain && draft.mode == .weightTarget ? draft.currentKilograms : nil)
+        let band = target.map { draft.bandKilograms ?? WeightPlanRules.maintenanceBand(around: $0) }
+        await dependencies.healthRecords.save(WeightPlan(
+            goalID: goal.id, ownerID: ownerID, direction: direction, mode: draft.mode,
+            startKilograms: draft.currentKilograms, goalKilograms: target,
+            maintenanceBandKilograms: direction == .maintain ? band : nil,
+            frequency: draft.frequency, createdAt: date
+        ))
+        if let weight = draft.currentKilograms {
+            try? await dependencies.healthRecords.save(
+                WeightMeasurement(ownerID: ownerID, kilograms: weight, measuredAt: date, provenance: .manual, createdAt: date),
+                now: date
+            )
+        }
     }
 
     /// Saves and returns the goal, or nil when validation failed.
@@ -734,6 +803,9 @@ public final class GoalEditorViewModel {
         defer { isSaving = false }
         do {
             try await repository.save(goal)
+            if let direction = healthKind?.weightDirection {
+                await saveWeightPlan(for: goal, direction: direction)
+            }
             var settings = await trackingStore.gymSettings()
             var changed = false
             if asksWorkoutPlace, let workoutPlace, settings.preference != workoutPlace {

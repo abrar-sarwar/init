@@ -56,12 +56,12 @@ struct CirclesScene: View {
                     ? "Your Milo sitting in a pod with three example Milos, each one different"
                     : "Your Milo, about to join a pod")
             VStack(spacing: Spacing.sm) {
-                Text("Circles bring people together around their goals. Everyone has their own Milo, and together you make a pod.")
+                Text("Grow alongside friends in a Circle.")
                     .font(Typography.body)
                     .foregroundStyle(colors.textPrimary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("The other peas here are just drawings, not real people.")
+                Text("Illustrative pod members")
                     .font(Typography.caption)
                     .foregroundStyle(colors.textTertiary)
                     .multilineTextAlignment(.center)

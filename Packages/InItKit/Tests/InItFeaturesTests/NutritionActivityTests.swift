@@ -207,8 +207,8 @@ struct NutritionActivityTests {
     func optionalTargets() async throws {
         let w = world()
         let viewModel = await loaded(w)
-        #expect(viewModel.stats.map(\.value) == ["Nothing logged", "Nothing logged"])
-        #expect(viewModel.stats.map(\.detail) == [nil, nil])
+        #expect(Set(viewModel.stats.map(\.id)) == ["protein", "carbs", "fat", "water"])
+        #expect(viewModel.stats.allSatisfy { $0.value == "Nothing logged" && $0.detail == nil })
 
         #expect(await viewModel.saveTarget(NutritionTargetDraft(proteinText: "100")))
         #expect(await w.nutrition.target(for: w.me) == NutritionTarget(proteinGrams: 100))

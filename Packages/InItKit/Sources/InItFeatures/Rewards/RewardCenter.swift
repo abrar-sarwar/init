@@ -63,8 +63,10 @@ public struct RewardCenter: Sendable {
         )
         let credit = await dependencies.rewards.credit(days, to: me, today: DayKey(now, calendar: calendar), now: now)
         var account = await dependencies.rewards.account(for: me)
+        let owned = await dependencies.achievements.ownedCosmetics(for: me)
         for track in dependencies.costumes.tracks
-            where account.entitlement(for: track.id) == nil && account.dayCount(for: track.id) >= ConsistencyEngine.requiredDays {
+            where account.entitlement(for: track.id) == nil && account.dayCount(for: track.id) >= ConsistencyEngine.requiredDays
+            && !owned.contains(CosmeticRef(.outfit, track.outfitID)) {
             // The store decides whether it is due; asking twice returns nothing the second time.
             _ = await dependencies.rewards.issueEntitlement(track: track.id, outfitID: track.outfitID, to: me, now: now)
         }

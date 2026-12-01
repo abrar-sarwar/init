@@ -11,9 +11,14 @@ insert into public.circles (id, owner_id, name, visibility) values
   ('d0000000-0000-4000-8000-000000000001', 'c0000000-0003-4000-8000-000000000003', 'Shared circle', 'private'),
   ('d0000000-0000-4000-8000-000000000002', 'a0000000-0001-4000-8000-000000000001', 'Request circle', 'request_only');
 
+-- The owner must admit members, even when a fixture is seeded by the database runner.
+select set_config('request.jwt.claim.sub', 'c0000000-0003-4000-8000-000000000003', true);
 insert into public.circle_members (circle_id, user_id) values
   ('d0000000-0000-4000-8000-000000000001', 'a0000000-0001-4000-8000-000000000001'),
-  ('d0000000-0000-4000-8000-000000000001', 'b0000000-0002-4000-8000-000000000002'),
+  ('d0000000-0000-4000-8000-000000000001', 'b0000000-0002-4000-8000-000000000002');
+
+select set_config('request.jwt.claim.sub', 'a0000000-0001-4000-8000-000000000001', true);
+insert into public.circle_members (circle_id, user_id) values
   ('d0000000-0000-4000-8000-000000000002', 'c0000000-0003-4000-8000-000000000003');
 
 insert into public.circle_join_requests (circle_id, user_id)

@@ -75,6 +75,15 @@ public struct ProfileView: View {
                         .accessibilityLabel("Edit profile")
                         .accessibilityIdentifier("profile.edit")
                 }
+                #if DEBUG
+                    if viewModel.buildInfo.showsDeveloperTools {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { showDeveloperTools = true } label: { Image(systemName: "hammer") }
+                                .accessibilityLabel("Developer Tools")
+                                .accessibilityIdentifier("profile.developerTools")
+                        }
+                    }
+                #endif
             }
             .navigationDestination(for: Goal.self) { goal in
                 GoalDetailView(goal: goal, dependencies: dependencies) { Task { await reload() } }
@@ -307,26 +316,11 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.tracking")
-                #if DEBUG
-                    if viewModel.buildInfo.showsDeveloperTools {
-                        Divider().padding(.leading, Spacing.xxxl)
-                        Button { showDeveloperTools = true } label: {
-                            SettingsRow(systemImage: "hammer", title: "Developer Tools", detail: "Preview")
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("profile.developerTools")
-                    }
-                #endif
             }
             .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
             Label("Goals are private until you choose to share one.", systemImage: "lock.shield")
                 .font(Typography.caption).foregroundStyle(colors.textTertiary)
-            ComingSoonCard(
-                systemImage: "bell",
-                title: "Notifications",
-                detail: "Gentle nudges from Milo, with quiet hours you control. Not built yet, so nothing is sent."
-            )
         }
     }
 

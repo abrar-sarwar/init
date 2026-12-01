@@ -19,12 +19,14 @@ public final class WardrobeViewModel {
     public private(set) var notice: String?
     public private(set) var isSaving = false
     public private(set) var isLoaded = false
+    public private(set) var costumeProgress: [CostumeProgress] = []
     public private(set) var previewState: MiloAnimationState = .waving
     /// What Milo says about the look he's trying on.
     public private(set) var comment = "Try something on. Everything here is free."
     /// The little move that goes with the latest change (a spin for an outfit, a dip under a hat).
     public private(set) var flourish: MiloFlourish?
     public private(set) var flourishCount = 0
+    private var previewedLockedItem: CosmeticItem?
     private var engine = MiloInteractionEngine()
     private var owned: Set<CosmeticRef> = []
     private var earned: Set<AchievementID> = []
@@ -46,6 +48,20 @@ public final class WardrobeViewModel {
         MiloStyle(draft)
     }
 
+    var previewStyle: MiloStyle {
+        guard let previewedLockedItem else { return style }
+        var proposed = draft
+        _ = catalog.equip(previewedLockedItem, on: &proposed)
+        return MiloStyle(proposed)
+    }
+
+    func stopPreviewingLockedOutfit() {
+        if previewedLockedItem != nil {
+            previewedLockedItem = nil
+            notice = nil
+        }
+    }
+
     public var hasChanges: Bool {
         draft != saved
     }
@@ -63,6 +79,7 @@ public final class WardrobeViewModel {
         let summary = await AchievementCenter(dependencies: dependencies).refresh()
         earned = Set(summary.earned.map(\.achievementID))
         await look.load()
+        costumeProgress = await RewardCenter(dependencies: dependencies).current().progress
         owned = await dependencies.achievements.ownedCosmetics(for: dependencies.currentUserID)
         if !hasChanges {
             draft = look.appearance
@@ -90,9 +107,15 @@ public final class WardrobeViewModel {
     }
 
     public func select(_ entry: Entry) {
+        stopPreviewingLockedOutfit()
         guard entry.state.isSelectable else {
+            previewedLockedItem = entry.item
             if case let .locked(requirement) = entry.state {
-                notice = "\(entry.item.name) is locked. \(requirement)"
+                if let progress = costumeProgress.first(where: { entry.item.unlock == .consistency($0.track.id) }) {
+                    notice = "\(entry.item.name) is locked. \(progress.countLine). \(requirement)"
+                } else {
+                    notice = "\(entry.item.name) is locked. \(requirement)"
+                }
             }
             previewState = .curious
             comment = "That one isn't mine yet. It's earned, never bought."
@@ -123,6 +146,7 @@ public final class WardrobeViewModel {
     }
 
     public func reset() {
+        stopPreviewingLockedOutfit()
         draft = .default
         notice = nil
         previewState = .waving

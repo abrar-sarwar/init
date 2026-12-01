@@ -25,7 +25,7 @@ struct MiloInteractionTests {
             "Growing on your own is great...",
             "...but it's even better when we grow together.",
         ])
-        #expect(MiloScript.opening(.ready).map(\.line) == ["Every big thing starts somewhere.", "Let's see how far we can grow."])
+        #expect(MiloScript.opening(.ready).map(\.line) == ["Look what we've started.", "Let's get to it."])
     }
 
     @Test("Scenes run in order and know their neighbours")

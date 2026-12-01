@@ -55,48 +55,62 @@ public struct GoalEditorView: View {
                     .accessibilityIdentifier("goal.milo")
                 InItTextField("What do you want to do?", text: $viewModel.title, systemImage: "target", identifier: "goal.title")
                     .submitLabel(.done)
-                Menu {
-                    Picker("Area", selection: $viewModel.category) {
-                        ForEach(GoalCategory.allCases) { category in
-                            Label(category.displayName, systemImage: category.symbolName).tag(category)
+                if viewModel.healthKind == nil {
+                    Menu {
+                        Picker("Area", selection: $viewModel.category) {
+                            ForEach(GoalCategory.allCases) { category in
+                                Label(category.displayName, systemImage: category.symbolName).tag(category)
+                            }
                         }
-                    }
-                } label: {
-                    HStack(spacing: Spacing.sm) {
-                        Image(systemName: viewModel.category.symbolName).foregroundStyle(colors.accentStrong).frame(width: 22)
-                        Text("Area").font(Typography.body).foregroundStyle(colors.textSecondary)
-                        Spacer(minLength: Spacing.sm)
-                        Text(viewModel.category.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                        Image(systemName: "chevron.up.chevron.down").font(Typography.footnote).foregroundStyle(colors.textTertiary)
-                    }
-                    .padding(.horizontal, Spacing.lg)
-                    .padding(.vertical, Spacing.md + Spacing.xxs)
-                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-                        colors.border,
-                        lineWidth: Size.hairline
-                    ))
-                    .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                }
-                .accessibilityLabel("Area: \(viewModel.category.displayName)")
-                .accessibilityIdentifier("goal.category")
-                group("How often?") {
-                    choices(GoalEditorViewModel.CadenceKind.allCases, selection: $viewModel.cadence, title: \.title, id: "goal.cadence")
-                }
-                group("How will you count it?") {
-                    choices(Self.measures, selection: $viewModel.metricKind, title: \.title, id: "goal.metric")
-                    if viewModel.metricKind != .completion {
+                    } label: {
                         HStack(spacing: Spacing.sm) {
-                            InItTextField(
-                                viewModel.metricKind == .duration ? "Minutes" : "How many",
-                                text: $viewModel.targetText,
-                                systemImage: "number",
-                                identifier: "goal.target"
-                            )
-                            .numberPad()
-                            if viewModel.needsUnit {
-                                InItTextField("Of what (runs, pages…)", text: $viewModel.unitLabel, identifier: "goal.unit")
-                                    .plainTextField()
+                            Image(systemName: viewModel.category.symbolName).foregroundStyle(colors.accentStrong).frame(width: 22)
+                            Text("Area").font(Typography.body).foregroundStyle(colors.textSecondary)
+                            Spacer(minLength: Spacing.sm)
+                            Text(viewModel.category.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                            Image(systemName: "chevron.up.chevron.down").font(Typography.footnote).foregroundStyle(colors.textTertiary)
+                        }
+                        .padding(.horizontal, Spacing.lg)
+                        .padding(.vertical, Spacing.md + Spacing.xxs)
+                        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                            colors.border,
+                            lineWidth: Size.hairline
+                        ))
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    }
+                    .accessibilityLabel("Area: \(viewModel.category.displayName)")
+                    .accessibilityIdentifier("goal.category")
+                }
+                if !viewModel.isEditing {
+                    healthGoalPicker
+                }
+                if let kind = viewModel.healthKind {
+                    Text(kind.trackingNote)
+                        .font(Typography.footnote)
+                        .foregroundStyle(colors.textSecondary)
+                }
+                if let direction = viewModel.healthKind?.weightDirection {
+                    WeightSetupFields(direction: direction, draft: $viewModel.weightSetup)
+                } else {
+                    group("How often?") {
+                        choices(GoalEditorViewModel.CadenceKind.allCases, selection: $viewModel.cadence, title: \.title, id: "goal.cadence")
+                    }
+                    group("How will you count it?") {
+                        choices(Self.measures, selection: $viewModel.metricKind, title: \.title, id: "goal.metric")
+                        if viewModel.metricKind != .completion {
+                            HStack(spacing: Spacing.sm) {
+                                InItTextField(
+                                    viewModel.metricKind == .duration ? "Minutes" : "How many",
+                                    text: $viewModel.targetText,
+                                    systemImage: "number",
+                                    identifier: "goal.target"
+                                )
+                                .numberPad()
+                                if viewModel.needsUnit {
+                                    InItTextField("Of what (runs, pages…)", text: $viewModel.unitLabel, identifier: "goal.unit")
+                                        .plainTextField()
+                                }
                             }
                         }
                     }
@@ -143,6 +157,31 @@ public struct GoalEditorView: View {
         .onChange(of: viewModel.metricKind) { _, _ in viewModel.shapeChanged() }
         .onChange(of: viewModel.category) { _, _ in viewModel.shapeChanged() }
         .onChange(of: viewModel.unitLabel) { _, _ in viewModel.shapeChanged() }
+    }
+
+    private var healthGoalPicker: some View {
+        Menu {
+            if viewModel.healthKind != nil {
+                Button("Custom goal") { viewModel.clearHealthGoal() }
+            }
+            ForEach(HealthGoalKind.groups, id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.kinds) { kind in
+                        Button {
+                            Task { await viewModel.selectHealthGoal(kind) }
+                        } label: {
+                            Label(kind.title, systemImage: kind.symbolName)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label(viewModel.healthKind?.title ?? "Health and fitness goals", systemImage: "heart.text.square")
+                .font(Typography.bodyEmphasis)
+                .foregroundStyle(colors.accentStrong)
+                .frame(minHeight: Size.minimumTouchTarget)
+        }
+        .accessibilityIdentifier("goal.health.kind")
     }
 
     /// One line saying what the options are set to, so nothing behind the row is a surprise.

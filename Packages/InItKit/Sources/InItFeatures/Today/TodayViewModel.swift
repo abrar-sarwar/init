@@ -93,6 +93,12 @@ public final class TodayViewModel {
     public private(set) var lastQuickCheckIn: GoalID?
     /// Achievements earned since the last look, waiting to be celebrated.
     public private(set) var celebration: [Achievement] = []
+    public private(set) var costumeCelebration: CostumeEntitlement?
+    public private(set) var newGoalCostume: CostumeProgress?
+    private var rewardCenter: RewardCenter {
+        RewardCenter(dependencies: dependencies)
+    }
+
     /// Bumped after every load so dependent sections (challenges) refresh with the goals.
     public private(set) var loadCount = 0
     public private(set) var week: [Day] = []
@@ -175,6 +181,7 @@ public final class TodayViewModel {
     /// Returns Milo to his line for the day once a reaction has had its moment.
     public func settleReaction() {
         reaction = nil
+        newGoalCostume = nil
         restMilo()
     }
 
@@ -200,6 +207,8 @@ public final class TodayViewModel {
             if let activity = dependencies.activity {
                 await StepSync(tracking: activity, goals: dependencies.goals).sync(userID: dependencies.currentUserID, now: now)
             }
+            let rewards = await rewardCenter.refresh()
+            costumeCelebration = rewards.pendingCelebrations.first
             var items: [GoalProgressItem] = []
             var snapshots: [ProgressSnapshot] = []
             var entryDates: [Date] = []
@@ -417,7 +426,8 @@ public final class TodayViewModel {
     private func plan(for date: Date, now: Date) -> [DayCommitment] {
         let calendar = dependencies.engine.commitments
         // Midday, so a goal counted in another time zone is asked about the same calendar date.
-        let moment = dependencies.engine.calendar.startOfDay(for: date).addingTimeInterval(12 * 3600)
+        let deviceCalendar = dependencies.engine.calendar
+        let moment = deviceCalendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
         return goals.compactMap { goal in
             guard let day = calendar.day(for: goal, entries: entriesByGoal[goal.id] ?? [], on: moment, asOf: now) else { return nil }
             switch day.state {
@@ -425,6 +435,20 @@ public final class TodayViewModel {
             case .completed, .partial, .rest, .missed, .upcoming, .open: return DayCommitment(goal: goal, day: day)
             }
         }
+    }
+
+    public func goalCreated(_ goal: Goal) async {
+        await load()
+        guard await rewardCenter.claimCreationCelebration(for: goal) else { return }
+        let costume = await rewardCenter.progress(for: goal)
+        newGoalCostume = costume?.isUnlocked == false ? costume : nil
+        react(MiloReaction(line: "Goal set! Let's get to it.", cue: .celebrating, haptic: .light))
+    }
+
+    public func acknowledgeCostume() async {
+        guard let costumeCelebration else { return }
+        await rewardCenter.markCelebrated(costumeCelebration)
+        self.costumeCelebration = await rewardCenter.current().pendingCelebrations.first
     }
 
     /// Reloads after progress was recorded anywhere (a row, the check-in sheet, a timer) and lets

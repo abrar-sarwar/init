@@ -132,12 +132,13 @@ struct ConsistencyEngineTests {
         #expect(days(book, entries, now: 10) == [key(0), key(4)])
     }
 
-    @Test("A weekly check-in is one commitment: weighing in every day earns no more than weighing in once")
+    @Test("Weight check-ins alone earn no costume days")
     func repeatedWeighing() {
         let plan = goal("Lose weight", .wellness, .completion(cadence: .weekly), kind: .loseWeight)
         let once = [entry(plan, day: 1)]
         let daily = (0 ... 6).flatMap { day in [entry(plan, day: day, hour: 7), entry(plan, day: day, hour: 21)] }
-        #expect(days(plan, once, now: 6) == days(plan, daily, now: 6))
+        #expect(days(plan, once, now: 6).isEmpty)
+        #expect(days(plan, daily, now: 6).isEmpty)
     }
 
     @Test("Goals that share a costume earn it together: a day counts once however many of them were kept")
