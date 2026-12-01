@@ -60,6 +60,10 @@ public struct AppDependencies: Sendable {
     public var groupChallenges: (any GroupChallengeRepository)?
     /// One-to-one messages between friends. `nil` without the backend.
     public var directMessages: (any DirectMessageRepository)?
+    /// Group commitments: together, side by side, competitive (ADR 0017). On the device alone when there is no backend.
+    public var groupCommitments: any GroupCommitmentRepository = InMemoryGroupCommitmentRepository()
+    /// Circle activity: events, reactions, encouragement, notification preferences, unread counts.
+    public var circleActivity: any CircleActivityRepository = InMemoryCircleActivityRepository()
     /// The device's address book. `nil` where Contacts isn't available.
     public var contactBook: (any ContactBookReading)?
     /// Shared focus rooms. Solo-only on the device; friends, circle and invited rooms need the backend.
@@ -166,6 +170,12 @@ public struct AppDependencies: Sendable {
         deps.challenges = ChallengeLedger(
             seed: DevelopmentFixtures.sampleChallengeBook(now: DevelopmentFixtures.referenceDate),
             access: DevelopmentFixtures.fixtureChallengeAccess
+        )
+        deps.groupCommitments = InMemoryGroupCommitmentRepository(
+            seed: DevelopmentFixtures.sampleGroupCommitmentBook, environment: DevelopmentFixtures.commitmentEnvironment
+        )
+        deps.circleActivity = InMemoryCircleActivityRepository(
+            seed: DevelopmentFixtures.sampleCircleActivityBook, environment: DevelopmentFixtures.activityEnvironment
         )
         return deps
     }

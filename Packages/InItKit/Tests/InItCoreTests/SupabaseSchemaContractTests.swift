@@ -444,4 +444,131 @@ struct SupabaseSchemaContractTests {
         let circle = Circle(name: "Sunday Long Runs", ownerID: UserID())
         #expect(circle.podStyleID == nil && circle.podDecorationID == nil)
     }
+
+    // MARK: Group commitments (0016)
+
+    private static func groupCommitmentsSQL() throws -> String {
+        try String(contentsOf: migrationURL.deletingLastPathComponent().appending(path: "0016_group_commitments.sql"), encoding: .utf8)
+    }
+
+    @Test("0016 source classes are exactly the app's TrackingRegistry")
+    func sourceClassesMatchRegistry() throws {
+        let sql = try Self.groupCommitmentsSQL()
+        let rows = try Self.captures(#"\(\s*'([a-z.\-]+)',\s*'(personal_only|collective_only|competitive_eligible)'\)"#, in: sql)
+        // captures() returns the first group only; read the pairs directly.
+        let regex = try Regex(#"\(\s*'([a-z.\-]+)',\s*'(personal_only|collective_only|competitive_eligible)'\)"#)
+        var seeded: [String: String] = [:]
+        for match in sql.matches(of: regex) {
+            if let source = match.output[1].substring, let sharing = match.output[2].substring {
+                seeded[String(source)] = String(sharing)
+            }
+        }
+        #expect(!rows.isEmpty && seeded.count == 14)
+        let known: [TrackingSourceID] = [
+            .healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep, .healthActiveEnergy,
+            .healthExerciseMinutes,
+            .healthFlightsClimbed, .healthStandHours, .healthCyclingDistance, .healthSwimmingDistance, .healthMindfulMinutes,
+            .gymAttendance,
+            .focusTimer,
+        ]
+        #expect(Set(seeded.keys) == Set(known.map(\.rawValue)))
+        for source in known {
+            let expected: String = switch TrackingRegistry.sharing(of: source) {
+            case .personalOnly: "personal_only"
+            case .collectiveOnly: "collective_only"
+            case .competitiveEligible: "competitive_eligible"
+            }
+            #expect(
+                seeded[source.rawValue] == expected,
+                "\(source.rawValue) is \(seeded[source.rawValue] ?? "missing"), the app says \(expected)"
+            )
+        }
+        // Per-kind workouts are rankable in the app and in SQL.
+        for category in WorkoutCategory.allCases {
+            #expect(TrackingRegistry.sharing(of: .healthWorkouts(of: category)) == .competitiveEligible)
+        }
+        #expect(sql.contains("source like 'healthkit.workouts.%'"))
+    }
+
+    @Test("0016 enumerations match the Swift raw values")
+    func groupCommitmentEnumerations() throws {
+        let sql = try Self.groupCommitmentsSQL()
+        for kind in CircleActivityKind.allCases {
+            #expect(sql.contains("'\(Self.snakeCase(kind.rawValue))'"), "event kind \(kind.rawValue)")
+        }
+        for reaction in ReactionKind.allCases {
+            #expect(sql.contains("'\(reaction.rawValue)'"), "reaction \(reaction.rawValue)")
+        }
+        for preset in EncouragementPreset.allCases {
+            #expect(sql.contains("'\(Self.snakeCase(preset.rawValue))'"), "preset \(preset.rawValue)")
+        }
+        for level in NotificationLevel.allCases {
+            #expect(sql.contains("'\(Self.snakeCase(level.rawValue))'"), "level \(level.rawValue)")
+        }
+        for state in ParticipationState.allCases where state != .invited {
+            #expect(sql.contains("'\(state.rawValue)'"), "state \(state.rawValue)")
+        }
+        for tag in SensitiveMetricTag.allCases {
+            #expect(sql.contains("'\(Self.snakeCase(tag.rawValue))'"), "sensitive tag \(tag.rawValue)")
+        }
+        for period in TargetPeriod.allCases {
+            #expect(sql.contains("'\(period.rawValue)'"))
+        }
+        #expect(sql.contains("'completion_only'") && sql.contains("'amount'"))
+        // The mode names the list function hands back are the app's.
+        for mode in CommitmentMode.allCases {
+            #expect(sql.contains("'\(mode.rawValue)'"), "mode \(mode.rawValue)")
+        }
+        #expect(CircleActivityEvent.milestonePercents == [25, 50, 75, 100])
+        #expect(sql.contains("milestone_percent in (25, 50, 75, 100)"))
+        #expect(sql.contains("kind <> 'competitive' or") || sql
+            .contains("new.kind = 'competitive' and new.metric_sharing <> 'competitive_eligible'"))
+    }
+
+    @Test("0016: the feed table has no column that could hold a measurement or health value")
+    func eventsHaveNoSensitiveColumns() throws {
+        let sql = try Self.groupCommitmentsSQL()
+        let regex = try Regex(#"create table public\.circle_activity_events \((.*?)\n\);"#).dotMatchesNewlines()
+        let body = try #require(sql.firstMatch(of: regex)?.output[1].substring.map { String($0).lowercased() })
+        for word in ["value", "amount", "steps", "weight", "calorie", "sleep", "heart_rate", "health", "measure"] {
+            #expect(!body.contains(word), "circle_activity_events must not have a \(word) column")
+        }
+        let contributions = try #require(try sql
+            .firstMatch(of: Regex(#"create table public\.commitment_contributions \((.*?)\n\);"#).dotMatchesNewlines())?.output[1]
+            .substring)
+        #expect(!contributions.contains("sample") && !contributions.contains("raw"), "contributions are derived summaries, not samples")
+    }
+
+    @Test("0016: every function is closed to public and anonymous roles and opened to signed-in people")
+    func groupCommitmentFunctionGrants() throws {
+        let sql = try Self.groupCommitmentsSQL()
+        let created = try Self.captures(#"create (?:or replace )?function public\.([a-z_]+)\("#, in: sql)
+        let api = created.filter { $0 != "group_challenges_guard" }
+        #expect(api.count >= 25)
+        for name in Set(api) {
+            #expect(sql.contains("revoke execute on function public.\(name)("), "\(name) must revoke from public/anon")
+            #expect(sql.contains("grant execute on function public.\(name)("), "\(name) must be granted to authenticated")
+        }
+        #expect(sql.contains("revoke execute on function public.group_challenges_guard() from public, anon, authenticated;"))
+        // Every function acts as the caller and fixes its search path.
+        let definers = try Self.captures(#"(security definer set search_path = '')"#, in: sql)
+        #expect(definers.count >= api.count)
+        #expect(!sql.lowercased().contains("service_role"))
+    }
+
+    @Test("0016: ranking is refused in the database, not just in the app")
+    func rankingRefusedServerSide() throws {
+        let sql = try Self.groupCommitmentsSQL()
+        #expect(sql.contains("new.kind = 'competitive' and new.metric_sharing <> 'competitive_eligible'"))
+        #expect(sql.contains("mode_kind = 'competitive' and class <> 'competitive_eligible'"))
+        #expect(sql.contains("room.metric_sharing = 'personal_only' and day_value <> 0"), "a number for a personal-only metric is refused")
+        #expect(
+            sql.contains("room.kind = 'competitive' and not member.competitive_consent"),
+            "only consenting members contribute to a ranking"
+        )
+        #expect(sql.contains("array['finance', 'habit_reduction', 'wellness', 'recovery', 'sleep']"))
+        for category in GoalCategory.allCases where category.isSensitiveByDefault {
+            #expect(sql.contains("'\(Self.snakeCase(category.rawValue))'"), "sensitive category \(category.rawValue)")
+        }
+    }
 }

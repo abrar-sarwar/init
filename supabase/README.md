@@ -31,6 +31,7 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | `migrations/0010_presence_devices.sql` | Presence per device, fading to away then offline by server time. |
 | `migrations/0011_focus_rooms.sql` | Shared focus rooms: server-stamped, idempotent events; join rules for friends, circles and invites. |
 | `migrations/0012_group_challenges.sql` | Challenges with friends: consent to join, one contribution per entry, no sensitive ranking. |
+| `migrations/0016_group_commitments.sql` | Group commitments (together, side by side, competitive) on the 0012 tables plus `commitment_contributions`, rest days, `tracking_source_classes`; circle activity events, reactions, encouragement, notification preferences, read marks. Ranking refused server-side for non-comparable metrics. **Not applied to any hosted database.** |
 | `migrations/0013_contact_discovery.sql` | Opt-in discovery by verified email or phone; transient, rate-limited matching that stores nothing. |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
