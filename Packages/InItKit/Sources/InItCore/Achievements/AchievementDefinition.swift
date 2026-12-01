@@ -109,6 +109,8 @@ public enum AchievementSum: String, Sendable, Codable, Hashable, CaseIterable {
 public enum MiloMilestoneKind: String, Sendable, Codable, Hashable, CaseIterable {
     /// How many cosmetic items (beyond the free defaults) Milo owns.
     case costumesOwned
+    /// Milo's growth stage number (`MiloGrowth`, 1...6), reported once per stage reached.
+    case growthStage
 }
 
 public enum AchievementRule: Sendable, Codable, Hashable {
