@@ -25,14 +25,16 @@ final class AuthOnboardingUITests: XCTestCase {
         XCTAssertTrue(relaunched.navigationBars["Profile"].waitForExistence(timeout: 5))
         UITestSupport.snap("09a-profile", in: self)
         UITestSupport.tap("profile.signOut", in: relaunched)
-        XCTAssertTrue(relaunched.buttons["auth.email.continue"].waitForExistence(timeout: 5), "back at welcome after sign out")
+        XCTAssertTrue(relaunched.buttons["auth.start"].waitForExistence(timeout: 5), "back at welcome after sign out")
         UITestSupport.snap("09-signed-out-welcome", in: self)
     }
 
     func testSignInRejectsWrongPassword() {
         let app = UITestSupport.launchFresh()
+        UITestSupport.openSignIn(app)
         UITestSupport.tap("auth.email.continue", in: app)
-        UITestSupport.tap("auth.mode.signIn", in: app)
+        XCTAssertTrue(app.buttons["auth.mode.signIn"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["auth.mode.signIn"].isSelected, "I already have an account opens the form ready to sign in")
         UITestSupport.type("nobody@example.com", into: app.textFields["auth.email"])
         UITestSupport.typePassword("password123", id: "auth.password", in: app)
         UITestSupport.tap("auth.submit", in: app)

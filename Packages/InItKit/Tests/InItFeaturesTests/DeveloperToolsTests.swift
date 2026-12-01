@@ -128,11 +128,12 @@ struct DeveloperToolsTests {
 
         @Test("Every jump opens the real scene with valid temporary prerequisites")
         func jumpToSteps() async {
-            for scene in OnboardingScene.allCases {
+            for scene in OnboardingScene.flow {
                 let preview = OnboardingPreview(scene: scene)
                 await preview.start()
                 #expect(preview.model.scene == scene)
-                #expect(preview.model.canGoBack == (scene.previous != nil))
+                // The ending cannot be backed out of: it is a mandatory time-lapse.
+                #expect(preview.model.canGoBack == (scene.previous != nil && scene != .ready))
                 if scene.index > OnboardingScene.firstGoal.index {
                     #expect(preview.model.goal != nil)
                 }

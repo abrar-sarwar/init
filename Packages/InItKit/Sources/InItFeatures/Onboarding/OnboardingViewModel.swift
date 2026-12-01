@@ -28,7 +28,31 @@ public final class OnboardingViewModel {
     public var useProviderPhoto = false
     public private(set) var photoURL: URL?
     /// In the order they were picked.
-    public private(set) var interests: [GoalCategory] = []
+    public private(set) var interests: [GoalCategory] = [] {
+        didSet { reconcileLeafSlots() }
+    }
+
+    /// The place on the stem each picked interest's leaf grows from. A leaf keeps its slot until
+    /// its interest is deselected, so picking or removing others never moves it; a freed slot is the
+    /// next one handed out. Rebuilt in pick order when a draft is resumed.
+    public private(set) var leafSlots: [GoalCategory: Int] = [:]
+
+    private func reconcileLeafSlots() {
+        var slots = leafSlots.filter { interests.contains($0.key) }
+        var taken = Set(slots.values)
+        for category in interests where slots[category] == nil {
+            var slot = 0
+            while taken.contains(slot) {
+                slot += 1
+            }
+            slots[category] = slot
+            taken.insert(slot)
+        }
+        if slots != leafSlots {
+            leafSlots = slots
+        }
+    }
+
     public private(set) var suggestion: GoalSuggestion?
     public private(set) var commitment: Double = 0
     public var customGoalTitle = ""
@@ -56,6 +80,9 @@ public final class OnboardingViewModel {
     public private(set) var line = ""
     /// Which of the scene's opening lines is showing.
     public private(set) var dialogueIndex = 0
+    /// When the ending (the flourish, then the time-lapse) began. Held here, not in the view, so an
+    /// interruption resumes by the clock and going back and forth can't restart it.
+    public private(set) var endingStart: Date?
     public private(set) var haptic: Pulse<MiloHaptic>?
     public private(set) var flourish: Pulse<MiloFlourish>?
     var firstGoalID: GoalID {
@@ -142,18 +169,19 @@ public final class OnboardingViewModel {
     public var canContinue: Bool {
         switch scene {
         // Apple Health never blocks: connecting is optional, and so is having Health at all.
-        case .meetMilo, .appleHealth, .circles, .ready: true
+        case .meetMilo, .appleHealth, .circles, .friends, .ready: true
         // The username must have passed a real availability check. "Checking" is not "available".
         case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty && handleStatus == .available
         case .interests: !interests.isEmpty
         // A first goal is encouraged, never required.
         case .firstGoal: true
-        case .participation: participation != nil
+        // Retired: how to grow is chosen inside `circles`, and it is optional there.
+        case .participation: true
         }
     }
 
     public var canGoBack: Bool {
-        scene.previous != nil && scene != firstScene
+        scene.previous != nil && scene != firstScene && scene != .ready
     }
 
     /// A suggested commitment is on screen, waiting for a yes. The main button then accepts it.
@@ -168,9 +196,123 @@ public final class OnboardingViewModel {
         case .firstGoal: isChoosingCommitment ? "Sounds good" : (goal == nil ? "Skip for now" : "Continue")
         // "Later" only makes sense where there is something to connect to.
         case .appleHealth: isAppleHealthUnavailable ? "Continue" : "Maybe later"
-        case .ready: "Let's get InIt"
+        case .friends: "Maybe later"
+        case .ready: "I'm InIt"
         default: "Continue"
         }
+    }
+
+    // MARK: The garden
+
+    /// The circles scene has played its arrival once. Coming back to it shows the finished picture.
+    public private(set) var hasSeenCircles = false
+
+    public func circlesArrived() {
+        hasSeenCircles = true
+    }
+
+    /// The garden as it stands, computed from what the person has actually done. Nothing in it is
+    /// remembered separately, so it can't disagree with their answers.
+    public var garden: GardenState {
+        let leaves = interests.map { OnboardingArt.leaf(for: $0, slot: leafSlots[$0] ?? -1) }
+        var state = GardenState(isPlanted: true, growth: GardenState.growth(forLeaves: 0))
+        guard scene.index >= OnboardingScene.interests.index else { return state }
+        state.leaves = leaves
+        state.growth = GardenState.growth(forSlots: state.leaves.map(\.slot))
+        guard scene.index >= OnboardingScene.firstGoal.index else { return state }
+        if goal != nil {
+            state.hasBud = true
+            state.growth = max(state.growth, 0.8)
+            // A cane to climb: the commitment has a rhythm to it.
+            state.hasSupport = true
+        }
+        guard scene.index >= OnboardingScene.circles.index else { return state }
+        state.companions = 3
+        state.companionsTogether = scene.index > OnboardingScene.circles.index || hasSeenCircles
+        state.growth = max(state.growth, 0.86)
+        if scene == .ready {
+            state.growth = 1
+            state.hasPod = true
+        }
+        return state
+    }
+
+    // MARK: Rhythm
+
+    /// Which days a daily commitment is on. Weekly commitments are counted over the week and need
+    /// no days picked.
+    public enum Rhythm: String, CaseIterable, Sendable, Identifiable {
+        case everyDay
+        case weekdays
+        case chosenDays
+        case everyFewDays
+
+        public var id: String {
+            rawValue
+        }
+
+        public var title: String {
+            switch self {
+            case .everyDay: "Every day"
+            case .weekdays: "Weekdays"
+            case .chosenDays: "Pick days"
+            case .everyFewDays: "Every few days"
+            }
+        }
+    }
+
+    public var rhythm: Rhythm = .everyDay {
+        didSet {
+            if rhythm == .weekdays {
+                rhythmDays = [2, 3, 4, 5, 6]
+            }
+        }
+    }
+
+    /// Calendar weekdays (1 is Sunday) the commitment is on, for `.chosenDays` and `.weekdays`.
+    public var rhythmDays: Set<Int> = [2, 4, 6]
+    public var rhythmInterval = 2
+
+    /// Whether the commitment on screen is daily, so its days can be chosen.
+    public var asksForRhythm: Bool {
+        suggestion?.cadence == .daily
+    }
+
+    public func toggleRhythmDay(_ weekday: Int) {
+        if rhythmDays.contains(weekday) {
+            guard rhythmDays.count > 1 else { return }
+            rhythmDays.remove(weekday)
+        } else {
+            rhythmDays.insert(weekday)
+        }
+        rhythm = rhythmDays == [2, 3, 4, 5, 6] ? .weekdays : .chosenDays
+    }
+
+    /// The schedule the first goal is saved with: its days, and the time zone it was made in.
+    var rhythmSchedule: GoalSchedule {
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        guard asksForRhythm else { return GoalSchedule(timeZoneIdentifier: zone) }
+        switch rhythm {
+        case .everyDay: return GoalSchedule(timeZoneIdentifier: zone)
+        case .weekdays, .chosenDays: return GoalSchedule(weekdays: rhythmDays, timeZoneIdentifier: zone)
+        case .everyFewDays: return GoalSchedule(dayInterval: rhythmInterval, timeZoneIdentifier: zone)
+        }
+    }
+
+    // MARK: Friends
+
+    /// Contacts can be matched against InIt accounts here. Without a backend there is nothing to
+    /// match against, so the step says so instead of offering a button that can't work.
+    public var canFindFriends: Bool {
+        dependencies.contactMatcher != nil
+    }
+
+    // MARK: Costume
+
+    /// The outfit the first goal could earn one day, if one is tied to it. Shown, never given:
+    /// it takes 30 days of consistency.
+    public var costumeTrack: CostumeTrack? {
+        goal.flatMap { dependencies.costumes.track(for: $0) }
     }
 
     // MARK: Lifecycle
@@ -211,7 +353,12 @@ public final class OnboardingViewModel {
     }
 
     private func enter(_ next: OnboardingScene) {
+        // A draft saved where "how to grow" used to be asked resumes where it is asked now.
+        let next = next == .participation ? .circles : next
         scene = next
+        if next == .ready, endingStart == nil {
+            endingStart = Date()
+        }
         dialogueIndex = 0
         errorMessage = nil
         apply(engine.handle(.sceneAppeared(next)))
@@ -543,7 +690,8 @@ public final class OnboardingViewModel {
             title: suggestion.title.trimmingCharacters(in: .whitespacesAndNewlines),
             category: suggestion.category,
             target: suggestion.target(for: commitment),
-            createdAt: existing?.createdAt ?? dependencies.dateProvider.now()
+            createdAt: existing?.createdAt ?? dependencies.dateProvider.now(),
+            schedule: rhythmSchedule
         )
         do {
             try await dependencies.goals.save(candidate)

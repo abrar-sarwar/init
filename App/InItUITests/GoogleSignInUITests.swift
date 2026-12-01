@@ -12,6 +12,7 @@ final class GoogleSignInUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "--ui-test-google"]
         app.launch()
+        UITestSupport.openSignUp(app)
         UITestSupport.tap("auth.google", in: app)
         XCTAssertTrue(
             UITestSupport.scene("name", in: app).waitForExistence(timeout: 8),
@@ -34,15 +35,18 @@ final class GoogleSignInUITests: XCTestCase {
         UITestSupport.assertAppleHealthStep(in: app)
         UITestSupport.tap("onboarding.continue", in: app) // Apple Health: maybe later
         XCTAssertTrue(UITestSupport.scene("circles", in: app).waitForExistence(timeout: 6))
-        UITestSupport.tap("onboarding.continue", in: app) // shared pod
         UITestSupport.tap("onboarding.participation.independently", in: app)
-        UITestSupport.tap("onboarding.continue", in: app)
-        UITestSupport.tap("onboarding.continue", in: app) // ready
+        UITestSupport.tap("onboarding.continue", in: app) // shared pod
+        XCTAssertTrue(UITestSupport.scene("friends", in: app).waitForExistence(timeout: 6))
+        UITestSupport.tap("onboarding.continue", in: app) // friends
+        XCTAssertTrue(UITestSupport.scene("ready", in: app).waitForExistence(timeout: 6))
+        UITestSupport.finishEnding(in: app) // ready (after the time-lapse)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
 
         // Sign out, then sign in with Google again: same account, straight to Today.
         UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.signOut", in: app)
+        UITestSupport.openSignIn(app)
         UITestSupport.tap("auth.google", in: app)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10), "returning Google user skips onboarding")
         XCTAssertFalse(app.textFields["onboarding.displayName"].exists)
@@ -52,6 +56,7 @@ final class GoogleSignInUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "--ui-test-google-cancel"]
         app.launch()
+        UITestSupport.openSignUp(app)
         UITestSupport.tap("auth.google", in: app)
         XCTAssertTrue(app.buttons["auth.email.continue"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["notice.error"].exists, "cancelling is not an error")

@@ -7,51 +7,17 @@ import SwiftUI
 
 // MARK: - Meet Milo
 
-/// Milo pops in, waves and introduces himself. Tapping anywhere moves his introduction along, and
-/// the main button always works, so nobody waits on an animation.
+/// Milo's hello after sign-in, for builds and previews that start onboarding here. The welcome
+/// screen does this for everyone else.
 struct MeetMiloScene: View {
     let viewModel: OnboardingViewModel
-    @State private var arrived = false
-    @Environment(\.colors) private var colors
-    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
-        HeroScene {
-            SpeechBubble(viewModel.line, tail: .bottom)
-                .id(viewModel.line)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                .opacity(arrived ? 1 : 0)
-                .accessibilityIdentifier("onboarding.milo.line")
-            ZStack(alignment: .bottom) {
-                OnboardingVine(scene: .meetMilo, interests: [], hasGoal: false, isScene: true)
-                    .padding(.bottom, Spacing.sm)
-                MiloAvatarView(state: viewModel.animator.state, size: Size.miloHero, grounded: true)
-                    .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
-                    .scaleEffect(arrived ? 1 : 0.2, anchor: .bottom)
-                    .opacity(arrived ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
-            VStack(spacing: Spacing.xs) {
-                Text("Good things start small.")
-                    .font(Typography.display)
-                    .multilineTextAlignment(.center)
-                Text("Plant something you want to grow.")
-                    .font(Typography.subheadline)
-                    .foregroundStyle(colors.textSecondary)
-            }
-            .padding(.top, Spacing.lg)
-            .opacity(arrived ? 1 : 0)
+        OnboardingPage("Good things grow together.", subtitle: "A few questions, and we'll plant your first goal.") {
+            EmptyView()
         }
         .contentShape(Rectangle())
         .onTapGesture { viewModel.advanceDialogue() }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
-        .task {
-            withAnimation(Motion.bouncy(reduceMotion: reduceMotion)) { arrived = true }
-            // The second line follows by itself; a tap gets there sooner.
-            try? await Task.sleep(for: .seconds(reduceMotion ? 0.2 : 2.1))
-            guard !Task.isCancelled, viewModel.dialogueIndex == 0 else { return }
-            viewModel.advanceDialogue()
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.scene.meetMilo")
     }
@@ -67,7 +33,7 @@ struct NameScene: View {
     @Environment(\.colors) private var colors
 
     var body: some View {
-        PromptScene(viewModel: viewModel) {
+        OnboardingPage("What should I call you?", subtitle: "Your name and username. You can change them later.") {
             HStack(spacing: Spacing.lg) {
                 Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 68)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -159,68 +125,210 @@ struct NameScene: View {
 
 // MARK: - Interests
 
+/// "What do you want to grow?": an illustrated collection, nine to start and the rest a tap away.
+///
+/// Each pick grows a leaf on the plant above (the garden is computed from the selection, so a
+/// removed pick takes exactly its own leaf away), the illustration plays its own short reaction,
+/// and Milo answers with a gesture. Picking quickly is never held up by an animation.
 struct InterestsScene: View {
     let viewModel: OnboardingViewModel
+    @State private var showsMore = false
     @Environment(\.colors) private var colors
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private let columns = [GridItem(.flexible(), spacing: Spacing.sm), GridItem(.flexible(), spacing: Spacing.sm)]
+    private var columns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 2 : 3
+        return Array(repeating: GridItem(.flexible(), spacing: Spacing.xs, alignment: .top), count: count)
+    }
+
+    private var shown: [GoalCategory] {
+        // Anything already picked from the longer list stays visible.
+        let extra = showsMore ? OnboardingArt.more : OnboardingArt.more.filter(viewModel.interests.contains)
+        return OnboardingArt.featured + extra
+    }
 
     var body: some View {
-        PromptScene(viewModel: viewModel) {
-            Text("Pick as many as you like. It shapes what you see first.")
-                .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+        OnboardingPage("What do you want to grow?", subtitle: "Pick the things you want to work on. Milo will grow alongside you.") {
+            // The count and the rest of the collection sit above the tiles, so neither is ever
+            // below the fold.
+            HStack(alignment: .center) {
+                Text(countLine).font(Typography.label).tracking(Typography.eyebrowTracking)
+                    .foregroundStyle(viewModel.interests.isEmpty ? colors.textTertiary : colors.accentStrong)
+                    .accessibilityIdentifier("onboarding.interest.count")
+                Spacer(minLength: 0)
+                if !showsMore, !OnboardingArt.more.allSatisfy(viewModel.interests.contains) {
+                    Button {
+                        withAnimation(.snappy) { showsMore = true }
+                    } label: {
+                        Label("\(OnboardingArt.more.count) more", systemImage: "plus")
+                            .font(Typography.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(colors.accentStrong)
+                    .frame(minHeight: Size.minimumTouchTarget)
+                    .accessibilityLabel("More to grow")
+                    .accessibilityIdentifier("onboarding.interest.more")
+                }
+            }
             LazyVGrid(columns: columns, spacing: Spacing.sm) {
-                ForEach(GoalCategory.interestOptions) { category in
-                    InterestCard(category: category, isSelected: viewModel.interests.contains(category)) {
+                ForEach(Array(shown.enumerated()), id: \.element) { index, category in
+                    InterestTile(
+                        category: category,
+                        isSelected: viewModel.interests.contains(category),
+                        lean: index.isMultiple(of: 2) ? -1 : 1
+                    ) {
                         viewModel.toggleInterest(category)
                     }
                     .accessibilityIdentifier("onboarding.interest.\(category.rawValue)")
                 }
             }
+            Text("You can change these any time from your profile.")
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.scene.interests")
     }
-}
 
-private struct InterestCard: View {
-    let category: GoalCategory
-    let isSelected: Bool
-    let action: () -> Void
-    @Environment(\.colors) private var colors
-    @Environment(\.reducedMotionEnabled) private var reduceMotion
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.sm) {
-                IconBadge(systemImage: category.symbolName, tint: category.badgeTint, size: 38, isSelected: isSelected)
-                Text(category.displayName)
-                    .font(Typography.bodyEmphasis)
-                    .foregroundStyle(isSelected ? colors.textOnSelected : colors.textPrimary)
-                    // A single word shrinks to fit rather than breaking with a hyphen.
-                    .lineLimit(category.displayName.contains(" ") ? 2 : 1)
-                    .minimumScaleFactor(0.7)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(Spacing.sm + Spacing.xxs)
-            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-            .background(isSelected ? colors.selected : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-                isSelected ? Color.clear : colors.border,
-                lineWidth: Size.hairline
-            ))
-            .rotationEffect(.degrees(isSelected && !reduceMotion ? -1.2 : 0))
-            .animation(Motion.snappy(reduceMotion: reduceMotion), value: isSelected)
+    private var countLine: String {
+        switch viewModel.interests.count {
+        case 0: "NONE PICKED YET"
+        case 1: "1 PICKED"
+        default: "\(viewModel.interests.count) PICKED"
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(category.displayName)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 
-// MARK: - First goal and commitment
+/// One interest: its illustration on a small mound of paper, and its name.
+///
+/// Not a card. The selected state is shown three ways at once (the paper fills with the
+/// interest's colour, a small leaf tag appears, the label turns bold), so it never relies on colour.
+private struct InterestTile: View {
+    let category: GoalCategory
+    let isSelected: Bool
+    /// Neighbouring tiles tilt their paper opposite ways, so the collection reads hand-placed.
+    let lean: Double
+    let action: () -> Void
+    @State private var reactions = 0
+    @Environment(\.colors) private var colors
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
+    private var accent: Color {
+        OnboardingArt.accent(for: category).color.color
+    }
+
+    var body: some View {
+        Button {
+            if !isSelected {
+                reactions += 1
+            }
+            action()
+        } label: {
+            VStack(spacing: Spacing.xxs) {
+                ZStack(alignment: .topTrailing) {
+                    // A torn-paper blob behind the drawing, filled in when picked.
+                    PaperBlob(seed: GoalCategory.allCases.firstIndex(of: category) ?? 0)
+                        .fill(isSelected ? accent.opacity(0.28) : colors.backgroundSoft)
+                        .overlay(PaperBlob(seed: GoalCategory.allCases.firstIndex(of: category) ?? 0)
+                            .stroke(isSelected ? accent : Color.clear, lineWidth: 2))
+                        .rotationEffect(.degrees(lean * 3))
+                        .frame(width: 86, height: 74)
+                    reactingArt
+                        .frame(width: 86, height: 74)
+                    if isSelected {
+                        LeafTag(color: accent)
+                            .offset(x: 2, y: -2)
+                            .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
+                    }
+                }
+                Text(OnboardingArt.label(category))
+                    .font(isSelected ? Typography.subheadline.weight(.bold) : Typography.subheadline)
+                    .foregroundStyle(isSelected ? colors.textPrimary : colors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.snappy(duration: 0.22), value: isSelected)
+        .accessibilityLabel(OnboardingArt.label(category))
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityHint(isSelected ? "Picked. Double-tap to remove." : "")
+    }
+
+    /// The illustration plays its reaction once per pick. A quick second tap starts it again from
+    /// the beginning instead of waiting.
+    @ViewBuilder private var reactingArt: some View {
+        if reduceMotion {
+            InterestArt(category.rawValue, phase: 0, size: 58)
+        } else {
+            InterestArt(category.rawValue, phase: 0, size: 58)
+                .keyframeAnimator(initialValue: 0.0, trigger: reactions) { _, phase in
+                    InterestArt(category.rawValue, phase: phase, size: 58)
+                } keyframes: { _ in
+                    LinearKeyframe(0.0, duration: 0.01)
+                    SpringKeyframe(1.0, duration: 0.55, spring: .snappy)
+                }
+                .scaleEffect(isSelected ? 1.04 : 1)
+        }
+    }
+}
+
+/// A soft, slightly uneven paper shape. Different for each interest so no two tiles match.
+private struct PaperBlob: Shape {
+    let seed: Int
+
+    func path(in rect: CGRect) -> Path {
+        let wobble: [CGFloat] = (0 ..< 8).map { index in
+            let value = sin(Double(seed * 7 + index * 13)) * 0.06
+            return 1 + CGFloat(value)
+        }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        var points: [CGPoint] = []
+        for index in 0 ..< 8 {
+            let angle = Double(index) / 8 * 2 * .pi
+            points.append(CGPoint(
+                x: center.x + cos(angle) * rect.width / 2 * wobble[index] * 0.94,
+                y: center.y + sin(angle) * rect.height / 2 * wobble[index] * 0.94
+            ))
+        }
+        var path = Path()
+        for index in 0 ..< 8 {
+            let current = points[index]
+            let next = points[(index + 1) % 8]
+            let mid = CGPoint(x: (current.x + next.x) / 2, y: (current.y + next.y) / 2)
+            if index == 0 {
+                path.move(to: CGPoint(x: (points[7].x + current.x) / 2, y: (points[7].y + current.y) / 2))
+            }
+            path.addQuadCurve(to: mid, control: current)
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The small leaf that marks a picked interest: the same leaf it grows on the plant.
+private struct LeafTag: View {
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            LeafShape().fill(GardenPalette.leaves[0].color).overlay(LeafShape().stroke(GardenPalette.stem.color, lineWidth: 1.2))
+                .frame(width: 22, height: 12)
+                .rotationEffect(.degrees(-30))
+            Image(systemName: "checkmark").font(.system(size: 8, weight: .black)).foregroundStyle(GardenPalette.ink.color)
+                .offset(x: 1, y: 1)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - First goal
+
+/// Choosing a first goal feels like making a commitment: pick (or say) one thing, set how much and
+/// on which days, and watch it planted. Milo waters the plant and a bud appears when it's saved.
 struct FirstGoalScene: View {
     @Bindable var viewModel: OnboardingViewModel
     let openEditor: () -> Void
@@ -228,18 +336,12 @@ struct FirstGoalScene: View {
     @Environment(\.colors) private var colors
 
     var body: some View {
-        PromptScene(viewModel: viewModel) {
+        Group {
             if let suggestion = viewModel.suggestion {
                 commitment(suggestion)
             } else if let goal = viewModel.goal, !viewModel.isChangingGoal {
                 saved(goal)
             } else {
-                if let goal = viewModel.goal {
-                    // Picking again: the saved goal stays until a replacement is confirmed.
-                    Button("Keep “\(goal.title)”") { viewModel.keepGoal() }
-                        .buttonStyle(.inItTertiary)
-                        .accessibilityIdentifier("onboarding.goal.keep")
-                }
                 picker
             }
         }
@@ -247,48 +349,58 @@ struct FirstGoalScene: View {
         .accessibilityIdentifier("onboarding.scene.firstGoal")
     }
 
+    // MARK: Picking
+
     /// A handful to start with, so typing your own is never a scroll away.
     private var shownSuggestions: [GoalSuggestion] {
         showsAll ? viewModel.suggestions : Array(viewModel.suggestions.prefix(4))
     }
 
     private var picker: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            ForEach(shownSuggestions) { suggestion in
-                Button { viewModel.choose(suggestion) } label: {
-                    HStack(spacing: Spacing.md) {
-                        IconBadge(systemImage: suggestion.category.symbolName, tint: suggestion.category.badgeTint, size: 40)
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text(suggestion.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                                .multilineTextAlignment(.leading)
-                            Text("Start with \(suggestion.summary(for: suggestion.suggested))")
-                                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+        OnboardingPage("What's one thing you'd like to start?", subtitle: "Ideas from what you picked, or put it your own way.") {
+            if let goal = viewModel.goal {
+                // Picking again: the saved goal stays until a replacement is confirmed.
+                Button("Keep “\(goal.title)”") { viewModel.keepGoal() }
+                    .buttonStyle(.inItTertiary)
+                    .accessibilityIdentifier("onboarding.goal.keep")
+            }
+            VStack(spacing: 0) {
+                ForEach(shownSuggestions) { suggestion in
+                    Button { viewModel.choose(suggestion) } label: {
+                        HStack(spacing: Spacing.md) {
+                            InterestArt(suggestion.category.rawValue, size: 40)
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                Text(suggestion.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                Text("Start with \(suggestion.summary(for: suggestion.suggested))")
+                                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.right").font(.footnote.weight(.bold)).foregroundStyle(colors.accentStrong)
                         }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+                        .padding(.vertical, Spacing.sm)
+                        .contentShape(Rectangle())
                     }
-                    .padding(Spacing.md)
-                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-                        colors.border,
-                        lineWidth: Size.hairline
-                    ))
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("onboarding.goal.suggestion.\(suggestion.id)")
+                    Rectangle().fill(colors.border).frame(height: Size.hairline).accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("onboarding.goal.suggestion.\(suggestion.id)")
             }
             if !showsAll, viewModel.suggestions.count > shownSuggestions.count {
                 Button("More ideas") { showsAll = true }
                     .buttonStyle(.plain)
-                    .font(Typography.footnote)
+                    .font(Typography.footnote.weight(.semibold))
                     .foregroundStyle(colors.accentStrong)
                     .frame(minHeight: Size.minimumTouchTarget)
                     .accessibilityIdentifier("onboarding.goal.more.ideas")
             }
-            Text("Or in your own words").font(Typography.label).foregroundStyle(colors.textTertiary)
-                .padding(.top, Spacing.xs)
             HStack(spacing: Spacing.sm) {
-                InItTextField("I want to…", text: $viewModel.customGoalTitle, systemImage: "pencil", identifier: "onboarding.goal.custom")
+                InItTextField(
+                    "Or in your own words…",
+                    text: $viewModel.customGoalTitle,
+                    systemImage: "pencil",
+                    identifier: "onboarding.goal.custom"
+                )
                 Button {
                     Task { await viewModel.proposeCustomGoal() }
                 } label: { Image(systemName: "arrow.right") }
@@ -306,224 +418,249 @@ struct FirstGoalScene: View {
         }
     }
 
+    // MARK: Committing
+
     private func commitment(_ suggestion: GoalSuggestion) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.lg) {
-            Card(style: .tinted) {
-                VStack(alignment: .leading, spacing: Spacing.lg) {
-                    HStack(spacing: Spacing.md) {
-                        IconBadge(systemImage: suggestion.category.symbolName, tint: suggestion.category.badgeTint)
-                        Text(suggestion.title).font(Typography.title3).foregroundStyle(colors.textPrimary)
-                    }
-                    HStack(spacing: Spacing.md) {
-                        if suggestion.isAdjustable {
-                            Button { viewModel.stepCommitment(-1) } label: { Image(systemName: "minus") }
-                                .buttonStyle(RoundIconButtonStyle(.soft))
-                                .disabled(viewModel.commitment <= (suggestion.options.first ?? 0))
-                                .accessibilityLabel("Less")
-                                .accessibilityIdentifier("onboarding.goal.less")
-                        }
-                        Text(suggestion.summary(for: viewModel.commitment))
-                            .font(Typography.title2)
-                            .foregroundStyle(colors.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .multilineTextAlignment(.center)
-                            .accessibilityIdentifier("onboarding.goal.summary")
-                        if suggestion.isAdjustable {
-                            Button { viewModel.stepCommitment(1) } label: { Image(systemName: "plus") }
-                                .buttonStyle(RoundIconButtonStyle(.soft))
-                                .disabled(viewModel.commitment >= (suggestion.options.last ?? 0))
-                                .accessibilityLabel("More")
-                                .accessibilityIdentifier("onboarding.goal.more")
-                        }
-                    }
-                    if suggestion.isAdjustable, suggestion.options.count > 2 {
-                        Slider(
-                            value: Binding(
-                                get: { Double(suggestion.options.firstIndex(of: viewModel.commitment) ?? 0) },
-                                set: { index in
-                                    let current = suggestion.options.firstIndex(of: viewModel.commitment) ?? 0
-                                    viewModel.stepCommitment(Int(index) - current)
-                                }
-                            ),
-                            in: 0 ... Double(suggestion.options.count - 1),
-                            step: 1
-                        )
-                        .tint(colors.accentStrong)
-                        .accessibilityLabel("Commitment")
-                        .accessibilityValue(suggestion.summary(for: viewModel.commitment))
-                        .accessibilityIdentifier("onboarding.goal.commitmentSlider")
-                    }
-                    Text("Private to you until you choose to share it. You can change any of this later.")
-                        .font(Typography.caption).foregroundStyle(colors.textSecondary)
+        OnboardingPage(suggestion.title, subtitle: MiloScript.rhythmPrompt) {
+            HStack(spacing: Spacing.md) {
+                if suggestion.isAdjustable {
+                    Button { viewModel.stepCommitment(-1) } label: { Image(systemName: "minus") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .disabled(viewModel.commitment <= (suggestion.options.first ?? 0))
+                        .accessibilityLabel("Less")
+                        .accessibilityIdentifier("onboarding.goal.less")
+                }
+                Text(suggestion.summary(for: viewModel.commitment))
+                    .font(Typography.title2)
+                    .foregroundStyle(colors.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("onboarding.goal.summary")
+                if suggestion.isAdjustable {
+                    Button { viewModel.stepCommitment(1) } label: { Image(systemName: "plus") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .disabled(viewModel.commitment >= (suggestion.options.last ?? 0))
+                        .accessibilityLabel("More")
+                        .accessibilityIdentifier("onboarding.goal.more")
                 }
             }
-            // Accepting is the main button at the bottom of the screen.
+            .padding(.vertical, Spacing.xs)
+            if viewModel.asksForRhythm {
+                RhythmPicker(viewModel: viewModel)
+            } else {
+                Text("Counted over the whole week, on whichever days suit you.")
+                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            }
+            Text("Private to you until you choose to share it. Dates, reminders and tracking can be changed any time.")
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
             Button("Pick something else") { viewModel.clearSuggestion() }
-                .buttonStyle(.inIt(.tertiary, fullWidth: true))
+                .buttonStyle(.inItTertiary)
                 .accessibilityIdentifier("onboarding.goal.back")
         }
     }
 
+    // MARK: Saved
+
     private func saved(_ goal: Goal) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            Card(style: .selected) {
-                HStack(spacing: Spacing.md) {
-                    IconBadge(systemImage: goal.category.symbolName, tint: .neutral)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text(goal.title).font(Typography.headline)
-                        Text(ProgressFormatter.target(goal)).font(Typography.footnote)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "checkmark.circle.fill").font(.title3)
+        OnboardingPage("Goal set.", subtitle: "Planted, with a cane to climb. It starts today.") {
+            HStack(spacing: Spacing.md) {
+                InterestArt(goal.category.rawValue, size: 46)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                 }
+                Spacer(minLength: 0)
+                Button("Change") { viewModel.changeGoal() }
+                    .buttonStyle(.inItTertiary)
+                    .accessibilityIdentifier("onboarding.goal.change")
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("onboarding.goal.saved")
-            Button("Change it") { viewModel.changeGoal() }
-                .buttonStyle(.inItTertiary)
-                .accessibilityIdentifier("onboarding.goal.change")
+            if let track = viewModel.costumeTrack {
+                CostumePreview(track: track)
+            }
         }
     }
 }
 
-// MARK: - How to grow
+/// Which days a daily commitment is on. Not pushed toward every day: weekdays and a few days a
+/// week are just as good a start.
+private struct RhythmPicker: View {
+    @Bindable var viewModel: OnboardingViewModel
+    @Environment(\.colors) private var colors
 
-struct ParticipationScene: View {
+    private var weekdays: [(number: Int, letter: String, name: String)] {
+        let calendar = Calendar.autoupdatingCurrent
+        return (0 ..< 7).map { offset in
+            let number = (calendar.firstWeekday - 1 + offset) % 7 + 1
+            return (number, calendar.veryShortWeekdaySymbols[number - 1], calendar.weekdaySymbols[number - 1])
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            FlowLayout(spacing: Spacing.xs) {
+                ForEach(OnboardingViewModel.Rhythm.allCases) { rhythm in
+                    SelectableChip(rhythm.title, isSelected: viewModel.rhythm == rhythm) { viewModel.rhythm = rhythm }
+                        .accessibilityIdentifier("onboarding.rhythm.\(rhythm.rawValue)")
+                }
+            }
+            switch viewModel.rhythm {
+            case .everyDay:
+                EmptyView()
+            case .weekdays, .chosenDays:
+                HStack(spacing: Spacing.xs) {
+                    ForEach(weekdays, id: \.number) { day in
+                        let isOn = viewModel.rhythmDays.contains(day.number)
+                        Button { viewModel.toggleRhythmDay(day.number) } label: {
+                            Text(day.letter)
+                                .font(Typography.subheadline.weight(.bold))
+                                .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget)
+                                .foregroundStyle(isOn ? colors.textOnSelected : colors.textTertiary)
+                                .background(isOn ? colors.selected : Color.clear, in: PeaBodyShape())
+                                .overlay(PeaBodyShape().stroke(isOn ? Color.clear : colors.border, lineWidth: Size.hairline))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(day.name)
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                        .accessibilityIdentifier("onboarding.rhythm.day.\(day.number)")
+                    }
+                }
+                Text("The other days are rest days. Nothing is expected on them.")
+                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
+            case .everyFewDays:
+                Stepper(value: $viewModel.rhythmInterval, in: 2 ... 7) {
+                    Text("Every \(viewModel.rhythmInterval) days").font(Typography.body)
+                }
+                .accessibilityIdentifier("onboarding.rhythm.interval")
+            }
+        }
+    }
+}
+
+/// The outfit a goal could earn one day, shown as something to look forward to. It is not given:
+/// it takes 30 days of consistency, and says so.
+private struct CostumePreview: View {
+    let track: CostumeTrack
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        HStack(spacing: Spacing.md) {
+            MiloAvatarView(state: .proud, size: 46, style: MiloStyle(outfitID: track.outfitID), animated: false)
+                .saturation(0.4)
+                .opacity(0.8)
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "lock.fill").font(.caption2.weight(.bold)).foregroundStyle(colors.textSecondary)
+                        .padding(3).background(colors.background, in: Circle())
+                }
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text("Something to grow into").font(Typography.label).tracking(Typography.eyebrowTracking)
+                    .foregroundStyle(colors.textTertiary)
+                Text("\(track.name), after \(ConsistencyEngine.requiredDays) days of showing up.")
+                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("onboarding.goal.costume")
+    }
+}
+
+// MARK: - Friends
+
+/// "Who are you growing with?" Short and optional. Nothing asks for contacts until "Find my
+/// friends" is tapped, and nothing is ever sent to anyone from here.
+struct FriendsScene: View {
     let viewModel: OnboardingViewModel
     @Environment(\.colors) private var colors
 
     var body: some View {
-        PromptScene(viewModel: viewModel) {
-            ForEach(ParticipationPreference.allCases, id: \.self) { option in
-                Button { viewModel.choose(option) } label: {
-                    card(option)
+        OnboardingPage(
+            "Who are you growing with?",
+            subtitle: viewModel.canFindFriends
+                ? "See which of your contacts are already on InIt. Only the ones you add are told."
+                : "Finding friends from your contacts needs your account on InIt's server, so it isn't available here."
+        ) {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                if viewModel.canFindFriends {
+                    way(
+                        "Your address book isn't kept.",
+                        "Only emails and numbers are checked, once, to find who's here.",
+                        art: "relationships"
+                    )
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(Self.title(option)). \(Self.detail(option))")
-                .accessibilityAddTraits(viewModel.participation == option ? [.isSelected] : [])
-                .accessibilityIdentifier("onboarding.participation.\(option.rawValue)")
+                way("Or bring them into a Circle", "with an invite code, any time from the Circles tab.", art: "personalProjects")
             }
-            Text("Whatever you pick, nothing is shared and nobody is invited unless you choose to. You can change this any time.")
-                .font(Typography.caption).foregroundStyle(colors.textTertiary)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("onboarding.scene.participation")
+        .accessibilityIdentifier("onboarding.scene.friends")
     }
 
-    static func title(_ option: ParticipationPreference) -> String {
-        switch option {
-        case .independently: "Grow on my own"
-        case .withFriends: "Grow with friends"
-        case .findCommunity: "Find my people"
+    private func way(_ title: String, _ detail: String, art: String) -> some View {
+        HStack(spacing: Spacing.md) {
+            InterestArt(art, size: 40)
+            (Text(title).font(Typography.bodyEmphasis).foregroundColor(colors.textPrimary) + Text(" ") + Text(detail).font(Typography.body)
+                .foregroundColor(colors.textSecondary))
+                .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    static func detail(_ option: ParticipationPreference) -> String {
-        switch option {
-        case .independently: "Start with personal goals and Milo."
-        case .withFriends: "Create a circle or invite friends when you're ready."
-        case .findCommunity: "Discover communities around your interests and goals."
-        }
-    }
-
-    private func card(_ option: ParticipationPreference) -> some View {
-        let isSelected = viewModel.participation == option
-        return HStack(spacing: Spacing.md) {
-            ParticipationArt(option: option, style: viewModel.style)
-                .frame(width: 104, height: 76)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(Self.title(option)).font(Typography.headline)
-                Text(Self.detail(option)).font(Typography.footnote)
-                    .foregroundStyle(isSelected ? colors.textOnSelected.opacity(0.85) : colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(isSelected ? colors.textOnSelected : colors.textTertiary)
-        }
-        .foregroundStyle(isSelected ? colors.textOnSelected : colors.textPrimary)
-        .padding(Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isSelected ? colors.selected : colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
-            isSelected ? Color.clear : colors.border,
-            lineWidth: Size.hairline
-        ))
-    }
-}
-
-/// The little picture on each choice: one Milo, a pod of friends, or a couple of pods.
-/// The other peas are illustrations, drawn in fixed sample looks; they are not people.
-struct ParticipationArt: View {
-    let option: ParticipationPreference
-    let style: MiloStyle
-
-    private var me: PodMember {
-        PodMember(id: "you", name: "You", style: style, isViewer: true)
-    }
-
-    var body: some View {
-        switch option {
-        case .independently:
-            MiloAvatarView(state: .happy, size: 54, style: style, animated: false, grounded: true)
-        case .withFriends:
-            PodView(members: [OnboardingSamples.members[0], me, OnboardingSamples.members[1]], animated: false, width: 104)
-        case .findCommunity:
-            VStack(spacing: -Spacing.xs) {
-                PodView(members: Array(OnboardingSamples.members.prefix(3)), style: .sky, animated: false, width: 76)
-                    .offset(x: -14)
-                PodView(members: [OnboardingSamples.members[2], me, OnboardingSamples.members[3]], style: .plum, animated: false, width: 76)
-                    .offset(x: 14)
-            }
-        }
+        .accessibilityElement(children: .combine)
     }
 }
 
 // MARK: - Ready
 
+/// The end of the story: the whole garden in view, the pod on the vine, and the goal that's
+/// actually saved. Nothing is awarded here; the costume and everything else is earned later.
 struct ReadyScene: View {
     let viewModel: OnboardingViewModel
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
-        HeroScene {
-            HeroTitle("Look what we’ve started", alignment: .center)
-            SpeechBubble(viewModel.line, tail: .bottom, emphasized: true)
-                .id(viewModel.line)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                .accessibilityIdentifier("onboarding.milo.line")
-            ZStack(alignment: .bottom) {
-                OnboardingVine(scene: .ready, interests: viewModel.interests, hasGoal: viewModel.goal != nil, isScene: true)
-                    .padding(.bottom, Spacing.sm)
-                MiloAvatarView(state: viewModel.animator.state, size: Size.miloStage, grounded: true)
-                    .accessibilityLabel("Your Milo")
-                    .padding(.bottom, Spacing.md)
-            }
+        OnboardingPage("Look what we've grown.", subtitle: "Every big change starts with something small. Let's keep growing together.") {
             if let goal = viewModel.goal {
-                Card {
-                    HStack(spacing: Spacing.md) {
-                        IconBadge(systemImage: goal.category.symbolName, tint: goal.category.badgeTint)
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text("Your first goal").eyebrowStyle().foregroundStyle(colors.textTertiary)
-                            Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                            Text(ProgressFormatter.target(goal)).font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                        }
-                        Spacer(minLength: 0)
+                HStack(spacing: Spacing.md) {
+                    InterestArt(goal.category.rawValue, size: 46)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Your first goal").font(Typography.label).tracking(Typography.eyebrowTracking)
+                            .foregroundStyle(colors.textTertiary)
+                        Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
+                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                     }
+                    Spacer(minLength: 0)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("onboarding.ready.goal")
             } else {
                 Text("No goal yet, and that's fine. Add one from Today whenever something comes to mind.")
-                    .font(Typography.subheadline).foregroundStyle(colors.textSecondary).multilineTextAlignment(.center)
+                    .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+            }
+            if !viewModel.interests.isEmpty {
+                // The leaves on the plant, named: what the person said they want to grow.
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text("Growing").font(Typography.label).tracking(Typography.eyebrowTracking)
+                        .foregroundStyle(colors.textTertiary)
+                    FlowLayout(spacing: Spacing.sm) {
+                        ForEach(viewModel.interests, id: \.self) { interest in
+                            HStack(spacing: Spacing.xxs) {
+                                InterestArt(interest.rawValue, size: 30)
+                                Text(OnboardingArt.label(interest)).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                .padding(.top, Spacing.xs)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("onboarding.ready.growing")
             }
         }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
         .task {
-            try? await Task.sleep(for: .seconds(reduceMotion ? 0.2 : 1.9))
+            // Milo looks at what's grown, then turns to you.
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0.2 : 1.6))
             guard !Task.isCancelled, viewModel.dialogueIndex == 0 else { return }
             viewModel.advanceDialogue()
         }

@@ -1,0 +1,172 @@
+import InItCore
+import InItDesignSystem
+import SwiftUI
+
+/// The last stretch of onboarding, after the garden is complete and Milo's friends have gathered:
+/// a time-lapse of the same tree over seven milestones, from Day 1 to a billion days, then two
+/// lines and the way into Today.
+///
+/// It covers the screen once the flourish has played, and it cannot be skipped: there is no Skip,
+/// nothing underneath can be tapped, and "I'm InIt" does not exist until the sequence is over. The
+/// clock is a start date held by the view model, so being interrupted (a call, the app switcher)
+/// resumes where the clock says rather than restarting or freezing. The picture is a pure function
+/// of that clock (`TimelapseTimeline` and `LifetimeScene`).
+///
+/// A billion days is an imagined future, shown as one. It is not a prediction and not progress.
+struct OnboardingEndingOverlay: View {
+    let viewModel: OnboardingViewModel
+    @Environment(\.colors) private var colors
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastMilestone = 0
+    @State private var haptic: MiloHaptic?
+    @State private var hapticCount = 0
+
+    /// How long the garden's own flourish plays before the time-lapse takes over.
+    static func flourishDuration(reduceMotion: Bool) -> Double {
+        reduceMotion ? 1.6 : 3.4
+    }
+
+    private var timeline: TimelapseTimeline {
+        TimelapseTimeline(reduceMotion: reduceMotion)
+    }
+
+    var body: some View {
+        if let start = viewModel.endingStart {
+            TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active)) { context in
+                content(elapsed: context.date.timeIntervalSince(start), now: context.date)
+            }
+            .task(id: start) { await playHaptics(from: start) }
+            .endingHaptics(haptic, count: hapticCount)
+        }
+    }
+
+    @ViewBuilder
+    private func content(elapsed: Double, now: Date) -> some View {
+        let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
+        let t = elapsed - flourish
+        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.7)
+        if t > -0.01 {
+            let age = timeline.age(at: max(0, t))
+            let milestone = TimelapseTimeline.milestoneIndex(atAge: age)
+            let showFirst = t >= timeline.firstMessageAt
+            let showSecond = t >= timeline.secondMessageAt
+            let showButton = t >= timeline.buttonAt
+            ZStack {
+                LifetimeScene(
+                    leaves: viewModel.garden.leaves,
+                    age: age,
+                    time: reduceMotion ? 0 : now.timeIntervalSinceReferenceDate,
+                    style: viewModel.style,
+                    milo: showSecond ? .waving : .happy
+                )
+                .ignoresSafeArea()
+                VStack(spacing: Spacing.md) {
+                    dayCounter(age: age, milestone: milestone)
+                    VStack(spacing: Spacing.xs) {
+                        Text("Big things grow from small beginnings.")
+                            .font(Typography.title2)
+                            .foregroundStyle(GardenPalette.ink.color)
+                            .opacity(showFirst ? 1 : 0)
+                            .accessibilityHidden(!showFirst)
+                        Text("Your journey starts today.")
+                            .font(Typography.headline)
+                            .foregroundStyle(GardenPalette.ink.color.opacity(0.75))
+                            .opacity(showSecond ? 1 : 0)
+                            .accessibilityHidden(!showSecond)
+                    }
+                    .multilineTextAlignment(.center)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: showFirst)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: showSecond)
+                    .accessibilityIdentifier("onboarding.ending.message")
+                    Spacer(minLength: 0)
+                    if showButton {
+                        Button {
+                            Task { await viewModel.advance() }
+                        } label: {
+                            HStack(spacing: Spacing.sm) {
+                                if viewModel.isWorking {
+                                    ProgressView().tint(colors.textOnAccent)
+                                }
+                                Text("I'm InIt")
+                            }
+                        }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .disabled(viewModel.isWorking)
+                        .transition(.opacity.combined(with: .offset(y: 10)))
+                        .accessibilityIdentifier("onboarding.continue")
+                    }
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                .padding(.top, Spacing.xl)
+                .padding(.bottom, Spacing.md)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: showButton)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(GardenPalette.paper.color.ignoresSafeArea())
+            .opacity(cover)
+            // While it is covering the screen, nothing underneath is reachable, and nothing on it
+            // can end it early: the only control is the button that appears at the end.
+            .contentShape(Rectangle())
+            .allowsHitTesting(true)
+            .onChange(of: milestone) { _, new in
+                guard new > lastMilestone else { return }
+                lastMilestone = new
+                AccessibilityNotification.Announcement(TimelapseTimeline.milestones[new].spoken).post()
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("onboarding.ending")
+        }
+    }
+
+    private func dayCounter(age: Double, milestone: Int) -> some View {
+        Text(TimelapseTimeline.dayText(atAge: age))
+            .font(Typography.numeral)
+            .foregroundStyle(GardenPalette.ink.color)
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.xs)
+            .background(Capsule().fill(GardenPalette.paper.color.opacity(0.9)))
+            .accessibilityLabel(TimelapseTimeline.milestones[milestone].spoken)
+            .accessibilityIdentifier("onboarding.ending.day")
+    }
+
+    /// One haptic per milestone, from the clock: soft at Day 5, light at 10, a subtle tap at 30,
+    /// medium at 100, strong at 1,000, then a short rising pattern for the billion-day reveal.
+    /// Nothing buzzes while the counter climbs. Beats already past when the sequence resumes are
+    /// skipped, not replayed.
+    private func playHaptics(from start: Date) async {
+        let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
+        let timeline = timeline
+        let finale: Double = timeline.arrival(of: 6)
+        var beats: [(time: Double, kind: MiloHaptic)] = []
+        beats.append((timeline.arrival(of: 1), .soft))
+        beats.append((timeline.arrival(of: 2), .light))
+        beats.append((timeline.arrival(of: 3), .selection))
+        beats.append((timeline.arrival(of: 4), .medium))
+        beats.append((timeline.arrival(of: 5), .heavy))
+        beats.append((finale, .heavy))
+        beats.append((finale + 0.2, .medium))
+        beats.append((finale + 0.42, .light))
+        beats.append((finale + 0.8, .success))
+        beats = beats.map { (time: $0.time + flourish, kind: $0.kind) }
+        for (time, kind) in beats {
+            let wait = start.addingTimeInterval(time).timeIntervalSinceNow
+            if wait < -0.25 {
+                continue
+            }
+            if wait > 0 {
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            guard !Task.isCancelled else { return }
+            haptic = kind
+            hapticCount += 1
+        }
+    }
+}
+
+extension View {
+    /// Plays the ending's haptics. Kept separate so the overlay's body stays about the picture.
+    func endingHaptics(_ haptic: MiloHaptic?, count: Int) -> some View {
+        miloHaptic(haptic, trigger: count)
+    }
+}

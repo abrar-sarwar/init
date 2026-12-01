@@ -76,6 +76,31 @@ struct OnboardingTests {
         await viewModel.advance()
     }
 
+    @Test("A leaf keeps its place while other interests come and go; a freed place is reused")
+    func leavesKeepTheirPlace() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        viewModel.toggleInterest(.fitness)
+        viewModel.toggleInterest(.reading)
+        viewModel.toggleInterest(.music)
+        let reading = try #require(viewModel.leafSlots[.reading])
+        let music = try #require(viewModel.leafSlots[.music])
+        #expect(Set(viewModel.leafSlots.values) == [0, 1, 2])
+
+        viewModel.toggleInterest(.fitness) // takes slot 0 away, and only that one
+        #expect(viewModel.leafSlots[.reading] == reading)
+        #expect(viewModel.leafSlots[.music] == music)
+        #expect(viewModel.leafSlots[.fitness] == nil)
+
+        viewModel.toggleInterest(.sleep) // the freed slot is reused, with no duplicate
+        #expect(viewModel.leafSlots[.sleep] == 0)
+        #expect(Set(viewModel.leafSlots.values).count == viewModel.interests.count)
+
+        viewModel.toggleInterest(.music)
+        viewModel.toggleInterest(.music) // deselect and reselect never duplicates
+        #expect(Set(viewModel.leafSlots.values).count == viewModel.interests.count)
+    }
+
     @Test("Apple Health asks once across resume and attaches a private source only after opt-in")
     func appleHealthOnboarding() async throws {
         let health = ScriptedAppleHealthProvider()
@@ -129,7 +154,7 @@ struct OnboardingTests {
         #expect(viewModel.scene == .appleHealth, "accepting the commitment opens Apple Health, whatever the goal is")
         let goal = try #require(viewModel.goal)
         #expect(customGoal == nil || goal.title == customGoal)
-        #expect(viewModel.line == "I can keep track while you focus on growing!")
+        #expect(viewModel.line == "I can keep count while you get on with it.")
         #expect(viewModel.continueTitle == "Maybe later")
         #expect(viewModel.canContinue, "the step never blocks")
         #expect(viewModel.canGoBack)
@@ -239,7 +264,7 @@ struct OnboardingTests {
         viewModel.choose(.independently)
         await viewModel.advance()
         visited.append(viewModel.scene)
-        #expect(visited == [.name, .interests, .firstGoal, .appleHealth, .circles, .participation, .ready])
+        #expect(visited == [.name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
     }
 
     @Test("Without Apple Health the step still appears, says so plainly, and lets onboarding continue")
@@ -379,9 +404,11 @@ struct OnboardingTests {
         #expect(viewModel.scene == .interests)
         #expect(!viewModel.canContinue)
         viewModel.toggleInterest(.music)
-        #expect(viewModel.line == "That's a good one!")
+        #expect(viewModel.line == "Now we've got a soundtrack.")
+        #expect(viewModel.garden.leaves.map(\.id) == ["music"], "each pick grows its own leaf")
         viewModel.toggleInterest(.reading)
         #expect(viewModel.interests == [.music, .reading])
+        #expect(viewModel.garden.leaves.map(\.id) == ["music", "reading"])
         await viewModel.advance()
 
         #expect(viewModel.scene == .firstGoal)
@@ -399,25 +426,33 @@ struct OnboardingTests {
         #expect(goal.target == GoalTarget(metric: .duration, value: 20 * 60, cadence: .daily))
         #expect(goal.visibility == .private)
 
-        #expect(viewModel.line == "I can keep track while you focus on growing!")
+        #expect(viewModel.line == "I can keep count while you get on with it.")
         #expect(viewModel.continueTitle == "Maybe later")
+        #expect(viewModel.garden.hasBud && viewModel.garden.hasSupport, "the saved goal is a bud, its rhythm a cane")
         await viewModel.advance()
 
         #expect(viewModel.scene == .circles, "no stop to customize Milo: the shared pod comes next")
         #expect(viewModel.style == MiloStyle(.default))
         #expect(viewModel.line == "Growing on your own is great...")
+        #expect(viewModel.garden.companions == 3 && !viewModel.garden.companionsTogether)
+        viewModel.circlesArrived()
         viewModel.finishDialogue()
-        #expect(viewModel.line == "...but it's even better when we grow together.")
+        #expect(viewModel.line == "Things are better with your people.")
+        #expect(viewModel.garden.companionsTogether)
+        #expect(viewModel.canContinue, "how to grow is a choice, not a requirement")
+        viewModel.choose(.findCommunity)
         await viewModel.advance()
 
-        #expect(viewModel.scene == .participation)
-        #expect(!viewModel.canContinue)
-        viewModel.choose(.findCommunity)
+        #expect(viewModel.scene == .friends)
+        #expect(viewModel.canContinue)
         await viewModel.advance()
 
         #expect(viewModel.scene == .ready)
         #expect(viewModel.line == "Look what we've started.")
-        #expect(viewModel.continueTitle == "Let's get InIt")
+        #expect(viewModel.continueTitle == "I'm InIt")
+        #expect(viewModel.endingStart != nil, "the ending clock starts when the scene does")
+        #expect(!viewModel.canGoBack, "the time-lapse cannot be backed out of")
+        #expect(viewModel.garden.hasPod && viewModel.garden.growth == 1)
         await viewModel.advance()
 
         guard case .ready = h.session.phase else {
@@ -489,9 +524,9 @@ struct OnboardingTests {
         #expect(first.scene == .appleHealth)
         await first.advance() // Maybe later
         #expect(first.scene == .circles)
-        await first.advance()
         first.choose(.withFriends)
-        #expect(first.scene == .participation)
+        await first.advance()
+        #expect(first.scene == .friends)
         await first.advance()
         #expect(first.scene == .ready)
 
@@ -593,7 +628,7 @@ struct OnboardingTests {
 
     @Test("Onboarding doesn't stop to customize Milo: Apple Health leads to the shared pod, and Milo starts as himself")
     func noCustomizeStep() async throws {
-        #expect(OnboardingScene.allCases == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .participation, .ready])
+        #expect(OnboardingScene.flow == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
         let h = await harness()
         let viewModel = await model(h)
         try await reachAppleHealth(viewModel, category: .music)

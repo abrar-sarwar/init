@@ -18,28 +18,27 @@ struct MiloInteractionTests {
         ])
         #expect(MiloScript.opening(.meetMilo).first?.cue == .waving)
         #expect(MiloScript.opening(.name).first?.line == "What should I call you?")
-        #expect(MiloScript.opening(.interests).first?.line == "What are you into?")
-        #expect(MiloScript.opening(.firstGoal).first?.line == "What's something you've been wanting to do?")
-        #expect(MiloScript.opening(.appleHealth).first?.line == "I can keep track while you focus on growing!")
+        #expect(MiloScript.opening(.interests).first?.line == "What should we grow?")
+        #expect(MiloScript.opening(.firstGoal).first?.line == "What's one thing you'd like to start?")
+        #expect(MiloScript.opening(.appleHealth).first?.line == "I can keep count while you get on with it.")
         #expect(MiloScript.opening(.circles).map(\.line) == [
             "Growing on your own is great...",
-            "...but it's even better when we grow together.",
+            "Things are better with your people.",
         ])
-        #expect(MiloScript.opening(.ready).map(\.line) == ["Look what we've started.", "Let's get to it."])
+        #expect(MiloScript.opening(.friends).first?.line == "Know someone you'd like to grow with?")
+        #expect(MiloScript.opening(.ready).map(\.line) == ["Look what we've started.", "We're in it together."])
     }
 
     @Test("Scenes run in order and know their neighbours")
     func sceneOrder() {
-        #expect(OnboardingScene.allCases == [
-            .meetMilo,
-            .name,
-            .interests,
-            .firstGoal,
-            .appleHealth,
-            .circles,
-            .participation,
-            .ready
-        ])
+        #expect(OnboardingScene.flow == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        #expect(OnboardingScene.circles.next == .friends)
+        #expect(OnboardingScene.friends.next == .ready)
+        #expect(OnboardingScene.ready.previous == .friends)
+        // How to grow is now chosen inside the pod scene; an old draft saved there stands with it.
+        #expect(!OnboardingScene.flow.contains(.participation))
+        #expect(OnboardingScene.participation.index == OnboardingScene.circles.index)
+        #expect(OnboardingScene.participation.next == .friends)
         #expect(OnboardingScene.meetMilo.previous == nil)
         #expect(OnboardingScene.meetMilo.next == .name)
         #expect(OnboardingScene.ready.next == nil)
@@ -98,18 +97,35 @@ struct MiloInteractionTests {
         #expect(engine.handle(.usernameRejected(.invalid)).line?.contains("3 to 20") == true)
     }
 
-    @Test("Picking interests gets the scripted reactions, then rotates without repeating back to back")
+    @Test("Every pick gets a fitting gesture; Milo speaks only now and then, and never says the same thing twice")
     func interests() {
         var engine = MiloInteractionEngine()
-        #expect(engine.handle(.interestSelected(.music, total: 1)).line == "That's a good one!")
-        #expect(engine.handle(.interestSelected(.reading, total: 2)).line == "We've got plenty to explore.")
-        let third = engine.handle(.interestSelected(.fitness, total: 3))
-        #expect(third.line == "Sounds like we're going to stay busy.")
+        let fitness = engine.handle(.interestSelected(.fitness, total: 1))
+        #expect(fitness.line == "Getting stronger? I'm in.")
+        #expect(fitness.cue == .flexing)
+        let reading = engine.handle(.interestSelected(.reading, total: 2))
+        #expect(reading.line == "Ooh, what are we reading?")
+        #expect(reading.cue == .curious)
+        // The third pick of a mixed list gets the one remark about variety.
+        let third = engine.handle(.interestSelected(.hobby, total: 3))
+        #expect(third.line == MiloScript.manyInterests)
         #expect(third.cue == .excited)
-        let fourth = engine.handle(.interestSelected(.programming, total: 4))
-        #expect(fourth.line == "Ooh, programming. Good pick.")
-        #expect(fourth.line != third.line)
-        #expect(engine.handle(.interestDeselected(.music, total: 3)).cue == .relaxed)
+        // After that a pick with a line of its own still gets it, once.
+        let music = engine.handle(.interestSelected(.music, total: 4))
+        #expect(music.line == "Now we've got a soundtrack.")
+        #expect(music.cue == .grooving)
+        // Picked again later: a gesture, no words.
+        _ = engine.handle(.interestDeselected(.fitness, total: 3))
+        let again = engine.handle(.interestSelected(.fitness, total: 4))
+        #expect(again.line == nil && again.cue == .flexing && again.haptic == .selection)
+        // An interest without a line of its own is a gesture only.
+        let projects = engine.handle(.interestSelected(.personalProjects, total: 5))
+        #expect(projects.line == nil && projects.cue == .focused)
+        // A first pick without a line of its own still gets a hello.
+        var fresh = MiloInteractionEngine()
+        #expect(fresh.handle(.interestSelected(.personalProjects, total: 1)).line == MiloScript.firstInterest)
+        #expect(MiloInteractionEngine.cue(for: .programming) == .focused)
+        #expect(engine.handle(.interestDeselected(.music, total: 3)).cue == .curious)
         #expect(engine.handle(.interestDeselected(.reading, total: 0)).line == MiloScript.noInterests)
     }
 
@@ -123,7 +139,10 @@ struct MiloInteractionTests {
         #expect(changed.line == "30 minutes a day. That works.")
         let again = engine.handle(.commitmentChanged(summary: "10 minutes a day"))
         #expect(again.line == "You know yourself best. 10 minutes a day it is.")
-        #expect(engine.handle(.goalSaved(title: "Learn guitar")).cue == .proud)
+        // Saving the goal: Milo waters the plant it grows on.
+        let saved = engine.handle(.goalSaved(title: "Learn guitar"))
+        #expect(saved.cue == .watering)
+        #expect(saved.line == "Goal set. Let's get to it!")
     }
 
     @Test("Wearing something makes Milo react in a way that fits the piece")

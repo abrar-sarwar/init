@@ -1,6 +1,7 @@
 #if DEBUG
     import InItCore
     import InItDesignSystem
+    import InItFixtures
     import SwiftUI
 
     @MainActor
@@ -14,6 +15,7 @@
         @State private var appearance: PreviewAppearance = .system
         @State private var textSize: DynamicTypeSize?
         @State private var reduceMotion = false
+        @State private var showWelcome = false
         @State private var confirmNativeHealth = false
         @State private var nativeHealthResult: String?
         @State private var requestingNativeHealth = false
@@ -25,6 +27,8 @@
                         Button("Replay onboarding") { open(.meetMilo) }
                             .accessibilityIdentifier("developer.onboarding.replay")
                         NavigationLink("Jump to onboarding step") { stepList }
+                        NavigationLink("Preview onboarding scenes") { scenePreviews }
+                            .accessibilityIdentifier("developer.onboarding.scenes")
                         Button("Reset preview onboarding") { open(.meetMilo) }
                         Button("Preview onboarding completion") { open(.ready) }
                     }
@@ -113,6 +117,12 @@
                     .environment(\.previewReduceMotion, reduceMotion)
                     .preferredColorScheme(appearance.scheme)
             }
+            .sheet(isPresented: $showWelcome) {
+                WelcomePreviewHost()
+                    .environment(\.dynamicTypeSize, textSize ?? deviceTextSize)
+                    .environment(\.previewReduceMotion, reduceMotion)
+                    .preferredColorScheme(appearance.scheme)
+            }
             .sheet(item: $dashboard) { launch in
                 DashboardPreviewHost(launch: launch)
                     .environment(\.dynamicTypeSize, textSize ?? deviceTextSize)
@@ -124,7 +134,7 @@
 
         private var stepList: some View {
             List {
-                ForEach(OnboardingScene.allCases) { scene in
+                ForEach(OnboardingScene.flow) { scene in
                     Button(scene.previewTitle) { open(scene, health: scene == .appleHealth ? health : .notConnected) }
                         .accessibilityIdentifier("developer.onboarding.step.\(scene.rawValue)")
                     if scene == .firstGoal {
@@ -136,8 +146,60 @@
             .navigationTitle("Onboarding Steps")
         }
 
-        private func open(_ scene: OnboardingScene, commitment: Bool = false, health: PreviewHealthState = .notConnected) {
-            launch = PreviewLaunch(scene: scene, commitment: commitment, health: health)
+        private func open(
+            _ scene: OnboardingScene,
+            commitment: Bool = false,
+            health: PreviewHealthState = .notConnected,
+            interests: [GoalCategory]? = nil,
+            interrupted: Bool = false
+        ) {
+            launch = PreviewLaunch(scene: scene, commitment: commitment, health: health, interests: interests, interrupted: interrupted)
+        }
+
+        /// Every onboarding moment worth checking by itself. Each opens the real onboarding on a
+        /// disposable account; nothing here touches the signed-in one.
+        private var scenePreviews: some View {
+            List {
+                Section("Welcome") {
+                    Button("Welcome and Milo's entrance") { showWelcome = true }
+                        .accessibilityIdentifier("developer.onboarding.preview.welcome")
+                }
+                Section("What do you want to grow?") {
+                    Button("Nothing picked yet") { open(.interests, interests: []) }
+                        .accessibilityIdentifier("developer.onboarding.preview.interestsEmpty")
+                    Button("One interest") { open(.interests, interests: [.fitness]) }
+                        .accessibilityIdentifier("developer.onboarding.preview.interestsOne")
+                    Button("Several interests") { open(.interests, interests: [.fitness, .reading, .music, .programming]) }
+                        .accessibilityIdentifier("developer.onboarding.preview.interestsSeveral")
+                    Button("Removing an interest (tap a picked one)") { open(.interests, interests: [.fitness, .reading, .sleep]) }
+                        .accessibilityIdentifier("developer.onboarding.preview.interestsDeselect")
+                    Button("Every interest") { open(.interests, interests: GoalCategory.interestOptions) }
+                        .accessibilityIdentifier("developer.onboarding.preview.interestsAll")
+                }
+                Section("The rest of the story") {
+                    Button("Goal creation") { open(.firstGoal) }
+                    Button("Choosing a rhythm") { open(.firstGoal, commitment: true) }
+                    Button("Apple Health") { open(.appleHealth, health: health) }
+                    Button("Shared pod") { open(.circles) }
+                    Button("Who are you growing with?") { open(.friends) }
+                    Button("Final reveal") { open(.ready) }
+                        .accessibilityIdentifier("developer.onboarding.preview.ready")
+                }
+                Section {
+                    Button("Whole onboarding with Reduce Motion") {
+                        reduceMotion = true
+                        open(.meetMilo)
+                    }
+                    .accessibilityIdentifier("developer.onboarding.preview.reduceMotion")
+                    Button("Restore an interrupted onboarding") { open(.firstGoal, interrupted: true) }
+                        .accessibilityIdentifier("developer.onboarding.preview.interrupted")
+                } footer: {
+                    Text(
+                        "Reduce Motion stays on for previews until you switch it off in Preview appearance. The interrupted draft stopped at the first goal with no interests saved, so it resumes at interests."
+                    )
+                }
+            }
+            .navigationTitle("Onboarding scenes")
         }
 
         private func requestNativeHealth() async {
@@ -160,9 +222,40 @@
         let scene: OnboardingScene
         let commitment: Bool
         let health: PreviewHealthState
+        var interests: [GoalCategory]?
+        var interrupted = false
 
         @MainActor func makePreview() -> OnboardingPreview {
-            OnboardingPreview(scene: scene, opensCommitment: commitment, health: health)
+            OnboardingPreview(scene: scene, opensCommitment: commitment, health: health, interests: interests, interrupted: interrupted)
+        }
+    }
+
+    /// The real welcome screen on a session that can't sign anyone in: tapping through shows every
+    /// state, and no account is made or touched.
+    @MainActor
+    private struct WelcomePreviewHost: View {
+        @State private var session = SessionController(dependencies: {
+            var deps = AppDependencies.preview
+            deps.auth = OfflineAuthRepository()
+            deps.identityProviders = []
+            return deps
+        }())
+        @State private var generation = UUID()
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            AuthFlowView(session: session)
+                .id(generation)
+                .safeAreaInset(edge: .top) {
+                    HStack {
+                        Button("Replay") { generation = UUID() }.accessibilityIdentifier("developer.welcome.replay")
+                        Spacer()
+                        Text("Preview · sign-in disabled").font(Typography.caption)
+                        Spacer()
+                        Button("Close") { dismiss() }.accessibilityIdentifier("developer.welcome.close")
+                    }
+                    .padding(.horizontal, Spacing.screenMargin)
+                }
         }
     }
 
@@ -302,8 +395,8 @@
             case .interests: "Interests"
             case .firstGoal: "First goal"
             case .appleHealth: "Connect Apple Health"
-            case .circles: "Shared pod introduction"
-            case .participation: "Participation preference"
+            case .circles, .participation: "Shared pod and how to grow"
+            case .friends: "Who are you growing with?"
             case .ready: "Final celebration"
             }
         }
