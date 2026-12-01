@@ -103,7 +103,7 @@ public struct GoalEditorView: View {
                         if viewModel.metricKind != .completion {
                             HStack(spacing: Spacing.sm) {
                                 InItTextField(
-                                    viewModel.metricKind == .duration ? "Minutes" : "How many",
+                                    viewModel.metricKind == .duration ? viewModel.durationUnit.title : "How many",
                                     text: $viewModel.targetText,
                                     systemImage: "number",
                                     identifier: "goal.target"
@@ -292,6 +292,34 @@ public struct GoalEditorView: View {
                         }
                     }
                 }
+                if viewModel.canSetBound {
+                    group("Amount") {
+                        choices(TargetBound.allCases, selection: $viewModel.bound, title: \.title, id: "goal.bound")
+                        Text(viewModel.bound == .atMost
+                            ? "Staying under the amount is the win. It's looked at when the period ends, and a period with nothing recorded is simply no data."
+                            : "Reaching the amount is the win.")
+                            .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if viewModel.metricKind == .duration {
+                            FlowLayout(spacing: Spacing.xs) {
+                                ForEach(TargetUnit.minutes.siblings) { unit in
+                                    SelectableChip(unit.title, isSelected: viewModel.durationUnit == unit) {
+                                        viewModel.setDurationUnit(unit)
+                                    }
+                                    .accessibilityIdentifier("goal.durationUnit.\(unit.rawValue)")
+                                }
+                            }
+                        }
+                        if let current = viewModel.distanceUnit {
+                            FlowLayout(spacing: Spacing.xs) {
+                                ForEach(current.siblings) { unit in
+                                    SelectableChip(unit.title, isSelected: current == unit) { viewModel.setDistanceUnit(unit) }
+                                        .accessibilityIdentifier("goal.distanceUnit.\(unit.rawValue)")
+                                }
+                            }
+                        }
+                    }
+                }
                 group("Schedule") {
                     GoalScheduleOptions(viewModel: viewModel)
                 }
@@ -320,6 +348,17 @@ public struct GoalEditorView: View {
                     .accessibilityIdentifier("goal.tracking.automatic")
                     if viewModel.tracking == .automaticWhenAuthorized {
                         trackingSources
+                        Toggle(isOn: $viewModel.sharesProgress) {
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                Text("Share this commitment's progress").font(Typography.bodyEmphasis)
+                                Text(
+                                    "Off until you turn it on. Lets a challenge or circle count what fills this in. Private readings like sleep and energy are never counted or ranked, and nothing raw leaves your phone."
+                                )
+                                .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                            }
+                        }
+                        .tint(colors.accentStrong)
+                        .accessibilityIdentifier("goal.sharesProgress")
                     }
                     if viewModel.asksWorkoutPlace {
                         workoutPlace

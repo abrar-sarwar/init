@@ -102,6 +102,10 @@ public enum CollectivePolicy {
         case archived
         /// Filled in from Apple Health. Health readings never leave the device or feed a shared total.
         case appleHealth
+        /// Filled in automatically and not yet agreed to share, or a source that must stay personal.
+        case notShared
+        /// An "at most" commitment: doing less is the goal, so it can't be added into a total.
+        case limit
 
         public var explanation: String {
             switch self {
@@ -109,6 +113,10 @@ public enum CollectivePolicy {
             case .archived: "This commitment is archived."
             case .appleHealth:
                 "This commitment is filled in from Apple Health, which stays private to you. A commitment you check in by hand can be shared."
+            case .limit:
+                "This commitment is a limit you stay under, so it can't be added into a shared total."
+            case .notShared:
+                "This commitment fills in automatically, so it is only shared once you turn on sharing its progress."
             }
         }
     }
@@ -122,6 +130,12 @@ public enum CollectivePolicy {
         }
         if isHealthFed(goal) {
             return .appleHealth
+        }
+        if goal.target.isLimit {
+            return .limit
+        }
+        if !SharingPolicy.mayContribute(goal, to: .sharedTotal) {
+            return .notShared
         }
         return nil
     }

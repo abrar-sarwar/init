@@ -35,9 +35,10 @@ public struct ProgressionEngine: Sendable {
             periodEnd: period.end,
             accumulatedValue: accumulated,
             targetValue: goal.target.value,
-            currentStreak: goal.target.cadence.isRecurring ? streak(for: goal, entries: relevant, asOf: now) : nil,
+            currentStreak: goal.target.cadence.isRecurring && !goal.target.isLimit ? streak(for: goal, entries: relevant, asOf: now) : nil,
             evidenceBreakdown: breakdown,
-            entryCount: inPeriod.count
+            entryCount: inPeriod.count,
+            isLimit: goal.target.isLimit
         )
     }
 

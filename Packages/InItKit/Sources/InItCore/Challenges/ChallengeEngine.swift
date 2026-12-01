@@ -247,10 +247,15 @@ public struct ChallengeEngine: Sendable {
         let ranked = ChallengePolicy.showsLeaderboard(challenge, circle: circle)
         // Checked again here, at scoring time, whatever was true when people joined: a sensitive goal
         // never feeds a board, and where sensitive goals take part nobody's individual activity is shown.
+        // The sharing rules are applied here too, once, for every kind of challenge: a together
+        // challenge builds a shared total, the others set people side by side or against each other.
+        let use: ShareUse = challenge.kind == .collective ? .sharedTotal : .individualRanking
         let inputs = inputs.map { input -> Input in
-            guard ranked else { return input }
             var participant = input.participant
-            participant.commitments.removeAll { $0.category.isSensitiveByDefault }
+            participant.commitments.removeAll { !SharingPolicy.mayContribute($0, to: use) }
+            if ranked {
+                participant.commitments.removeAll { $0.category.isSensitiveByDefault }
+            }
             return Input(participant: participant, entries: input.entries)
         }
         let showsIndividuals = !challenge.touchesSensitiveGoals
@@ -369,7 +374,8 @@ public struct ChallengeEngine: Sendable {
         now: Date
     ) -> [LeaderboardSnapshot.Row] {
         let scores: [(userID: UserID, score: Double)] = members.compactMap { member in
-            let commitments = member.goals.filter { !$0.category.isSensitiveByDefault && !$0.isArchived }
+            let commitments = member.goals
+                .filter { !$0.category.isSensitiveByDefault && !$0.isArchived && SharingPolicy.mayContribute($0, to: .individualRanking) }
                 .map(ChallengeCommitment.init(goal:))
             let start = max(period.start, member.goals.map(\.startDate).min() ?? period.start)
             guard !commitments.isEmpty, period.end > start else { return nil }

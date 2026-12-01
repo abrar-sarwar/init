@@ -28,7 +28,8 @@ public struct ProgressSnapshot: Sendable, Hashable {
         targetValue: Double,
         currentStreak: Int?,
         evidenceBreakdown: [EvidenceClassification: Double],
-        entryCount: Int
+        entryCount: Int,
+        isLimit: Bool = false
     ) {
         self.goalID = goalID
         self.periodStart = periodStart
@@ -38,7 +39,8 @@ public struct ProgressSnapshot: Sendable, Hashable {
         let ratio = targetValue > 0 ? accumulatedValue / targetValue : 0
         rawRatio = ratio
         completionFraction = min(max(ratio, 0), 1)
-        isComplete = ratio >= 1
+        // A ceiling is judged when its period ends (`CommitmentCalendar`); reaching it is not a win.
+        isComplete = !isLimit && ratio >= 1
         self.currentStreak = currentStreak
         self.evidenceBreakdown = evidenceBreakdown
         self.entryCount = entryCount

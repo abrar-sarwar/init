@@ -62,6 +62,22 @@ public actor InMemoryTrackingStore: TrackingStore {
     public func setUsesSampleData(_ value: Bool) async {
         data.usesSampleData = value
     }
+
+    public func isSourceEnabled(_ source: TrackingSourceID) async -> Bool {
+        data.isSourceEnabled(source)
+    }
+
+    public func setSource(_ source: TrackingSourceID, enabled: Bool) async {
+        data.sourceSwitches[source.rawValue] = enabled
+    }
+
+    public func lastSuccessfulSync(for source: TrackingSourceID) async -> Date? {
+        data.lastSuccessfulSync[source.rawValue]
+    }
+
+    public func recordSuccessfulSync(_ date: Date, for source: TrackingSourceID) async {
+        data.lastSuccessfulSync[source.rawValue] = date
+    }
 }
 
 /// ⚠️ SAMPLE DATA ⚠️ Deterministic, made-up health readings for the simulator and previews, where

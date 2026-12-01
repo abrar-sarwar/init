@@ -33,6 +33,14 @@ public enum LeaderboardEngine {
             self.userID = userID
             self.goals = goals
         }
+
+        /// Only the goals `SharingPolicy` lets into a ranking are kept: nothing automatic and
+        /// private, personal-only or collective-only reaches a board.
+        public init(userID: UserID, ranked goals: [(goal: Goal, snapshot: ProgressSnapshot)]) {
+            self.userID = userID
+            self.goals = goals.filter { SharingPolicy.mayContribute($0.goal, to: .individualRanking) }
+                .map { ($0.goal.category, $0.snapshot) }
+        }
     }
 
     /// Sensitive goals never count, even in an eligible circle. Members with nothing countable are left out

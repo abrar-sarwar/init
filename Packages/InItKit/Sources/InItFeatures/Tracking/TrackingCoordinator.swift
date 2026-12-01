@@ -45,12 +45,19 @@ public struct TrackingCoordinator: Sendable {
         public let authorization: TrackingAuthorization
         public let usingSampleData: Bool
         public let lastSync: Date?
+        /// False when the person turned this integration off in InIt. Nothing is read or requested then.
+        public let isEnabled: Bool
+        /// The last time a read finished without error, even if Health had nothing new.
+        public let lastSuccessfulSync: Date?
         public var id: TrackingSourceID {
             source.id
         }
 
         /// One honest line about where this source stands.
         public var summary: String {
+            if !isEnabled {
+                return "Turned off in InIt"
+            }
             if usingSampleData {
                 return "Using sample data (development)"
             }
@@ -72,7 +79,17 @@ public struct TrackingCoordinator: Sendable {
         }
 
         public var isActive: Bool {
-            usingSampleData || (availability.isAvailable && authorization.mayHaveAccess)
+            isEnabled && (usingSampleData || (availability.isAvailable && authorization.mayHaveAccess))
+        }
+
+        /// The person turned it off, or it was never on: tapping Connect turns it on and asks.
+        public var canTurnOn: Bool {
+            !isEnabled && availability.isAvailable
+        }
+
+        /// Access was denied or restricted, so only the system's Settings can change it.
+        public var needsSystemSettings: Bool {
+            authorization == .denied || authorization == .restricted
         }
     }
 
@@ -108,8 +125,13 @@ public struct TrackingCoordinator: Sendable {
     public func status(for sourceID: TrackingSourceID) async -> SourceStatus? {
         guard let source = TrackingSource.source(sourceID) else { return nil }
         if sourceID == .focusTimer {
-            return SourceStatus(source: source, availability: .available, authorization: .authorized, usingSampleData: false, lastSync: nil)
+            return SourceStatus(
+                source: source, availability: .available, authorization: .authorized, usingSampleData: false, lastSync: nil,
+                isEnabled: true, lastSuccessfulSync: nil
+            )
         }
+        let enabled = await services.store.isSourceEnabled(sourceID)
+        let lastSuccess = await services.store.lastSuccessfulSync(for: sourceID)
         let sample = await usesSample(sourceID)
         guard let provider = services.provider(for: sourceID, sample: sample) else {
             return SourceStatus(
@@ -117,7 +139,9 @@ public struct TrackingCoordinator: Sendable {
                 availability: .unsupported(reason: "Not available in this build"),
                 authorization: .unavailable(reason: "Not available in this build"),
                 usingSampleData: false,
-                lastSync: nil
+                lastSync: nil,
+                isEnabled: enabled,
+                lastSuccessfulSync: lastSuccess
             )
         }
         return await SourceStatus(
@@ -125,7 +149,9 @@ public struct TrackingCoordinator: Sendable {
             availability: provider.availability(for: sourceID),
             authorization: provider.authorization(for: sourceID),
             usingSampleData: sample,
-            lastSync: services.store.anchor(for: anchorKey(sourceID, sample: sample))?.lastDataSync
+            lastSync: services.store.anchor(for: anchorKey(sourceID, sample: sample))?.lastDataSync,
+            isEnabled: enabled,
+            lastSuccessfulSync: lastSuccess
         )
     }
 
@@ -150,11 +176,12 @@ public struct TrackingCoordinator: Sendable {
     }
 
     /// Asks the system for access to one source. Only ever called from a button the user tapped.
+    ///
+    /// Turns the integration on and asks for what this one source needs, and nothing more: a
+    /// source's own Health types are requested, never the whole of Health.
     @discardableResult
     public func connect(_ sourceID: TrackingSourceID) async -> TrackingAuthorization {
-        if TrackingSource.source(sourceID)?.permission == .health, health != nil {
-            return await connectAppleHealth()
-        }
+        await services.store.setSource(sourceID, enabled: true)
         guard let provider = services.provider(for: sourceID, sample: false) else {
             return .unavailable(reason: "Not available in this build")
         }
@@ -162,6 +189,28 @@ public struct TrackingCoordinator: Sendable {
         // Never re-prompt after a decision; the UI points at Settings instead.
         guard current.canAsk else { return current }
         return await provider.requestAuthorization(for: sourceID)
+    }
+
+    /// Stops reading this integration and stops asking for it. Goals that used it keep their history
+    /// and go on working with manual check-ins; the system permission is unchanged (only Settings
+    /// can take that back).
+    public func disconnect(_ sourceID: TrackingSourceID) async {
+        await services.store.setSource(sourceID, enabled: false)
+    }
+
+    public func isEnabled(_ sourceID: TrackingSourceID) async -> Bool {
+        await services.store.isSourceEnabled(sourceID)
+    }
+
+    /// Personal insights the person has switched on.
+    public func enabledInsights() async -> Set<TrackingSourceID> {
+        var result: Set<TrackingSourceID> = []
+        for source in TrackingRegistry.personalInsightSources {
+            if await services.store.isSourceEnabled(source) {
+                result.insert(source)
+            }
+        }
+        return result
     }
 
     private func trackedGoals() async -> [Goal] {
@@ -179,7 +228,7 @@ public struct TrackingCoordinator: Sendable {
     public func sync(alsoReading extra: Set<TrackingSourceID> = []) async -> Report {
         await services.gate.run {
             let report = await performSync()
-            await readQuietly(extra, now: report.syncedAt)
+            await readQuietly(extra.union(enabledInsights()), now: report.syncedAt)
             return report
         }
     }
@@ -189,6 +238,7 @@ public struct TrackingCoordinator: Sendable {
     private func readQuietly(_ sources: Set<TrackingSourceID>, now: Date) async {
         let tracked = await Set(trackedGoals().compactMap(\.trackingSource))
         for sourceID in sources.subtracting(tracked).sorted(by: { $0.rawValue < $1.rawValue }) where sourceID != .focusTimer {
+            guard await services.store.isSourceEnabled(sourceID) else { continue }
             let sample = await usesSample(sourceID)
             guard let provider = services.provider(for: sourceID, sample: sample), await provider.availability(for: sourceID).isAvailable,
                   await provider.authorization(for: sourceID).mayHaveAccess else { continue }
@@ -203,6 +253,7 @@ public struct TrackingCoordinator: Sendable {
             var anchor = batch.anchor
             anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
             await services.store.setAnchor(anchor, for: key)
+            await services.store.recordSuccessfulSync(now, for: sourceID)
         }
     }
 
@@ -213,7 +264,12 @@ public struct TrackingCoordinator: Sendable {
         let coordinator = self
         return AsyncStream { continuation in
             let task = Task {
-                let sources = await Set(coordinator.trackedGoals().compactMap(\.trackingSource))
+                var sources = Set<TrackingSourceID>()
+                for source in await Set(coordinator.trackedGoals().compactMap(\.trackingSource)) {
+                    if await services.store.isSourceEnabled(source) {
+                        sources.insert(source)
+                    }
+                }
                 await withTaskGroup(of: Void.self) { group in
                     for provider in services.providers {
                         guard let observing = provider as? any TrackingChangeObserving else { continue }
@@ -244,6 +300,10 @@ public struct TrackingCoordinator: Sendable {
         let goals = await trackedGoals()
         for sourceID in Set(goals.compactMap(\.trackingSource)).sorted(by: { $0.rawValue < $1.rawValue }) {
             let title = TrackingSource.source(sourceID)?.title ?? sourceID.rawValue
+            guard await services.store.isSourceEnabled(sourceID) else {
+                report.notes.append("\(title) is turned off in InIt. Manual check-ins still work.")
+                continue
+            }
             let sample = await usesSample(sourceID)
             guard let provider = services.provider(for: sourceID, sample: sample) else {
                 report.notes.append("\(title) isn't available in this build.")
@@ -270,8 +330,13 @@ public struct TrackingCoordinator: Sendable {
                 var anchor = batch.anchor
                 anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
                 await services.store.setAnchor(anchor, for: key)
+                await services.store.recordSuccessfulSync(now, for: sourceID)
                 if batch.events.isEmpty {
-                    report.notes.append("No new \(title.lowercased()) data was available.")
+                    // Health can lag behind the watch; the next read looks back over the last days again.
+                    report.notes
+                        .append(
+                            "No new \(title.lowercased()) data yet. Health can take a while to sync, so this will fill in when it does."
+                        )
                 }
             } catch {
                 // Offline or a failed read: keep what we have and try again next time.

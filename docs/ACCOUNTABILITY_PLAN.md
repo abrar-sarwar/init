@@ -8,8 +8,8 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
   body mass and height, five dietary types (`HealthKitBodyAndNutrition.swift`). All read-only; no share types.
 - **Nutrition discrepancy.** `AppContainer` wires `HealthKitNutrition`, which requests and reads five types
   (energy, protein, carbohydrate, fat, water). `HealthKitNutritionProvider` (three types, and what
-  `docs/TRACKING.md` and `HealthAuthorizationTests` describe) is not wired anywhere. Decision needed: keep five
-  and retire the three-type class, or narrow the wired one. Left unchanged here.
+  `docs/TRACKING.md` and `HealthAuthorizationTests` describe) is not wired anywhere. Resolved: the five-type reader is
+  the only one; the three-type class was removed with its useful parts kept.
 - Achievements already exist in `InItCore/Achievements` (stats-based, 213 lines); extend, don't replace.
 - Milo wardrobe: `MiloCosmetics.swift`, `Rewards/CostumeTrack.swift`. Supabase migrations 0001-0014.
 - Other live worktrees: redesign, social, health, circles, onboarding, glass, expansion. Overlap is likely in
@@ -34,13 +34,13 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 |---|---|
 | TrackingRegistry, new Health sources, per-source permissions | VER (package tests, lint, iOS build) |
 | Onboarding keeps its 4-type request (registry list + test) | VER |
-| Nutrition: one canonical provider, purpose-specific permissions | NS |
-| Activity rings, sleep consistency, weekly sleep trend | NS |
-| Optional RHR / HRV / VO2 max (private, off by default) | NS |
-| "Automatically tracked" card + per-integration disconnect | NS |
-| Rest days, min/max thresholds, custom recurrence, editable tracking | NS |
-| Sharing classes enforced in the app (challenges, totals, boards) | NS |
-| iOS-only HealthKit tests run on simulator | NS |
+| Nutrition: one canonical provider, purpose-specific permissions | VER (package tests, iOS build and type tests on simulator); real-device reads NOT verified |
+| Activity rings, sleep consistency, weekly sleep trend | VER pure logic (package tests); ring query compiles for iOS, NOT run against real Health data |
+| Optional RHR / HRV / VO2 max (private, off by default); respiratory rate skipped, see TRACKING.md | VER opt-in, wording, sharing (package tests); real readings NOT verified on a device |
+| "Automatically tracked" card + per-integration disconnect | VER state and actions (package tests); visual and Dynamic Type check NOT done on a simulator by me |
+| Rest days (existed), min/max thresholds, custom recurrence (existed), units, editable tracking | VER (package tests); limit goals deliberately earn no streaks or rewards yet |
+| Sharing classes enforced in the app (challenges, totals, boards) | VER (package tests); no UI to review why a commitment was held back from a group yet |
+| iOS-only HealthKit tests run on simulator | VER (see TRACKING.md); UI tests (XCUITest) not run |
 
 ### Phase 2 Circles
 | Task | Status |

@@ -29,6 +29,9 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
     public var isArchived: Bool
     /// Circles this goal's progress is visible to. Empty for private goals.
     public var sharedWith: [CircleID]
+    /// The person's explicit consent to count this commitment's progress in groups (challenges,
+    /// shared totals, boards) when it is filled in automatically. Off until they turn it on. See `SharingPolicy`.
+    public var sharesProgress: Bool
 
     /// - Parameter visibility: pass `nil` to apply the product default for the category
     ///   (sensitive categories are always private by default).
@@ -48,7 +51,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         startDate: Date? = nil,
         isArchived: Bool = false,
         sharedWith: [CircleID] = [],
-        schedule: GoalSchedule? = nil
+        schedule: GoalSchedule? = nil,
+        sharesProgress: Bool = false
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -66,6 +70,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         self.isArchived = isArchived
         self.sharedWith = sharedWith
         self.schedule = schedule
+        self.sharesProgress = sharesProgress
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -86,6 +91,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         case startDate
         case isArchived
         case sharedWith
+        case sharesProgress
     }
 
     public init(from decoder: any Decoder) throws {
@@ -108,5 +114,6 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         startDate = try c.decode(Date.self, forKey: .startDate)
         isArchived = try c.decode(Bool.self, forKey: .isArchived)
         sharedWith = try c.decodeIfPresent([CircleID].self, forKey: .sharedWith) ?? []
+        sharesProgress = try c.decodeIfPresent(Bool.self, forKey: .sharesProgress) ?? false
     }
 }

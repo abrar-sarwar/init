@@ -97,7 +97,7 @@ public struct AchievementStats: Sendable, Hashable {
         let valid = entries.filter { $0.recordedAt <= now && $0.value > 0 }
         let days = Set(valid.map { calendar.startOfDay(for: $0.recordedAt) })
         var completed = 0
-        for goal in goals {
+        for goal in goals where !goal.target.isLimit {
             let own = valid.filter { $0.goalID == goal.id && $0.recordedAt >= goal.startDate }
             switch goal.target.cadence {
             case .daily:

@@ -67,6 +67,8 @@ public struct CommitmentStatus: Sendable, Hashable {
     /// When the next commitment opens: the next scheduled day for a daily goal, the start of the
     /// next week or month otherwise. `nil` for one-time goals and when the goal ends first.
     public let nextCommitment: Date?
+    /// True for an "at most" commitment: `target` is a ceiling, and it is judged when the period ends.
+    public let isLimit: Bool
 
     public init(
         goalID: GoalID,
@@ -76,8 +78,10 @@ public struct CommitmentStatus: Sendable, Hashable {
         target: Double,
         isBinary: Bool,
         completedAt: Date?,
-        nextCommitment: Date?
+        nextCommitment: Date?,
+        isLimit: Bool = false
     ) {
+        self.isLimit = isLimit
         self.goalID = goalID
         self.period = period
         self.state = state
@@ -90,6 +94,11 @@ public struct CommitmentStatus: Sendable, Hashable {
 
     public var remaining: Double {
         max(0, target - accumulated)
+    }
+
+    /// A ceiling that has been passed this period. Stated as a fact, never as failure.
+    public var isOverLimit: Bool {
+        isLimit && accumulated > target
     }
 
     public var fraction: Double {
@@ -358,7 +367,8 @@ public struct CommitmentCalendar: Sendable {
         let own = counted(entries, for: goal, asOf: now).filter { period.contains($0.recordedAt) }
         let accumulated = own.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
         let target = goal.target.value
-        let completedAt = target > 0 ? Self.reached(target, by: own) : nil
+        // A ceiling is never "reached" mid-period: it is judged when the period is over.
+        let completedAt = target > 0 && !goal.target.isLimit ? Self.reached(target, by: own) : nil
         let state: CommitmentStatus.State
         let goalCalendar = ownCalendar(for: goal)
         if goalCalendar.startOfDay(for: now) < goalCalendar.startOfDay(for: goal.startDate) {
@@ -381,7 +391,8 @@ public struct CommitmentCalendar: Sendable {
             target: target,
             isBinary: goal.target.metric == .completion,
             completedAt: completedAt,
-            nextCommitment: state == .ended ? nil : nextCommitment(for: goal, after: now)
+            nextCommitment: state == .ended ? nil : nextCommitment(for: goal, after: now),
+            isLimit: goal.target.isLimit
         )
     }
 
@@ -408,6 +419,12 @@ public struct CommitmentCalendar: Sendable {
                 state = .outside
             } else if isDaily {
                 state = dailyState(goal, day: day, today: today, amount: amount, target: target)
+            } else if goal.target.isLimit {
+                // A ceiling is judged when its period is over, on what was recorded.
+                let period = period(for: goal, containing: day)
+                let periodOver = period.end.map { $0 <= now } ?? false
+                let total = usable.filter { period.contains($0.recordedAt) }.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
+                state = amount > 0 ? (periodOver && total <= target ? .completed : .partial) : .quiet
             } else if amount > 0 {
                 // What counts for a week, month or one-time goal is the period, so a day is
                 // "completed" when the period's target had been reached by the end of it.
@@ -433,6 +450,15 @@ public struct CommitmentCalendar: Sendable {
     }
 
     private func dailyState(_ goal: Goal, day: Date, today: Date, amount: Double, target: Double) -> CommitmentDay.State {
+        if goal.target.isLimit {
+            // Within the limit on a finished day is a kept day; today is still open, and a day with
+            // nothing recorded is simply "nothing logged", not a miss.
+            if amount > 0 {
+                return day < today && amount <= target ? .completed : .partial
+            }
+            guard isScheduled(goal, on: day) else { return .rest }
+            return day > today ? .upcoming : (day == today ? .open : .quiet)
+        }
         if target > 0, amount >= target {
             return .completed
         }
@@ -454,7 +480,13 @@ public struct CommitmentCalendar: Sendable {
         var next: CommitmentPeriod? = period(for: goal, containing: max(interval.start, goal.startDate))
         while let period = next, period.start < interval.end, result.count < 120 {
             let accumulated = usable.filter { period.contains($0.recordedAt) }.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
-            let state: CommitmentPeriodSummary.State = if goal.target.value > 0, accumulated >= goal.target.value {
+            let isOver = period.end.map { $0 <= now } ?? false
+            let state: CommitmentPeriodSummary.State = if goal.target.isMet(
+                                                              by: accumulated,
+                                                              periodIsOver: isOver,
+                                                              hasData: accumulated > 0
+                                                          ),
+                                                          goal.target.value > 0 {
                 .completed
             } else if period.start > now {
                 .upcoming
@@ -512,6 +544,16 @@ public struct CommitmentCalendar: Sendable {
         var byPeriod: [String: [ProgressEntry]] = [:]
         for entry in counted(entries, for: goal, asOf: now) where isActive(goal, on: entry.recordedAt) {
             byPeriod[period(for: goal, containing: entry.recordedAt).key, default: []].append(entry)
+        }
+        if goal.target.isLimit {
+            // A ceiling is kept once its period is over and what was recorded stayed within it.
+            return byPeriod.compactMap { key, entries in
+                guard let last = entries.last, let period = entries.first.map({ period(for: goal, containing: $0.recordedAt) }),
+                      let end = period.end, end <= now,
+                      entries.reduce(0, { $0 + $1.value * $1.evidence.progressWeight }) <= target else { return nil }
+                return PeriodCompletion(goalID: goal.id, periodKey: key, completedAt: last.recordedAt, recordedAt: now)
+            }
+            .sorted { ($0.completedAt, $0.periodKey) < ($1.completedAt, $1.periodKey) }
         }
         return byPeriod.compactMap { key, entries in
             Self.reached(target, by: entries).map { PeriodCompletion(goalID: goal.id, periodKey: key, completedAt: $0, recordedAt: now) }

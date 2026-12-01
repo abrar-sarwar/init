@@ -17,6 +17,23 @@ public final class TrackingSettingsViewModel {
     public private(set) var searchMessage: String?
     public private(set) var isSearching = false
     public var query = ""
+
+    /// One optional private reading, with the person's own switch for it.
+    public struct InsightRow: Identifiable, Sendable {
+        public let source: TrackingSource
+        public let isOn: Bool
+        public let trend: PersonalInsightTrend?
+        public let status: TrackingCoordinator.SourceStatus?
+        public var id: TrackingSourceID {
+            source.id
+        }
+    }
+
+    public private(set) var insights: [InsightRow] = []
+    /// Latest ring progress per ring (1 is closed), from the last day Health had a summary for.
+    public private(set) var ringsLatest: [(source: TrackingSource, ratio: Double, day: Date)] = []
+    public private(set) var sleepConsistency: SleepConsistency?
+    public private(set) var sleepTrend: SleepWeeklyTrend?
     private let dependencies: AppDependencies
     private let coordinator: TrackingCoordinator
 
@@ -29,8 +46,9 @@ public final class TrackingSettingsViewModel {
         dependencies.buildInfo.isDevelopment && dependencies.tracking.sampleProvider != nil
     }
 
+    /// Health sources shown in the main list. Personal insights have their own, opt-in section.
     public var healthStatuses: [TrackingCoordinator.SourceStatus] {
-        statuses.filter { $0.source.permission == .health }
+        statuses.filter { $0.source.permission == .health && !TrackingRegistry.isOptIn($0.source.id) }
     }
 
     public var gymStatus: TrackingCoordinator.SourceStatus? {
@@ -52,6 +70,54 @@ public final class TrackingSettingsViewModel {
         healthAuthorization = await coordinator.healthAuthorizationStatus()
         gym = await dependencies.tracking.store.gymSettings()
         usesSampleData = await dependencies.tracking.store.usesSampleData()
+        await loadDerived()
+    }
+
+    /// Everything computed from readings already on this device. Nothing is requested here.
+    private func loadDerived() async {
+        let calendar = dependencies.engine.calendar
+        let now = dependencies.dateProvider.now()
+        let owner = dependencies.currentUserID
+        let store = dependencies.tracking.store
+        var rows: [InsightRow] = []
+        for id in TrackingRegistry.personalInsightSources {
+            guard let source = TrackingSource.source(id) else { continue }
+            let isOn = await store.isSourceEnabled(id)
+            let events = isOn ? await store.events(source: id).filter { $0.healthOwnerID == owner && !$0.isSample } : []
+            rows.append(InsightRow(
+                source: source,
+                isOn: isOn,
+                trend: isOn ? PersonalInsights.trend(for: id, events: events, asOf: now, calendar: calendar) : nil,
+                status: statuses.first { $0.source.id == id }
+            ))
+        }
+        insights = rows
+        var rings: [(source: TrackingSource, ratio: Double, day: Date)] = []
+        for id in ActivityRingEvents.ringSources {
+            guard let source = TrackingSource.source(id) else { continue }
+            let latest = await store.events(source: id).filter { $0.healthOwnerID == owner && !$0.isSample && $0.timestamp <= now }
+                .max { $0.periodStart < $1.periodStart }
+            if let latest {
+                rings.append((source, latest.measurement, latest.periodStart))
+            }
+        }
+        ringsLatest = rings
+        let sleep = await store.events(source: .healthSleep).filter { $0.healthOwnerID == owner && !$0.isSample }
+        let nights = SleepAnalysis.nights(from: sleep, calendar: calendar)
+        sleepConsistency = SleepAnalysis.consistency(nights: nights, asOf: now, calendar: calendar)
+        sleepTrend = SleepAnalysis.weeklyTrend(nights: nights, asOf: now, calendar: calendar)
+    }
+
+    /// Switch an integration on (asking only for what it needs) or off (nothing is read or asked for).
+    public func setEnabled(_ source: TrackingSourceID, _ isOn: Bool) async {
+        if isOn {
+            await coordinator.connect(source)
+            await load()
+            await sync()
+        } else {
+            await coordinator.disconnect(source)
+            await load()
+        }
     }
 
     public func connectAppleHealth() async {
@@ -160,6 +226,8 @@ public struct TrackingSettingsView: View {
                     Text("Missing data is never treated as a missed day, and saying no to a permission changes nothing else.")
                         .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                     health
+                    activityAndSleep
+                    insightsSection
                     gymSection
                     if viewModel.canUseSampleData {
                         sampleData
@@ -227,6 +295,10 @@ public struct TrackingSettingsView: View {
                     Text(status.source.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                     Text(status.summary).font(Typography.caption)
                         .foregroundStyle(status.isActive ? colors.success : colors.textSecondary)
+                    if status.isEnabled, let date = status.lastSuccessfulSync, !status.usingSampleData {
+                        Text("Last read \(date.formatted(date: .abbreviated, time: .shortened))")
+                            .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                    }
                 }
                 Spacer(minLength: 0)
                 if status.source.permission != .health, status.canConnect {
@@ -234,10 +306,115 @@ public struct TrackingSettingsView: View {
                         .buttonStyle(.inItTertiary)
                         .accessibilityIdentifier("tracking.connect.\(status.source.id.rawValue)")
                 }
+                if status.source.permission == .health, !status.usingSampleData {
+                    Toggle(
+                        "Use \(status.source.title)",
+                        isOn: Binding(
+                            get: { status.isEnabled },
+                            set: { value in Task { await viewModel.setEnabled(status.source.id, value) } }
+                        )
+                    )
+                    .labelsHidden()
+                    .tint(colors.accentStrong)
+                    .accessibilityIdentifier("tracking.enabled.\(status.source.id.rawValue)")
+                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tracking.source.\(status.source.id.rawValue)")
+    }
+
+    // MARK: Rings and sleep
+
+    @ViewBuilder private var activityAndSleep: some View {
+        if !viewModel.ringsLatest.isEmpty || viewModel.sleepConsistency != nil || viewModel.sleepTrend != nil {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                SectionHeader("Rings and sleep", subtitle: "Only you see these. They are never ranked or compared.")
+                if !viewModel.ringsLatest.isEmpty {
+                    Card(padding: Spacing.md) {
+                        VStack(alignment: .leading, spacing: Spacing.sm) {
+                            ForEach(viewModel.ringsLatest, id: \.source.id) { ring in
+                                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                    Text("\(ring.source.title): \(Int((ring.ratio * 100).rounded()))%")
+                                        .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                    ProgressView(value: min(1, max(0, ring.ratio)))
+                                        .tint(ring.ratio >= 1 ? colors.success : colors.accentStrong)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("tracking.ring.\(ring.source.id.rawValue)")
+                            }
+                        }
+                    }
+                }
+                if let consistency = viewModel.sleepConsistency {
+                    Card(padding: Spacing.md) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("Sleep times: \(consistency.level.title)").font(Typography.bodyEmphasis)
+                            Text(consistency.summary).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        }
+                    }
+                    .accessibilityIdentifier("tracking.sleep.consistency")
+                }
+                if let trend = viewModel.sleepTrend {
+                    Card(padding: Spacing.md) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("This week's sleep").font(Typography.bodyEmphasis)
+                            Text(trend.summary).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        }
+                    }
+                    .accessibilityIdentifier("tracking.sleep.trend")
+                }
+            }
+        }
+    }
+
+    // MARK: Personal insights
+
+    private var insightsSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            SectionHeader(
+                "Personal insights",
+                subtitle: "Optional and off until you turn one on. Each reads one measure, shows it only to you, and compares this week with your own usual. Never shared, never ranked, and not medical advice."
+            )
+            ForEach(viewModel.insights) { row in
+                Card(padding: Spacing.md) {
+                    VStack(alignment: .leading, spacing: Spacing.sm) {
+                        HStack(alignment: .top, spacing: Spacing.md) {
+                            IconBadge(systemImage: row.source.symbolName, tint: row.isOn ? .green : .neutral, size: Size.miloRow)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                Text(row.source.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                                Text(PersonalInsights.explanation(for: row.id)).font(Typography.caption)
+                                    .foregroundStyle(colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                            Toggle(
+                                "Show \(row.source.title)",
+                                isOn: Binding(get: { row.isOn }, set: { value in Task { await viewModel.setEnabled(row.id, value) } })
+                            )
+                            .labelsHidden()
+                            .tint(colors.accentStrong)
+                            .accessibilityIdentifier("tracking.insight.\(row.id.rawValue)")
+                        }
+                        if row.isOn {
+                            if let trend = row.trend {
+                                let unit = PersonalInsights.unitLabel(for: row.id)
+                                Text(
+                                    "Last 7 days \(Int(trend.recentAverage.rounded())) vs your usual \(Int(trend.baselineAverage.rounded())) \(unit). \(trend.summary)"
+                                )
+                                .font(Typography.footnote).foregroundStyle(colors.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                Text("Not enough readings yet. This needs about a week of readings and a few weeks to compare with.")
+                                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+            }
+        }
     }
 
     private var gymSection: some View {
@@ -354,94 +531,6 @@ public struct TrackingSettingsView: View {
                     Text(note).font(Typography.caption).foregroundStyle(colors.textTertiary)
                 }
             }
-        }
-    }
-}
-
-/// Compact tracking status for one goal, shown on its detail screen.
-@MainActor
-struct GoalTrackingCard: View {
-    let goal: Goal
-    let dependencies: AppDependencies
-    let onChanged: () -> Void
-    @State private var status: TrackingCoordinator.SourceStatus?
-    /// Set when visits to a saved gym count toward this goal as well.
-    @State private var gymLine: String?
-    @State private var showSettings = false
-    @State private var busy = false
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        // A stack, not a Group: modifiers on an empty Group attach to nothing, so `.task` would
-        // never run while there is no status to show yet.
-        VStack(spacing: 0) {
-            if let status {
-                Card(padding: Spacing.md) {
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        HStack(spacing: Spacing.md) {
-                            IconBadge(systemImage: status.source.symbolName, tint: status.isActive ? .green : .neutral, size: Size.miloRow)
-                            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                                Text(status.source
-                                    .permission == .health ? "Tracked with Apple Health" : "Tracked by \(status.source.title)")
-                                    .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                Text(status.source.permission == .health ? "\(status.source.title) · \(status.summary)" : status.summary)
-                                    .font(Typography.caption)
-                                    .foregroundStyle(status.isActive ? colors.success : colors.textSecondary)
-                                if let gymLine {
-                                    Text(gymLine).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                                        .accessibilityIdentifier("goal.tracking.gym")
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                                .accessibilityLabel("Tracking settings")
-                                .accessibilityIdentifier("goal.tracking.settings")
-                        }
-                        if status.canConnect {
-                            Button(status.source.permission == .health ? "Connect Apple Health" : "Connect \(status.source.title)") {
-                                run { await TrackingCoordinator(dependencies: dependencies).connect(status.source.id) }
-                            }
-                            .buttonStyle(.inIt(.tertiary, fullWidth: true))
-                            .disabled(busy)
-                            .accessibilityIdentifier("goal.tracking.connect")
-                        } else if !status.isActive {
-                            Text("Manual check-ins work exactly the same, so nothing is lost.")
-                                .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                        }
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("goal.tracking")
-            }
-        }
-        .task(id: goal.trackingSource) { await refresh() }
-        .sheet(isPresented: $showSettings, onDismiss: { run {} }) {
-            TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
-        }
-    }
-
-    private func refresh() async {
-        guard goal.tracking == .automaticWhenAuthorized, let source = goal.trackingSource else {
-            status = nil
-            gymLine = nil
-            return
-        }
-        status = await TrackingCoordinator(dependencies: dependencies).status(for: source)
-        let gym = await dependencies.tracking.store.gymSettings()
-        let names = gym.locations.map(\.name)
-        gymLine = GymPickup.applies(to: goal) && gym.countsVisits(for: goal.id) && !names.isEmpty
-            ? "Visits to \(names.count == 1 ? names[0] : "your saved places") count too."
-            : nil
-    }
-
-    private func run(_ action: @escaping () async -> Void) {
-        Task {
-            busy = true
-            await action()
-            await TrackingCoordinator(dependencies: dependencies).sync()
-            await refresh()
-            busy = false
-            onChanged()
         }
     }
 }

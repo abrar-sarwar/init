@@ -324,10 +324,42 @@ public protocol NutritionRepository: Sendable {
 
 /// Reads dietary records from Apple Health, behind its own permission. Never requested with the
 /// activity types: asking for nutrition is a separate, explained step.
+///
+/// Permission is purpose-specific: a goal about water asks for water only. The whole nutrition
+/// screen is the one place that asks for every measure.
 public protocol NutritionHealthReading: Sendable {
+    /// Status for every measure (the nutrition screen's own request).
     func authorization() async -> TrackingAuthorization
     func requestAuthorization() async -> TrackingAuthorization
+    /// Status and request for just these measures, and no others.
+    func authorization(for measures: Set<NutritionMeasure>) async -> TrackingAuthorization
+    func requestAuthorization(for measures: Set<NutritionMeasure>) async -> TrackingAuthorization
     func records(for user: UserID, in interval: DateInterval, now: Date) async throws -> [NutritionEntry]
+    /// Records limited to these measures. Nothing else is read.
+    func records(for user: UserID, measures: Set<NutritionMeasure>, in interval: DateInterval, now: Date) async throws -> [NutritionEntry]
+}
+
+public extension NutritionHealthReading {
+    func authorization(for measures: Set<NutritionMeasure>) async -> TrackingAuthorization {
+        await authorization()
+    }
+
+    func requestAuthorization(for measures: Set<NutritionMeasure>) async -> TrackingAuthorization {
+        await requestAuthorization()
+    }
+
+    func records(for user: UserID, measures: Set<NutritionMeasure>, in interval: DateInterval, now: Date) async throws -> [NutritionEntry] {
+        try await records(for: user, in: interval, now: now)
+    }
+}
+
+/// One thing dietary records can say. Each maps to exactly one Apple Health type.
+public enum NutritionMeasure: String, CaseIterable, Sendable, Codable, Hashable {
+    case energy
+    case protein
+    case carbohydrate
+    case fat
+    case water
 }
 
 /// Storage shape shared by the on-device and in-memory stores.

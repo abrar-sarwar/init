@@ -63,7 +63,7 @@ public enum ReminderPlanner {
         calendar commitments: CommitmentCalendar,
         now: Date
     ) -> [PlannedReminder] {
-        guard !goal.isArchived, let times = goal.schedule?.reminders, !times.isEmpty else { return [] }
+        guard !goal.isArchived, !goal.target.isLimit, let times = goal.schedule?.reminders, !times.isEmpty else { return [] }
         let own = commitments.ownCalendar(for: goal)
         var result: [PlannedReminder] = []
         var day = own.startOfDay(for: now)

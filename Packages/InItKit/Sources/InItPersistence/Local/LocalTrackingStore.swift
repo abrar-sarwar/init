@@ -94,4 +94,20 @@ public actor LocalTrackingStore: TrackingStore {
     public func setUsesSampleData(_ value: Bool) async {
         await mutate { $0.usesSampleData = value }
     }
+
+    public func isSourceEnabled(_ source: TrackingSourceID) async -> Bool {
+        await loaded().isSourceEnabled(source)
+    }
+
+    public func setSource(_ source: TrackingSourceID, enabled: Bool) async {
+        await mutate { $0.sourceSwitches[source.rawValue] = enabled }
+    }
+
+    public func lastSuccessfulSync(for source: TrackingSourceID) async -> Date? {
+        await loaded().lastSuccessfulSync[source.rawValue]
+    }
+
+    public func recordSuccessfulSync(_ date: Date, for source: TrackingSourceID) async {
+        await mutate { $0.lastSuccessfulSync[source.rawValue] = date }
+    }
 }

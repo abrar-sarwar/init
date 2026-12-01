@@ -27,6 +27,16 @@ public struct TrackingSourceID: RawRepresentable, Hashable, Sendable, Codable, C
     public static let healthCyclingDistance = TrackingSourceID("healthkit.cycling-distance")
     public static let healthSwimmingDistance = TrackingSourceID("healthkit.swimming-distance")
     public static let healthMindfulMinutes = TrackingSourceID("healthkit.mindful-minutes")
+    /// Read-only Activity ring progress, one reading per day (value / ring goal).
+    public static let healthRingMove = TrackingSourceID("healthkit.ring-move")
+    public static let healthRingExercise = TrackingSourceID("healthkit.ring-exercise")
+    public static let healthRingStand = TrackingSourceID("healthkit.ring-stand")
+    /// 1 on a day all three rings closed, 0 on a day a summary exists and they did not.
+    public static let healthRingsClosed = TrackingSourceID("healthkit.rings-closed")
+    /// Optional private insights. Off by default, one switch each, never shared.
+    public static let insightRestingHeartRate = TrackingSourceID("healthkit.insight.resting-heart-rate")
+    public static let insightHeartRateVariability = TrackingSourceID("healthkit.insight.hrv")
+    public static let insightCardioFitness = TrackingSourceID("healthkit.insight.vo2-max")
     /// Workouts of one kind. Each workout counts once, and only if Health labels it that kind.
     public static func healthWorkouts(of category: WorkoutCategory) -> TrackingSourceID {
         TrackingSourceID("healthkit.workouts.\(category.rawValue)")
@@ -42,6 +52,11 @@ public enum TrackingUnit: String, Sendable, Codable {
     case meters
     case count
     case kilocalories
+    /// A fraction of a daily goal (1 is the goal reached). Used for Activity ring progress.
+    case ratio
+    case beatsPerMinute
+    case milliseconds
+    case mlPerKgMin
 }
 
 /// Whether an event has reached the backend. In development everything stays `localOnly`.
@@ -184,6 +199,36 @@ public struct TrackingSource: Identifiable, Sendable, Hashable {
         TrackingSource(
             id: .healthMindfulMinutes, title: "Mindful minutes", detail: "Mindfulness sessions from Apple Health.",
             symbolName: "brain.head.profile", unit: .seconds, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthRingMove, title: "Move ring", detail: "Move ring progress from the Activity summary in Apple Health.",
+            symbolName: "flame.circle", unit: .ratio, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthRingExercise, title: "Exercise ring", detail: "Exercise ring progress from the Activity summary in Apple Health.",
+            symbolName: "figure.run.circle", unit: .ratio, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthRingStand, title: "Stand ring", detail: "Stand ring progress from the Activity summary in Apple Health.",
+            symbolName: "figure.stand", unit: .ratio, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthRingsClosed, title: "Closed all rings", detail: "A day counts when Move, Exercise and Stand were all closed.",
+            symbolName: "circle.circle", unit: .count, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .insightRestingHeartRate, title: "Resting heart rate",
+            detail: "Your daily resting heart rate, compared with your own usual.",
+            symbolName: "heart", unit: .beatsPerMinute, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .insightHeartRateVariability, title: "Heart rate variability",
+            detail: "Your daily heart rate variability (SDNN), compared with your own usual.",
+            symbolName: "waveform.path.ecg", unit: .milliseconds, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .insightCardioFitness, title: "Cardio fitness", detail: "Your VO2 max estimate, compared with your own usual.",
+            symbolName: "lungs", unit: .mlPerKgMin, permission: .health, progressSource: .healthKit
         ),
     ] + WorkoutCategory.allCases.map { category in
         TrackingSource(
@@ -352,6 +397,12 @@ public protocol TrackingStore: Sendable {
     /// Development switch: read clearly labelled sample data instead of the real provider.
     func usesSampleData() async -> Bool
     func setUsesSampleData(_ value: Bool) async
+    /// Whether this integration may be read and asked for. Device-local, per source.
+    func isSourceEnabled(_ source: TrackingSourceID) async -> Bool
+    func setSource(_ source: TrackingSourceID, enabled: Bool) async
+    /// The last time this source was read without error, whether or not it had anything new.
+    func lastSuccessfulSync(for source: TrackingSourceID) async -> Date?
+    func recordSuccessfulSync(_ date: Date, for source: TrackingSourceID) async
 }
 
 /// Providers that can tell the app when new data has arrived (HealthKit observer queries).

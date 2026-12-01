@@ -55,10 +55,104 @@ table for them and nothing about them reaches circles, challenges, leaderboards 
   set and is never moved by exercise.
 - Manual records can be edited and deleted. The same manual record entered twice within two
   minutes is refused once.
-- Apple Health import (`HealthKitNutritionProvider`) reads dietary energy, protein and water. It is
-  a separate permission from activity, requested only from the nutrition screen after that screen
-  has said what will be read. Imported records are matched by Health's own sample identifier, so
+- Apple Health import (`HealthKitNutrition`, the only nutrition reader) reads dietary energy, protein,
+  carbohydrate, fat and water. The earlier three-type `HealthKitNutritionProvider` was retired; what it
+  did well was kept: records are limited to the window up to now, zero values are skipped, and each
+  Health sample is used once (by its own identifier). Nutrients written by the same app at the same
+  moment are put back together as one food item, and imported records are matched by a stable key, so
   importing a day again adds nothing; they are read-only here.
+- Permission is its own request and purpose-specific. The whole nutrition screen asks for all five
+  types, after it has said what will be read. Anything narrower asks per measure
+  (`NutritionHealthReading.requestAuthorization(for: Set<NutritionMeasure>)`): a water goal requests
+  `dietaryWater` and nothing else, a protein goal only `dietaryProtein`. Readers that only implement
+  the whole-screen request keep working (the per-measure calls forward to it).
+- Nothing in nutrition is a calorie-restriction or weight-loss competition: there is no ranking, no
+  shared total and no leaderboard that reads nutrition.
+
+## Activity rings
+
+`healthkit.ring-move`, `ring-exercise`, `ring-stand` (one reading a day: value / the ring's own goal) and
+`healthkit.rings-closed` (1 on a day all rings that have a goal were closed, 0 on a day a summary exists
+and they were not). Read-only from `HKActivitySummary` by day; pure model in `InItCore/Tracking/ActivityRings.swift`.
+
+- A day Health has no summary for yields no event: no data, never three empty rings. A ring whose goal
+  is 0 is "not measured" and yields no event.
+- A "close my rings" commitment (yes/no) is offered `rings-closed` by the registry.
+- Sharing: Move and Stand are `personalOnly`; Exercise and closed-all are `collectiveOnly`.
+  None is rankable.
+
+## Sleep consistency and weekly trend
+
+Pure functions over nightly `healthkit.sleep` events (`SleepAnalysis`). Consistency is the circular
+spread of bedtime and wake time (midnight is not special) and of nightly length over the last 14 nights,
+shown as Steady / Mostly steady / Varies; it needs 4 nights. The weekly trend is the average of the last
+7 calendar days against the 7 before it (3 nights needed on each side; "about the same" within 15
+minutes). Times are read on the calendar's own clock and days are counted as calendar days, so DST
+changes and time zones do not make a steady routine look irregular. Sleep is `personalOnly`, has no
+ordering, and the wording is plain and non-medical (a test scans for medical words).
+
+## Personal insights (optional)
+
+Resting heart rate, heart rate variability (SDNN) and cardio fitness (VO2 max). Off by default; each has
+its own switch in Tracking Settings > Personal insights, requests only its own Health type when switched
+on, and is read only while on. Shown only to the person, as the last 7 days against their own
+preceding 30-day usual ("a little higher / lower / about where it usually is"), and only once there
+are about a week of readings and a week of baseline; a missing day is skipped, never zero. All three are
+`personalOnly`: never shared, never in a total or a ranking.
+
+Respiratory rate was deliberately **not** implemented. It is only recorded during sleep on some
+watches, is noisy, and has no purpose here beyond what sleep and resting heart rate already give;
+presenting it invites reading it as a medical signal, which InIt does not do.
+
+## Per-integration controls
+
+`TrackingStore` keeps, on the device, a per-source on/off choice (`sourceSwitches`; everything is on
+unless turned off, insights are off unless turned on) and the last successful read per source.
+`TrackingCoordinator.sync` skips a disconnected source without reading or requesting it and says so;
+"Connect" turns it on and asks only for that source's own types. "Disconnect" never revokes the system
+permission (only Settings can); it stops InIt reading, and goals using it fall back to check-ins by
+hand with their history untouched. A revoked permission or a late Health sync produces no entries and
+no zeros; the next read looks back over the last days again, and the report says Health may still be
+catching up.
+
+## The "Automatically tracked" card
+
+`AutomaticallyTrackedCard` (editor tracking page and goal detail). Shows the provider's icon, why it is
+asked for (`TrackingRegistry.permissionReason`, never the framework's name), connection, whether this
+commitment is being filled in, last successful read, other sources that fit, Connect / Disconnect /
+"check-ins by hand instead", and a link to the system's Settings when access is off. The best source
+is recommended first. In the editor changes land on the draft; on goal detail they save the goal
+(`GoalTrackingChange`). The editor's older Apple Health block remains below the card for now (UI test
+identifiers depend on it); the two stay in step through the same draft.
+
+## Commitments: thresholds and units
+
+Rest days, "every few days" and chosen weekdays already existed (`GoalSchedule`, `CommitmentCalendar`)
+and are reused unchanged. Added: `GoalTarget.bound` (`atLeast`, the default, or `atMost`), minutes/hours
+entry for durations, and kilometers/miles/meters for distance goals with exact conversion
+(`TargetUnit`). A ceiling is judged when its period ends, only when something was recorded; mid-period
+it is just "so far", over it is a plain fact, and no data is no data. Persistence is backward
+compatible (`bound` is read with a default; tested). Limit goals earn no streak, achievement, costume
+day, reminder or log completion, never read as "complete" on a ring, and cannot be added into shared
+totals or rankings; that containment is deliberate until they get their own reward design.
+
+## Sharing classes in the app
+
+One policy decides every shared use (`SharingPolicy`, used by `ChallengeEngine.progress`,
+`circleRanking`, `LeaderboardEngine.Input(ranked:)` and `CollectivePolicy`):
+
+| Source class | Shared total | Individual ranking | Completion tick |
+|---|---|---|---|
+| Hand-entered (no automatic source) | yes | yes | yes |
+| `competitiveEligible` (steps, distance, workouts, gym) | with consent | with consent | with consent |
+| `collectiveOnly` (exercise, mindful, focus, closed-all) | with consent | never | with consent |
+| `personalOnly` (sleep, energy, stand, Move, insights) | never | never | with consent (at most) |
+
+Consent is `Goal.sharesProgress`, off by default and off for every goal saved before it existed,
+switched on per commitment under More options > Tracking. Frozen challenge commitments carry the
+source and consent as at join time. Health-fed commitments remain excluded from shared goals
+(`CollectivePolicy`) as before; the policy only adds to that. Raw readings never travel: nothing in
+`InItSupabase` mentions tracking events or HealthKit, and a package test scans the folder for that.
 
 ## Evidence
 
@@ -93,6 +187,9 @@ visit as dishonesty.
 | Sample-data sync end to end in the simulator | `TrackingUITests` |
 | `InItTracking` compiles against the iOS SDK | simulator build |
 | Apple Health step for every kind of first goal; Connect, "Maybe later", back, resume, unavailable | `OnboardingTests`, `DeveloperToolsTests`, `AppleHealthOnboardingUITests` |
+| Rings, sleep consistency and trend (incl. DST and time zones), insights trend and opt-in, units, limits, sharing policy table, Codable migration, no raw uploads in `InItSupabase` | `TrackingPhaseOneTests` (package) |
+| Disabled source not read or requested, last-sync recording, card states and actions, editor bounds and units, nutrition per-measure API | `TrackingControlsTests` (package) |
+| Onboarding's single request equals the registry's onboarding sources' types; five nutrition types; per-measure types; ring and insight types; no respiratory rate | `HealthAuthorizationTests` (iOS simulator) |
 
 ## ⚠️ Not verified: needs a real device
 
@@ -118,9 +215,14 @@ Sample data proves the pipeline after the provider, nothing about the providers 
 
 9. **Nutrition import.** On a device with dietary records in Health (from another app), open
    Nutrition, read the explanation, allow access, and import a day. Confirm the system sheet lists
-   only dietary energy, protein and water, that totals match Health, and that importing the same
-   day again reports nothing new. `HealthKitNutritionProvider` compiles for the simulator but has
-   never read a real record.
+   only the five dietary types (energy, protein, carbohydrate, fat, water), that totals match Health, and that importing the same
+   day again reports nothing new. `HealthKitNutrition` compiles for the simulator but has
+   never read a real record. Also check a water-only request lists only dietary water.
+10. **Activity rings.** On a device with an Apple Watch, compare a day's Move, Exercise and Stand with
+   the Fitness app, and confirm a day with no summary shows nothing. Never run on a real device.
+11. **Insights.** Switch one on and confirm the system sheet lists only that type. The trend needs a
+   month of readings, so check it after one. Never run on a real device.
+12. **Sleep consistency across a time-zone trip or DST change** on a real device's data.
 
 ## Unsupported here, said plainly in the UI
 
