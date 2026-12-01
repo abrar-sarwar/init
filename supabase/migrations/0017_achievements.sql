@@ -128,9 +128,9 @@ $$;
 revoke execute on function init_authorization.can_see_achievement(uuid, text) from public, anon, authenticated;
 grant execute on function init_authorization.can_see_achievement(uuid, text) to authenticated;
 
-create policy "achievement definitions: every signed-in user reads the catalog"
+create policy "achievement definitions: catalog is public to members"
   on public.achievement_definitions for select to authenticated using (true);
-create policy "user achievements: owner, and viewers the owner's visibility allows"
+create policy "user achievements: owner and allowed viewers"
   on public.user_achievements for select to authenticated
   using (init_authorization.can_see_achievement(user_id, visibility));
 create policy "achievement progress: own rows"
@@ -346,4 +346,46 @@ grant execute on function public.report_achievement_progress(text, integer) to a
 grant execute on function public.list_my_achievements() to authenticated;
 
 -- Catalog seed (generated from InItCore.AchievementCatalog; AchievementSeedTests keeps them equal) ----
--- @@SEED@@
+insert into public.achievement_definitions
+  (id, version, title, detail, artwork_id, category, rarity, target, default_visibility, reward_id, window_start, window_end, server_eligible, health_derived)
+values
+  ('first-goal', 1, 'First step', 'Create your first commitment.', 'seedling', 'personal', 'common', 1, 'friends', null, null, null, false, false),
+  ('first-commitment', 1, 'Showed up', 'Meet a commitment for the first time.', 'sprout', 'consistency', 'common', 1, 'friends', 'hat:crown', null, null, false, false),
+  ('first-focus-session', 1, 'Deep focus', 'Finish a focus session with the timer.', 'hourglass-leaf', 'productivity', 'common', 1, 'friends', 'hat:party', null, null, false, false),
+  ('seven-days', 1, 'Seven days in', 'Make progress on seven different days. They don''t need to be in a row.', 'seven-leaves', 'consistency', 'common', 7, 'friends', 'outfit:astronaut', null, null, false, false),
+  ('first-circle', 1, 'Found your people', 'Join or start a circle.', 'pod-open', 'circle', 'common', 1, 'friends', 'accessory:sunglasses', null, null, true, false),
+  ('first-challenge', 1, 'Game on', 'Join your first challenge.', 'vine-flag', 'social', 'common', 1, 'friends', 'outfit:cowboy', null, null, false, false),
+  ('first-contribution', 1, 'Team player', 'Add progress to a shared challenge.', 'pod-hands', 'social', 'common', 1, 'friends', 'accessory:medal', null, null, false, false),
+  ('challenge-finisher', 1, 'Finisher', 'See a challenge through to the end.', 'laurel', 'social', 'uncommon', 1, 'friends', 'background:night', null, null, true, false),
+  ('first-shared-journey', 1, 'Storyteller', 'Share part of your journey.', 'page-leaf', 'social', 'common', 1, 'friends', null, null, null, false, false),
+  ('locked-in', 1, 'Locked In', 'Keep one commitment on seven scheduled days in a row. Rest days don''t break it.', 'vine-ladder', 'consistency', 'uncommon', 7, 'friends', null, null, null, false, false),
+  ('unstoppable', 1, 'Unstoppable', 'Keep one commitment on thirty scheduled days in a row.', 'vine-tower', 'consistency', 'rare', 30, 'friends', null, null, null, false, false),
+  ('century-club', 1, 'Century Club', 'Complete 100 commitments.', 'pod-hundred', 'consistency', 'rare', 100, 'friends', null, null, null, false, false),
+  ('still-growing', 1, 'Still Growing', 'Complete 365 commitments.', 'great-tree', 'consistency', 'legendary', 365, 'friends', null, null, null, false, false),
+  ('growing-together', 1, 'Growing Together', 'Complete a commitment you share with a circle.', 'twin-sprouts', 'circle', 'common', 1, 'friends', null, null, null, false, false),
+  ('better-together', 1, 'Better Together', 'Complete seven commitments you share with a circle.', 'pod-row', 'circle', 'uncommon', 7, 'friends', null, null, null, false, false),
+  ('pod-power', 1, 'Pod Power', 'Complete a collective challenge with your circle.', 'pod-burst', 'circle', 'rare', 1, 'friends', null, null, null, true, false),
+  ('day-one-crew', 1, 'Day One Crew', 'Be in a circle from the day it begins.', 'first-seeds', 'circle', 'rare', 1, 'friends', null, null, null, true, false),
+  ('first-pod', 1, 'First Pod', 'Start your first circle.', 'pod-single', 'circle', 'common', 1, 'friends', null, null, null, true, false),
+  ('the-encourager', 1, 'The Encourager', 'Cheer on friends. Up to five different people a day count.', 'heart-leaf', 'social', 'uncommon', 25, 'friends', null, null, null, false, false),
+  ('road-runner', 1, 'Road Runner', 'Walk 100,000 steps in total.', 'boots', 'activity', 'uncommon', 100000, 'private', null, null, null, false, true),
+  ('the-long-way', 1, 'The Long Way', 'Cover 100 km on foot.', 'winding-path', 'activity', 'rare', 100000, 'private', null, null, null, false, true),
+  ('gym-regular', 1, 'Gym Regular', 'Work out on 50 days, confirmed by your phone or watch.', 'dumbbell-pod', 'activity', 'rare', 50, 'private', null, null, null, false, true),
+  ('above-and-beyond', 1, 'Above and Beyond', 'Climb 1,000 flights of stairs.', 'stair-vine', 'activity', 'rare', 1000, 'private', null, null, null, false, true),
+  ('at-peace', 1, 'At Peace', 'Spend 100 mindful minutes.', 'lotus', 'personal', 'common', 100, 'private', null, null, null, false, true),
+  ('locked-zone', 1, 'Locked Zone', 'Focus for 10 hours in total.', 'hourglass-pod', 'productivity', 'uncommon', 600, 'friends', null, null, null, false, false),
+  ('academic-weapon', 1, 'Academic Weapon', 'Focus for 100 hours in total.', 'owl-book', 'productivity', 'epic', 6000, 'friends', null, null, null, false, false),
+  ('early-bird', 1, 'Early Bird', 'Complete a commitment before 9 am on 14 different days.', 'sunrise', 'personal', 'uncommon', 14, 'friends', null, null, null, false, false),
+  ('comeback-season', 1, 'Comeback Season', 'Come back to a daily commitment after a week away. Restarting counts.', 'return-leaf', 'personal', 'uncommon', 1, 'friends', null, null, null, false, false),
+  ('milos-best-friend', 1, 'Milo''s Best Friend', 'Collect eight things for Milo''s wardrobe.', 'milo-badge', 'personal', 'rare', 8, 'friends', null, null, null, false, false),
+  ('day-one', 1, 'Day One', 'Be here in the first weeks.', 'first-light', 'special', 'epic', 1, 'friends', null, timestamptz '2026-12-01T00:00:00Z', timestamptz '2027-01-15T00:00:00Z', false, false),
+  ('season-winter-2026', 1, 'Winter Sprout', 'Complete 20 commitments this winter (Dec 2026 to Feb 2027).', 'frost-sprout', 'seasonal', 'rare', 20, 'friends', null, timestamptz '2026-12-01T00:00:00Z', timestamptz '2027-03-01T00:00:00Z', false, false),
+  ('season-spring-2027', 1, 'Spring Bloom', 'Complete 20 commitments this spring (Mar to May 2027).', 'blossom', 'seasonal', 'rare', 20, 'friends', null, timestamptz '2027-03-01T00:00:00Z', timestamptz '2027-06-01T00:00:00Z', false, false),
+  ('season-summer-2027', 1, 'Summer Sprint', 'Complete 20 commitments this summer (Jun to Aug 2027).', 'sun-pod', 'seasonal', 'rare', 20, 'friends', null, timestamptz '2027-06-01T00:00:00Z', timestamptz '2027-09-01T00:00:00Z', false, false),
+  ('season-autumn-2027', 1, 'Autumn Harvest', 'Complete 20 commitments this autumn (Sep to Nov 2027).', 'harvest-leaf', 'seasonal', 'rare', 20, 'friends', null, timestamptz '2027-09-01T00:00:00Z', timestamptz '2027-12-01T00:00:00Z', false, false),
+  ('year-2027', 1, 'Year of the Garden', 'Complete 200 commitments during 2027.', 'garden-year', 'seasonal', 'epic', 200, 'friends', null, timestamptz '2027-01-01T00:00:00Z', timestamptz '2028-01-01T00:00:00Z', false, false)
+on conflict (id) do update set version = excluded.version, title = excluded.title, detail = excluded.detail,
+  artwork_id = excluded.artwork_id, category = excluded.category, rarity = excluded.rarity, target = excluded.target,
+  default_visibility = excluded.default_visibility, reward_id = excluded.reward_id, window_start = excluded.window_start,
+  window_end = excluded.window_end, server_eligible = excluded.server_eligible, health_derived = excluded.health_derived
+  where public.achievement_definitions.version <= excluded.version;
