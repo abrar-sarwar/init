@@ -82,16 +82,33 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Security/privacy/concurrency review agents | NS |
 | Screenshots, final report | NS |
 
-## In-flight state (update as work lands)
+## In-flight state (coordinator notes, updated 2026-12-01 ~17:45)
 
-Started 2026-12-01 ~15:10 from 676f872. Three parallel agents, each in its own isolated worktree branch, to be merged
-into feature/healthkit-accountability by the coordinator:
-- Phase 1 remainder (tracking): nutrition consolidation, rings, sleep consistency, optional insights, tracking card,
-  commitment config, sharing-class enforcement.
-- Phase 3 (achievements engine, gallery, celebration, migration 0017).
-- Phase 2 backend (group modes, activity feed, reactions, prefs, migration 0016; UI in new files only).
+Merged into feature/healthkit-accountability, all verified by the coordinator with `make lint` + `make package-test`
+(and an iOS compile) on the merged tree at 204d41e:
+- Phase 1 remainder (3897bee), Phase 2 backend/group modes/activity/prefs + migration 0016 (442070a),
+  Phase 3 achievements + migration 0017 (204d41e).
+- Merge conflicts were only additive (AppContainer, SupabaseSchemaContractTests, adr/README); both sides kept.
 
-Next, after merge: Phase 4 (reward catalog 0018, wardrobe, Milo reactions) needs the achievement engine; Phase 5
-(Wrapped 0019, preferences, review agents, screenshots) needs everything. Circle identity from init-circles
-(init-bf, migration 0015) must be merged before the Today circle section and Circles tab redesign, which reuse
-`CircleAvatar(circle, size:)`. init-bf will message when committed; check `git -C ~/dev/init-circles log` too.
+Running now (each in an isolated worktree under ~/dev/init/.claude/worktrees/, branch worktree-agent-*):
+- Phase 4 rewards/Milo/wardrobe + migration 0018 (agent adbe65609256dcc6b).
+- Phase 5 Wrapped + share preview (+0019 only if needed) (agent af2cc911655c514ad).
+
+Still to do by the coordinator after those merge:
+1. Circle identity: init-circles (init-bf, migration 0015) still uncommitted at last check. Merge it when committed,
+   then wire Today circle section (CircleTodaySummaryCard, CircleRelevance.rank) and Circles tab / detail
+   (CircleActivityFeedView, GroupCommitmentDetailView), pass CircleAvatar via CircleAvatarSlot. If it is still not
+   committed, build the Today/Circles integration with the slot's monogram default and document the swap.
+2. Group commitment creation + invite UI (not built), Health-to-contribution bridge (derived daily summaries via
+   SharingPolicy only), Encourager emitter (AchievementEventPublisher.encouragementSent) from the encourage control.
+3. Phase 1 follow-ups: merge the old Health block in the goal editor into the new tracking card (update
+   GymGoalSetupUITests identifiers), surface SharingPolicy.explanation in the UI.
+4. Full UI test run (make test) on a simulator of our own; fix regressions (celebration overlay blocks taps until
+   dismissed; onboard() helper dismisses by default).
+5. Review agents: architecture, security/RLS, privacy, Swift concurrency, performance, UI consistency. Fix confirmed issues.
+6. Two-account scripted test (scripts/local-two-accounts.sh) against an own local stack if possible.
+7. Simulator screenshots of every redesigned screen, review, fix. Final report.
+
+Known decisions: Milo speaks in the rounded system font (owner confirmed; the Chalkboard line in the brief is stale).
+Achievement default visibility: friends for non-health, private for health-derived. Day One / seasonal dates are
+provisional (AchievementSeason). Nothing is deployed; no migration has been applied to any hosted database.
