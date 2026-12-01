@@ -213,6 +213,12 @@ public struct ChallengeCommitment: Sendable, Codable, Hashable {
     public let metric: GoalMetric
     public let cadence: GoalCadence
     public let targetValue: Double
+    /// The automatic source that fills the goal in, frozen at join time. `nil` for goals checked in by hand.
+    public let trackingSource: TrackingSourceID?
+    /// Whether the person agreed to share this commitment's progress when they joined. Scoring asks `SharingPolicy`.
+    public let sharesProgress: Bool
+    /// An "at most" commitment, which is never added up or ranked (`SharingPolicy`).
+    public let isLimit: Bool
 
     public init(goal: Goal) {
         goalID = goal.id
@@ -220,14 +226,53 @@ public struct ChallengeCommitment: Sendable, Codable, Hashable {
         metric = goal.target.metric
         cadence = goal.target.cadence
         targetValue = goal.target.value
+        trackingSource = SharingPolicy.automaticSource(of: goal)
+        sharesProgress = goal.sharesProgress
+        isLimit = goal.target.isLimit
     }
 
-    public init(goalID: GoalID, category: GoalCategory, metric: GoalMetric, cadence: GoalCadence, targetValue: Double) {
+    public init(
+        goalID: GoalID,
+        category: GoalCategory,
+        metric: GoalMetric,
+        cadence: GoalCadence,
+        targetValue: Double,
+        trackingSource: TrackingSourceID? = nil,
+        sharesProgress: Bool = false,
+        isLimit: Bool = false
+    ) {
+        self.isLimit = isLimit
         self.goalID = goalID
         self.category = category
         self.metric = metric
         self.cadence = cadence
         self.targetValue = targetValue
+        self.trackingSource = trackingSource
+        self.sharesProgress = sharesProgress
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case goalID
+        case category
+        case metric
+        case cadence
+        case targetValue
+        case trackingSource
+        case sharesProgress
+        case isLimit
+    }
+
+    /// Commitments saved before sources and consent existed read as hand-entered, as they were.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        goalID = try c.decode(GoalID.self, forKey: .goalID)
+        category = try c.decode(GoalCategory.self, forKey: .category)
+        metric = try c.decode(GoalMetric.self, forKey: .metric)
+        cadence = try c.decode(GoalCadence.self, forKey: .cadence)
+        targetValue = try c.decode(Double.self, forKey: .targetValue)
+        trackingSource = try c.decodeIfPresent(TrackingSourceID.self, forKey: .trackingSource)
+        sharesProgress = try c.decodeIfPresent(Bool.self, forKey: .sharesProgress) ?? false
+        isLimit = try c.decodeIfPresent(Bool.self, forKey: .isLimit) ?? false
     }
 }
 
