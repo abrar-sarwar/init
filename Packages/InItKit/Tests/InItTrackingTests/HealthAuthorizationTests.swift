@@ -12,4 +12,14 @@
             HKCategoryType(.sleepAnalysis),
         ])
     }
+
+    @Test("Nutrition is its own request: three dietary types, none of them in the activity request")
+    func nutritionReadTypes() {
+        #expect(HealthKitNutritionProvider.readTypes == [
+            HKQuantityType(.dietaryEnergyConsumed),
+            HKQuantityType(.dietaryProtein),
+            HKQuantityType(.dietaryWater),
+        ])
+        #expect(HealthKitNutritionProvider.readTypes.isDisjoint(with: HealthKitTrackingProvider.readTypes))
+    }
 #endif

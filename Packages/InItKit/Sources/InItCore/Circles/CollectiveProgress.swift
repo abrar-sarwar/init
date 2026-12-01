@@ -264,10 +264,17 @@ public struct CollectiveEngine: Sendable {
     }
 
     /// One commitment's completion for the week, from the entries the circle is allowed to count.
-    func completion(of goal: Goal, entries: [ProgressEntry], share: CommitmentShare, week: DateInterval, now: Date) -> (fraction: Double, hasData: Bool) {
+    func completion(
+        of goal: Goal,
+        entries: [ProgressEntry],
+        share: CommitmentShare,
+        week: DateInterval,
+        now: Date
+    ) -> (fraction: Double, hasData: Bool) {
         // The same entry delivered twice counts once; the later copy wins, as it does when recording.
         var unique: [ProgressEntryID: ProgressEntry] = [:]
-        for entry in entries where entry.goalID == goal.id && entry.isShareable && entry.recordedAt <= now && entry.recordedAt >= goal.startDate {
+        for entry in entries
+            where entry.goalID == goal.id && entry.isShareable && entry.recordedAt <= now && entry.recordedAt >= goal.startDate {
             unique[entry.id] = entry
         }
         let usable = Array(unique.values)
@@ -480,6 +487,9 @@ public protocol CollectiveRepository: Sendable {
     func endShares(ownedBy user: UserID, in circle: CircleID, at date: Date) async
     func growth(for circle: CircleID) async -> CircleGrowth
     func saveGrowth(_ growth: CircleGrowth, for circle: CircleID) async
+    /// How many of a circle's milestones this person has already been shown. `nil` before their first visit.
+    func seenMilestones(in circle: CircleID, by user: UserID) async -> Int?
+    func setSeenMilestones(_ count: Int, in circle: CircleID, by user: UserID) async
 }
 
 /// Everything the collective store holds, as one value: used by both the in-memory and on-device stores.
@@ -487,8 +497,30 @@ public struct CollectiveBook: Sendable, Codable, Hashable {
     public var goals: [CircleGoal] = []
     public var shares: [CommitmentShare] = []
     public var growth: [String: CircleGrowth] = [:]
+    /// "circle|member" to how many milestones that member has been shown.
+    public var seenMilestones: [String: Int] = [:]
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case goals
+        case shares
+        case growth
+        case seenMilestones
+    }
+
+    /// Tolerant of missing fields so a file written by an earlier build still opens.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        goals = try c.decodeIfPresent([CircleGoal].self, forKey: .goals) ?? []
+        shares = try c.decodeIfPresent([CommitmentShare].self, forKey: .shares) ?? []
+        growth = try c.decodeIfPresent([String: CircleGrowth].self, forKey: .growth) ?? [:]
+        seenMilestones = try c.decodeIfPresent([String: Int].self, forKey: .seenMilestones) ?? [:]
+    }
+
+    public static func seenKey(_ circle: CircleID, _ user: UserID) -> String {
+        "\(circle)|\(user)"
+    }
 
     public mutating func save(_ goal: CircleGoal) {
         if let index = goals.firstIndex(where: { $0.id == goal.id }) {
@@ -504,7 +536,8 @@ public struct CollectiveBook: Sendable, Codable, Hashable {
     }
 
     public mutating func endShare(goalID: GoalID, circleGoalID: CircleGoalID, at date: Date) {
-        for index in shares.indices where shares[index].goalID == goalID && shares[index].circleGoalID == circleGoalID && shares[index].isActive {
+        for index in shares.indices
+            where shares[index].goalID == goalID && shares[index].circleGoalID == circleGoalID && shares[index].isActive {
             shares[index].endedAt = date
         }
     }

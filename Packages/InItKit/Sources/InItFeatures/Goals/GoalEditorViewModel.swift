@@ -51,10 +51,17 @@ public final class GoalEditorViewModel {
         }
     }
 
-    public var title = ""
+    public var title = "" {
+        didSet { suggestCategory() }
+    }
+
     public var detail = ""
-    public var category: GoalCategory = .fitness {
+    /// The area the goal belongs to. Until the person picks one, it follows what the name suggests.
+    public var category: GoalCategory = .other {
         didSet {
+            if !suppressCategoryTracking {
+                userChoseCategory = true
+            }
             if !userChoseVisibility {
                 visibility = GoalVisibility.default(for: category)
             }
@@ -88,6 +95,10 @@ public final class GoalEditorViewModel {
     public let isEditing: Bool
     private var userChoseVisibility = false
     private var suppressVisibilityTracking = false
+    private var userChoseCategory = false
+    private var suppressCategoryTracking = false
+    /// Where the area starts when the name gives no clue.
+    private var baseCategory: GoalCategory = .other
     private let existing: Goal?
     private let ownerID: UserID
     private let newGoalID: GoalID
@@ -111,7 +122,10 @@ public final class GoalEditorViewModel {
         isEditing = goal != nil
         self.now = now
         suppressVisibilityTracking = true
+        suppressCategoryTracking = true
         if let goal = goal ?? proposal?.makeGoal(ownerID: ownerID, now: now()) {
+            // An existing goal, or a proposal, already says what it is.
+            userChoseCategory = true
             title = goal.title
             detail = goal.detail ?? ""
             self.category = goal.category
@@ -135,12 +149,24 @@ public final class GoalEditorViewModel {
             trackingSource = goal.trackingSource
             userChoseVisibility = true
         } else if let category {
+            baseCategory = category
             self.category = category
             visibility = GoalVisibility.default(for: category)
         } else {
             visibility = GoalVisibility.default(for: self.category)
         }
         suppressVisibilityTracking = false
+        suppressCategoryTracking = false
+    }
+
+    /// Keeps the area in step with the name while the person hasn't chosen one themselves.
+    private func suggestCategory() {
+        guard !isEditing, !userChoseCategory, !suppressCategoryTracking else { return }
+        let suggested = GoalCategory.suggested(forTitle: title) ?? baseCategory
+        guard suggested != category else { return }
+        suppressCategoryTracking = true
+        category = suggested
+        suppressCategoryTracking = false
     }
 
     /// Sources that fit what is being measured right now. Empty means manual check-ins only.

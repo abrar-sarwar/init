@@ -18,6 +18,7 @@ final class GoalEditorUITests: XCTestCase {
         // Nothing runs off either side, and the whole short form is on screen without scrolling.
         for id in [
             "goal.title",
+            "goal.category",
             "goal.cadence.daily",
             "goal.cadence.total",
             "goal.metric.completion",

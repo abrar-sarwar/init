@@ -34,7 +34,33 @@ public final class TodayViewModel {
         }
     }
 
+    /// Today in a few numbers, all read off the same snapshots the commitments below show.
+    public struct Summary: Sendable, Hashable {
+        /// Commitments in play, and how many have met their target for the current period.
+        public var total = 0
+        public var done = 0
+        /// Average completion of every commitment's current period, 0...1.
+        public var progress = 0.0
+        /// Days this week on which anything was logged, up to today.
+        public var activeDays = 0
+        /// The longest run of met periods still going, and the commitment it belongs to.
+        public var streak: Int?
+        public var streakTitle: String?
+        /// Weekly commitments: how many are done this week, out of how many.
+        public var weeklyDone = 0
+        public var weeklyTotal = 0
+    }
+
     public private(set) var state: LoadState<[GoalProgressItem]> = .idle
+    public private(set) var summary = Summary()
+    /// The dashboard modules chosen for this account, with what each shows right now.
+    public private(set) var modules: [DashboardModuleState] = []
+    /// The person's part in each shared circle goal they take part in.
+    public private(set) var contributions: [CollectiveService.Contribution] = []
+    /// The latest lines of the personal activity log.
+    public private(set) var recentLog: [ActivityLogItem] = []
+    /// Something in the app is waiting for the person (a join request, a circle milestone, unread messages).
+    public private(set) var hasNotifications = false
     public private(set) var encouragement: String?
     public private(set) var lastQuickCheckIn: GoalID?
     /// Achievements earned since the last look, waiting to be celebrated.
@@ -125,22 +151,27 @@ public final class TodayViewModel {
         }
         do {
             let now = dependencies.dateProvider.now()
-            // Pull in anything automatic sources have seen since last time. Idempotent and quiet:
-            // sources that aren't connected are simply skipped.
-            await TrackingCoordinator(dependencies: dependencies).sync()
+            let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
+            let dashboard = DashboardService(dependencies: dependencies)
+            let chosen = await dashboard.modules(goals: goals)
+            // Pull in anything automatic sources have seen since last time, including readings a
+            // dashboard module shows without a goal behind it. Idempotent and quiet: sources that
+            // aren't connected are simply skipped.
+            await TrackingCoordinator(dependencies: dependencies).sync(alsoReading: Set(chosen.compactMap(\.kind.healthSource)))
             // Step goals made before a source could be chosen keep the original Health step sync.
             if let activity = dependencies.activity {
                 await StepSync(tracking: activity, goals: dependencies.goals).sync(userID: dependencies.currentUserID, now: now)
             }
-            let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
             var items: [GoalProgressItem] = []
             var snapshots: [ProgressSnapshot] = []
             var entryDates: [Date] = []
+            var entriesByGoal: [GoalID: [ProgressEntry]] = [:]
             for goal in goals {
                 let entries = try await dependencies.goals.entries(for: goal.id)
                 let snapshot = dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)
                 snapshots.append(snapshot)
                 entryDates.append(contentsOf: entries.map(\.recordedAt))
+                entriesByGoal[goal.id] = entries
                 items.append(GoalProgressItem(goal: goal, snapshot: snapshot))
             }
             items.sort { lhs, rhs in
@@ -154,6 +185,8 @@ public final class TodayViewModel {
             }
             totalEntries = entryDates.count
             week = Self.week(containing: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
+            summary = Self.summary(of: items, week: week)
+            modules = await dashboard.states(for: chosen, items: items)
             state = .loaded(items)
             loadCount += 1
             if reaction == nil {
@@ -164,14 +197,35 @@ public final class TodayViewModel {
             }
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
-            let summary = await AchievementCenter(dependencies: dependencies).refresh()
-            for achievement in summary.newlyEarned where !celebration.contains(achievement) {
+            let achievements = await AchievementCenter(dependencies: dependencies).refresh()
+            for achievement in achievements.newlyEarned where !celebration.contains(achievement) {
                 celebration.append(achievement)
             }
             circleMoments = await loadCircleMoments(now: now)
+            contributions = await CollectiveService(dependencies: dependencies).contributions()
+            recentLog = await Array(ActivityLogService(dependencies: dependencies)
+                .items(goals: goals, entries: entriesByGoal, earned: achievements.earned, now: now).prefix(5))
+            hasNotifications = await NotificationsViewModel.needsAttention(NotificationsViewModel.items(dependencies: dependencies))
         } catch {
             state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
+    }
+
+    static func summary(of items: [GoalProgressItem], week: [Day]) -> Summary {
+        var summary = Summary()
+        summary.total = items.count
+        summary.done = items.filter(\.snapshot.isComplete).count
+        summary.progress = items.isEmpty ? 0 : items.reduce(0) { $0 + $1.snapshot.completionFraction } / Double(items.count)
+        summary.activeDays = week.filter { $0.hasProgress && !$0.isFuture }.count
+        if let best = items.max(by: { ($0.snapshot.currentStreak ?? 0) < ($1.snapshot.currentStreak ?? 0) }),
+           let streak = best.snapshot.currentStreak, streak > 0 {
+            summary.streak = streak
+            summary.streakTitle = best.goal.title
+        }
+        let weekly = items.filter { $0.goal.target.cadence == .weekly }
+        summary.weeklyTotal = weekly.count
+        summary.weeklyDone = weekly.filter(\.snapshot.isComplete).count
+        return summary
     }
 
     /// The seven days of the current week, marking today and the days progress was recorded.

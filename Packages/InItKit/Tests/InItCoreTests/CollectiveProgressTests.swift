@@ -38,13 +38,25 @@ struct CollectiveProgressTests {
 
     private func input(_ goal: Goal, to shared: CircleGoal, since: Date? = nil, _ entries: [ProgressEntry]) -> CollectiveEngine.Input {
         CollectiveEngine.Input(
-            share: CommitmentShare(circleID: circle, circleGoalID: shared.id, goalID: goal.id, ownerID: goal.ownerID, sharedAt: since ?? at(-20)),
+            share: CommitmentShare(
+                circleID: circle,
+                circleGoalID: shared.id,
+                goalID: goal.id,
+                ownerID: goal.ownerID,
+                sharedAt: since ?? at(-20)
+            ),
             goal: goal,
             entries: entries
         )
     }
 
-    private func entry(_ goal: Goal, _ value: Double, day: Int, source: ProgressSource = .manual, id: ProgressEntryID = ProgressEntryID()) -> ProgressEntry {
+    private func entry(
+        _ goal: Goal,
+        _ value: Double,
+        day: Int,
+        source: ProgressSource = .manual,
+        id: ProgressEntryID = ProgressEntryID()
+    ) -> ProgressEntry {
         ProgressEntry(id: id, goalID: goal.id, value: value, recordedAt: at(day, 9), source: source)
     }
 
@@ -134,7 +146,12 @@ struct CollectiveProgressTests {
 
         var archived = stays
         archived.isArchived = true
-        let gone = engine.progress(for: shared, inputs: [input(archived, to: shared, [entry(archived, 1, day: 0)])], members: [maya], asOf: at(2))
+        let gone = engine.progress(
+            for: shared,
+            inputs: [input(archived, to: shared, [entry(archived, 1, day: 0)])],
+            members: [maya],
+            asOf: at(2)
+        )
         #expect(gone.fraction == nil)
 
         var retired = shared
@@ -208,7 +225,7 @@ struct CollectiveProgressTests {
     }
 
     @Test("Weeks follow the calendar in use, so a late Sunday check-in lands in the right week either side of a time zone")
-    func weekBoundaries() {
+    func weekBoundaries() throws {
         let shared = sharedGoal()
         let weekly = goal(maya, 1, .weekly)
         // Sunday 6 December, 23:30 UTC. In Auckland that is already Monday of the next week.
@@ -216,7 +233,7 @@ struct CollectiveProgressTests {
         let utcWeek = engine.progress(for: shared, inputs: [input(weekly, to: shared, [late])], members: [maya], asOf: at(6, 23.75))
         #expect(utcWeek.fraction == 1)
         var auckland = Self.utc
-        auckland.timeZone = TimeZone(identifier: "Pacific/Auckland")!
+        auckland.timeZone = try #require(TimeZone(identifier: "Pacific/Auckland"))
         let local = CollectiveEngine(progression: ProgressionEngine(calendar: auckland))
         let nextWeek = local.progress(for: shared, inputs: [input(weekly, to: shared, [late])], members: [maya], asOf: at(6, 23.75))
         #expect(nextWeek.week.start > utcWeek.week.start)
@@ -230,7 +247,8 @@ struct CollectiveProgressTests {
         let shared = sharedGoal()
         let book = goal(maya, 300, .total(deadline: nil))
         let progress = engine.progress(
-            for: shared, inputs: [input(book, to: shared, [entry(book, 100, day: -10), entry(book, 50, day: 1)])], members: [maya], asOf: at(2)
+            for: shared, inputs: [input(book, to: shared, [entry(book, 100, day: -10), entry(book, 50, day: 1)])], members: [maya],
+            asOf: at(2)
         )
         #expect(progress.contribution(of: maya)?.fraction == 0.5)
         #expect(progress.contribution(of: maya)?.hasData == true)

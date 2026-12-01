@@ -169,6 +169,19 @@ struct OnboardingTests {
         #expect(afterSkip.scene == .appleHealth, "but going back to it is always possible")
     }
 
+    @Test("Milo stops thinking once he has shaped a goal typed in the person's own words")
+    func miloSettlesAfterThinking() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        try await reachAppleHealth(viewModel, category: .hobby, customGoal: "Build a miniature greenhouse")
+        #expect(viewModel.scene == .appleHealth)
+        await viewModel.animator.finish()
+        #expect(viewModel.animator.state != .thinking, "he is on the Apple Health step, not still working out the goal")
+        await viewModel.advance()
+        await viewModel.animator.finish()
+        #expect(viewModel.animator.state != .thinking)
+    }
+
     @Test("Connect makes one read-only request for every supported reading and moves on", arguments: firstCommitments)
     func connectForEveryGoal(category: GoalCategory, customGoal: String?) async throws {
         let health = ScriptedAppleHealthProvider()

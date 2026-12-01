@@ -172,9 +172,38 @@ public struct TrackingCoordinator: Sendable {
         }
     }
 
+    /// - Parameter alsoReading: sources to read even though no goal is connected to them (a
+    ///   dashboard module showing today's steps, say). Their readings are stored like any other and
+    ///   never become progress on a goal.
     @discardableResult
-    public func sync() async -> Report {
-        await services.gate.run { await performSync() }
+    public func sync(alsoReading extra: Set<TrackingSourceID> = []) async -> Report {
+        await services.gate.run {
+            let report = await performSync()
+            await readQuietly(extra, now: report.syncedAt)
+            return report
+        }
+    }
+
+    /// Reads sources no goal uses. Skips anything unavailable or not connected, without comment:
+    /// the module that asked says so itself.
+    private func readQuietly(_ sources: Set<TrackingSourceID>, now: Date) async {
+        let tracked = await Set(trackedGoals().compactMap(\.trackingSource))
+        for sourceID in sources.subtracting(tracked).sorted(by: { $0.rawValue < $1.rawValue }) where sourceID != .focusTimer {
+            let sample = await usesSample(sourceID)
+            guard let provider = services.provider(for: sourceID, sample: sample), await provider.availability(for: sourceID).isAvailable,
+                  await provider.authorization(for: sourceID).mayHaveAccess else { continue }
+            let key = anchorKey(sourceID, sample: sample)
+            let healthOwner = TrackingSource.source(sourceID)?.permission == .health ? dependencies.currentUserID : nil
+            guard let batch = try? await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now) else { continue }
+            await services.store.upsert(batch.events.map { observation in
+                var event = observation
+                event.healthOwnerID = healthOwner
+                return event
+            })
+            var anchor = batch.anchor
+            anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
+            await services.store.setAnchor(anchor, for: key)
+        }
     }
 
     /// Yields whenever a connected source says it has something new (while the app is running).

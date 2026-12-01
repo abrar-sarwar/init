@@ -6,17 +6,20 @@ import InItCore
 public actor LocalCollectiveRepository: CollectiveRepository {
     private static let key = "collective"
     private let store: LocalStore
+    private let seed: CollectiveBook?
     private var book: CollectiveBook?
 
-    public init(store: LocalStore) {
+    /// - Parameter seed: labelled sample data used when nothing has been stored yet (development only).
+    public init(store: LocalStore, seed: CollectiveBook? = nil) {
         self.store = store
+        self.seed = seed
     }
 
     private func loaded() async -> CollectiveBook {
         if let book {
             return book
         }
-        let value = await store.load(CollectiveBook.self, key: Self.key) ?? CollectiveBook()
+        let value = await store.load(CollectiveBook.self, key: Self.key) ?? seed ?? CollectiveBook()
         if let book {
             return book
         }
@@ -73,6 +76,18 @@ public actor LocalCollectiveRepository: CollectiveRepository {
         var value = await loaded()
         guard value.growth[circle.description] != growth else { return }
         value.growth[circle.description] = growth
+        await persist(value)
+    }
+
+    public func seenMilestones(in circle: CircleID, by user: UserID) async -> Int? {
+        await loaded().seenMilestones[CollectiveBook.seenKey(circle, user)]
+    }
+
+    public func setSeenMilestones(_ count: Int, in circle: CircleID, by user: UserID) async {
+        var value = await loaded()
+        let key = CollectiveBook.seenKey(circle, user)
+        guard value.seenMilestones[key] != count else { return }
+        value.seenMilestones[key] = count
         await persist(value)
     }
 }

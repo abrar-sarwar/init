@@ -138,13 +138,23 @@ public struct DashboardContext: Sendable, Hashable {
 }
 
 public enum DashboardPlanner {
-    static let learning: Set<GoalCategory> = [.education, .programming, .technology, .career]
-    static let projects: Set<GoalCategory> = [.personalProjects, .programming, .creative]
+    /// Categories whose focus sessions count as study.
+    public static let learningCategories: Set<GoalCategory> = [.education, .programming, .technology, .career]
+    /// Categories whose one-time targets count as project milestones.
+    public static let projectCategories: Set<GoalCategory> = [.personalProjects, .programming, .creative]
+    static var learning: Set<GoalCategory> {
+        learningCategories
+    }
+
+    static var projects: Set<GoalCategory> {
+        projectCategories
+    }
 
     /// The modules shown before the person has arranged anything: only ones their goals back.
     /// Nobody is shown a health or nutrition tile they did not ask for.
     public static func suggested(for context: DashboardContext) -> [DashboardModule] {
-        let goals = context.goals.filter { !$0.isArchived }
+        // The same goals always give the same dashboard, whatever order a store hands them over in.
+        let goals = context.goals.filter { !$0.isArchived }.sorted { ($0.createdAt, $0.title) < ($1.createdAt, $1.title) }
         var result: [DashboardModule] = []
         func add(_ kind: DashboardModuleKind, goalID: GoalID? = nil) {
             let module = DashboardModule(kind, goalID: goalID)
@@ -153,13 +163,15 @@ public enum DashboardPlanner {
             }
         }
         var covered: Set<GoalID> = []
+        var healthKinds: Set<DashboardModuleKind> = []
         for goal in goals {
             guard goal.tracking == .automaticWhenAuthorized else { continue }
             let source = goal.trackingSource ?? (StepGoal.isTrackable(goal) ? .healthSteps : nil)
             guard let source, let kind = DashboardModuleKind.allCases.first(where: { $0.healthSource == source }) else { continue }
-            add(kind)
+            healthKinds.insert(kind)
             covered.insert(goal.id)
         }
+        DashboardModuleKind.allCases.filter(healthKinds.contains).forEach { add($0) }
         if context.usesNutrition {
             add(.caloriesRemaining)
             add(.nutrition)

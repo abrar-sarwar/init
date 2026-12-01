@@ -159,8 +159,12 @@ public struct AppContainer: Sendable {
         wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
         wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.blocks = LocalBlockRepository(store: store)
-        wired.collective = LocalCollectiveRepository(store: store)
+        wired.collective = LocalCollectiveRepository(
+            store: store,
+            seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil
+        )
         wired.nutrition = LocalNutritionRepository(store: store)
+        wired.nutritionHealth = nutritionHealthReader()
         wired.dashboards = LocalDashboardStore(store: store)
         wired.identityProviders = identityProviders(for: configuration)
         wired.activity = activityProvider(tracking: wired.tracking)
@@ -209,6 +213,22 @@ public struct AppContainer: Sendable {
         #endif
         #if canImport(HealthKit) && os(iOS)
             return tracking.providers.compactMap { $0 as? HealthKitTrackingProvider }.first.map(HealthKitStepProvider.init(health:))
+        #else
+            return nil
+        #endif
+    }
+
+    /// Dietary records from Apple Health, on iOS only and never in automated runs: nothing here asks
+    /// for the permission, which is requested from the nutrition screen after it has been explained.
+    private static func nutritionHealthReader() -> (any NutritionHealthReading)? {
+        #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("--ui-test-apple-health") || arguments.contains("--ui-test-local-backend") {
+                return nil
+            }
+        #endif
+        #if os(iOS) && canImport(HealthKit)
+            return HealthKitNutritionProvider()
         #else
             return nil
         #endif

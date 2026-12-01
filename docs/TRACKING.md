@@ -44,6 +44,22 @@ depend on interests, the goal's category, or whether a goal was made at all.
 - Developer Tools replay and previews always use `ScriptedAppleHealthProvider`, labelled on screen
   as simulated. Only real onboarding, or the separately confirmed developer request, asks the device.
 
+## Nutrition
+
+Optional and private. Meals, a daily calorie target and optional protein and water targets live in
+`NutritionRepository` on the device (`nutrition.json`, left out of backups); there is no server
+table for them and nothing about them reaches circles, challenges, leaderboards or sponsors.
+
+- Remaining calories are the target minus what was logged. A day with nothing logged has no
+  "remaining": missing records are never read as zero eaten. The target is whatever the person
+  set and is never moved by exercise.
+- Manual records can be edited and deleted. The same manual record entered twice within two
+  minutes is refused once.
+- Apple Health import (`HealthKitNutritionProvider`) reads dietary energy, protein and water. It is
+  a separate permission from activity, requested only from the nutrition screen after that screen
+  has said what will be read. Imported records are matched by Health's own sample identifier, so
+  importing a day again adds nothing; they are read-only here.
+
 ## Evidence
 
 | Classification | Produced by |
@@ -99,6 +115,12 @@ Sample data proves the pipeline after the provider, nothing about the providers 
    "Always" authorization and the location background mode, which are intentionally not requested.
 8. **Deleted workouts.** Removing a workout in Health does not yet remove its entry (the anchored
    query reports deletions; applying them is not implemented).
+
+9. **Nutrition import.** On a device with dietary records in Health (from another app), open
+   Nutrition, read the explanation, allow access, and import a day. Confirm the system sheet lists
+   only dietary energy, protein and water, that totals match Health, and that importing the same
+   day again reports nothing new. `HealthKitNutritionProvider` compiles for the simulator but has
+   never read a real record.
 
 ## Unsupported here, said plainly in the UI
 

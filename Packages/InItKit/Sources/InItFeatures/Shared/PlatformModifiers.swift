@@ -13,6 +13,15 @@ extension View {
         #endif
     }
 
+    /// Keeps a list's reorder handles and remove buttons showing, for screens that exist to rearrange.
+    func activeEditMode() -> some View {
+        #if os(iOS)
+            environment(\.editMode, .constant(.active))
+        #else
+            self
+        #endif
+    }
+
     /// A "Done" key above keyboards that have no return key of their own (the number pad).
     func keyboardDoneButton() -> some View {
         #if os(iOS)

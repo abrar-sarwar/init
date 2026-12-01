@@ -507,6 +507,9 @@ public final class OnboardingViewModel {
         animator.react(.thinking)
         let context = MiloContext(displayName: displayName, interests: interests, goals: [], now: dependencies.dateProvider.now())
         let reply = try? await dependencies.miloProvider.reply(to: "I want to \(title)", history: [], context: context)
+        // Thinking was for the wait. It is a pose he holds until told otherwise, so tell him:
+        // without this he keeps the thinking face through every scene that follows.
+        animator.rest(in: .happy)
         var shaped = reply?.proposal.map(GoalSuggestion.init(proposal:)) ?? .custom(title: title, category: interests.first ?? .other)
         // Their words, not ours.
         shaped.title = title

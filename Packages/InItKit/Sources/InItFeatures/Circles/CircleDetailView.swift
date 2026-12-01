@@ -29,6 +29,35 @@ public final class CircleDetailViewModel {
         public let displayName: String?
     }
 
+    /// One member's part in a shared goal this week, as the Activity section lists it. A share of
+    /// their own target and nothing else: no amounts, no source, no place in an order.
+    public struct ContributionRow: Identifiable, Sendable, Hashable {
+        public let id: UserID
+        /// `nil` when their profile isn't available; the row then reads "A member".
+        public let profile: UserProfile?
+        public let isViewer: Bool
+        /// 0...1 of their own target.
+        public let fraction: Double
+        /// False when nothing has been checked in this week. Shown as that, never as a miss.
+        public let hasData: Bool
+        public let isComplete: Bool
+        /// Names of their linked commitments, only where they already show those to this circle.
+        public let visibleTitles: [String]
+    }
+
+    /// This week's contributions to one shared goal, in the order the service gave them.
+    public struct SharedGoalActivity: Identifiable, Sendable, Hashable {
+        public let sharedGoal: CollectiveService.SharedGoal
+        public let rows: [ContributionRow]
+        /// Members taking part whom the viewer isn't shown individually (blocked either way).
+        /// They are counted, never described.
+        public let unlistedCount: Int
+
+        public var id: CircleGoalID {
+            sharedGoal.id
+        }
+    }
+
     public private(set) var circle: InItCore.Circle
     public private(set) var membership: CircleMembershipStatus = .notMember
     public private(set) var members: [MemberProgress] = []
@@ -44,6 +73,16 @@ public final class CircleDetailViewModel {
     /// People the viewer has blocked, so they can be unblocked from the member list.
     public private(set) var blockedByMe: Set<UserID> = []
     public private(set) var notice: String?
+    /// The circle's shared goals, this week's collective progress and its garden. `nil` for anyone
+    /// who is not a member: nothing inside a circle is loaded for them.
+    public private(set) var collectiveState: CollectiveService.CircleState?
+    /// Milestones reached since the viewer last looked. The service hands each one over once, so
+    /// they are kept here for the rest of the visit instead of being lost to the next reload.
+    public private(set) var freshMilestones: [CircleMilestone] = []
+    /// Why a shared-goal action didn't go through, in words for a banner.
+    public private(set) var sharedGoalError: String?
+    /// True once the first load has finished, so a member is never shown the outsider's page first.
+    public private(set) var hasLoaded = false
     private var hasCheered = false
     private let dependencies: AppDependencies
 
@@ -54,6 +93,10 @@ public final class CircleDetailViewModel {
 
     private var manager: (any CircleManaging)? {
         dependencies.circleManager
+    }
+
+    private var collectiveService: CollectiveService {
+        CollectiveService(dependencies: dependencies)
     }
 
     public var me: UserID {
@@ -95,7 +138,52 @@ public final class CircleDetailViewModel {
         return pod?.members { finished.contains($0.userID) ? .proud : .happy } ?? []
     }
 
+    // MARK: Shared goals
+
+    /// The viewer's own completion this week across the shared goals they take part in.
+    public var myWeekFraction: Double? {
+        collectiveState?.fraction(of: me)
+    }
+
+    /// The viewer's commitments that count toward this circle's shared goals, each listed once.
+    public var myLinkedCommitments: [Goal] {
+        var seen: Set<GoalID> = []
+        return (collectiveState?.sharedGoals ?? []).flatMap(\.mine).filter { seen.insert($0.id).inserted }
+    }
+
+    /// The newest milestone the viewer has not been shown before, for the banner.
+    public var milestoneMoment: CircleMilestone? {
+        freshMilestones.last
+    }
+
+    /// This week's contributions per shared goal, for members to see. Built only from what the
+    /// collective state already holds. The service's order is kept exactly: it says nothing about
+    /// who is ahead, and nothing here may sort by progress.
+    public var activity: [SharedGoalActivity] {
+        guard let state = collectiveState else { return [] }
+        let profiles = Dictionary(members.map { ($0.id, $0.profile) }, uniquingKeysWith: { first, _ in first })
+        return state.sharedGoals.map { shared in
+            let listed = shared.progress.contributions.filter { !state.hidden.contains($0.ownerID) }
+            return SharedGoalActivity(
+                sharedGoal: shared,
+                rows: listed.map { contribution in
+                    ContributionRow(
+                        id: contribution.ownerID,
+                        profile: profiles[contribution.ownerID],
+                        isViewer: contribution.ownerID == me,
+                        fraction: contribution.fraction,
+                        hasData: contribution.hasData,
+                        isComplete: contribution.isComplete,
+                        visibleTitles: contribution.visibleTitles
+                    )
+                },
+                unlistedCount: shared.progress.contributions.count - listed.count
+            )
+        }
+    }
+
     public func load() async {
+        defer { hasLoaded = true }
         guard let manager else { return }
         if let fresh = try? await manager.circle(id: circle.id) {
             circle = fresh
@@ -110,6 +198,9 @@ public final class CircleDetailViewModel {
             pendingRequests = []
             blockedByMe = []
             leaderboard = []
+            collectiveState = nil
+            freshMilestones = []
+            sharedGoalError = nil
             return
         }
         // Blocked people are left out of everything a member sees here, in both directions.
@@ -160,6 +251,7 @@ public final class CircleDetailViewModel {
         } else {
             pendingRequests = []
         }
+        await loadCollective()
         // A shared milestone gets one cheer per visit, not a party that never ends.
         if everyoneDone, !hasCheered, podMood == .calm {
             hasCheered = true
@@ -167,8 +259,24 @@ public final class CircleDetailViewModel {
         }
     }
 
+    /// Reads the shared goals, this week's progress and the garden. Looking at the circle is what
+    /// marks a milestone as seen, so whatever comes back as new is celebrated here, once.
+    private func loadCollective() async {
+        let state = await collectiveService.state(for: circle)
+        collectiveState = state
+        guard let state, !state.newMilestones.isEmpty else { return }
+        let known = Set(freshMilestones.map(\.id))
+        freshMilestones.append(contentsOf: state.newMilestones.filter { !known.contains($0.id) })
+        podMood = .celebrating
+    }
+
     public func settleMood() {
         podMood = .calm
+    }
+
+    /// Puts the milestone banner away. The milestone itself stays in the garden's history.
+    public func dismissMilestones() {
+        freshMilestones = []
     }
 
     public func primaryAction() async {
@@ -178,7 +286,10 @@ public final class CircleDetailViewModel {
         let wasMember = membership.isMember
         do {
             switch (membership, circle.visibility) {
-            case (.member, _): try await manager.leave(circleID: circle.id, userID: me)
+            case (.member, _):
+                try await manager.leave(circleID: circle.id, userID: me)
+                // Nothing of theirs keeps counting toward a circle they have left.
+                await collectiveService.leftCircle(circle.id)
             case (.notMember, .public): try await manager.join(circleID: circle.id, userID: me)
             case (.notMember, .requestOnly): try await manager.requestToJoin(circleID: circle.id, userID: me)
             default: break
@@ -216,6 +327,54 @@ public final class CircleDetailViewModel {
     public func update(_ circle: InItCore.Circle) async {
         self.circle = circle
         await load()
+    }
+
+    // MARK: Shared goal actions
+
+    /// The viewer's commitments for a shared goal: linked, linkable, or not (with the reason).
+    public func candidates(for sharedGoal: CircleGoal) async -> [CollectiveService.Candidate] {
+        await collectiveService.candidates(for: sharedGoal)
+    }
+
+    /// Counts one of the viewer's commitments toward a shared goal. Always their own choice.
+    /// - Returns: false when it could not be linked; `sharedGoalError` then says why.
+    @discardableResult
+    public func link(_ commitment: Goal, to sharedGoal: CircleGoal) async -> Bool {
+        await changeSharedGoals { try await $0.link(commitment, to: sharedGoal) }
+    }
+
+    @discardableResult
+    public func unlink(_ commitment: Goal, from sharedGoal: CircleGoal) async -> Bool {
+        await changeSharedGoals { await $0.unlink(commitment, from: sharedGoal) }
+    }
+
+    /// Owners and admins only; anyone else gets the reason in `sharedGoalError`.
+    @discardableResult
+    public func createSharedGoal(title: String, detail: String? = nil, category: GoalCategory? = nil) async -> Bool {
+        let circleID = circle.id
+        return await changeSharedGoals { try await $0.createSharedGoal(title: title, detail: detail, category: category, in: circleID) }
+    }
+
+    /// Retires a shared goal. Owners and admins only. What the garden has grown stays.
+    @discardableResult
+    public func archive(_ sharedGoal: CircleGoal) async -> Bool {
+        await changeSharedGoals { try await $0.archive(sharedGoal) }
+    }
+
+    public func clearSharedGoalError() {
+        sharedGoalError = nil
+    }
+
+    private func changeSharedGoals(_ change: (CollectiveService) async throws -> Void) async -> Bool {
+        do {
+            try await change(collectiveService)
+        } catch {
+            sharedGoalError = (error as? CollectiveService.Failure)?.errorDescription ?? "Couldn't update the shared goals. Try again."
+            return false
+        }
+        sharedGoalError = nil
+        await loadCollective()
+        return true
     }
 
     /// Posts a short, friendly message to the circle's chat on the viewer's behalf.
@@ -259,24 +418,29 @@ public final class CircleDetailViewModel {
     }
 }
 
+/// A circle's home: who is in it, what it is working toward together, and how that is going.
+///
+/// Members move between four sections under one compact header. Anyone else sees the circle's
+/// identity, a closed pod and a way in, and none of what is inside.
 @MainActor
 public struct CircleDetailView: View {
     @State private var viewModel: CircleDetailViewModel
     private let dependencies: AppDependencies
     private let onChanged: () -> Void
+    @State private var tab: CircleOverviewTab = .overview
     @State private var showEditor = false
     @State private var showMOTD = false
     @State private var showChallengeEditor = false
     @State private var showLeaderboard = false
-    @State private var showMembers = false
     @State private var showRecap = false
     @State private var showChat = false
-    @State private var podWidth: CGFloat = 320
+    @State private var showSharedGoalEditor = false
+    @State private var linkTarget: CircleGoal?
     @State private var selectedMember: CircleDetailViewModel.MemberProgress?
     @State private var challengeReload = 0
     @State private var motdDraft = ""
     @Environment(\.colors) private var colors
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
     /// Absent in previews and tests that show this screen without the shell.
     @Environment(PeopleSignal.self) private var people: PeopleSignal?
 
@@ -288,65 +452,21 @@ public struct CircleDetailView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.xl) {
-                CircleHeader(
-                    name: viewModel.circle.name,
-                    tagline: viewModel.circle.tagline ?? "",
-                    emoji: viewModel.circle.emoji,
-                    avatarURL: viewModel.circle.avatarURL,
-                    bannerURL: viewModel.circle.bannerURL,
-                    seed: viewModel.circle.name.hashValue
-                )
-                badges
-                podSection
-                actionRow
-                if let notice = viewModel.notice {
-                    NoticeBanner(notice, kind: .success)
-                }
-                if let motd = viewModel.circle.messageOfTheDay, viewModel.membership.isMember {
-                    motdCard(motd)
-                }
-                if let about = viewModel.circle.about {
-                    Text(about).font(Typography.body).foregroundStyle(colors.textPrimary)
-                }
+            LazyVStack(alignment: .leading, spacing: Spacing.lg, pinnedViews: [.sectionHeaders]) {
+                header
                 if viewModel.canSeeInside {
-                    collectiveCard
-                    ChallengeListSection(
-                        "Challenges",
-                        subtitle: "Shared efforts in this circle",
-                        source: .circle(viewModel.circle.id),
-                        dependencies: dependencies,
-                        emptyMessage: viewModel
-                            .isOwnerOrAdmin ? "No challenges yet. Start one for the circle." : "No challenges yet. Admins can start one.",
-                        reloadToken: challengeReload
-                    )
-                    if viewModel.isOwnerOrAdmin {
-                        Button { showChallengeEditor = true } label: { Label("New challenge", systemImage: "plus") }
-                            .buttonStyle(.inIt(.secondary, fullWidth: true))
-                            .accessibilityIdentifier("circle.newChallenge")
+                    Section {
+                        memberContent
+                    } header: {
+                        CircleOverviewTabBar(selection: $tab, attention: viewModel.pendingRequests.isEmpty ? [] : [.members])
+                            .padding(.vertical, Spacing.xs)
+                            // Opaque past the screen margins, so nothing shows beside it while pinned.
+                            .background(colors.background.padding(.horizontal, -Spacing.screenMargin))
                     }
-                    membersSection
-                    if dependencies.messages != nil {
-                        chatLink
-                    }
-                    if LeaderboardEngine.isActive(for: viewModel.circle) {
-                        leaderboardCard
-                        Button { showLeaderboard = true } label: { Label("Weekly, monthly and past results", systemImage: "chart.bar") }
-                            .buttonStyle(.inIt(.tertiary, fullWidth: true))
-                            .accessibilityIdentifier("circle.leaderboard.more")
-                    }
-                    Button { showRecap = true } label: { Label("Circle recap", systemImage: "leaf") }
-                        .buttonStyle(.inIt(.tertiary, fullWidth: true))
-                        .accessibilityIdentifier("circle.recap")
-                }
-                if viewModel.isOwnerOrAdmin && !viewModel.pendingRequests.isEmpty {
-                    requestsSection
-                }
-                if let rules = viewModel.circle.rules {
-                    rulesCard(rules)
-                }
-                if let code = viewModel.inviteCode {
-                    inviteCard(code)
+                } else if viewModel.hasLoaded {
+                    CircleOverviewOutsider(viewModel: viewModel) { join() }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, Spacing.xl)
                 }
             }
             .padding(.horizontal, Spacing.screenMargin)
@@ -355,20 +475,6 @@ public struct CircleDetailView: View {
         .background(colors.background)
         .navigationTitle(viewModel.circle.name)
         .inlineTitle()
-        .toolbar {
-            if viewModel.isOwnerOrAdmin {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button { showEditor = true } label: { Label("Edit circle", systemImage: "pencil") }
-                        Button { motdDraft = viewModel.circle.messageOfTheDay ?? ""
-                            showMOTD = true
-                        } label: { Label("Message of the day", systemImage: "megaphone") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                        .accessibilityLabel("Circle settings")
-                        .accessibilityIdentifier("circle.menu")
-                }
-            }
-        }
         .navigationDestination(isPresented: $showRecap) {
             RecapView(viewModel: RecapViewModel(dependencies: dependencies, subject: .circle(viewModel.circle)))
         }
@@ -390,19 +496,22 @@ public struct CircleDetailView: View {
         }
         .sheet(isPresented: $showEditor) {
             CircleEditorView(viewModel: CircleEditorViewModel(dependencies: dependencies, circle: viewModel.circle)) { updated in
-                Task { await viewModel.update(updated)
+                Task {
+                    await viewModel.update(updated)
                     onChanged()
                 }
             }
         }
-        .sheet(isPresented: $showMembers) {
-            CircleMembersSheet(viewModel: viewModel) { member in
-                showMembers = false
-                selectedMember = member
-            }
-        }
         .sheet(item: $selectedMember) { member in
-            CircleMemberSheet(member: member, viewModel: viewModel)
+            CircleOverviewMemberSheet(member: member, viewModel: viewModel)
+        }
+        .sheet(item: $linkTarget) { sharedGoal in
+            SharedGoalLinkSheet(sharedGoal: sharedGoal, viewModel: viewModel)
+                .theme(Theme.builtIn(id: viewModel.circle.themeID))
+        }
+        .sheet(isPresented: $showSharedGoalEditor) {
+            SharedGoalEditorSheet(viewModel: viewModel)
+                .theme(Theme.builtIn(id: viewModel.circle.themeID))
         }
         .alert("Message of the day", isPresented: $showMOTD) {
             TextField("Something for everyone today", text: $motdDraft)
@@ -435,268 +544,85 @@ public struct CircleDetailView: View {
             guard !Task.isCancelled else { return }
             viewModel.clearNotice()
         }
+        // Leaving a section leaves its error behind.
+        .onChange(of: tab) { _, _ in viewModel.clearSharedGoalError() }
         .theme(Theme.builtIn(id: viewModel.circle.themeID))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.circleDetail")
     }
 
-    // MARK: Identity
+    // MARK: Header
 
-    private var badges: some View {
-        FlowLayout(spacing: Spacing.xs) {
-            VisibilityChip(viewModel.circle.visibility)
-            if viewModel.circle.isDevelopmentExample {
-                Chip("Development example", systemImage: "theatermasks", tone: .warning)
+    private var header: some View {
+        CircleOverviewHeader(
+            circle: viewModel.circle,
+            showsChat: viewModel.canSeeInside && dependencies.messages != nil,
+            canManage: viewModel.isOwnerOrAdmin,
+            inviteCode: viewModel.inviteCode,
+            pendingRequestCount: viewModel.pendingRequests.count,
+            onChat: { showChat = true },
+            onEdit: { showEditor = true },
+            onMessageOfTheDay: {
+                motdDraft = viewModel.circle.messageOfTheDay ?? ""
+                showMOTD = true
+            },
+            onRequests: { tab = .members }
+        )
+    }
+
+    // MARK: Sections
+
+    /// What a member sees under the section bar: anything that needs saying on every section,
+    /// then the section itself.
+    @ViewBuilder private var memberContent: some View {
+        if let notice = viewModel.notice {
+            NoticeBanner(notice, kind: .success)
+        }
+        if let milestone = viewModel.milestoneMoment {
+            CircleOverviewMilestoneBanner(milestone: milestone, moreCount: viewModel.freshMilestones.count - 1) {
+                viewModel.dismissMilestones()
             }
-            Chip(
-                "\(viewModel.circle.memberCount.formatted()) \(viewModel.circle.memberCount == 1 ? "member" : "members")",
-                systemImage: "person.2"
+        }
+        switch tab {
+        case .overview:
+            CircleOverviewSection(
+                viewModel: viewModel,
+                dependencies: dependencies,
+                challengeReload: challengeReload,
+                onSelectMember: { selectedMember = $0 },
+                onShow: { tab = $0 },
+                onLink: { linkTarget = $0 },
+                onNewSharedGoal: { showSharedGoalEditor = true },
+                onNewChallenge: { showChallengeEditor = true }
             )
-            if viewModel.circle.isOfficial {
-                Chip("Official starter community", systemImage: "checkmark.seal", tone: .info)
+        case .activity:
+            CircleOverviewActivitySection(viewModel: viewModel, onShow: { tab = $0 }) {
+                showRecap = true
             }
-            ForEach(viewModel.circle.focusCategories.prefix(2)) { Chip($0.displayName, systemImage: $0.symbolName) }
+        case .goals:
+            SharedGoalsSection(viewModel: viewModel, onLink: { linkTarget = $0 }, onNew: { showSharedGoalEditor = true })
+        case .members:
+            CircleOverviewMembersSection(
+                viewModel: viewModel,
+                onSelectMember: { selectedMember = $0 },
+                onLeaderboard: { showLeaderboard = true },
+                onLeave: { leave() }
+            )
         }
     }
 
-    // MARK: Pod
-
-    /// The circle as its members' Milos. The main picture on this screen.
-    private var podSection: some View {
-        VStack(spacing: Spacing.md) {
-            PodView(
-                members: viewModel.podMembers(),
-                overflow: viewModel.pod?.roster.overflow ?? 0,
-                style: viewModel.pod?.style ?? PodStyle.resolve(id: viewModel.circle.podStyleID, themeID: viewModel.circle.themeID),
-                mood: viewModel.podMood,
-                isClosed: viewModel.pod?.isClosed ?? true,
-                width: podWidth,
-                showsViewerTag: true,
-                decorationID: viewModel.circle.podDecorationID
-            ) { seat in
-                selectedMember = viewModel.member(seat: seat.id)
-            }
-            // Headroom for hats and the "you" tag, which sit above the pod's own frame.
-            .padding(.top, Spacing.xxxl)
-            .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { podWidth = max(
-                Size.podMinimum,
-                min($0 - Spacing.xl, Size.podMaximum)
-            ) }
-            .accessibilityIdentifier("circle.pod")
-            if viewModel.canSeeInside {
-                Button { showMembers = true } label: {
-                    Text(podCaption).font(Typography.footnote).foregroundStyle(colors.accentStrong)
-                        .frame(minHeight: Size.minimumTouchTarget)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows everyone in this circle")
-                .accessibilityIdentifier("circle.members.all")
-            } else {
-                Text("Join to see who's growing in this pod.")
-                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Spacing.lg)
-        .padding(.bottom, Spacing.sm)
-        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
-    }
-
-    private var podCaption: String {
-        switch viewModel.podMood {
-        case .celebrating: "Everyone's done for now. That's a pod."
-        case .welcoming: "You're in the pod. Welcome!"
-        default: "Tap a Milo to see who it is · See all members"
+    private func join() {
+        Task {
+            await viewModel.primaryAction()
+            onChanged()
         }
     }
 
-    @ViewBuilder private var actionRow: some View {
-        switch viewModel.membership {
-        case .member(.owner):
-            Button { showEditor = true } label: { Label("Manage circle", systemImage: "slider.horizontal.3") }.buttonStyle(.inIt(
-                .secondary,
-                fullWidth: true
-            ))
-        case .member:
-            Button { Task { await viewModel.primaryAction()
-                onChanged()
-            } } label: { Label("Leave circle", systemImage: "rectangle.portrait.and.arrow.right") }
-                .buttonStyle(.inIt(.secondary, fullWidth: true)).accessibilityIdentifier("circle.leave")
-        case .requested:
-            Chip("Request sent", systemImage: "clock", tone: .info)
-        case .notMember:
-            if viewModel.circle.visibility == .public {
-                Button { Task { await viewModel.primaryAction()
-                    onChanged()
-                } } label: { Label(viewModel.circle.isFull ? "Circle is full" : "Join circle", systemImage: "plus") }
-                    .buttonStyle(.inIt(.primary, fullWidth: true)).disabled(viewModel.circle.isFull || viewModel.isWorking)
-                    .accessibilityIdentifier("circle.join")
-            } else if viewModel.circle.visibility == .requestOnly {
-                Button { Task { await viewModel.primaryAction()
-                    onChanged()
-                } } label: { Label("Request to join", systemImage: "hand.raised") }
-                    .buttonStyle(.inIt(.primary, fullWidth: true)).accessibilityIdentifier("circle.request")
-            }
-        }
-    }
-
-    /// Opens the chat through the stack's own destination, so the screen stays put while this one
-    /// keeps updating underneath (a welcome settling, a count changing).
-    private var chatLink: some View {
-        Button { showChat = true } label: {
-            Label("Open group chat", systemImage: "bubble.left.and.bubble.right.fill").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.inIt(.primary, fullWidth: true))
-        .accessibilityIdentifier("circle.openChat")
-    }
-
-    // MARK: Content
-
-    private func motdCard(_ text: String) -> some View {
-        Card(style: .tinted) {
-            HStack(alignment: .top, spacing: Spacing.md) {
-                Image(systemName: "megaphone.fill").foregroundStyle(colors.accentStrong)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text("Message of the day").eyebrowStyle().foregroundStyle(colors.textTertiary)
-                    Text(text).font(Typography.body).foregroundStyle(colors.textPrimary)
-                }
-            }
-        }
-    }
-
-    private var collectiveCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Collective progress").font(Typography.headline)
-                    Spacer()
-                    if let c = viewModel.collective, c.participantCount > 0 {
-                        Text("\(Int((c.averageCompletion * 100).rounded()))%").font(Typography.numeralSmall)
-                            .foregroundStyle(colors.textPrimary)
-                    }
-                }
-                if let c = viewModel.collective, c.participantCount > 0 {
-                    ProgressBar(progress: c.averageCompletion)
-                    Text(
-                        "\(c.completedCount) of \(c.participantCount) shared \(c.participantCount == 1 ? "goal" : "goals") done this period"
-                    )
-                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                } else {
-                    Text("Appears when members share goals with this circle.").font(Typography.footnote)
-                        .foregroundStyle(colors.textSecondary)
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("circle.collective")
-    }
-
-    private var leaderboardCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                HStack {
-                    Label("This period", systemImage: "flag.fill").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                    Spacer()
-                    Text("by consistency").font(Typography.caption).foregroundStyle(colors.textTertiary)
-                }
-                if viewModel.leaderboard.isEmpty {
-                    Text("Share a goal with this circle to appear here.").font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                }
-                ForEach(viewModel.leaderboard) { entry in
-                    let member = viewModel.members.first { $0.id == entry.userID }
-                    HStack(spacing: Spacing.md) {
-                        Text("\(entry.rank)").font(Typography.numeralSmall).foregroundStyle(colors.textSecondary).frame(width: 22)
-                        MemberMilo(profile: member?.profile, size: Size.miloRow, state: entry.rank == 1 ? .proud : .happy)
-                        Text(member?.profile.displayName ?? "Member").font(Typography.body).lineLimit(1)
-                        Spacer()
-                        Text("\(Int((entry.score * 100).rounded()))%").font(Typography.numeralSmall).foregroundStyle(colors.accentStrong)
-                    }
-                }
-                Text("Ranks how consistently each person hits their own target, not who does the most.").font(Typography.caption)
-                    .foregroundStyle(colors.textTertiary)
-            }
-        }
-        .accessibilityIdentifier("circle.leaderboard")
-    }
-
-    private var membersSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Members", subtitle: viewModel.members.isEmpty ? nil : "and what they've chosen to share here")
-            ForEach(viewModel.members) { member in
-                Button { selectedMember = member } label: {
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        HStack(spacing: Spacing.md) {
-                            MemberMilo(profile: member.profile, size: Size.miloRow, state: member.hasFinishedShared ? .proud : .happy)
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(member.profile.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                Text("@\(member.profile.handle)" + (member.role == .owner ? " · owner" : "")).font(Typography.caption)
-                                    .foregroundStyle(colors.textSecondary)
-                            }
-                            Spacer()
-                            Avatar(initials: member.profile.initials, url: member.profile.avatarURL, size: 32)
-                        }
-                        ForEach(member.sharedGoals) { item in
-                            HStack(spacing: Spacing.sm) {
-                                Image(systemName: item.goal.category.symbolName).foregroundStyle(colors.accentStrong).frame(width: 20)
-                                Text(item.goal.title).font(Typography.footnote).foregroundStyle(colors.textPrimary)
-                                Spacer()
-                                Text(ProgressFormatter.summary(item.snapshot, metric: item.goal.target.metric)).font(Typography.caption)
-                                    .foregroundStyle(colors.textSecondary)
-                            }
-                        }
-                    }
-                    .padding(Spacing.md)
-                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(
-                        colors.border,
-                        lineWidth: Size.hairline
-                    ))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("circle.member.\(member.profile.handle)")
-            }
-        }
-    }
-
-    private var requestsSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Join requests")
-            ForEach(viewModel.pendingRequests) { user in
-                Card(padding: Spacing.md) {
-                    HStack {
-                        Text(user.displayName ?? "Circle applicant").font(Typography.bodyEmphasis)
-                        Spacer()
-                        Button("Approve") { Task { await viewModel.resolve(user, approve: true) } }.buttonStyle(.inItTertiary)
-                        Button("Decline") { Task { await viewModel.resolve(user, approve: false) } }.buttonStyle(.inIt(.destructive))
-                    }
-                }
-            }
-        }
-    }
-
-    private func rulesCard(_ rules: String) -> some View {
-        Card(padding: Spacing.md, style: .soft) {
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text("Circle rules").eyebrowStyle().foregroundStyle(colors.textTertiary)
-                Text(rules).font(Typography.footnote).foregroundStyle(colors.textPrimary)
-            }
-        }
-    }
-
-    private func inviteCard(_ code: String) -> some View {
-        Card(padding: Spacing.md, style: .tinted) {
-            HStack(spacing: Spacing.md) {
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text("Invite code").eyebrowStyle().foregroundStyle(colors.textTertiary)
-                    Text(code).font(Typography.numeral).foregroundStyle(colors.textPrimary).accessibilityIdentifier("circle.inviteCode")
-                }
-                Spacer()
-                ShareLink(item: "Join my circle \"\(viewModel.circle.name)\" on InIt with code \(code)") {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(.inItSecondary)
-            }
+    private func leave() {
+        Task {
+            await viewModel.primaryAction()
+            tab = .overview
+            onChanged()
         }
     }
 }
@@ -718,174 +644,5 @@ struct MemberMilo: View {
             animated: false
         )
         .accessibilityHidden(true)
-    }
-}
-
-/// Everyone in the circle the viewer is allowed to see, as a plain list.
-private struct CircleMembersSheet: View {
-    let viewModel: CircleDetailViewModel
-    let onSelect: (CircleDetailViewModel.MemberProgress) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.sm) {
-                    if viewModel.circle.memberCount > viewModel.members.count {
-                        Text("Showing \(viewModel.members.count) of \(viewModel.circle.memberCount.formatted()) members.")
-                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                    }
-                    ForEach(viewModel.members) { member in
-                        Button { onSelect(member) } label: {
-                            HStack(spacing: Spacing.md) {
-                                MemberMilo(profile: member.profile)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(member.id == viewModel.me ? "\(member.profile.displayName) (you)" : member.profile.displayName)
-                                        .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                    Text("@\(member.profile.handle)" + (member.role == .owner ? " · owner" : ""))
-                                        .font(Typography.caption).foregroundStyle(colors.textSecondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
-                            }
-                            .padding(.vertical, Spacing.xs)
-                            .frame(minHeight: Size.minimumTouchTarget)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    ForEach(Array(viewModel.blockedByMe), id: \.self) { id in
-                        HStack {
-                            Text("Someone you blocked").font(Typography.body).foregroundStyle(colors.textSecondary)
-                            Spacer()
-                            Button("Unblock") { Task { await viewModel.setBlocked(false, user: id) } }.buttonStyle(.inItTertiary)
-                        }
-                    }
-                }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.vertical, Spacing.lg)
-            }
-            .background(colors.background)
-            .navigationTitle("Members")
-            .inlineTitle()
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .accessibilityIdentifier("screen.circleMembers")
-    }
-}
-
-/// One member, opened by tapping their Milo: who they are, what they share here, and a way to
-/// cheer them on. Your own opens as your contribution to the circle.
-private struct CircleMemberSheet: View {
-    let member: CircleDetailViewModel.MemberProgress
-    let viewModel: CircleDetailViewModel
-    @State private var confirmBlock = false
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colors) private var colors
-    @Environment(\.dependencies) private var dependencies
-
-    private var isMe: Bool {
-        member.id == viewModel.me
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: Spacing.lg) {
-                    MemberMilo(profile: member.profile, size: Size.miloStage, state: .waving)
-                    VStack(spacing: Spacing.xxs) {
-                        Text(isMe ? "Your Milo" : member.profile.displayName).font(Typography.title2).foregroundStyle(colors.textPrimary)
-                        Text("@\(member.profile.handle)" + (member.role == .owner ? " · owner" : ""))
-                            .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                        if let bio = member.profile.bio, !isMe {
-                            Text(bio).font(Typography.body).foregroundStyle(colors.textPrimary).multilineTextAlignment(.center)
-                                .padding(.top, Spacing.xs)
-                        }
-                    }
-                    shared
-                    if !isMe {
-                        cheers
-                        Button(role: .destructive) { confirmBlock = true } label: { Label(
-                            "Block \(member.profile.displayName)",
-                            systemImage: "hand.raised"
-                        ) }
-                        .buttonStyle(.inIt(.destructive, fullWidth: true))
-                        .accessibilityIdentifier("member.block")
-                    }
-                }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.vertical, Spacing.lg)
-            }
-            .background(colors.background)
-            .navigationTitle(isMe ? "Your contribution" : "Member")
-            .inlineTitle()
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Block \(member.profile.displayName)?", isPresented: $confirmBlock, titleVisibility: .visible) {
-                Button("Block", role: .destructive) {
-                    Task {
-                        await viewModel.setBlocked(true, user: member.id)
-                        dismiss()
-                    }
-                }
-            } message: {
-                Text("You won't see each other's Milos, shared goals or profile details. You can unblock them from the member list.")
-            }
-        }
-        .accessibilityIdentifier("screen.circleMember")
-    }
-
-    private var shared: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text(isMe ? "What you share with this circle" : "Shared with this circle")
-                .font(Typography.headline).foregroundStyle(colors.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if member.sharedGoals.isEmpty {
-                Text(isMe
-                    ? "Nothing yet. Open a goal, choose who can see it, and share it with this circle. Your other goals stay private."
-                    : "Nothing shared here yet.")
-                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            ForEach(member.sharedGoals) { item in
-                GoalCard(item)
-            }
-        }
-    }
-
-    private var cheers: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text("Send a little encouragement").font(Typography.headline).foregroundStyle(colors.textPrimary)
-            Text("Posts a short message in the circle's chat.").font(Typography.caption).foregroundStyle(colors.textTertiary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.sm) {
-                    ForEach(MiloChatReaction.allCases) { reaction in
-                        Button {
-                            Task {
-                                await viewModel.cheer(member, with: reaction)
-                                dismiss()
-                            }
-                        } label: {
-                            VStack(spacing: Spacing.xxs) {
-                                MiloAvatarView(state: MiloAnimationState(cue: reaction.cue.rawValue), size: 40, animated: false)
-                                    .frame(width: 56, height: 52)
-                                Text(reaction.label).font(Typography.label).foregroundStyle(colors.textSecondary).lineLimit(1)
-                            }
-                            .padding(Spacing.sm)
-                            .frame(minWidth: 96)
-                            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-                                colors.border,
-                                lineWidth: Size.hairline
-                            ))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(reaction.label)
-                        .accessibilityIdentifier("member.cheer.\(reaction.rawValue)")
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

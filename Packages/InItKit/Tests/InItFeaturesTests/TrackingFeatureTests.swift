@@ -162,6 +162,43 @@ struct TrackingFeatureTests {
         #expect(try await deps.goals.entries(for: goal.id).count == 1)
     }
 
+    @Test("A new goal needs only a name: it starts as a check-off, and its area follows the name until one is chosen")
+    func editorDefaults() throws {
+        let deps = AppDependencies.preview
+        let editor = GoalEditorViewModel(dependencies: deps, now: { DevelopmentFixtures.referenceDate })
+        #expect(editor.category == .other)
+        #expect(editor.metricKind == .completion)
+        #expect(editor.buildGoal() == nil, "a name is the one thing that is required")
+        editor.title = "Stretch"
+        #expect(editor.category == .fitness)
+        editor.title = "Read before bed"
+        #expect(editor.category == .reading)
+        editor.title = "Be happy at the start of the day"
+        #expect(editor.category == .other, "no clue in the name: no guess, and 'happy' is not an app")
+        #expect(GoalCategory.suggested(forTitle: "Walk 8000 steps") == .fitness)
+        #expect(GoalCategory.suggested(forTitle: "Practice guitar scales") == .music)
+        #expect(GoalCategory.suggested(forTitle: "Save for a bike") == .finance, "the first area with a matching word wins")
+        #expect(GoalCategory.suggested(forTitle: "   ") == nil)
+        let goal = try #require(editor.buildGoal())
+        #expect(goal.target == GoalTarget.completion(cadence: .weekly))
+        #expect(goal.visibility == .private)
+
+        // Once the person picks an area, typing no longer changes it.
+        editor.category = .relationships
+        editor.title = "Run to grandma's"
+        #expect(editor.category == .relationships)
+
+        // Onboarding starts from the interest just picked; an edited goal keeps its own area.
+        let fromInterest = GoalEditorViewModel(dependencies: deps, category: .music)
+        #expect(fromInterest.category == .music)
+        fromInterest.title = "Tidy the flat"
+        #expect(fromInterest.category == .music, "with no clue in the name, the starting area stays")
+        let existing = Goal(ownerID: deps.currentUserID, title: "Run", category: .sports, target: .completion(cadence: .daily))
+        let editing = GoalEditorViewModel(dependencies: deps, goal: existing)
+        editing.title = "Read"
+        #expect(editing.category == .sports)
+    }
+
     @Test("The goal editor only offers sources that fit, and drops a source when the goal changes shape")
     func editorSources() async {
         let deps = AppDependencies.preview

@@ -58,7 +58,7 @@ final class TrackingUITests: XCTestCase {
         UITestSupport.snap("63-tracking-sample-synced", in: self)
         // A second sync finds nothing new: imports are idempotent.
         UITestSupport.tap("tracking.sync", in: app)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Up to date'")).firstMatch
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'No new progress'")).firstMatch
             .waitForExistence(timeout: 10))
         UITestSupport.tap("tracking.done", in: app)
         XCTAssertTrue(
@@ -74,7 +74,9 @@ final class TrackingUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self)
         createGoal(app, title: "Practice guitar") {
-            app.buttons["goal.category.music"].tap()
+            // The area is one row with a menu behind it, not a strip to scroll through.
+            UITestSupport.tap("goal.category", in: app)
+            app.buttons["Music"].firstMatch.tap()
             UITestSupport.tap("goal.metric.duration", in: app)
             UITestSupport.type("20", into: app.textFields["goal.target"])
             UITestSupport.dismissKeyboard(app)

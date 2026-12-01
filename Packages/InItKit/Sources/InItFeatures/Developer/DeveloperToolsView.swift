@@ -9,6 +9,7 @@
         @Environment(\.dismiss) private var dismiss
         @Environment(\.dynamicTypeSize) private var deviceTextSize
         @State private var launch: PreviewLaunch?
+        @State private var dashboard: DashboardLaunch?
         @State private var health: PreviewHealthState = .notConnected
         @State private var appearance: PreviewAppearance = .system
         @State private var textSize: DynamicTypeSize?
@@ -47,6 +48,22 @@
                         Text(
                             "Replay and previews always simulate Apple Health. Only real onboarding, or the request above, asks this device."
                         )
+                    }
+                    Section {
+                        ForEach(TodayPreviewScenario.allCases) { scenario in
+                            Button(scenario.rawValue) { dashboard = DashboardLaunch(today: scenario) }
+                                .accessibilityIdentifier("developer.today.\(scenario)")
+                        }
+                    } header: {
+                        Text("Today dashboard")
+                    } footer: {
+                        Text("Each preview is a disposable account on in-memory data. Health readings shown are labelled samples.")
+                    }
+                    Section("Circle overview") {
+                        ForEach(CirclePreviewScenario.allCases) { scenario in
+                            Button(scenario.rawValue) { dashboard = DashboardLaunch(circle: scenario) }
+                                .accessibilityIdentifier("developer.circle.\(scenario)")
+                        }
                     }
                     Section("Milo and pods") {
                         NavigationLink("Preview Milo and animations") { MiloPreviewLab() }
@@ -88,6 +105,12 @@
             .preferredColorScheme(appearance.scheme)
             .sheet(item: $launch) { launch in
                 OnboardingPreviewHost(launch: launch)
+                    .environment(\.dynamicTypeSize, textSize ?? deviceTextSize)
+                    .environment(\.previewReduceMotion, reduceMotion)
+                    .preferredColorScheme(appearance.scheme)
+            }
+            .sheet(item: $dashboard) { launch in
+                DashboardPreviewHost(launch: launch)
                     .environment(\.dynamicTypeSize, textSize ?? deviceTextSize)
                     .environment(\.previewReduceMotion, reduceMotion)
                     .preferredColorScheme(appearance.scheme)
@@ -190,6 +213,65 @@
                 if !Task.isCancelled {
                     preview = fresh
                 }
+            }
+        }
+    }
+
+    private struct DashboardLaunch: Identifiable {
+        let id = UUID()
+        var today: TodayPreviewScenario?
+        var circle: CirclePreviewScenario?
+
+        var title: String {
+            today?.rawValue ?? circle?.rawValue ?? "Preview"
+        }
+
+        @MainActor func makePreview() async -> DashboardPreview {
+            if let circle {
+                return await DashboardPreview.circle(circle)
+            }
+            return await DashboardPreview.today(today ?? .typical)
+        }
+    }
+
+    /// Shows the real Today or circle screen over a disposable account.
+    @MainActor
+    private struct DashboardPreviewHost: View {
+        let launch: DashboardLaunch
+        @State private var preview: DashboardPreview?
+        @Environment(\.dismiss) private var dismiss
+        @Environment(\.colors) private var colors
+
+        var body: some View {
+            Group {
+                if let preview {
+                    if let circle = preview.circle {
+                        NavigationStack {
+                            CircleDetailView(circle: circle, dependencies: preview.dependencies)
+                        }
+                    } else {
+                        TodayView(viewModel: TodayViewModel(dependencies: preview.dependencies), dependencies: preview.dependencies)
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .environment(\.dependencies, preview?.dependencies ?? .preview)
+            .background(colors.background)
+            .safeAreaInset(edge: .top) {
+                HStack {
+                    Text(launch.title).font(Typography.label)
+                    Spacer()
+                    Button("Exit Preview") { dismiss() }
+                        .buttonStyle(.inItTertiary)
+                        .accessibilityIdentifier("developer.preview.exit")
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                .background(colors.background)
+            }
+            .task {
+                guard preview == nil else { return }
+                preview = await launch.makePreview()
             }
         }
     }

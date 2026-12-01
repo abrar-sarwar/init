@@ -44,6 +44,14 @@ public actor InMemoryCollectiveRepository: CollectiveRepository {
     public func saveGrowth(_ growth: CircleGrowth, for circle: CircleID) async {
         book.growth[circle.description] = growth
     }
+
+    public func seenMilestones(in circle: CircleID, by user: UserID) async -> Int? {
+        book.seenMilestones[CollectiveBook.seenKey(circle, user)]
+    }
+
+    public func setSeenMilestones(_ count: Int, in circle: CircleID, by user: UserID) async {
+        book.seenMilestones[CollectiveBook.seenKey(circle, user)] = count
+    }
 }
 
 /// In-memory meal records and targets for previews and tests.

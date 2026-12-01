@@ -68,7 +68,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
-        NSHealthShareUsageDescription: "InIt reads the activity you choose (steps, workouts, distance or sleep) to update the goals you connected. It is never used for ads or shared with sponsors."
+        NSHealthShareUsageDescription: "InIt reads the activity you choose (steps, workouts, distance or sleep) to update the goals you connected and, only if you turn on nutrition import, the calories, protein and water you logged. It is never used for ads or shared with circles or sponsors."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.

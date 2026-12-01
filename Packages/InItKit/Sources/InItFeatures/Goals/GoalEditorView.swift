@@ -55,25 +55,31 @@ public struct GoalEditorView: View {
                     .accessibilityIdentifier("goal.milo")
                 InItTextField("What do you want to do?", text: $viewModel.title, systemImage: "target", identifier: "goal.title")
                     .submitLabel(.done)
-                group("Area") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Spacing.sm) {
-                            ForEach(GoalCategory.allCases) { category in
-                                SelectableChip(
-                                    category.displayName,
-                                    systemImage: category.symbolName,
-                                    isSelected: viewModel.category == category
-                                ) {
-                                    viewModel.category = category
-                                }
-                                .accessibilityIdentifier("goal.category.\(category.rawValue)")
-                            }
+                Menu {
+                    Picker("Area", selection: $viewModel.category) {
+                        ForEach(GoalCategory.allCases) { category in
+                            Label(category.displayName, systemImage: category.symbolName).tag(category)
                         }
-                        .padding(.horizontal, Spacing.screenMargin)
                     }
-                    // The row scrolls edge to edge while everything else keeps the screen margin.
-                    .padding(.horizontal, -Spacing.screenMargin)
+                } label: {
+                    HStack(spacing: Spacing.sm) {
+                        Image(systemName: viewModel.category.symbolName).foregroundStyle(colors.accentStrong).frame(width: 22)
+                        Text("Area").font(Typography.body).foregroundStyle(colors.textSecondary)
+                        Spacer(minLength: Spacing.sm)
+                        Text(viewModel.category.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                        Image(systemName: "chevron.up.chevron.down").font(Typography.footnote).foregroundStyle(colors.textTertiary)
+                    }
+                    .padding(.horizontal, Spacing.lg)
+                    .padding(.vertical, Spacing.md + Spacing.xxs)
+                    .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+                        colors.border,
+                        lineWidth: Size.hairline
+                    ))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
                 }
+                .accessibilityLabel("Area: \(viewModel.category.displayName)")
+                .accessibilityIdentifier("goal.category")
                 group("How often?") {
                     choices(GoalEditorViewModel.CadenceKind.allCases, selection: $viewModel.cadence, title: \.title, id: "goal.cadence")
                 }

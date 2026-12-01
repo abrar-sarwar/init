@@ -183,7 +183,7 @@ public enum NutritionError: Error, Sendable, Hashable, LocalizedError {
 public enum NutritionLedger {
     /// Two manual records this close together with the same contents are the same tap twice.
     public static let duplicateWindow: TimeInterval = 120
-    static let largestPlausible = (energy: 20000.0, protein: 1000.0, water: 20000.0)
+    static let largestPlausible = (energy: 20_000.0, protein: 1000.0, water: 20_000.0)
 
     public static func day(containing date: Date, entries: [NutritionEntry], target: NutritionTarget?, calendar: Calendar) -> NutritionDay {
         let start = calendar.startOfDay(for: date)
