@@ -89,6 +89,9 @@ public enum CosmeticUnlock: Sendable, Hashable {
     case seasonal(months: [Int], seasonName: String)
     /// Handed out by a challenge or campaign reward.
     case reward(description: String)
+    /// Given when Milo grows to this stage (`MiloGrowthStage.number`). Growth comes from real,
+    /// distinct completed periods, challenges and social milestones; it never decays.
+    case growth(stage: Int)
 }
 
 public struct CosmeticItem: Identifiable, Sendable, Hashable {
@@ -172,6 +175,9 @@ public struct CosmeticCatalog: Sendable {
                 : .locked(requirement: "Comes back in \(seasonName).")
         case let .reward(description):
             return .locked(requirement: description)
+        case let .growth(stage):
+            let name = MiloGrowthStage.stage(number: stage)?.name ?? "stage \(stage)"
+            return .locked(requirement: "Help Milo grow to \(name).")
         case let .consistency(track):
             // Ownership is recorded when the outfit is issued, so reaching here means not yet.
             return .locked(
@@ -293,6 +299,12 @@ public extension CosmeticCatalog {
         CosmeticItem(.hat, "tophat", "Top hat", regions: [.head]),
         CosmeticItem(.hat, "party", "Party hat", unlock: .achievement(.firstFocusSession), regions: [.head]),
         CosmeticItem(.hat, "crown", "Crown", unlock: .achievement(.firstCommitment), regions: [.head]),
+        CosmeticItem(.hat, "laurel", "Laurel wreath", unlock: .achievement(.centuryClub), regions: [.head]),
+        CosmeticItem(.hat, "canopy", "Canopy crown", unlock: .achievement(.stillGrowing), regions: [.head]),
+        CosmeticItem(.hat, "gradcap", "Graduation cap", unlock: .achievement(.academicWeapon), regions: [.head]),
+        CosmeticItem(.hat, "frostcap", "Frost cap", unlock: .achievement(.winterSprout), regions: [.head]),
+        CosmeticItem(.hat, "tulip", "Tulip sprout", unlock: .achievement(.springBloom), regions: [.head]),
+        CosmeticItem(.hat, "acorn", "Acorn cap", unlock: .achievement(.autumnHarvest), regions: [.head]),
 
         // Accessories
         CosmeticItem(.accessory, "none", "Nothing"),
@@ -305,6 +317,11 @@ public extension CosmeticCatalog {
         CosmeticItem(.accessory, "balloon", "Balloon", regions: [.hand]),
         CosmeticItem(.accessory, "sunglasses", "Sunglasses", unlock: .achievement(.firstCircle), regions: [.face]),
         CosmeticItem(.accessory, "medal", "Medal", unlock: .achievement(.firstContribution), regions: [.neck]),
+        CosmeticItem(.accessory, "ember", "Ember pin", unlock: .achievement(.unstoppable), regions: [.neck]),
+        CosmeticItem(.accessory, "podpin", "Pod pin", unlock: .achievement(.podPower), regions: [.neck]),
+        CosmeticItem(.accessory, "sweatband", "Sweatband", unlock: .achievement(.gymRegular), regions: [.head]),
+        CosmeticItem(.accessory, "charm", "Friendship charm", unlock: .achievement(.milosBestFriend), regions: [.neck]),
+        CosmeticItem(.accessory, "lei", "Flower lei", unlock: .achievement(.summerSprint), regions: [.neck]),
 
         // Faces
         CosmeticItem(.expression, "auto", "Automatic"),
@@ -314,6 +331,9 @@ public extension CosmeticCatalog {
         CosmeticItem(.expression, "focused", "Focused"),
         CosmeticItem(.expression, "sleepy", "Sleepy"),
         CosmeticItem(.expression, "encouraging", "Encouraging"),
+        CosmeticItem(.expression, "proud", "Proud", unlock: .achievement(.lockedIn)),
+        CosmeticItem(.expression, "waving", "Waving hello", unlock: .achievement(.comebackSeason)),
+        CosmeticItem(.expression, "relaxed", "Relaxed", unlock: .growth(stage: 2)),
 
         // Shoes
         CosmeticItem(.shoes, "none", "Bare feet"),
@@ -321,6 +341,8 @@ public extension CosmeticCatalog {
         CosmeticItem(.shoes, "boots", "Boots", regions: [.feet]),
         CosmeticItem(.shoes, "slippers", "Slippers", regions: [.feet]),
         CosmeticItem(.shoes, "rainboots", "Rain boots", regions: [.feet]),
+        CosmeticItem(.shoes, "hikers", "Trail hikers", unlock: .achievement(.theLongWay), regions: [.feet]),
+        CosmeticItem(.shoes, "trailblazers", "Trailblazers", unlock: .achievement(.roadRunner), regions: [.feet]),
 
         // Backdrops
         CosmeticItem(.background, "none", "None"),
@@ -330,6 +352,9 @@ public extension CosmeticCatalog {
         CosmeticItem(.background, "desk", "Study nook"),
         CosmeticItem(.background, "night", "Starry night", unlock: .achievement(.challengeFinisher)),
         CosmeticItem(.background, "stage", "Spotlight", unlock: .reward(description: "A reward from a featured challenge.")),
+        CosmeticItem(.background, "summit", "Summit", unlock: .achievement(.aboveAndBeyond)),
+        CosmeticItem(.background, "firstlight", "First light", unlock: .achievement(.dayOne)),
+        CosmeticItem(.background, "garden", "Garden year", unlock: .achievement(.yearOfTheGarden)),
 
         // Seasonal decorations
         CosmeticItem(.decoration, "none", "None"),
@@ -351,5 +376,8 @@ public extension CosmeticCatalog {
             .decoration, "snow", "Snowfall",
             unlock: .seasonal(months: [12, 1, 2], seasonName: "winter (December to February)")
         ),
+        // Also usable as a circle's pod decoration (`Circle.podDecorationID` draws the same pieces).
+        CosmeticItem(.decoration, "fireflies", "Fireflies", unlock: .achievement(.dayOneCrew)),
+        CosmeticItem(.decoration, "lanterns", "Lanterns", unlock: .growth(stage: 4)),
     ])
 }

@@ -372,7 +372,8 @@ struct PodFeatureTests {
         #expect(viewModel.miloLine == MiloMoments.underway, "one of two done")
 
         #expect(await viewModel.quickCheckIn(other))
-        #expect(viewModel.reaction?.line == "Every bit counts.", "one run of three: a small reaction, not a celebration")
+        // One run of three crosses the 25 percent step: a small, encouraging reaction (a hop), not a celebration.
+        #expect(viewModel.reaction?.line == MiloCelebrationCopy.progress[25])
         #expect(viewModel.reaction?.flourish == .hop)
     }
 }

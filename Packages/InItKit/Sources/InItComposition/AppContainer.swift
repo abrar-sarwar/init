@@ -106,6 +106,7 @@ public struct AppContainer: Sendable {
         var groupCommitments: (any GroupCommitmentRepository)?
         var circleActivity: (any CircleActivityRepository)?
         var achievementSync: (any AchievementRemoteSyncing)?
+        var rewardRemote: (any RewardRemoteSyncing)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         let backendDescription: String
@@ -124,6 +125,8 @@ public struct AppContainer: Sendable {
                 circleActivity = SupabaseCircleActivityRepository(client: client, configuration: supabase)
                 // Needs migration 0017; gated with the other server-side social features.
                 achievementSync = SupabaseAchievementRepository(client: client, configuration: supabase)
+                // Needs migration 0018; confirms achievement-sourced rewards against the server's own records.
+                rewardRemote = SupabaseRewardRepository(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
@@ -181,6 +184,8 @@ public struct AppContainer: Sendable {
         wired.achievements = LocalAchievementRepository(store: store)
         wired.achievementLedger = LocalAchievementLedgerStore(store: store)
         wired.achievementSync = achievementSync
+        wired.rewardInventory = LocalRewardInventoryStore(store: store)
+        wired.rewardRemote = rewardRemote
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
             access: ChallengeLedger.access(from: circles),

@@ -43,16 +43,36 @@ public struct AchievementEventPublisher: Sendable {
         await shareSocial(events)
         guard !fresh.isEmpty else { return [] }
         await dependencies.achievements.record(fresh.map(\.earned), for: userID)
-        let rewards = fresh.reduce(into: Set<CosmeticRef>()) { $0.formUnion(dependencies.cosmetics.rewards(for: $1.achievementID)) }
-        if !rewards.isEmpty {
-            await dependencies.achievements.grant(rewards, to: userID)
-        }
+        await grantRewards(for: fresh, celebrate: celebrate, now: now)
         NotificationCenter.default.post(name: .achievementsUnlocked, object: nil)
         if dependencies.achievementSync != nil {
             let copy = self
             Task.detached { await copy.syncPending() }
         }
         return fresh
+    }
+
+    /// Hands out what the new unlocks earn, through the one grant service (idempotent, quiet for old
+    /// history), and lets Milo react to what is genuinely new. Reactions come from here, never from a view.
+    private func grantRewards(for fresh: [AchievementUnlock], celebrate: Bool, now: Date) async {
+        let userID = dependencies.currentUserID
+        let grants = dependencies.rewardGrants
+        let recent = fresh.filter { celebrate && now.timeIntervalSince($0.unlockedAt) <= Self.celebrationWindow }
+        let recentIDs = Set(recent.map(\.achievementID))
+        let old = fresh.filter { !recentIDs.contains($0.achievementID) }
+        await grants.grant(old.map { .achievementUnlocked($0.achievementID) }, for: userID, now: now, quiet: true)
+        let granted = await grants.grant(recent.map { .achievementUnlocked($0.achievementID) }, for: userID, now: now)
+        for unlock in recent {
+            guard let definition = AchievementCatalog.definition(unlock.achievementID) else { continue }
+            await dependencies.miloReactions.post(
+                .achievementEarned(title: definition.title), key: "achievement:\(unlock.achievementID.rawValue)", at: now
+            )
+        }
+        for grant in granted {
+            if let name = dependencies.rewardCatalog.definition(grant.rewardID)?.name {
+                await dependencies.miloReactions.post(.cosmeticUnlocked(name: name), key: "reward:\(grant.rewardID)", at: now)
+            }
+        }
     }
 
     /// Sends the facts the server checks for itself (circle membership, challenge results). Health never.
@@ -143,6 +163,23 @@ public struct AchievementEventPublisher: Sendable {
             .filter { days.contains($0.day) }
             .map { .consistencyMilestone(goalID: goal.id, streakDays: $0.streak, at: $0.completedAt, dayKey: $0.day) }
         await publish(events)
+        // Sensitive goals (money, health, recovery...) are never named in a line Milo speaks.
+        let title = goal.category.isSensitiveByDefault ? "" : goal.title
+        for completion in completions where now.timeIntervalSince(completion.completedAt) <= Self.celebrationWindow {
+            await dependencies.miloReactions.post(
+                .commitmentCompleted(title: title), key: "complete:\(goal.id):\(completion.periodKey)", at: now
+            )
+        }
+    }
+
+    /// A progress entry moved the current period across 25, 50, 75 or 100 percent. Milo reacts once per
+    /// goal, period and step; recording more of the same step, or the same entry twice, adds nothing.
+    public func progressMilestone(for goal: Goal, periodKey: String, from before: Double, to after: Double) async {
+        guard let percent = MiloMoments.milestoneCrossed(from: before, to: after), percent < 100 else { return }
+        await dependencies.miloReactions.post(
+            .progressMilestone(percent: percent), key: "progress:\(goal.id):\(periodKey):\(percent)",
+            at: dependencies.dateProvider.now()
+        )
     }
 
     public func circleCreated(_ circle: Circle) async {

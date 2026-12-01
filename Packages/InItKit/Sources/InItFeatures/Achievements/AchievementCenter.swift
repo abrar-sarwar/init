@@ -2,7 +2,7 @@ import Foundation
 import InItCore
 
 /// Gathers everything already on the device as achievement events: goals and entries, circles,
-/// challenges, Health observations (local only) and Milo's wardrobe. Every event uses the key the live
+/// challenges, and Health observations (local only). Every event uses the key the live
 /// publisher uses for the same fact, so replaying this next to live events never counts twice.
 struct AchievementHistory: Sendable {
     let dependencies: AppDependencies
@@ -42,13 +42,7 @@ struct AchievementHistory: Sendable {
         }
         events += AchievementBackfill.trackingEvents(from: observations, calendar: calendar)
 
-        // Milo: pieces of the wardrobe beyond the free ones.
-        let owned = await dependencies.achievements.ownedCosmetics(for: userID)
-        let extras = owned
-            .filter { ref in dependencies.cosmetics.item(ref.slot, ref.id).map { !$0.isDefault && $0.unlock != .free } ?? false }
-        if !extras.isEmpty {
-            events.append(.miloMilestone(.costumesOwned, value: extras.count, at: now))
-        }
+        // Milo's growth stages are published by `MiloGrowthCenter` from the ledger itself.
         return events
     }
 }
@@ -113,20 +107,82 @@ public struct AchievementCenter: Sendable {
         if !legacy.isEmpty {
             await dependencies.achievements.record(legacy, for: userID)
         }
-        // Reconcile rewards for everything earned, not only what is new: if an earlier run recorded
-        // the achievement but stopped before the grant, this run completes it. Granting is idempotent.
+        // Reconcile rewards for everything earned, not only what is new: if an earlier run recorded the
+        // achievement but stopped before the grant (or the server could not confirm it then), this run
+        // completes it. Granting is idempotent and quiet: it announces nothing that was already announced.
+        let earnedNow = await dependencies.achievements.earned(for: userID)
+        let rewardAccount = await dependencies.rewards.account(for: userID)
+        await dependencies.rewardGrants.reconcile(
+            for: userID,
+            unlocks: earnedNow.map(\.achievementID),
+            tracks: rewardAccount.entitlements.map(\.track),
+            growthStage: 1,
+            now: now
+        )
+        // Milo's growth: derived from the ledger, never counted from taps. Publishes the stages reached
+        // (what "Milo's Best Friend" waits for) and grants the growth rewards.
+        await MiloGrowthCenter(dependencies: dependencies).refresh()
+        await welcomeBackIfReturning(now: now)
+        await upcomingCommitmentIfNear(now: now)
         let earned = await dependencies.achievements.earned(for: userID)
-        let rewards = earned.reduce(into: Set<CosmeticRef>()) {
-            $0.formUnion(dependencies.cosmetics.rewards(for: $1.achievementID))
-        }
-        if !rewards.isEmpty {
-            await dependencies.achievements.grant(rewards, to: userID)
-        }
         let freshIDs = published.map(\.achievementID) + legacy.map(\.achievementID)
         return Summary(
             stats: stats,
             earned: earned,
             newlyEarned: freshIDs.compactMap { AchievementCatalog.achievement($0) }
         )
+    }
+
+    /// Days without activity after which Milo greets a returning person.
+    static let welcomeBackGapDays = 4
+
+    /// Posts a welcome when the last recorded activity was several days ago and nothing has happened
+    /// today. It carries no information about the break: no count of days, nothing about what was left
+    /// undone. A brand-new person (no history) is never "welcomed back".
+    private func welcomeBackIfReturning(now: Date) async {
+        let calendar = dependencies.engine.calendar
+        let ledger = await dependencies.achievementLedger.ledger(for: dependencies.currentUserID)
+        let activity = ledger.events.filter {
+            switch $0.payload {
+            case .commitmentCompleted, .commitmentProgressUpdated, .focusSessionCompleted: true
+            default: false
+            }
+        }
+        guard let last = activity.map(\.occurredAt).max(), last <= now else { return }
+        let today = DayKey(now, calendar: calendar)
+        guard DayKey(last, calendar: calendar) != today,
+              let gap = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day,
+              gap >= Self.welcomeBackGapDays else { return }
+        await dependencies.miloReactions.post(.welcomeBack, key: "welcome:\(today.rawValue)", at: now)
+    }
+
+    /// Minutes ahead of a reminder time at which Milo mentions an open commitment.
+    static let upcomingWindowMinutes = 60
+
+    /// Mentions a commitment whose reminder time is within the hour and that is still open today, once per
+    /// goal, day and reminder. Calm by design: no buzz, and nothing about anything already past.
+    private func upcomingCommitmentIfNear(now: Date) async {
+        let userID = dependencies.currentUserID
+        let goals = await (try? dependencies.goals.goals(ownedBy: userID)) ?? []
+        let commitments = CommitmentCalendar(calendar: dependencies.engine.calendar)
+        for goal in goals where !goal.isArchived {
+            guard let reminders = goal.schedule?.reminders, !reminders.isEmpty else { continue }
+            let own = commitments.ownCalendar(for: goal)
+            let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            let status = commitments.status(for: goal, entries: entries, asOf: now)
+            guard status.state == .open || status.state == .partial else { continue }
+            let today = DayKey(now, calendar: own)
+            for reminder in reminders {
+                guard let start = own.date(bySettingHour: reminder.hour, minute: reminder.minute, second: 0, of: now) else { continue }
+                let minutes = Int((start.timeIntervalSince(now) / 60).rounded(.up))
+                guard (1 ... Self.upcomingWindowMinutes).contains(minutes) else { continue }
+                // Sensitive goals (money, health, recovery...) are never named in a line Milo speaks.
+                let title = goal.category.isSensitiveByDefault ? "" : goal.title
+                await dependencies.miloReactions.post(
+                    .upcomingCommitment(title: title, minutes: minutes), key: "upcoming:\(goal.id):\(today.rawValue):\(reminder.id)",
+                    at: now
+                )
+            }
+        }
     }
 }

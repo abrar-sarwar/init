@@ -47,6 +47,18 @@ struct AchievementSeedTests {
         }
     }
 
+    /// The catalog is re-seeded (same upsert) by 0018, which added rewards to achievements and moved
+    /// "Milo's Best Friend" to growth (version 2). 0017 keeps the original seed; the final values live here.
+    static var finalSeedMigration: String {
+        get throws {
+            var url = URL(fileURLWithPath: #filePath)
+            for _ in 0 ..< 5 {
+                url.deleteLastPathComponent()
+            }
+            return try String(contentsOf: url.appending(path: "supabase/migrations/0018_rewards.sql"), encoding: .utf8)
+        }
+    }
+
     @Test(
         "Writes the seed when asked (INIT_WRITE_ACHIEVEMENT_SEED=/path)",
         .enabled(if: ProcessInfo.processInfo.environment["INIT_WRITE_ACHIEVEMENT_SEED"] != nil)
@@ -56,9 +68,9 @@ struct AchievementSeedTests {
         try Self.seed.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
-    @Test("The migration seeds exactly the catalog, row for row")
+    @Test("Migration 0018 seeds exactly the final catalog, row for row")
     func seedMatchesCatalog() throws {
-        let sql = try Self.migration
+        let sql = try Self.finalSeedMigration
         #expect(sql.contains(Self.seed), "re-run with INIT_WRITE_ACHIEVEMENT_SEED to regenerate the seed block")
         for definition in AchievementCatalog.definitions {
             #expect(sql.contains(Self.row(definition)), "\(definition.id) is seeded")

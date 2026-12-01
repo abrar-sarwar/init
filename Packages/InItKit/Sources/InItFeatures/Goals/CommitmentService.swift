@@ -70,8 +70,18 @@ public struct CommitmentService: Sendable {
         if goal.target.metric == .completion {
             return try await checkOff(goal, on: entry.recordedAt, note: entry.note)
         }
+        let known = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+        let before = status(for: goal, entries: known, on: entry.recordedAt)
         try await dependencies.goals.record(entry)
-        await AchievementEventPublisher(dependencies: dependencies).progressRecorded(entry, for: goal)
+        let publisher = AchievementEventPublisher(dependencies: dependencies)
+        await publisher.progressRecorded(entry, for: goal)
+        let after = status(for: goal, entries: known + [entry], on: entry.recordedAt)
+        if !after.isLimit, after.target > 0 {
+            await publisher.progressMilestone(
+                for: goal, periodKey: after.period.key,
+                from: min(1, before.accumulated / before.target), to: min(1, after.accumulated / after.target)
+            )
+        }
         await settle(goal)
         return entry
     }

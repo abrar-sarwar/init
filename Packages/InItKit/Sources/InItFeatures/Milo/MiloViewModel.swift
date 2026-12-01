@@ -21,6 +21,12 @@ public final class MiloViewModel {
     /// True once the person has said something: the screen then shows the conversation.
     public private(set) var isTalking = false
     public private(set) var firstName: String?
+    /// Milo's growth stage, from what the person has really done. Never goes down.
+    public private(set) var growth: MiloGrowth = .seed
+    /// Wardrobe items owned and not opened yet.
+    public private(set) var newWardrobeItems = 0
+    /// A reaction to something that really happened, shown in place of the opener.
+    public private(set) var reaction: PostedMiloReaction?
     public let animator: MiloAnimator
     private var profile: UserProfile?
     let dependencies: AppDependencies
@@ -46,11 +52,16 @@ public final class MiloViewModel {
 
     /// The first thing Milo says, shown at home before any conversation.
     public var opener: String {
-        messages.first { $0.role == .milo }?.text ?? "Hi! I'm Milo."
+        reaction?.reaction.line ?? messages.first { $0.role == .milo }?.text ?? "Hi! I'm Milo."
     }
 
     public func load() async {
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
+        growth = await MiloGrowthCenter(dependencies: dependencies).refresh()
+        newWardrobeItems = await dependencies.rewardGrants.newRewardIDs(for: dependencies.currentUserID).count
+        if reaction == nil {
+            reaction = await dependencies.miloReactions.take()
+        }
         firstName = profile.flatMap { MiloInteractionEngine.firstName(from: $0.displayName) }
         let context = await makeContext()
         let goals = context.goals.map(\.goal)
