@@ -125,8 +125,8 @@ public struct HealthRecordsBook: Sendable, Codable, Hashable {
         let hidden = Set(hiddenSamples[user.description] ?? [])
         var added = 0
         for measurement in incoming where measurement.ownerID == user {
-            guard case let .appleHealth(sampleID) = measurement.provenance, !hidden.contains(sampleID) else { continue }
-            guard (try? WeightLedger.validate(measurement, now: now)) != nil,
+            guard case let .appleHealth(sampleID) = measurement.provenance, !hidden.contains(sampleID),
+                  (try? WeightLedger.validate(measurement, now: now)) != nil,
                   !measurements.contains(where: { $0.id == measurement.id }),
                   WeightLedger.duplicate(of: measurement, in: measurements, calendar: calendar) == nil else { continue }
             measurements.append(measurement)

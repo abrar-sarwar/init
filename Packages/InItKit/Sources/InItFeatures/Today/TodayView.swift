@@ -53,7 +53,9 @@ public struct TodayView: View {
                                 selected: viewModel.selectedDay,
                                 isCurrentWeek: viewModel.isShowingCurrentWeek,
                                 onSelect: { day in
-                                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { viewModel.select(day.isToday ? nil : day.date) }
+                                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                                        viewModel.select(day.isToday ? nil : day.date)
+                                    }
                                 },
                                 onShift: { weeks in viewModel.shiftWeek(by: weeks) }
                             )
@@ -362,11 +364,7 @@ public struct TodayView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Today", subtitle: commitmentsSubtitle)
             ForEach(viewModel.open) { item in
-                NavigationLink(value: item.goal) {
-                    GoalCard(item, trailing: quickAction(for: item.goal), now: viewModel.now)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
+                GoalCard(item, trailing: quickAction(for: item.goal), now: viewModel.now, opensGoal: true)
             }
             // Nothing is asked of these today, so there is nothing to tap: the row says why and what is next.
             ForEach(viewModel.resting) { item in
@@ -380,7 +378,10 @@ public struct TodayView: View {
     }
 
     private var commitmentsSubtitle: String {
-        var parts = viewModel.open.isEmpty ? ["Everything's done for now."] : ["\(viewModel.open.count) to go", "\(viewModel.completedCount) done"]
+        var parts = viewModel.open.isEmpty ? ["Everything's done for now."] : [
+            "\(viewModel.open.count) to go",
+            "\(viewModel.completedCount) done"
+        ]
         if !viewModel.resting.isEmpty {
             parts.append("\(viewModel.resting.count) resting")
         }
@@ -624,16 +625,16 @@ struct WeekStrip: View {
     private func cell(_ day: TodayViewModel.Day) -> some View {
         let isSelected = day.date == selected
         return VStack(spacing: Spacing.xs) {
-                    Text(day.date.formatted(.dateTime.weekday(.narrow)))
-                        .font(Typography.label)
-                        .foregroundStyle(day.isToday ? colors.textOnAccent.opacity(0.85) : colors.textTertiary)
-                    Text(day.date.formatted(.dateTime.day()))
-                        .font(Typography.numeralSmall)
-                        .foregroundStyle(day.isToday ? colors.textOnAccent : (day.isFuture ? colors.textTertiary : colors.textPrimary))
-                    PeaBodyShape()
-                        .fill(day.hasProgress ? (day.isToday ? colors.navigationSelected : colors.highlight) : Color.clear)
-                        .frame(width: 8, height: 7)
-                }
+            Text(day.date.formatted(.dateTime.weekday(.narrow)))
+                .font(Typography.label)
+                .foregroundStyle(day.isToday ? colors.textOnAccent.opacity(0.85) : colors.textTertiary)
+            Text(day.date.formatted(.dateTime.day()))
+                .font(Typography.numeralSmall)
+                .foregroundStyle(day.isToday ? colors.textOnAccent : (day.isFuture ? colors.textTertiary : colors.textPrimary))
+            PeaBodyShape()
+                .fill(day.hasProgress ? (day.isToday ? colors.navigationSelected : colors.highlight) : Color.clear)
+                .frame(width: 8, height: 7)
+        }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Spacing.sm)
         .background(

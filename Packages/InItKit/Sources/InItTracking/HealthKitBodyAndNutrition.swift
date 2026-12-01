@@ -40,7 +40,10 @@ import InItCore
 
         func quantitySamples(_ type: HKQuantityType, in interval: DateInterval) async throws -> [HKQuantitySample] {
             let descriptor = HKSampleQueryDescriptor(
-                predicates: [.quantitySample(type: type, predicate: HKQuery.predicateForSamples(withStart: interval.start, end: interval.end))],
+                predicates: [.quantitySample(
+                    type: type,
+                    predicate: HKQuery.predicateForSamples(withStart: interval.start, end: interval.end)
+                )],
                 sortDescriptors: [SortDescriptor(\.startDate)]
             )
             return try await descriptor.result(for: store)

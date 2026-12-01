@@ -404,8 +404,10 @@ struct MiloWardrobeLayer: View {
             // An open book held at the side.
             ZStack {
                 RoundedRectangle(cornerRadius: s * 0.02).fill(ink(0x4F9D69)).frame(width: s * 0.36, height: s * 0.24)
-                PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.015), s: s).frame(width: s * 0.15, height: s * 0.2).offset(x: -s * 0.08)
-                PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.015), s: s).frame(width: s * 0.15, height: s * 0.2).offset(x: s * 0.08)
+                PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.015), s: s).frame(width: s * 0.15, height: s * 0.2)
+                    .offset(x: -s * 0.08)
+                PaperPiece(shape: RoundedRectangle(cornerRadius: s * 0.015), s: s).frame(width: s * 0.15, height: s * 0.2)
+                    .offset(x: s * 0.08)
                 ForEach([-1.0, 1.0], id: \.self) { side in
                     ForEach(0 ..< 3, id: \.self) { row in
                         Capsule().fill(ink(0xB9B3A5)).frame(width: s * 0.09, height: s * 0.012)

@@ -83,6 +83,12 @@ public enum ConsistencyEngine {
             days = Set(totals.keys)
         case .weekly:
             days = weeklyDays(totals: totals, goal: goal, calendar: calendar, now: now)
+        case .monthly:
+            let commitments = CommitmentCalendar(calendar: calendar)
+            let completed = Set(commitments.completions(for: goal, entries: entries, asOf: now).map(\.periodKey))
+            days = Set(totals.keys.filter { day in
+                completed.contains(commitments.period(for: goal, containing: day).key)
+            })
         }
         return Set(days.map { DayKey($0, calendar: calendar) })
     }
@@ -97,10 +103,9 @@ public enum ConsistencyEngine {
             weeks[week, default: []].append(day)
         }
         // Sessions are counted one per day, up to the number the plan asks for.
-        var planned: Int?
-        switch goal.target.metric {
-        case .count, .completion: planned = max(1, Int(target.rounded(.up)))
-        case .duration, .quantity: planned = nil
+        var planned: Int? = switch goal.target.metric {
+        case .count, .completion: max(1, Int(target.rounded(.up)))
+        case .duration, .quantity: nil
         }
         var result: Set<Date> = []
         for (week, active) in weeks {

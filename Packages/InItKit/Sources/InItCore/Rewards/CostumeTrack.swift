@@ -108,7 +108,18 @@ public extension CostumeTrackCatalog {
         CostumeTrack(
             id: .founder, outfitID: "founder", name: "Founder Milo", area: "Entrepreneurship",
             areaPhrase: "entrepreneurship", symbolName: "lightbulb", categories: [],
-            words: ["startup", "business", "founder", "entrepreneur", "entrepreneurship", "customers", "customer", "pitch", "investors", "venture"]
+            words: [
+                "startup",
+                "business",
+                "founder",
+                "entrepreneur",
+                "entrepreneurship",
+                "customers",
+                "customer",
+                "pitch",
+                "investors",
+                "venture"
+            ]
         ),
         CostumeTrack(
             id: .linguist, outfitID: "linguist", name: "Language Explorer Milo", area: "Language learning",
@@ -131,7 +142,20 @@ public extension CostumeTrackCatalog {
         CostumeTrack(
             id: .explorer, outfitID: "explorer", name: "Explorer Milo", area: "Hiking and outdoor activities",
             areaPhrase: "hiking and the outdoors", symbolName: "mountain.2", categories: [],
-            words: ["hike", "hikes", "hiking", "trail", "trails", "outdoor", "outdoors", "camp", "camping", "trek", "trekking", "backpacking"]
+            words: [
+                "hike",
+                "hikes",
+                "hiking",
+                "trail",
+                "trails",
+                "outdoor",
+                "outdoors",
+                "camp",
+                "camping",
+                "trek",
+                "trekking",
+                "backpacking"
+            ]
         ),
         CostumeTrack(
             id: .runner, outfitID: "runner", name: "Runner Milo", area: "Running and endurance",
@@ -191,7 +215,20 @@ public extension CostumeTrackCatalog {
         CostumeTrack(
             id: .gym, outfitID: "gym", name: "Gym Milo", area: "Fitness, gym and weight management",
             areaPhrase: "fitness, gym or weight management", symbolName: "dumbbell", categories: [.fitness, .sports],
-            words: ["gym", "workout", "workouts", "lift", "lifting", "exercise", "strength", "muscle", "yoga", "pilates", "swim", "swimming"]
+            words: [
+                "gym",
+                "workout",
+                "workouts",
+                "lift",
+                "lifting",
+                "exercise",
+                "strength",
+                "muscle",
+                "yoga",
+                "pilates",
+                "swim",
+                "swimming"
+            ]
         ),
         CostumeTrack(
             id: .rested, outfitID: "sleepy", name: "Sleepy Milo", area: "Sleep and rest",

@@ -54,7 +54,13 @@ public struct RewardCenter: Sendable {
         for goal in all {
             entries[goal.id] = await (try? dependencies.goals.entries(for: goal.id)) ?? []
         }
-        let days = ConsistencyEngine.qualifyingDays(goals: all, entries: entries, catalog: dependencies.costumes, calendar: calendar, now: now)
+        let days = ConsistencyEngine.qualifyingDays(
+            goals: all,
+            entries: entries,
+            catalog: dependencies.costumes,
+            calendar: calendar,
+            now: now
+        )
         let credit = await dependencies.rewards.credit(days, to: me, today: DayKey(now, calendar: calendar), now: now)
         var account = await dependencies.rewards.account(for: me)
         for track in dependencies.costumes.tracks

@@ -45,7 +45,12 @@ struct NutritionExtrasTests {
         #expect(throws: NutritionError.empty) { try book.save(meal("   ")) }
         #expect(throws: NutritionError.invalidAmount) { try book.save(meal("Typo", carbs: -1)) }
         #expect(throws: NutritionError.invalidAmount) { try book.save(meal("Typo", fat: 90_000)) }
-        let day = NutritionLedger.day(containing: at(0), entries: book.entries, target: NutritionTarget(energyKilocalories: 2000), calendar: utc)
+        let day = NutritionLedger.day(
+            containing: at(0),
+            entries: book.entries,
+            target: NutritionTarget(energyKilocalories: 2000),
+            calendar: utc
+        )
         #expect(day.entries.count == 3)
         #expect(day.energyConsumed == nil, "nothing logged carried calories, so none are claimed")
         #expect(day.energyRemaining == nil)
@@ -61,7 +66,13 @@ struct NutritionExtrasTests {
             meal("Water", .drink, water: 500, hour: 15),
             meal("Protein shake", .custom, protein: 25, hour: 17),
         ]
-        let target = NutritionTarget(energyKilocalories: 2200, proteinGrams: 120, carbohydrateGrams: 250, fatGrams: 70, waterMilliliters: 2000)
+        let target = NutritionTarget(
+            energyKilocalories: 2200,
+            proteinGrams: 120,
+            carbohydrateGrams: 250,
+            fatGrams: 70,
+            waterMilliliters: 2000
+        )
         let day = NutritionLedger.day(containing: at(0), entries: entries, target: target, calendar: utc)
         #expect(day.energyConsumed == 970 && day.energyRemaining == 1230)
         #expect(day.protein == 82 && day.carbohydrates == 115 && day.fat == 26 && day.water == 500)
@@ -74,7 +85,13 @@ struct NutritionExtrasTests {
         shake.customMealName = "Post-run"
         var second = meal("Banana", .custom, kcal: 100, hour: 18)
         second.customMealName = "Post-run"
-        let entries = [meal("Pasta", .dinner, kcal: 700, hour: 19), shake, meal("Toast", .breakfast, kcal: 200, hour: 8), second, meal("Tea", .snack, hour: 16)]
+        let entries = [
+            meal("Pasta", .dinner, kcal: 700, hour: 19),
+            shake,
+            meal("Toast", .breakfast, kcal: 200, hour: 8),
+            second,
+            meal("Tea", .snack, hour: 16)
+        ]
         let day = NutritionLedger.day(containing: at(0), entries: entries, target: nil, calendar: utc)
         #expect(day.meals.map(\.title) == ["Breakfast", "Dinner", "Snack", "Post-run"])
         #expect(day.meals.last?.energy == 300)
@@ -95,11 +112,19 @@ struct NutritionExtrasTests {
         edited.notes = "with butter"
         try book.save(edited)
         #expect(book.entries.count == 1)
-        #expect(book.entries[0].servingSize == "2 slices" && book.entries[0].notes == "with butter" && book.entries[0].energyKilocalories == 210)
+        #expect(book.entries[0].servingSize == "2 slices" && book.entries[0].notes == "with butter" && book.entries[0]
+            .energyKilocalories == 210)
 
         // The same thing typed again a few seconds later is a slip; "log again" is a choice.
         #expect(throws: NutritionError.duplicate) {
-            try book.save(NutritionEntry(ownerID: me, name: "Toast", meal: .breakfast, energyKilocalories: 210, consumedAt: at(0, 8), createdAt: at(0, 8).addingTimeInterval(20)))
+            try book.save(NutritionEntry(
+                ownerID: me,
+                name: "Toast",
+                meal: .breakfast,
+                energyKilocalories: 210,
+                consumedAt: at(0, 8),
+                createdAt: at(0, 8).addingTimeInterval(20)
+            ))
         }
         let copy = edited.duplicated(at: at(0, 8).addingTimeInterval(30), now: at(0, 8).addingTimeInterval(30))
         try book.save(copy)
@@ -128,7 +153,10 @@ struct NutritionExtrasTests {
         let logged = oats.entry(at: at(2, 8), now: at(2, 8))
         try await repository.save(logged)
         try await repository.save(oats.entry(at: at(2, 8), now: at(2, 8)))
-        #expect(await repository.entries(for: me, in: DateInterval(start: at(2, 0), end: at(3, 0))).count == 2, "logging a saved meal twice is allowed")
+        #expect(
+            await repository.entries(for: me, in: DateInterval(start: at(2, 0), end: at(3, 0))).count == 2,
+            "logging a saved meal twice is allowed"
+        )
         #expect(logged.energyKilocalories == 350 && logged.fatGrams == nil, "what was never entered is not filled in")
         await repository.deleteSavedMeal(id: shake.id, owner: other)
         #expect(await repository.savedMeals(for: me).count == 2, "another account can't delete it")
@@ -196,7 +224,11 @@ struct EnergyEstimateTests {
         HealthProfile(heightCentimeters: height, ageBand: band, birthYear: birthYear, activityLevel: activity, sex: sex)
     }
 
-    private func estimate(_ profile: HealthProfile, kilograms: Double? = 70, _ direction: WeightDirection = .maintain) -> Result<EnergyEstimate, EnergyEstimateUnavailable> {
+    private func estimate(
+        _ profile: HealthProfile,
+        kilograms: Double? = 70,
+        _ direction: WeightDirection = .maintain
+    ) -> Result<EnergyEstimate, EnergyEstimateUnavailable> {
         EnergyEstimator.estimate(profile: profile, kilograms: kilograms, direction: direction, now: at(0), calendar: utc)
     }
 

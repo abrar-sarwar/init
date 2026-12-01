@@ -87,15 +87,17 @@ public struct GoalProgressItem: Identifiable, Sendable, Hashable {
 public struct GoalCard: View {
     private let item: GoalProgressItem
     private let trailing: AnyView?
+    private let opensGoal: Bool
     @Environment(\.colors) private var colors
 
     /// The moment the row is being shown at, for "Next: tomorrow". Rows built without one say when by date.
     private let now: Date?
 
-    public init(_ item: GoalProgressItem, trailing: AnyView? = nil, now: Date? = nil) {
+    public init(_ item: GoalProgressItem, trailing: AnyView? = nil, now: Date? = nil, opensGoal: Bool = false) {
         self.item = item
         self.trailing = trailing
         self.now = now
+        self.opensGoal = opensGoal
     }
 
     /// "Completed for today", "Rest day": what replaces the bare period name once there is more to say.
@@ -130,6 +132,38 @@ public struct GoalCard: View {
 
     public var body: some View {
         HStack(alignment: .center, spacing: Spacing.md) {
+            if opensGoal {
+                NavigationLink(value: item.goal) {
+                    details.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
+            } else {
+                details
+            }
+            if let trailing {
+                trailing
+            } else if isDone {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(colors.textOnSelected)
+                    .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                    .background(colors.selected, in: Circle())
+                    .accessibilityLabel("Done")
+            }
+        }
+        .padding(Spacing.md)
+        .background(isDone ? colors.backgroundSoft : colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .overlay {
+            if !isDone {
+                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var details: some View {
+        HStack(alignment: .center, spacing: Spacing.md) {
             IconBadge(systemImage: item.goal.category.symbolName, tint: item.goal.category.badgeTint, isSelected: isDone)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(item.goal.title)
@@ -163,25 +197,7 @@ public struct GoalCard: View {
                     }
                 }
             }
-            if let trailing {
-                trailing
-            } else if isDone {
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(colors.textOnSelected)
-                    .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
-                    .background(colors.selected, in: Circle())
-                    .accessibilityLabel("Done")
-            }
         }
-        .padding(Spacing.md)
-        .background(isDone ? colors.backgroundSoft : colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .overlay {
-            if !isDone {
-                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
-            }
-        }
-        .accessibilityElement(children: .contain)
     }
 }
 

@@ -72,7 +72,10 @@ public enum ReminderPlanner {
             guard commitments.isScheduled(goal, on: day) else { continue }
             let period = commitments.period(for: goal, containing: day)
             if complete[period.key] == nil {
-                let inPeriod = entries.filter { $0.goalID == goal.id && $0.recordedAt >= goal.startDate && $0.recordedAt <= now && period.contains($0.recordedAt) }
+                let inPeriod = entries
+                    .filter {
+                        $0.goalID == goal.id && $0.recordedAt >= goal.startDate && $0.recordedAt <= now && period.contains($0.recordedAt)
+                    }
                 complete[period.key] = inPeriod.reduce(0) { $0 + $1.value } >= goal.target.value
             }
             guard complete[period.key] == false else { continue }

@@ -85,11 +85,10 @@ public struct CommitmentService: Sendable {
     /// Returns the periods that were new this time: asking again returns nothing.
     @discardableResult
     public func settle(_ goal: Goal, entries: [ProgressEntry]? = nil) async -> [PeriodCompletion] {
-        let known: [ProgressEntry]
-        if let entries {
-            known = entries
+        let known: [ProgressEntry] = if let entries {
+            entries
         } else {
-            known = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            await (try? dependencies.goals.entries(for: goal.id)) ?? []
         }
         let reached = calendar.completions(for: goal, entries: known, asOf: now)
         guard !reached.isEmpty else { return [] }
@@ -123,13 +122,17 @@ public struct GoalReminderService: Sendable {
 
     public func refresh(_ goal: Goal, entries: [ProgressEntry]? = nil) async {
         guard let scheduler = dependencies.reminders else { return }
-        let known: [ProgressEntry]
-        if let entries {
-            known = entries
+        let known: [ProgressEntry] = if let entries {
+            entries
         } else {
-            known = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            await (try? dependencies.goals.entries(for: goal.id)) ?? []
         }
-        let plan = ReminderPlanner.plan(for: goal, entries: known, calendar: dependencies.engine.commitments, now: dependencies.dateProvider.now())
+        let plan = ReminderPlanner.plan(
+            for: goal,
+            entries: known,
+            calendar: dependencies.engine.commitments,
+            now: dependencies.dateProvider.now()
+        )
         await scheduler.replace(plan, for: goal.id)
     }
 

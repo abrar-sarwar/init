@@ -108,7 +108,11 @@ public final class CheckInViewModel {
     ///   - now: when the check-in happened. Callers pass their date provider's time so the entry
     ///     lands in the period the rest of the screen is showing.
     ///   - calendar: the calendar periods are counted in.
-    public static func quickEntry(for goal: Goal, now: Date = Date(), calendar: CommitmentCalendar = CommitmentCalendar()) -> ProgressEntry? {
+    public static func quickEntry(
+        for goal: Goal,
+        now: Date = Date(),
+        calendar: CommitmentCalendar = CommitmentCalendar()
+    ) -> ProgressEntry? {
         switch goal.target.metric {
         case .count: ProgressEntry(goalID: goal.id, value: 1, recordedAt: now, source: .manual)
         case .completion: calendar.checkOff(for: goal, at: now)

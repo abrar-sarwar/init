@@ -29,7 +29,10 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
                 mood: .thinking
             )
         }
-        if matches(text, ["how many calories", "how much should i eat", "what should i eat", "calorie deficit", "how much protein", "how few"]) {
+        if matches(
+            text,
+            ["how many calories", "how much should i eat", "what should i eat", "calorie deficit", "how much protein", "how few"]
+        ) {
             return MiloReply(
                 text: "I can't tell you how much to eat. That depends on things I can't know, and it's a question for a doctor or dietitian. In Nutrition you can set a daily target yourself, and adults can ask for an estimate from a standard formula. It's labelled as an estimate, and you can change it.",
                 mood: .thinking
@@ -282,7 +285,10 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
         }
         if let named {
             if named.isUnlocked {
-                return MiloReply(text: "\(named.name) is already yours. It's in the wardrobe whenever you want to wear it.", mood: .cheering)
+                return MiloReply(
+                    text: "\(named.name) is already yours. It's in the wardrobe whenever you want to wear it.",
+                    mood: .cheering
+                )
             }
             if named.days == 0, !named.hasActiveGoal {
                 return MiloReply(

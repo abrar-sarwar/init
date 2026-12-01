@@ -48,7 +48,8 @@ struct CosmeticsTests {
         let everyAchievement = Set(AchievementCatalog.all.map(\.id))
         for id in ["gym", "scholar", "programmer", "musician", "chef", "explorer", "runner", "bookworm", "founder"] {
             let item = try #require(catalog.item(.outfit, id))
-            guard case let .locked(requirement) = catalog.state(of: item, owned: [], earned: everyAchievement, now: now, calendar: calendar) else {
+            guard case let .locked(requirement) = catalog
+                .state(of: item, owned: [], earned: everyAchievement, now: now, calendar: calendar) else {
                 Issue.record("\(item.name) should start locked, whatever achievements are held")
                 continue
             }

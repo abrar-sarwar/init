@@ -94,7 +94,7 @@ final class TrackingUITests: XCTestCase {
         UITestSupport.tap("timer.toggle", in: app)
         app.terminate()
         Thread.sleep(forTimeInterval: 63)
-        app.launchArguments = ["-AppleLanguages", "(en)"]
+        app.launchArguments.removeAll { $0 == "--reset-local-store" }
         app.launch()
         XCTAssertTrue(app.staticTexts["Practice guitar"].waitForExistence(timeout: 15))
         UITestSupport.open(app.staticTexts["Practice guitar"].firstMatch, in: app)

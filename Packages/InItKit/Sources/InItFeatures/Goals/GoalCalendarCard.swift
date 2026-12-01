@@ -97,7 +97,10 @@ struct GoalCalendarCard: View {
 
     private var month: DateInterval {
         let anchor = calendar.date(byAdding: .month, value: monthOffset, to: now) ?? now
-        return calendar.dateInterval(of: .month, for: anchor) ?? DateInterval(start: calendar.startOfDay(for: anchor), duration: 30 * 86_400)
+        return calendar.dateInterval(of: .month, for: anchor) ?? DateInterval(
+            start: calendar.startOfDay(for: anchor),
+            duration: 30 * 86_400
+        )
     }
 
     private var monthTitle: String {
@@ -174,7 +177,10 @@ struct GoalCalendarCard: View {
 
     /// "Target 20 pages · 8 pages done · 12 pages to go"
     private func amounts(_ status: CommitmentStatus) -> String {
-        var parts = ["Target \(CommitmentFormatter.amount(status.target, of: goal))", "\(CommitmentFormatter.amount(status.accumulated, of: goal)) done"]
+        var parts = [
+            "Target \(CommitmentFormatter.amount(status.target, of: goal))",
+            "\(CommitmentFormatter.amount(status.accumulated, of: goal)) done"
+        ]
         if status.remaining > 0 {
             parts.append("\(CommitmentFormatter.amount(status.remaining, of: goal)) to go")
         }
@@ -293,8 +299,10 @@ struct GoalCalendarCard: View {
                         .font(Typography.footnote).foregroundStyle(colors.textPrimary)
                     Spacer(minLength: 0)
                     if goal.target.metric != .completion {
-                        Text("\(CommitmentFormatter.amount(summary.accumulated, of: goal)) of \(CommitmentFormatter.amount(summary.target, of: goal))")
-                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                        Text(
+                            "\(CommitmentFormatter.amount(summary.accumulated, of: goal)) of \(CommitmentFormatter.amount(summary.target, of: goal))"
+                        )
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                     }
                     Chip(Self.word(summary.state), tone: Self.tone(summary.state))
                 }
@@ -362,7 +370,10 @@ private struct DayFace: View {
         ZStack {
             Circle().fill(fill)
             if outlined {
-                Circle().strokeBorder(colors.border, style: StrokeStyle(lineWidth: Size.hairline, dash: day.state == .upcoming ? [3, 3] : []))
+                Circle().strokeBorder(
+                    colors.border,
+                    style: StrokeStyle(lineWidth: Size.hairline, dash: day.state == .upcoming ? [3, 3] : [])
+                )
             }
             if day.isToday {
                 Circle().strokeBorder(colors.accentStrong, lineWidth: Spacing.xxs)

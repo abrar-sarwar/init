@@ -454,21 +454,19 @@ public struct CommitmentCalendar: Sendable {
         var next: CommitmentPeriod? = period(for: goal, containing: max(interval.start, goal.startDate))
         while let period = next, period.start < interval.end, result.count < 120 {
             let accumulated = usable.filter { period.contains($0.recordedAt) }.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
-            let state: CommitmentPeriodSummary.State
-            if goal.target.value > 0, accumulated >= goal.target.value {
-                state = .completed
+            let state: CommitmentPeriodSummary.State = if goal.target.value > 0, accumulated >= goal.target.value {
+                .completed
             } else if period.start > now {
-                state = .upcoming
+                .upcoming
             } else if period.key == current.key {
-                state = accumulated > 0 ? .partial : .open
+                accumulated > 0 ? .partial : .open
             } else {
-                state = accumulated > 0 ? .partial : .missed
+                accumulated > 0 ? .partial : .missed
             }
             // A daily goal's rest days are not periods anyone was asked to keep.
-            if goal.target.cadence != .daily || isScheduled(goal, on: period.start) || accumulated > 0 {
-                if isActive(goal, on: period.start) || accumulated > 0 {
-                    result.append(CommitmentPeriodSummary(period: period, state: state, accumulated: accumulated, target: goal.target.value))
-                }
+            if goal.target.cadence != .daily || isScheduled(goal, on: period.start) || accumulated > 0,
+               isActive(goal, on: period.start) || accumulated > 0 {
+                result.append(CommitmentPeriodSummary(period: period, state: state, accumulated: accumulated, target: goal.target.value))
             }
             next = self.period(after: period, for: goal)
         }
@@ -491,7 +489,8 @@ public struct CommitmentCalendar: Sendable {
     public func checkOff(for goal: Goal, at now: Date, note: String? = nil) -> ProgressEntry {
         let period = period(for: goal, containing: now)
         return ProgressEntry(
-            id: Self.checkOffID(goal: goal.id, periodKey: period.key), goalID: goal.id, value: 1, recordedAt: now, source: .manual, note: note
+            id: Self.checkOffID(goal: goal.id, periodKey: period.key), goalID: goal.id, value: 1, recordedAt: now, source: .manual,
+            note: note
         )
     }
 

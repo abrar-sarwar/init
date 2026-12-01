@@ -92,7 +92,11 @@ public actor ScriptedBodyMeasurementReader: BodyMeasurementReading {
     private let height: Double?
     public private(set) var requests = 0
 
-    public init(authorization: TrackingAuthorization = .notDetermined, weights: [WeightMeasurement] = [], heightCentimeters: Double? = nil) {
+    public init(
+        authorization: TrackingAuthorization = .notDetermined,
+        weights: [WeightMeasurement] = [],
+        heightCentimeters: Double? = nil
+    ) {
         status = authorization
         self.weights = weights
         height = heightCentimeters

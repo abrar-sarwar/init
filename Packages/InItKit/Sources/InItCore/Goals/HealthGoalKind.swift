@@ -146,7 +146,7 @@ public enum HealthGoalKind: String, Sendable, Codable, CaseIterable, Identifiabl
         case .increaseSteps:
             return GoalSuggestion(
                 id: "health-\(rawValue)", title: "Walk more", category: category, metric: .quantity(unitLabel: "steps"),
-                cadence: .daily, options: [3000, 4000, 5000, 6000, 7000, 8000, 10000, 12000], suggested: 6000
+                cadence: .daily, options: [3000, 4000, 5000, 6000, 7000, 8000, 10_000, 12_000], suggested: 6000
             )
         case .improveSleep:
             // Minutes, like every duration suggestion. Shown as hours by the setup screen.

@@ -273,7 +273,10 @@ public struct GoalDetailView: View {
             // A yes/no commitment already answered for the period says so here instead of offering
             // a button that would do nothing.
             Button { showCheckIn = true } label: {
-                Label(viewModel.lockedLine ?? "Check in", systemImage: viewModel.lockedLine == nil ? "plus.circle.fill" : "checkmark.circle.fill")
+                Label(
+                    viewModel.lockedLine ?? "Check in",
+                    systemImage: viewModel.lockedLine == nil ? "plus.circle.fill" : "checkmark.circle.fill"
+                )
             }
             .buttonStyle(.inIt(.primary, fullWidth: true))
             .disabled(viewModel.lockedLine != nil)

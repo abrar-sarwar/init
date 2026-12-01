@@ -80,17 +80,17 @@ struct CommitmentCalendarTests {
     }
 
     @Test("A day is a calendar day through a daylight-saving change, not twenty-four hours")
-    func daylightSaving() {
+    func daylightSaving() throws {
         let daily = goal(start: at(2026, 1, 1))
         // Clocks go back on 1 November 2026: the day lasts 25 hours.
         let long = device.period(for: daily, containing: at(2026, 11, 1, 12))
-        #expect(long.end!.timeIntervalSince(long.start) == 25 * 3600)
+        #expect(long.end?.timeIntervalSince(long.start) == 25 * 3600)
         #expect(long.key == "d:2026-11-01")
         #expect(device.period(for: daily, containing: at(2026, 11, 1, 23, 30)).key == "d:2026-11-01", "late evening is still the same day")
-        #expect(device.period(for: daily, containing: long.end!).key == "d:2026-11-02")
+        #expect(try device.period(for: daily, containing: #require(long.end)).key == "d:2026-11-02")
         // Clocks go forward on 8 March 2026: the day lasts 23 hours and still ends at midnight.
         let short = device.period(for: daily, containing: at(2026, 3, 8, 12))
-        #expect(short.end!.timeIntervalSince(short.start) == 23 * 3600)
+        #expect(short.end?.timeIntervalSince(short.start) == 23 * 3600)
         #expect(short.end == at(2026, 3, 9, 0))
         // A check-off late on the long day locks that day and nothing else.
         let done = [device.checkOff(for: daily, at: at(2026, 11, 1, 23, 30))]
@@ -111,7 +111,10 @@ struct CommitmentCalendarTests {
         let done = [device.checkOff(for: travelling, at: instant)]
         let afterLanding = abroad.status(for: travelling, entries: done, asOf: instant.addingTimeInterval(600))
         #expect(afterLanding.isComplete && !afterLanding.acceptsCompletion, "the same day is still done")
-        #expect(abroad.checkOff(for: travelling, at: instant.addingTimeInterval(600)).id == done[0].id, "and a second press is the same entry")
+        #expect(
+            abroad.checkOff(for: travelling, at: instant.addingTimeInterval(600)).id == done[0].id,
+            "and a second press is the same entry"
+        )
         #expect(afterLanding.nextCommitment == at(2026, 12, 2, 0), "the next day opens at the goal's midnight, not the device's")
 
         // A goal with no zone of its own follows the device, and its day key is still one per date.
@@ -134,7 +137,10 @@ struct CommitmentCalendarTests {
         // Monday, Wednesday, Friday.
         let weekdays = goal(start: at(2026, 11, 30), schedule: GoalSchedule(weekdays: [2, 4, 6]))
         #expect(device.isScheduled(weekdays, on: at(2026, 11, 30)), "Monday")
-        #expect(!device.isScheduled(weekdays, on: at(2026, 12, 1)) && device.isRestDay(weekdays, on: at(2026, 12, 1)), "Tuesday is a rest day")
+        #expect(
+            !device.isScheduled(weekdays, on: at(2026, 12, 1)) && device.isRestDay(weekdays, on: at(2026, 12, 1)),
+            "Tuesday is a rest day"
+        )
         #expect(device.isScheduled(weekdays, on: at(2026, 12, 2)))
         #expect(device.nextCommitment(for: weekdays, after: at(2026, 12, 4)) == at(2026, 12, 7, 0), "Friday's next is Monday")
         #expect(!device.isActive(weekdays, on: at(2026, 11, 29)), "before the start day nothing applies")
@@ -173,7 +179,10 @@ struct CommitmentCalendarTests {
         )
         #expect(schedule.weekdays == [2, 4], "weekdays outside 1...7 are dropped")
         #expect(schedule.dayInterval == GoalSchedule.maximumDayInterval)
-        #expect(schedule.reminders == [ReminderTime(hour: 7, minute: 30), ReminderTime(hour: 23, minute: 59)], "sorted, deduplicated, in range")
+        #expect(
+            schedule.reminders == [ReminderTime(hour: 7, minute: 30), ReminderTime(hour: 23, minute: 59)],
+            "sorted, deduplicated, in range"
+        )
         #expect(schedule.hasRestDays && !schedule.isDefault)
         #expect(GoalSchedule().isDefault && GoalSchedule(weekdays: [1, 2, 3, 4, 5, 6, 7]).isDefault)
         #expect(GoalSchedule(dayInterval: 1).dayInterval == nil, "every day needs no interval")
@@ -311,7 +320,12 @@ struct CommitmentCalendarTests {
         #expect(states["2026-12-02"] == .upcoming)
         #expect(days.first { $0.isToday }?.key == "2026-12-01")
         #expect(days.first { $0.key == "2026-11-24" }?.amount == 8)
-        let saturday = device.days(for: reading, entries: [], in: DateInterval(start: at(2026, 12, 5, 0), end: at(2026, 12, 6, 0)), asOf: now)
+        let saturday = device.days(
+            for: reading,
+            entries: [],
+            in: DateInterval(start: at(2026, 12, 5, 0), end: at(2026, 12, 6, 0)),
+            asOf: now
+        )
         #expect(saturday.map(\.state) == [.rest])
 
         // As periods: rest days nobody was asked to keep are left out unless something happened on them.
@@ -335,7 +349,12 @@ struct CommitmentCalendarTests {
             entry(runs, 1, at(2026, 11, 30)), // this week so far
         ]
         let now = at(2026, 12, 1, 9)
-        let periods = device.periods(for: runs, entries: entries, in: DateInterval(start: at(2026, 11, 8, 0), end: at(2026, 12, 13, 0)), asOf: now)
+        let periods = device.periods(
+            for: runs,
+            entries: entries,
+            in: DateInterval(start: at(2026, 11, 8, 0), end: at(2026, 12, 13, 0)),
+            asOf: now
+        )
         #expect(periods.map(\.period.key) == ["w:2026-11-08", "w:2026-11-15", "w:2026-11-22", "w:2026-11-29", "w:2026-12-06"])
         #expect(periods.map(\.state) == [.completed, .partial, .missed, .partial, .upcoming])
         #expect(periods[0].accumulated == 4 && periods[0].target == 3)
@@ -351,7 +370,12 @@ struct CommitmentCalendarTests {
 
         let savings = goal(.quantity(unitLabel: "dollars"), 200, .monthly, start: at(2026, 10, 1, 8))
         let deposits = [entry(savings, 200, at(2026, 10, 20)), entry(savings, 50, at(2026, 12, 1, 8))]
-        let months = device.periods(for: savings, entries: deposits, in: DateInterval(start: at(2026, 10, 1, 0), end: at(2027, 1, 1, 0)), asOf: now)
+        let months = device.periods(
+            for: savings,
+            entries: deposits,
+            in: DateInterval(start: at(2026, 10, 1, 0), end: at(2027, 1, 1, 0)),
+            asOf: now
+        )
         #expect(months.map(\.period.key) == ["m:2026-10", "m:2026-11", "m:2026-12"])
         #expect(months.map(\.state) == [.completed, .missed, .partial])
     }

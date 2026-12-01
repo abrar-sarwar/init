@@ -123,7 +123,11 @@ struct ConsistencyEngineTests {
 
     @Test("A one-off target counts the days progress was made on it")
     func totalGoal() {
-        let book = goal("Finish the novel", .reading, GoalTarget(metric: .quantity(unitLabel: "pages"), value: 300, cadence: .total(deadline: nil)))
+        let book = goal(
+            "Finish the novel",
+            .reading,
+            GoalTarget(metric: .quantity(unitLabel: "pages"), value: 300, cadence: .total(deadline: nil))
+        )
         let entries = [entry(book, day: 0, value: 20), entry(book, day: 0, hour: 20, value: 10), entry(book, day: 4, value: 5)]
         #expect(days(book, entries, now: 10) == [key(0), key(4)])
     }
@@ -154,7 +158,12 @@ struct ConsistencyEngineTests {
         #expect(result.count == 2)
         // A fourth fitness goal with nothing logged changes nothing.
         let another = goal("Move every day", .fitness, practice20)
-        let more = ConsistencyEngine.qualifyingDays(goals: [gym, muscle, weight, guitar, another], entries: entries, calendar: utc, now: at(6))
+        let more = ConsistencyEngine.qualifyingDays(
+            goals: [gym, muscle, weight, guitar, another],
+            entries: entries,
+            calendar: utc,
+            now: at(6)
+        )
         #expect(more == result, "creating another goal grants no credit")
     }
 
@@ -191,7 +200,11 @@ struct RewardLedgerTests {
         #expect(account.dayCount(for: .gym) == 5)
         let future = account.credit(credited(5 ... 9), today: key(6), now: at(6))
         #expect(future.added[.gym] == [key(5), key(6)])
-        let junk = account.credit([.gym: [DayKey(rawValue: "soon"), DayKey(rawValue: "2026-13-40"), DayKey(rawValue: "")]], today: key(40), now: at(40))
+        let junk = account.credit(
+            [.gym: [DayKey(rawValue: "soon"), DayKey(rawValue: "2026-13-40"), DayKey(rawValue: "")]],
+            today: key(40),
+            now: at(40)
+        )
         #expect(junk.isEmpty)
         #expect(account.dayCount(for: .gym) == 7)
     }
@@ -388,7 +401,20 @@ struct CostumeTrackTests {
             #expect(track.requirement.contains("30 days"))
         }
         #expect(cosmetics.earnedOutfits.count == catalog.tracks.count)
-        let named = ["gym", "scholar", "developer", "musician", "chef", "bookworm", "photographer", "artist", "runner", "explorer", "linguist", "founder"]
+        let named = [
+            "gym",
+            "scholar",
+            "developer",
+            "musician",
+            "chef",
+            "bookworm",
+            "photographer",
+            "artist",
+            "runner",
+            "explorer",
+            "linguist",
+            "founder"
+        ]
         #expect(Set(catalog.tracks.map(\.id.rawValue)).isSuperset(of: named), "the twelve areas in the product brief")
     }
 

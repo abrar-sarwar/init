@@ -17,7 +17,12 @@ private func at(_ day: Int, _ hour: Double = 8) -> Date {
 
 private let me = UserID()
 
-private func weight(_ kilograms: Double, day: Int, hour: Double = 8, from provenance: MeasurementProvenance = .manual) -> WeightMeasurement {
+private func weight(
+    _ kilograms: Double,
+    day: Int,
+    hour: Double = 8,
+    from provenance: MeasurementProvenance = .manual
+) -> WeightMeasurement {
     WeightMeasurement(ownerID: me, kilograms: kilograms, measuredAt: at(day, hour), provenance: provenance, createdAt: at(day, hour))
 }
 
@@ -101,7 +106,11 @@ struct WeightPlanTests {
         #expect(issues(.lose, current: 100, goal: 76).isEmpty)
         #expect(issues(.lose, current: 100, goal: 70) == [.changeTooLarge(limitKilograms: 75)])
         #expect(issues(.gain, current: 60, goal: 80) == [.changeTooLarge(limitKilograms: 75)])
-        for issue in [WeightPlanIssue.goalBelowHealthyRange(minimumKilograms: floor), .alreadyBelowHealthyRange, .changeTooLarge(limitKilograms: 75)] {
+        for issue in [
+            WeightPlanIssue.goalBelowHealthyRange(minimumKilograms: floor),
+            .alreadyBelowHealthyRange,
+            .changeTooLarge(limitKilograms: 75)
+        ] {
             let message = try #require(issue.errorDescription)
             #expect(!message.lowercased().contains("fail"))
         }
@@ -124,7 +133,15 @@ struct WeightPlanTests {
 
     @Test("Progress is the distance covered from start to goal, and a reading the other way is zero, not negative")
     func progress() {
-        let plan = WeightPlan(goalID: GoalID(), ownerID: me, direction: .lose, mode: .weightTarget, startKilograms: 80, goalKilograms: 72, createdAt: at(0))
+        let plan = WeightPlan(
+            goalID: GoalID(),
+            ownerID: me,
+            direction: .lose,
+            mode: .weightTarget,
+            startKilograms: 80,
+            goalKilograms: 72,
+            createdAt: at(0)
+        )
         let none = WeightHistory.progress(plan: plan, measurements: [], now: at(30))
         #expect(none.latest == nil && none.fraction == nil && none.changeFromStart == nil, "no reading is not a reading of zero")
         let midway = WeightHistory.progress(plan: plan, measurements: [weight(80, day: 0), weight(76, day: 20)], now: at(30))
@@ -138,7 +155,15 @@ struct WeightPlanTests {
         let someoneElse = WeightMeasurement(ownerID: UserID(), kilograms: 60, measuredAt: at(5), createdAt: at(5))
         #expect(WeightHistory.progress(plan: plan, measurements: [someoneElse], now: at(30)).latest == nil)
 
-        let steady = WeightPlan(goalID: GoalID(), ownerID: me, direction: .maintain, mode: .weightTarget, startKilograms: 70, goalKilograms: 70, createdAt: at(0))
+        let steady = WeightPlan(
+            goalID: GoalID(),
+            ownerID: me,
+            direction: .maintain,
+            mode: .weightTarget,
+            startKilograms: 70,
+            goalKilograms: 70,
+            createdAt: at(0)
+        )
         #expect(WeightPlanRules.maintenanceBand(around: 70) == 1.4)
         #expect(WeightHistory.progress(plan: steady, measurements: [weight(71.2, day: 9)], now: at(10)).isHoldingSteady == true)
         #expect(WeightHistory.progress(plan: steady, measurements: [weight(72.5, day: 9)], now: at(10)).isHoldingSteady == false)
@@ -221,7 +246,13 @@ struct HealthRecordsTests {
             weight(80.02, day: 0, hour: 9, from: .appleHealth(sampleID: "a")), // the weigh-in already typed here
             weight(79.5, day: 3, from: .appleHealth(sampleID: "b")),
             weight(79.1, day: 6, from: .appleHealth(sampleID: "c")),
-            WeightMeasurement(ownerID: UserID(), kilograms: 60, measuredAt: at(1), provenance: .appleHealth(sampleID: "x"), createdAt: at(1)),
+            WeightMeasurement(
+                ownerID: UserID(),
+                kilograms: 60,
+                measuredAt: at(1),
+                provenance: .appleHealth(sampleID: "x"),
+                createdAt: at(1)
+            ),
             weight(79, day: 7), // not a Health reading at all
         ]
         #expect(book.importHealth(incoming, for: me, calendar: utc, now: at(10)) == 2)
@@ -243,7 +274,15 @@ struct HealthRecordsTests {
         let repository = InMemoryHealthRecordsRepository()
         let other = UserID()
         let goalID = GoalID()
-        await repository.save(WeightPlan(goalID: goalID, ownerID: me, direction: .lose, mode: .weightTarget, startKilograms: 80, goalKilograms: 75, createdAt: at(0)))
+        await repository.save(WeightPlan(
+            goalID: goalID,
+            ownerID: me,
+            direction: .lose,
+            mode: .weightTarget,
+            startKilograms: 80,
+            goalKilograms: 75,
+            createdAt: at(0)
+        ))
         await repository.save(WeightPlan(goalID: goalID, ownerID: other, direction: .gain, mode: .weightTarget, createdAt: at(0)))
         #expect(await repository.plan(for: goalID)?.direction == .lose, "someone else can't overwrite a plan")
         #expect(await repository.plans(for: other).isEmpty)
@@ -266,7 +305,10 @@ struct HealthRecordsTests {
         #expect(await repository.measurements(for: me).count == 1)
         #expect(await repository.lastHealthImport(for: me) == nil)
 
-        let connected = ScriptedBodyMeasurementReader(weights: [weight(79, day: 2, from: .appleHealth(sampleID: "s"))], heightCentimeters: 172)
+        let connected = ScriptedBodyMeasurementReader(
+            weights: [weight(79, day: 2, from: .appleHealth(sampleID: "s"))],
+            heightCentimeters: 172
+        )
         #expect(await connected.authorization() == .notDetermined)
         #expect(await connected.requestAuthorization() == .requested)
         #expect(try await connected.latestHeightCentimeters() == 172)

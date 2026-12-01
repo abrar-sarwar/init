@@ -111,7 +111,11 @@ struct GoalScheduleOptions: View {
                         Spacer(minLength: Spacing.sm)
                         Text("Ongoing").font(Typography.body).foregroundStyle(colors.textSecondary)
                         Button("Set") {
-                            viewModel.endDate = Calendar.autoupdatingCurrent.date(byAdding: .day, value: 30, to: viewModel.startDate ?? Date())
+                            viewModel.endDate = Calendar.autoupdatingCurrent.date(
+                                byAdding: .day,
+                                value: 30,
+                                to: viewModel.startDate ?? Date()
+                            )
                         }
                         .buttonStyle(.inItTertiary)
                         .accessibilityLabel("Set an end date")

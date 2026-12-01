@@ -30,7 +30,10 @@ final class GymGoalSetupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Simulated Apple Health"].exists, "the stand-in is labelled")
         UITestSupport.snap("01-gym-goal-before-connecting", in: self)
         UITestSupport.tap("goal.health.connect", in: app)
-        let tracking = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Tracking with Apple Health"), object: headline)
+        let tracking = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Tracking with Apple Health"),
+            object: headline
+        )
         XCTAssertEqual(XCTWaiter().wait(for: [tracking], timeout: 5), .completed, "connecting switches the goal to Apple Health")
         XCTAssertFalse(app.buttons["goal.health.connect"].exists, "the request is made once")
         let toggle = app.switches["goal.health.toggle"]

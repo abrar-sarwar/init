@@ -210,7 +210,7 @@ public final class GoalEditorViewModel {
             tracking = goal.tracking
             trackingSource = goal.trackingSource
             userChoseVisibility = true
-            if self.existing != nil {
+            if existing != nil {
                 startDate = goal.startDate
             }
             if let schedule = goal.schedule {
@@ -699,7 +699,12 @@ public final class GoalEditorViewModel {
             // goes on following the device as it always has.
             let edited = schedule
             let unchangedDefault = goal.schedule == nil
-                && GoalSchedule(weekdays: edited.weekdays, dayInterval: edited.dayInterval, endDate: edited.endDate, reminders: edited.reminders)
+                && GoalSchedule(
+                    weekdays: edited.weekdays,
+                    dayInterval: edited.dayInterval,
+                    endDate: edited.endDate,
+                    reminders: edited.reminders
+                )
                 .isDefault
                 && edited.timeZoneIdentifier == TimeZone.autoupdatingCurrent.identifier
             goal.schedule = unchangedDefault ? nil : edited

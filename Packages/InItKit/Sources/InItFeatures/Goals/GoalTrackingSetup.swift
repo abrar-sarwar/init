@@ -123,86 +123,84 @@ struct GoalTrackingSetup: View {
     }
 
     @ViewBuilder private var gymDetails: some View {
-        Group {
-            ForEach(viewModel.gymLocations) { location in
-                HStack(spacing: Spacing.sm) {
-                    Image(systemName: "mappin.circle.fill").foregroundStyle(colors.accentStrong).accessibilityHidden(true)
-                    Text(location.name).font(Typography.body).foregroundStyle(colors.textPrimary).lineLimit(2)
-                    Spacer(minLength: 0)
-                    Button { Task { await viewModel.removeGym(location) } } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(colors.textTertiary)
-                            .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(location.name)")
-                    .accessibilityIdentifier("goal.gym.remove")
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("goal.gym.saved")
-            }
-            if !viewModel.gymLocations.isEmpty {
-                Toggle(isOn: $viewModel.countsGymVisits) {
-                    Text("Count visits for this goal").font(Typography.subheadline).foregroundStyle(colors.textPrimary)
-                }
-                .tint(colors.accentStrong)
-                .accessibilityIdentifier("goal.gym.counts")
-                if viewModel.countsGymVisits, !viewModel.tracksWithHealth {
-                    Text("Visits count once this goal is tracked with Apple Health workouts.")
-                        .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                }
-                if let status = viewModel.gymStatusLine {
-                    Text(status).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("goal.gym.status")
-                }
-                if viewModel.canAskForLocation {
-                    Button("Allow location") { Task { await viewModel.allowLocation() } }
-                        .buttonStyle(.inIt(.tertiary, fullWidth: true))
-                        .accessibilityIdentifier("goal.gym.allow")
-                }
-            }
-            if viewModel.canAddGym {
-                HStack(spacing: Spacing.sm) {
-                    InItTextField(
-                        viewModel.gymLocations.isEmpty ? "Search for your gym" : "Add another place",
-                        text: $viewModel.gymQuery,
-                        systemImage: "magnifyingglass",
-                        identifier: "goal.gym.search"
-                    )
-                    .plainTextField()
-                    .submitLabel(.search)
-                    .onSubmit { Task { await viewModel.searchGyms() } }
-                    Button("Search") { Task { await viewModel.searchGyms() } }
-                        .buttonStyle(.inItTertiary)
-                        .disabled(viewModel.isSearchingGym)
-                        .accessibilityIdentifier("goal.gym.searchButton")
-                }
-            }
-            if let message = viewModel.gymSearchMessage {
-                NoticeBanner(message, kind: .info)
-            }
-            ForEach(viewModel.gymResults) { place in
-                Button { Task { await viewModel.addGym(place) } } label: {
-                    HStack(spacing: Spacing.md) {
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text(place.name).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                .multilineTextAlignment(.leading)
-                            Text(place.subtitle).font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "plus.circle.fill").foregroundStyle(colors.accentStrong).accessibilityHidden(true)
-                    }
-                    .padding(Spacing.md)
-                    .frame(minHeight: Size.minimumTouchTarget)
-                    .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        ForEach(viewModel.gymLocations) { location in
+            HStack(spacing: Spacing.sm) {
+                Image(systemName: "mappin.circle.fill").foregroundStyle(colors.accentStrong).accessibilityHidden(true)
+                Text(location.name).font(Typography.body).foregroundStyle(colors.textPrimary).lineLimit(2)
+                Spacer(minLength: 0)
+                Button { Task { await viewModel.removeGym(location) } } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(colors.textTertiary)
+                        .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("goal.gym.result")
+                .accessibilityLabel("Remove \(location.name)")
+                .accessibilityIdentifier("goal.gym.remove")
             }
-            Text("Saved places stay on this device. Nobody else sees where or when you train.")
-                .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("goal.gym.saved")
         }
+        if !viewModel.gymLocations.isEmpty {
+            Toggle(isOn: $viewModel.countsGymVisits) {
+                Text("Count visits for this goal").font(Typography.subheadline).foregroundStyle(colors.textPrimary)
+            }
+            .tint(colors.accentStrong)
+            .accessibilityIdentifier("goal.gym.counts")
+            if viewModel.countsGymVisits, !viewModel.tracksWithHealth {
+                Text("Visits count once this goal is tracked with Apple Health workouts.")
+                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
+            }
+            if let status = viewModel.gymStatusLine {
+                Text(status).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("goal.gym.status")
+            }
+            if viewModel.canAskForLocation {
+                Button("Allow location") { Task { await viewModel.allowLocation() } }
+                    .buttonStyle(.inIt(.tertiary, fullWidth: true))
+                    .accessibilityIdentifier("goal.gym.allow")
+            }
+        }
+        if viewModel.canAddGym {
+            HStack(spacing: Spacing.sm) {
+                InItTextField(
+                    viewModel.gymLocations.isEmpty ? "Search for your gym" : "Add another place",
+                    text: $viewModel.gymQuery,
+                    systemImage: "magnifyingglass",
+                    identifier: "goal.gym.search"
+                )
+                .plainTextField()
+                .submitLabel(.search)
+                .onSubmit { Task { await viewModel.searchGyms() } }
+                Button("Search") { Task { await viewModel.searchGyms() } }
+                    .buttonStyle(.inItTertiary)
+                    .disabled(viewModel.isSearchingGym)
+                    .accessibilityIdentifier("goal.gym.searchButton")
+            }
+        }
+        if let message = viewModel.gymSearchMessage {
+            NoticeBanner(message, kind: .info)
+        }
+        ForEach(viewModel.gymResults) { place in
+            Button { Task { await viewModel.addGym(place) } } label: {
+                HStack(spacing: Spacing.md) {
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(place.name).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                            .multilineTextAlignment(.leading)
+                        Text(place.subtitle).font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "plus.circle.fill").foregroundStyle(colors.accentStrong).accessibilityHidden(true)
+                }
+                .padding(Spacing.md)
+                .frame(minHeight: Size.minimumTouchTarget)
+                .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("goal.gym.result")
+        }
+        Text("Saved places stay on this device. Nobody else sees where or when you train.")
+            .font(Typography.caption).foregroundStyle(colors.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

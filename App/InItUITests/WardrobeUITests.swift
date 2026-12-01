@@ -38,7 +38,7 @@ final class WardrobeUITests: XCTestCase {
         UITestSupport.snap("54-profile-with-custom-milo", in: self)
 
         app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(en)"]
+        app.launchArguments.removeAll { $0 == "--reset-local-store" }
         app.launch()
         XCTAssertTrue(UITestSupport.tab("Profile", in: app).waitForExistence(timeout: 15), "still signed in after relaunch")
         UITestSupport.tab("Profile", in: app).tap()

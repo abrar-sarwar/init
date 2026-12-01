@@ -467,7 +467,8 @@ public enum WeightHistory {
         for point in daily {
             groups[bucket(point.date), default: []].append(point.kilograms)
         }
-        return groups.map { WeightChartPoint(date: $0.key, kilograms: $0.value.reduce(0, +) / Double($0.value.count), days: $0.value.count) }
+        return groups
+            .map { WeightChartPoint(date: $0.key, kilograms: $0.value.reduce(0, +) / Double($0.value.count), days: $0.value.count) }
             .sorted { $0.date < $1.date }
     }
 }
