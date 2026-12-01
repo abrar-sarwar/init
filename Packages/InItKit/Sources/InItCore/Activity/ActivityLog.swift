@@ -208,7 +208,7 @@ public enum ActivityLogBuilder {
     /// however much more is logged after it.
     static func completions(of goal: Goal, entries: [ProgressEntry], engine: ProgressionEngine) -> [ActivityLogItem] {
         let target = goal.target.value
-        guard target > 0 else { return [] }
+        guard target > 0, !goal.target.isLimit else { return [] }
         var totals: [Date: Double] = [:]
         var reached: Set<Date> = []
         var result: [ActivityLogItem] = []

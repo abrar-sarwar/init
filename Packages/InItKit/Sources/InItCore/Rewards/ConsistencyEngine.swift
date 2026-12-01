@@ -79,6 +79,8 @@ public enum ConsistencyEngine {
     public static func qualifyingDays(for goal: Goal, entries: [ProgressEntry], calendar: Calendar, now: Date) -> Set<DayKey> {
         // Weight plans record weigh-ins. Supportive routines have their own goals and can earn credit.
         guard goal.healthKind?.isWeightManagement != true else { return [] }
+        // A ceiling ("at most 2 hours") is kept by doing less; it doesn't earn costume days yet.
+        guard !goal.target.isLimit else { return [] }
         let commitments = CommitmentCalendar(calendar: calendar)
         let own = commitments.ownCalendar(for: goal)
         // The same record delivered twice (a re-import, a retried save) is one record.
