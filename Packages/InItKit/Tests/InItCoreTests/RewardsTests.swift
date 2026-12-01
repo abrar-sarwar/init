@@ -19,7 +19,7 @@ struct RewardCatalogTests {
     }
 
     @Test("Every earnable cosmetic has a reward, and every wardrobe reward is a real catalog item")
-    func cosmeticsAndRewardsAgree() throws {
+    func cosmeticsAndRewardsAgree() {
         for item in cosmetics.items where !item.isDefault && item.unlock != .free {
             #expect(catalog.definition(for: item.ref) != nil, "\(item.ref) has no reward definition")
         }
@@ -70,8 +70,20 @@ struct RewardCatalogTests {
             #expect(kinds.contains(.wardrobe(slot)), "\(slot)")
         }
         #expect(kinds.contains(.profileFrame) && kinds.contains(.profileBanner))
-        #expect(catalog.definitions.contains { if case .seasonal = $0.source { true } else { false } }, "seasonal collectibles")
-        #expect(catalog.definitions.contains { if case .milestone = $0.source { true } else { false } }, "growth milestones")
+        #expect(catalog.definitions.contains {
+            if case .seasonal = $0.source {
+                true
+            } else {
+                false
+            }
+        }, "seasonal collectibles")
+        #expect(catalog.definitions.contains {
+            if case .milestone = $0.source {
+                true
+            } else {
+                false
+            }
+        }, "growth milestones")
     }
 
     @Test("Source keys never carry free text and cannot collide across sources")
@@ -104,7 +116,11 @@ struct RewardGrantTests {
         let first = await grants.grant([.achievementUnlocked(.firstCommitment)], for: user, now: now)
         #expect(first.map(\.rewardID) == ["hat:crown"])
         #expect(first.first?.grantKey == "grant:hat:crown:achievement:first-commitment")
-        let again = await grants.grant([.achievementUnlocked(.firstCommitment), .achievementUnlocked(.firstCommitment)], for: user, now: now)
+        let again = await grants.grant(
+            [.achievementUnlocked(.firstCommitment), .achievementUnlocked(.firstCommitment)],
+            for: user,
+            now: now
+        )
         #expect(again.isEmpty, "a duplicate event grants nothing")
         #expect(await inventory.inventory(for: user).all.count == 1)
         #expect(await achievements.ownedCosmetics(for: user).contains(CosmeticRef(.hat, "crown")), "the wardrobe sees it")
@@ -240,7 +256,12 @@ struct RewardGrantTests {
             }
         }
         // The event type has exactly the four honest sources.
-        let events: [RewardGrantEvent] = [.achievementUnlocked(.firstGoal), .consistencyCompleted(.gym), .growthStage(2), .seasonalPickup(CosmeticRef(.decoration, "snow"))]
+        let events: [RewardGrantEvent] = [
+            .achievementUnlocked(.firstGoal),
+            .consistencyCompleted(.gym),
+            .growthStage(2),
+            .seasonalPickup(CosmeticRef(.decoration, "snow"))
+        ]
         #expect(events.count == 4)
     }
 }
@@ -289,7 +310,7 @@ struct MiloGrowthTests {
     }
 
     @Test("Real days add up, in any order, to the same stage")
-    func orderIndependent() {
+    func orderIndependent() throws {
         let events = (0 ..< 60).map { Self.completion(1, period: "p\($0)", dayOffset: $0) }
         let forward = MiloGrowth.compute(events: events, unlocks: [])
         let backward = MiloGrowth.compute(events: events.reversed(), unlocks: [])
@@ -297,7 +318,7 @@ struct MiloGrowthTests {
         #expect(forward.points == 60 * (MiloGrowth.pointsPerCompletedPeriod + MiloGrowth.pointsPerActiveDay))
         #expect(forward.stage.name == "Seedling")
         #expect(forward.reachedAt[2] != nil && forward.reachedAt[3] != nil)
-        #expect(forward.reachedAt[2]! < forward.reachedAt[3]!, "stages are dated by the event that crossed them")
+        #expect(try #require(forward.reachedAt[2]) < #require(forward.reachedAt[3]), "stages are dated by the event that crossed them")
     }
 
     @Test("Growth never goes down: more history can only raise it, and time is not an input")
@@ -330,7 +351,11 @@ struct MiloGrowthTests {
     @Test("Distinct social milestones count once and stop at their caps")
     func socialCaps() {
         let date = Self.start
-        let circles = (0 ..< 12).map { AchievementEvent.circleJoined(circleID: CircleID(AchievementEngineTests.uuid(500 + $0)), at: date, atCreation: false) }
+        let circles = (0 ..< 12).map { AchievementEvent.circleJoined(
+            circleID: CircleID(AchievementEngineTests.uuid(500 + $0)),
+            at: date,
+            atCreation: false
+        ) }
         #expect(MiloGrowth.compute(events: circles + circles, unlocks: []).points == MiloGrowth.circleCap * MiloGrowth.pointsPerCircle)
         let cheers = (0 ..< 200).map { index in
             AchievementEvent.encouragementSent(

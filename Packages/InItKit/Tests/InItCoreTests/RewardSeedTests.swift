@@ -50,7 +50,7 @@ struct RewardSeedTests {
     }
 
     @Test("Every achievement reward points at a seeded reward whose source is that achievement")
-    func achievementRewardsAreSeeded() throws {
+    func achievementRewardsAreSeeded() {
         for definition in AchievementCatalog.definitions {
             guard let rewardID = definition.rewardID else { continue }
             let reward = RewardCatalog.standard.definition(rewardID)

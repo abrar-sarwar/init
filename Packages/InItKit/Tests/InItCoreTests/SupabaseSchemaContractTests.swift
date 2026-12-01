@@ -603,4 +603,30 @@ struct SupabaseSchemaContractTests {
         let unlock = AchievementUnlock(achievementID: .firstGoal, unlockedAt: Date(), definitionVersion: 1, visibility: .friends)
         #expect(unlock.idempotencyKey == "unlock:first-goal")
     }
+
+    @Test("Rewards: tables and policies exist, the only write is a checking function, and the catalog mirrors the domain")
+    func rewardSchema() throws {
+        let sql = try Self.loadSQL()
+        let tables = try Self.createdTables(in: sql)
+        let protected = try Self.rlsEnabledTables(in: sql)
+        let policies = try Self.policyTables(in: sql)
+        for table in ["reward_definitions", "cosmetic_inventory", "reward_grants"] {
+            #expect(tables.contains(table), "\(table) exists")
+            #expect(protected.contains(table), "\(table) has row level security")
+            #expect(policies.contains(table), "\(table) has a policy")
+        }
+        func quoted(_ values: [String]) -> String {
+            values.map { "'\($0)'" }.joined(separator: ", ")
+        }
+        #expect(sql.contains("rarity in (\(quoted(AchievementRarity.allCases.map(\.rawValue))))"))
+        for kind in RewardCatalog.standard.definitions.map(\.kind.slotName) {
+            #expect(sql.contains("'\(kind)'"), "reward kind \(kind) is allowed by the CHECK")
+        }
+        #expect(sql.contains("function public.claim_reward(reward text, grant_key text)"))
+        #expect(sql.contains("function public.list_my_rewards()"))
+        // A grant key is exactly what the domain builds, so the client and the server agree on it.
+        let reward = try #require(RewardCatalog.standard.definition("hat:crown"))
+        #expect(reward.grantKey() == "grant:hat:crown:achievement:first-commitment")
+        #expect(sql.contains("grant_key = 'grant:' || cosmetic_ref || ':' || source_type || ':' || source_ref"))
+    }
 }
