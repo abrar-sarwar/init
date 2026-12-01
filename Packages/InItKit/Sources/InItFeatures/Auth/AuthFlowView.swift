@@ -7,7 +7,9 @@ import SwiftUI
 public struct AuthFlowView: View {
     @Bindable private var session: SessionController
     @State private var showEmail = false
+    @State private var miloArrived = false
     @Environment(\.colors) private var colors
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public init(session: SessionController) {
         _session = Bindable(session)
@@ -22,7 +24,7 @@ public struct AuthFlowView: View {
         .accessibilityIdentifier("screen.auth")
     }
 
-    /// The first thing anyone sees: Milo and two example looks in a pod, the promise, and two ways in.
+    /// The seed and Milo introduce the growing environment before sign-in.
     private var welcome: some View {
         GeometryReader { proxy in
             ScrollView {
@@ -34,12 +36,18 @@ public struct AuthFlowView: View {
                     Spacer(minLength: Spacing.sm)
                     VStack(spacing: Spacing.md) {
                         SpeechBubble("Hey! I'm Milo.", tail: .bottom)
-                        PodView(
-                            members: WelcomeArt.members,
-                            mood: .welcoming(memberID: WelcomeArt.miloID),
-                            width: min(max(proxy.size.width - Spacing.screenMargin * 2, 120), 340)
-                        )
-                        .accessibilityLabel("Milo waving from a pod, with two example Milos beside him")
+                        ZStack(alignment: .bottom) {
+                            OnboardingVine(scene: .meetMilo, interests: [], hasGoal: false, isScene: true)
+                            MiloAvatarView(state: .waving, size: Size.miloStage, style: .classic, grounded: true)
+                                .offset(x: miloArrived ? 0 : -Spacing.xxl)
+                                .opacity(miloArrived ? 1 : 0)
+                        }
+                        .task {
+                            if !reduceMotion {
+                                try? await Task.sleep(for: .milliseconds(180))
+                            }
+                            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { miloArrived = true }
+                        }
                     }
                     VStack(spacing: Spacing.sm) {
                         HeroTitle("We're in it together.", alignment: .center)
@@ -75,17 +83,6 @@ public struct AuthFlowView: View {
         }
         .background(colors.background.ignoresSafeArea())
     }
-}
-
-/// The pod on the welcome screen: Milo in the middle with two example looks beside him.
-/// Illustrations, not people.
-private enum WelcomeArt {
-    static let miloID = "milo"
-    static let members: [PodMember] = [
-        PodMember(id: "example-a", name: "Example", style: MiloStyle(colorID: "peach", accessoryID: "glasses")),
-        PodMember(id: miloID, name: "Milo", style: .classic),
-        PodMember(id: "example-b", name: "Example", style: MiloStyle(colorID: "sky", hatID: "beanie")),
-    ]
 }
 
 /// "Continue with Google", following Google's sign-in branding: the standard multicolour "G" on a

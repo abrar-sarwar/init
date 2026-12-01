@@ -53,6 +53,7 @@ public struct AppDependencies: Sendable {
     public var miloProvider: any MiloModelProvider = RuleBasedMiloProvider()
     /// Circle conversations. `nil` where messaging isn't available.
     public var messages: (any MessageRepository)?
+    public var friends: (any FriendRepository)?
     /// Full circle lifecycle (create, join, roles). `nil` when the backing store can't manage circles.
     public var circleManager: (any CircleManaging)?
     /// Owner-side goal maintenance (delete an entry, list archived goals).

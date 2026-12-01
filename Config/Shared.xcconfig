@@ -23,6 +23,8 @@ SUPABASE_ANON_KEY =
 // Set to YES (here or in Secrets.*.xcconfig) only after that migration is applied: without it a
 // signed-in account cannot load its profile or check a username, and onboarding cannot be finished.
 SUPABASE_PROFILE_SYNC = NO
+// Turn on only for an explicitly configured backend with the friendships migration.
+SUPABASE_FRIENDS_SYNC = NO
 DEVELOPMENT_TEAM =
 
 // Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.

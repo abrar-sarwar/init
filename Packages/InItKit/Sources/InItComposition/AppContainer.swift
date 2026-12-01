@@ -96,10 +96,14 @@ public struct AppContainer: Sendable {
 
         // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
         let auth: any AuthRepository
+        var friends: (any FriendRepository)?
         let backendDescription: String
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
             auth = SupabaseAuthRepository(client: client)
+            if supabase.syncsFriends {
+                friends = SupabaseFriendRepository(client: client, configuration: supabase)
+            }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
                 backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
@@ -145,6 +149,7 @@ public struct AppContainer: Sendable {
                 seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
             )
         )
+        wired.friends = friends
         wired.achievements = LocalAchievementRepository(store: store)
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),

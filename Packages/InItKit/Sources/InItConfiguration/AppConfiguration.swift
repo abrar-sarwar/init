@@ -14,11 +14,13 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// (`supabase/migrations/0005_profile_sync.sql`): without it the server can neither return a
     /// full profile nor check a username, so profiles stay on the device, as they did before.
     public let syncsProfiles: Bool
+    public let syncsFriends: Bool
 
-    public init(url: URL, anonKey: String, syncsProfiles: Bool = false) {
+    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false) {
         self.url = url
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
+        self.syncsFriends = syncsProfiles && syncsFriends
     }
 }
 

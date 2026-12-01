@@ -78,7 +78,7 @@ final class DashboardUITests: XCTestCase {
         UITestSupport.tap("profile.developerTools", in: app)
         XCTAssertTrue(app.navigationBars["Developer Tools"].waitForExistence(timeout: 5))
 
-        for scenario in ["empty", "typical", "fitness", "nutrition", "academic", "multipleGoals", "missingData"] {
+        for scenario in ["empty", "typical", "fitness", "nutrition", "academic", "multipleGoals", "costumeUnlock", "missingData"] {
             UITestSupport.tap("developer.today.\(scenario)", in: app)
             XCTAssertTrue(everything(app)["today.summary"].waitForExistence(timeout: 10), "\(scenario) preview opens Today")
             // Give modules and the pod a moment to load before the picture is taken.
@@ -88,6 +88,9 @@ final class DashboardUITests: XCTestCase {
             app.swipeUp()
             Thread.sleep(forTimeInterval: 0.6)
             UITestSupport.snap("preview-today-\(scenario)-lower", in: self)
+            if scenario == "costumeUnlock" {
+                XCTAssertTrue(app.buttons["today.costume.wardrobe"].exists)
+            }
             app.buttons["developer.preview.exit"].tap()
             XCTAssertTrue(app.navigationBars["Developer Tools"].waitForExistence(timeout: 5))
         }
@@ -100,6 +103,18 @@ final class DashboardUITests: XCTestCase {
             app.buttons["developer.preview.exit"].tap()
             XCTAssertTrue(app.navigationBars["Developer Tools"].waitForExistence(timeout: 5))
         }
+        XCTAssertTrue(app.navigationBars["Developer Tools"].exists)
+        UITestSupport.tap("Preview Milo and animations", in: app)
+        UITestSupport.tap("developer.milo.sheet", in: app)
+        XCTAssertTrue(everything(app)["developer.milo.characterSheet"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Default Milo"].exists)
+        UITestSupport.snap("character-sheet-default-and-expressions", in: self)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Costume fit"].exists)
+        UITestSupport.snap("character-sheet-poses-and-costumes", in: self)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
         // Leaving the previews, the signed-in account is as it was.
         app.buttons["Done"].tap()
         UITestSupport.tab("Today", in: app).tap()

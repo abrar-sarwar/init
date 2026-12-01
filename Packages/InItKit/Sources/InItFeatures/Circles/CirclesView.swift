@@ -35,6 +35,16 @@ public struct CirclesView: View {
                     HStack(alignment: .top) {
                         HeroTitle("Circles", eyebrow: "Better together")
                         Spacer()
+                        if let friends = dependencies.friends {
+                            NavigationLink {
+                                FriendsView(repository: friends, viewer: dependencies.currentUserID)
+                            } label: {
+                                Image(systemName: "person.2.fill")
+                                    .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                            }
+                            .accessibilityLabel("Friends")
+                            .accessibilityIdentifier("circles.friends")
+                        }
                         MessagesShortcut(dependencies: dependencies)
                     }
                     .padding(.top, Spacing.md)

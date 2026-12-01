@@ -12,6 +12,7 @@
         case nutrition = "Nutrition dashboard"
         case academic = "Academic dashboard"
         case multipleGoals = "Multiple goals"
+        case costumeUnlock = "Costume unlock"
         case missingData = "Missing tracking data"
 
         var id: Self {
@@ -312,6 +313,11 @@
                         daysAgo: spec.5
                     )
                 }
+            case .costumeUnlock:
+                interests = [.music]
+                let guitar = goal(user, "Practice guitar", .music, .duration, 20 * 60, now: now)
+                goals = [guitar]
+                log(guitar, 20 * 60, daysAgo: [0])
             case .missingData:
                 interests = [.fitness, .sleep]
                 goals = [
@@ -351,6 +357,9 @@
                     ),
                     for: user
                 )
+            case .costumeUnlock:
+                let recent = Set((1 ..< ConsistencyEngine.requiredDays).map { DayKey(ago(Double($0)), calendar: calendar) })
+                await isolated.rewards.credit([.musician: recent], to: user, today: DayKey(now, calendar: calendar), now: now)
             case .missingData:
                 await isolated.nutrition.setTarget(NutritionTarget(energyKilocalories: 2000), for: user)
                 await isolated.dashboards.save(

@@ -1,3 +1,4 @@
+import InItCore
 import InItDesignSystem
 import SwiftUI
 
@@ -107,6 +108,33 @@ public struct RootTabView: View {
             // While the app is open, new Health data refreshes Today on its own.
             for await _ in TrackingCoordinator(dependencies: dependencies).changes() {
                 await today.load()
+            }
+        }
+        .task(id: scenePhase) {
+            guard let presence = dependencies.friends as? any FriendPresenceProviding else { return }
+            let owner = dependencies.currentUserID
+            if scenePhase != .active {
+                if await (try? presence.sharesPresence(viewer: owner)) == true {
+                    try? await presence.publishPresence(.away, viewer: owner)
+                }
+                return
+            }
+            while !Task.isCancelled {
+                guard await (try? presence.sharesPresence(viewer: owner)) == true else {
+                    try? await Task.sleep(for: .seconds(45))
+                    continue
+                }
+                let now = dependencies.dateProvider.now()
+                let goals = await (try? dependencies.goals.goals(ownedBy: owner)) ?? []
+                let timer = UserDefaultsFocusTimerStore()
+                let focusing = goals.contains { goal in
+                    guard let timer = timer.load(goalID: goal.id), timer.runningSince != nil,
+                          timer.elapsed(now: now) < FocusTimerViewModel.maximumSeconds else { return false }
+                    return timer.countdownEndsAt.map { $0 > now } ?? true
+                }
+                guard !Task.isCancelled else { return }
+                try? await presence.publishPresence(focusing ? .focusing : .online, viewer: owner)
+                try? await Task.sleep(for: .seconds(45))
             }
         }
         .onChange(of: scenePhase) { _, phase in

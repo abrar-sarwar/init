@@ -175,6 +175,10 @@ struct DeveloperToolsTests {
             case .multipleGoals:
                 #expect(today.items.count == 7)
                 #expect(today.summary.done >= 2)
+            case .costumeUnlock:
+                #expect(today.costumeCelebration?.outfitID == "musician")
+                let reward = await preview.dependencies.rewards.account(for: preview.dependencies.currentUserID)
+                #expect(reward.dayCount(for: .musician) == ConsistencyEngine.requiredDays)
             case .missingData:
                 #expect(states[.steps]?.status == .noData)
                 #expect(states[.sleep]?.status == .noData)

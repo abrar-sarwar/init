@@ -36,6 +36,7 @@ enum UITestSupport {
 
     /// Secure fields reject simulated typing in some simulator configurations; reveal first, then type.
     static func typePassword(_ text: String, id: String, in app: XCUIApplication) {
+        dismissKeyboard(app)
         let reveal = app.buttons["\(id).reveal"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 5), "missing reveal for \(id)")
         reveal.tap()
@@ -279,14 +280,14 @@ enum UITestSupport {
         finishOnboarding(app, test: test, participation: participation, connectHealth: connectHealth, screenshots: screenshots)
     }
 
-    /// Taps the main button and waits for the next scene. A tap that lands while the previous
-    /// scene is still settling can be dropped, so it is retried once.
+    /// Advances once and verifies the destination before interacting with its controls.
     static func proceed(to next: String, in app: XCUIApplication) {
-        tap("onboarding.continue", in: app)
-        if !scene(next, in: app).waitForExistence(timeout: 4) {
-            tap("onboarding.continue", in: app)
-        }
-        XCTAssertTrue(scene(next, in: app).waitForExistence(timeout: 6), "onboarding should reach \(next)")
+        dismissKeyboard(app)
+        let button = app.buttons["onboarding.continue"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 8), "missing onboarding Continue")
+        XCTAssertTrue(button.isEnabled, "the current onboarding scene can continue")
+        button.tap()
+        XCTAssertTrue(scene(next, in: app).waitForExistence(timeout: 10), "onboarding should reach \(next)")
     }
 
     /// Name → interests → first goal and commitment, stopping on the Apple Health step.

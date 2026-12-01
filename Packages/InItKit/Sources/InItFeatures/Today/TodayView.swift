@@ -26,6 +26,7 @@ public struct TodayView: View {
     @State private var showTracking = false
     @State private var showNotifications = false
     @State private var challengeReload = 0
+    @State private var animatingCostume = false
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
@@ -42,12 +43,6 @@ public struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
                     header
-                    if !viewModel.celebration.isEmpty {
-                        celebrationCard
-                    }
-                    if let costume = viewModel.costumeCelebration {
-                        costumeUnlock(costume)
-                    }
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         summaryCard
                         if !viewModel.week.isEmpty {
@@ -71,6 +66,12 @@ public struct TodayView: View {
                             if !items.isEmpty {
                                 commitments
                                 completed
+                            }
+                            if let costume = viewModel.costumeCelebration {
+                                costumeUnlock(costume)
+                            }
+                            if !viewModel.celebration.isEmpty {
+                                celebrationCard
                             }
                             dashboard
                             if items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
@@ -555,7 +556,7 @@ public struct TodayView: View {
         let item = dependencies.cosmetics.item(.outfit, costume.outfitID)
         return HStack(spacing: Spacing.md) {
             MiloAvatarView(
-                state: reduceMotion ? .happy : .celebrating,
+                state: animatingCostume ? .celebrating : .happy,
                 size: Size.miloRow,
                 style: MiloStyle(MiloAppearance(outfitID: costume.outfitID))
             )
@@ -575,7 +576,12 @@ public struct TodayView: View {
         .foregroundStyle(colors.textPrimary)
         .padding(Spacing.md)
         .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md))
-        .id(costume.outfitID)
+        .task(id: costume.outfitID) {
+            guard !reduceMotion else { return }
+            animatingCostume = true
+            defer { animatingCostume = false }
+            try? await Task.sleep(for: .seconds(1.8))
+        }
     }
 
     private var celebrationCard: some View {

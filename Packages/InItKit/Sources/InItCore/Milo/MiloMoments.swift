@@ -30,7 +30,7 @@ public struct TodayMoment: Sendable, Hashable {
 
     /// Late enough that today's daily commitments probably won't happen.
     public var isWindingDown: Bool {
-        hour >= 21 || hour < 4
+        hour >= 21
     }
 }
 
