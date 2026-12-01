@@ -14,3 +14,4 @@
 | [0010](0010-pods-from-real-membership.md) | Pods are members-only, block-aware and built from real membership |
 | [0011](0011-pea-pod-brand-layer.md) | The pea-pod brand layer is drawn in SwiftUI with system fonts and no new dependencies |
 | [0012](0012-collective-progress-and-dashboard.md) | Collective progress comes from opted-in commitments; Today is assembled from the same stores |
+- [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server

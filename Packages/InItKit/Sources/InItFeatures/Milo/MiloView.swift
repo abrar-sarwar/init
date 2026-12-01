@@ -12,6 +12,8 @@ public struct MiloView: View {
     @State private var viewModel: MiloViewModel
     private let onGoalCreated: () -> Void
     @State private var showCustomize = false
+    /// Milo's challenge draft being reviewed in the editor.
+    @State private var reviewing: GroupChallengeProposal?
     @State private var showRecap = false
     @State private var confirmClearConversation = false
     @FocusState private var composing: Bool
@@ -88,6 +90,9 @@ public struct MiloView: View {
             .navigationDestination(isPresented: $showRecap) {
                 RecapView(viewModel: RecapViewModel(dependencies: dependencies))
             }
+        }
+        .sheet(item: $reviewing) { proposal in
+            GroupChallengeEditorView(viewModel: GroupChallengeEditorViewModel(dependencies: viewModel.dependencies, proposal: proposal))
         }
         .sheet(isPresented: $showCustomize) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
@@ -292,6 +297,9 @@ public struct MiloView: View {
             if let proposal = message.proposal {
                 proposalCard(proposal, message: message)
             }
+            if let challenge = message.challengeProposal {
+                challengeCard(challenge)
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
@@ -333,6 +341,51 @@ public struct MiloView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("milo.proposal")
+    }
+
+    /// A group challenge Milo drafted. Every action leads to the editor or to another idea; nothing
+    /// here creates a challenge or invites anyone by itself.
+    private func challengeCard(_ proposal: GroupChallengeProposal) -> some View {
+        Card(style: .tinted) {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                HStack(spacing: Spacing.sm) {
+                    IconBadge(systemImage: proposal.category.symbolName, tint: proposal.category.badgeTint, size: 34)
+                    Text("Group challenge idea").eyebrowStyle().foregroundStyle(colors.textTertiary)
+                }
+                Text(proposal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Text(proposal.reason).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                FlowLayout(spacing: Spacing.xs) {
+                    Chip("\(proposal.days) days", systemImage: "calendar")
+                    Chip(proposal.kind.title, systemImage: proposal.kind.symbolName)
+                    Chip("\(proposal.suggestedPeople.lowerBound)–\(proposal.suggestedPeople.upperBound) people", systemImage: "person.3")
+                }
+                Text(proposal.commitment).font(Typography.footnote).foregroundStyle(colors.textPrimary)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    ForEach(proposal.milestones, id: \.self) { milestone in
+                        Label(milestone, systemImage: "flag").font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    }
+                }
+                HStack(spacing: Spacing.sm) {
+                    Button("Create") { reviewing = proposal }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .accessibilityIdentifier("milo.challenge.create")
+                    Button("Customize") { reviewing = proposal }
+                        .buttonStyle(.inItSecondary)
+                        .accessibilityIdentifier("milo.challenge.customize")
+                }
+                HStack(spacing: Spacing.sm) {
+                    Button("Suggest another") { Task { await viewModel.send("Suggest another challenge for me and my friends") } }
+                        .buttonStyle(.inItTertiary)
+                        .accessibilityIdentifier("milo.challenge.another")
+                    Button(viewModel.isSaved(proposal) ? "Saved" : "Save for later") { viewModel.save(proposal) }
+                        .buttonStyle(.inItTertiary)
+                        .disabled(viewModel.isSaved(proposal))
+                        .accessibilityIdentifier("milo.challenge.save")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("milo.challengeProposal")
     }
 
     private var typing: some View {

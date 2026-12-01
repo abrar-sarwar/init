@@ -72,6 +72,19 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
         if let kind = Self.healthKind(for: text) {
             return healthReply(kind, text: text, name: name, context: context)
         }
+        if GroupChallengeIdeas.isRequest(text) {
+            // "Suggest another" walks through the ideas without repeating the ones already shown.
+            let shown = Set(history.compactMap(\.challengeProposal?.id))
+            let ideas = GroupChallengeIdeas.proposals(for: text, interests: context.interests, friendCount: context.friendCount)
+            let wantsAnother = matches(text, ["another", "something else", "different"])
+            if let idea = (wantsAnother ? ideas.first { !shown.contains($0.id) } : nil) ?? ideas.first {
+                return MiloReply(
+                    text: "Here's one your group could do together, \(name). It's a draft: change anything, then you decide who to invite.",
+                    challengeProposal: idea,
+                    mood: .cheering
+                )
+            }
+        }
         if let proposal = Self.proposal(for: text) {
             return MiloReply(
                 text: "Love that, \(name). Here's a starting plan. It's small on purpose, because small is what sticks. Change anything you like before you say yes.",

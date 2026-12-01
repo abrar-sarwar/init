@@ -68,8 +68,14 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
+        # Lets development builds reach a Supabase stack on this Mac (http://127.0.0.1). Covers local
+        # addresses only; every other connection still requires HTTPS, and the configuration loader
+        # refuses plain HTTP outside development.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSHealthShareUsageDescription: "InIt reads the Health data you choose for connected goals and private tracking. InIt never writes to Health, uses this data for ads, or shares it with circles or sponsors."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
+        NSContactsUsageDescription: "InIt checks the contacts you choose against people who have opted in to be found, so you can add friends. Your address book is never stored or uploaded, and contacts are never messaged without you."
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
         InItEnvironment: $(INIT_ENVIRONMENT)

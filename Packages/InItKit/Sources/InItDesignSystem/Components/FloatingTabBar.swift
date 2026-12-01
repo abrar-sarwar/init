@@ -21,7 +21,11 @@ public struct TabBarItem<ID: Hashable & Sendable>: Identifiable {
     }
 }
 
-/// The app's navigation: a deep-green capsule that floats above the content.
+/// The app's navigation: a capsule that floats above the content.
+///
+/// On iOS 26 and later it is Liquid Glass tinted with the theme's navigation colour, so the page
+/// shows softly through it and it reacts to touch. Where glass isn't available, or Reduce
+/// Transparency is on, it is the solid capsule it always was.
 ///
 /// It behaves as a real tab bar for assistive technology and UI automation: the container carries
 /// the tab-bar trait and each item is a button with the selected trait, so VoiceOver announces
@@ -32,6 +36,7 @@ public struct FloatingTabBar<ID: Hashable & Sendable>: View {
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Namespace private var highlight
 
     public init(items: [TabBarItem<ID>], selection: Binding<ID>) {
@@ -53,8 +58,7 @@ public struct FloatingTabBar<ID: Hashable & Sendable>: View {
         }
         .padding(Spacing.xs + Spacing.xxs)
         .frame(height: Size.tabBarHeight)
-        .background(colors.navigation, in: Capsule())
-        .shadow(color: colors.shadow, radius: Elevation.floatingShadowRadius, y: Elevation.floatingShadowY)
+        .modifier(NavigationSurface(tint: colors.navigation, shadow: colors.shadow, reduceTransparency: reduceTransparency))
         .padding(.horizontal, Spacing.lg)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
@@ -101,6 +105,60 @@ public struct FloatingTabBar<ID: Hashable & Sendable>: View {
         case .pea:
             PeaGlyph(size: 23, filled: isSelected)
         }
+    }
+}
+
+/// What the bar is drawn on.
+public enum NavigationSurfaceStyle: Sendable, Equatable {
+    /// Liquid Glass, tinted with the theme's navigation colour.
+    case glass
+    /// The solid navigation colour with a soft shadow.
+    case solid
+
+    /// Glass needs the system to support it, and is never used with Reduce Transparency on.
+    public static func resolve(glassAvailable: Bool, reduceTransparency: Bool) -> NavigationSurfaceStyle {
+        glassAvailable && !reduceTransparency ? .glass : .solid
+    }
+
+    /// Whether this system can draw Liquid Glass.
+    public static var isGlassAvailable: Bool {
+        if #available(iOS 26, macOS 26, *) {
+            return true
+        }
+        return false
+    }
+
+    /// How strongly glass is tinted. Strong enough that the bar's labels keep their contrast
+    /// against whatever scrolls beneath it, light enough that the page still reads through.
+    public static let glassTintOpacity = 0.72
+}
+
+/// Draws the bar's capsule as glass or as the solid colour, by `NavigationSurfaceStyle`.
+struct NavigationSurface: ViewModifier {
+    let tint: Color
+    let shadow: Color
+    let reduceTransparency: Bool
+
+    func body(content: Content) -> some View {
+        switch NavigationSurfaceStyle.resolve(
+            glassAvailable: NavigationSurfaceStyle.isGlassAvailable,
+            reduceTransparency: reduceTransparency
+        ) {
+        case .glass:
+            if #available(iOS 26, macOS 26, *) {
+                content.glassEffect(.regular.tint(tint.opacity(NavigationSurfaceStyle.glassTintOpacity)).interactive(), in: Capsule())
+            } else {
+                solid(content)
+            }
+        case .solid:
+            solid(content)
+        }
+    }
+
+    private func solid(_ content: Content) -> some View {
+        content
+            .background(tint, in: Capsule())
+            .shadow(color: shadow, radius: Elevation.floatingShadowRadius, y: Elevation.floatingShadowY)
     }
 }
 

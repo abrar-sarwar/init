@@ -23,7 +23,9 @@ public final class MiloViewModel {
     public private(set) var firstName: String?
     public let animator: MiloAnimator
     private var profile: UserProfile?
-    private let dependencies: AppDependencies
+    let dependencies: AppDependencies
+    /// Challenge ideas the person kept for later, on this device.
+    public private(set) var savedChallengeIdeas: [GroupChallengeProposal] = UserDefaultsSavedIdeas.load()
     private var started = false
     private var pendingApprovals: Set<UUID> = []
     private var activeReplyID: UUID?
@@ -80,13 +82,19 @@ public final class MiloViewModel {
         }
         let interests = profile?.interests ?? []
         let communities = includeCommunities ? await communityRecommendations(interests: interests, goals: goals) : []
-        return MiloContext(
+        var context = MiloContext(
             displayName: profile?.displayName ?? "friend",
             interests: interests,
             goals: states,
             now: now,
             recommendedCommunities: communities
         )
+        // Only how many friends there are; nothing about who they are or what they're doing.
+        if let friends = dependencies.friends {
+            context.friendCount = await ((try? friends.connections(viewer: dependencies.currentUserID)) ?? [])
+                .count { $0.status == .friends }
+        }
+        return context
     }
 
     private func communityRecommendations(interests: [GoalCategory], goals: [Goal]) async -> [String] {
@@ -142,7 +150,12 @@ public final class MiloViewModel {
         try? await Task.sleep(for: .milliseconds(350)) // a beat, so replies don't feel instant and robotic
         guard activeReplyID == message.id else { return }
         activeReplyID = nil
-        messages.append(MiloChatMessage(role: .milo, text: reply.text, proposal: reply.proposal))
+        messages.append(MiloChatMessage(
+            role: .milo,
+            text: reply.text,
+            proposal: reply.proposal,
+            challengeProposal: reply.challengeProposal
+        ))
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
         animator.rest(in: expression == .cheering ? .happy : expression.animationState)
@@ -191,6 +204,17 @@ public final class MiloViewModel {
         animator.react(.curious)
     }
 
+    public func isSaved(_ proposal: GroupChallengeProposal) -> Bool {
+        savedChallengeIdeas.contains { $0.id == proposal.id }
+    }
+
+    public func save(_ proposal: GroupChallengeProposal) {
+        guard !isSaved(proposal) else { return }
+        savedChallengeIdeas.insert(proposal, at: 0)
+        savedChallengeIdeas = Array(savedChallengeIdeas.prefix(20))
+        UserDefaultsSavedIdeas.store(savedChallengeIdeas)
+    }
+
     public func clearConversation() {
         activeReplyID = nil
         isThinking = false
@@ -233,5 +257,18 @@ public final class MiloViewModel {
         messages[index].proposal = nil
         messages.append(MiloChatMessage(role: .milo, text: "No problem. Tell me what you'd change and I'll take another pass."))
         animator.react(.curious)
+    }
+}
+
+/// Challenge ideas kept for later. Only Milo's own drafts: no one else's data.
+enum UserDefaultsSavedIdeas {
+    private static let key = "init.milo.savedChallengeIdeas"
+
+    static func load() -> [GroupChallengeProposal] {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([GroupChallengeProposal].self, from: $0) } ?? []
+    }
+
+    static func store(_ ideas: [GroupChallengeProposal]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(ideas), forKey: key)
     }
 }

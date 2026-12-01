@@ -60,7 +60,7 @@ public struct ConfigurationLoader: Sendable {
             throw ConfigurationError.invalidEnvironment(environmentRaw)
         }
 
-        let supabase = try loadSupabase()
+        let supabase = try loadSupabase(environment: environment)
         if environment == .production, supabase == nil {
             throw ConfigurationError.productionRequiresBackend
         }
@@ -81,7 +81,7 @@ public struct ConfigurationLoader: Sendable {
 
     // MARK: - Private
 
-    private func loadSupabase() throws -> SupabaseConfiguration? {
+    private func loadSupabase(environment: AppEnvironment) throws -> SupabaseConfiguration? {
         let urlRaw = trimmed(ConfigurationKey.supabaseURL)
         let keyRaw = trimmed(ConfigurationKey.supabaseAnonKey)
 
@@ -94,7 +94,8 @@ public struct ConfigurationLoader: Sendable {
         case (_, nil):
             throw ConfigurationError.missingKey(ConfigurationKey.supabaseAnonKey)
         case let (urlRaw?, keyRaw?):
-            guard let url = URL(string: urlRaw), let scheme = url.scheme, scheme == "https", url.host() != nil else {
+            guard let url = URL(string: urlRaw), let scheme = url.scheme, url.host() != nil,
+                  scheme == "https" || (environment == .development && scheme == "http" && Self.isLoopback(url)) else {
                 throw ConfigurationError.invalidURL(urlRaw)
             }
             if KeyInspector.looksPrivileged(keyRaw) {
@@ -109,6 +110,12 @@ public struct ConfigurationLoader: Sendable {
                 syncsFriends: enabled.contains(friends ?? "")
             )
         }
+    }
+
+    /// A Supabase stack running on this Mac (`supabase start`), reachable from the simulator. The
+    /// only place plain HTTP is accepted, and only in development builds.
+    static func isLoopback(_ url: URL) -> Bool {
+        ["127.0.0.1", "localhost", "::1"].contains(url.host() ?? "")
     }
 
     private func require(_ key: String) throws -> String {

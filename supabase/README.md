@@ -27,6 +27,11 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | `migrations/0002_product_expansion.sql` | Additive: the `attendance_detected` evidence class and `goals.tracking_source`. |
 | `migrations/0003_pea_pod_redesign.sql` | Additive: a person's Milo and its visibility on `profiles`, a circle's pod look, the `user_blocks` table, and `circle_pod()`. **Written against the contract tests only; not yet applied to any database, local or hosted.** Run `supabase db reset` on a local stack before it goes anywhere else. |
 | `migrations/0009_goal_periods.sql` | Additive: the `monthly` cadence, `goals.schedule` (days, end date, reminders, time zone), and `goal_period_completions`, one insert-only row per goal and period whose target was reached; its primary key `(goal_id, period_key)` is the duplicate guard. **Not applied to any hosted database.** |
+| `migrations/0007_friendships.sql`, `0008_friend_presence.sql` | Friendships through `change_friendship()`; presence sharing, off by default. |
+| `migrations/0010_presence_devices.sql` | Presence per device, fading to away then offline by server time. |
+| `migrations/0011_focus_rooms.sql` | Shared focus rooms: server-stamped, idempotent events; join rules for friends, circles and invites. |
+| `migrations/0012_group_challenges.sql` | Challenges with friends: consent to join, one contribution per entry, no sensitive ranking. |
+| `migrations/0013_contact_discovery.sql` | Opt-in discovery by verified email or phone; transient, rate-limited matching that stores nothing. |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
 asserts that every table enables RLS and has policies, that table grants are explicit and match

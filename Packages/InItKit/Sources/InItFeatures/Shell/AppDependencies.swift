@@ -54,6 +54,12 @@ public struct AppDependencies: Sendable {
     /// Circle conversations. `nil` where messaging isn't available.
     public var messages: (any MessageRepository)?
     public var friends: (any FriendRepository)?
+    /// Matching contacts against accounts that chose to be found. `nil` without the backend.
+    public var contactMatcher: (any ContactMatching)?
+    /// Challenges with friends, kept on the server. `nil` without the backend.
+    public var groupChallenges: (any GroupChallengeRepository)?
+    /// The device's address book. `nil` where Contacts isn't available.
+    public var contactBook: (any ContactBookReading)?
     /// Shared focus rooms. Solo-only on the device; friends, circle and invited rooms need the backend.
     public var focusRooms: any FocusRoomRepository = FocusLedger { _, _ in FocusLedger.Access(
         isFriend: false,

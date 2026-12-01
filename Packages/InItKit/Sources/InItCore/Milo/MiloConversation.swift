@@ -141,6 +141,8 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
     public var text: String
     public var proposal: GoalProposal?
     public var proposalAccepted: Bool
+    /// A group challenge Milo suggests. A draft only: nothing exists until the person confirms it.
+    public var challengeProposal: GroupChallengeProposal?
     public let sentAt: Date
 
     public init(
@@ -149,6 +151,7 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
         text: String,
         proposal: GoalProposal? = nil,
         proposalAccepted: Bool = false,
+        challengeProposal: GroupChallengeProposal? = nil,
         sentAt: Date = Date()
     ) {
         self.id = id
@@ -156,6 +159,7 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
         self.text = text
         self.proposal = proposal
         self.proposalAccepted = proposalAccepted
+        self.challengeProposal = challengeProposal
         self.sentAt = sentAt
     }
 }
@@ -218,6 +222,8 @@ public struct MiloContext: Sendable {
     public var outfits: [OutfitState]
     /// `nil` unless the person has turned nutrition tracking on.
     public var nutrition: NutritionGlance?
+    /// How many accepted friends the person has. A count only: nothing about any of them.
+    public var friendCount: Int = 0
 
     public init(
         displayName: String,
@@ -241,11 +247,13 @@ public struct MiloContext: Sendable {
 public struct MiloReply: Sendable, Hashable {
     public var text: String
     public var proposal: GoalProposal?
+    public var challengeProposal: GroupChallengeProposal?
     public var mood: MiloMood
 
-    public init(text: String, proposal: GoalProposal? = nil, mood: MiloMood = .happy) {
+    public init(text: String, proposal: GoalProposal? = nil, challengeProposal: GroupChallengeProposal? = nil, mood: MiloMood = .happy) {
         self.text = text
         self.proposal = proposal
+        self.challengeProposal = challengeProposal
         self.mood = mood
     }
 }

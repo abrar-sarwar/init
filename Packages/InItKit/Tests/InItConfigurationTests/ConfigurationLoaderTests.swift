@@ -72,6 +72,30 @@ struct ConfigurationLoaderTests {
         }
     }
 
+    @Test("Plain HTTP is accepted only for a local stack on this Mac, and only in development")
+    func localStack() throws {
+        let local = try loader([
+            ConfigurationKey.environment: "development",
+            ConfigurationKey.supabaseURL: "http://127.0.0.1:54321",
+            ConfigurationKey.supabaseAnonKey: "sb_publishable_local",
+        ]).load()
+        #expect(local.supabase?.url.absoluteString == "http://127.0.0.1:54321")
+        #expect(throws: ConfigurationError.invalidURL("http://127.0.0.1:54321")) {
+            try loader([
+                ConfigurationKey.environment: "production",
+                ConfigurationKey.supabaseURL: "http://127.0.0.1:54321",
+                ConfigurationKey.supabaseAnonKey: "sb_publishable_local",
+            ]).load()
+        }
+        #expect(throws: ConfigurationError.invalidURL("http://192.168.1.20:54321")) {
+            try loader([
+                ConfigurationKey.environment: "development",
+                ConfigurationKey.supabaseURL: "http://192.168.1.20:54321",
+                ConfigurationKey.supabaseAnonKey: "sb_publishable_local",
+            ]).load()
+        }
+    }
+
     @Test("Half-configured Supabase surfaces the missing key")
     func halfConfigured() {
         #expect(throws: ConfigurationError.missingKey(ConfigurationKey.supabaseAnonKey)) {

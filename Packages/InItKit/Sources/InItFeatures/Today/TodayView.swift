@@ -93,6 +93,7 @@ public struct TodayView: View {
                         ongoing: viewModel.ongoingFocus,
                         onLockIn: { showLockIn = true }
                     )
+                    GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
                     circles
                     recentActivity
                     if !viewModel.items.isEmpty {

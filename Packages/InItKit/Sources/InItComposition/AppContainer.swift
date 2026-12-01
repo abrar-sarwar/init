@@ -98,6 +98,8 @@ public struct AppContainer: Sendable {
         let auth: any AuthRepository
         var friends: (any FriendRepository)?
         var focusRooms: (any FocusRoomRepository)?
+        var contactMatcher: (any ContactMatching)?
+        var groupChallenges: (any GroupChallengeRepository)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         let backendDescription: String
@@ -109,6 +111,8 @@ public struct AppContainer: Sendable {
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
                 // With friends on the server, blocks have to be there too, where they're enforced.
                 blocks = SupabaseBlockRepository(client: client, configuration: supabase, local: localBlocks)
+                contactMatcher = SupabaseContactMatcher(client: client, configuration: supabase)
+                groupChallenges = SupabaseGroupChallengeRepository(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
@@ -177,6 +181,13 @@ public struct AppContainer: Sendable {
         wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
         wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.blocks = blocks
+        wired.contactMatcher = contactMatcher
+        wired.groupChallenges = groupChallenges
+        #if canImport(Contacts) && os(iOS)
+            if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
+                wired.contactBook = DeviceContactBook()
+            }
+        #endif
         wired.collective = LocalCollectiveRepository(
             store: store,
             seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil

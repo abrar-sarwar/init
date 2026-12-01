@@ -142,6 +142,7 @@ final class FriendsViewModel {
 @MainActor
 public struct FriendsView: View {
     @State private var viewModel: FriendsViewModel?
+    @State private var showChallengeEditor = false
     private let dependencies: AppDependencies
     @Environment(\.colors) private var colors
 
@@ -169,6 +170,9 @@ public struct FriendsView: View {
         .background(colors.background)
         .navigationTitle("Friends")
         .inlineTitle()
+        .sheet(isPresented: $showChallengeEditor) {
+            GroupChallengeEditorView(viewModel: GroupChallengeEditorViewModel(dependencies: dependencies))
+        }
         .accessibilityIdentifier("screen.friends")
     }
 
@@ -178,6 +182,15 @@ public struct FriendsView: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 InItTextField("Search by username", text: $model.query, systemImage: "magnifyingglass", identifier: "friends.search")
                     .plainTextField()
+                NavigationLink { FindFriendsView(dependencies: dependencies) } label: {
+                    Label("Find friends from contacts or an invite", systemImage: "person.crop.circle.badge.plus")
+                        .font(Typography.bodyEmphasis)
+                }
+                .accessibilityIdentifier("friends.find")
+                Button { showChallengeEditor = true } label: {
+                    Label("Start a challenge with friends", systemImage: "flag.2.crossed").font(Typography.bodyEmphasis)
+                }
+                .accessibilityIdentifier("friends.challenge")
                 if let message = viewModel.message {
                     NoticeBanner(message, kind: .info)
                 }

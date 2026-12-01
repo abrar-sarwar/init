@@ -288,6 +288,8 @@ public final class TodayViewModel {
                 .items(goals: goals, entries: entriesByGoal, earned: achievements.earned, now: now).prefix(5))
             hasNotifications = await NotificationsViewModel.needsAttention(NotificationsViewModel.items(dependencies: dependencies))
             await loadFriendsRightNow(now: now)
+            // Today's progress reaches the challenges with friends the person has joined, once per entry.
+            await GroupChallengeSync(dependencies: dependencies).sync()
         } catch {
             state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
