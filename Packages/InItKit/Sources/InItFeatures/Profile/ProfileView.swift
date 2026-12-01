@@ -77,7 +77,7 @@ public struct ProfileView: View {
                 }
                 #if DEBUG
                     if viewModel.buildInfo.showsDeveloperTools {
-                        ToolbarItem(placement: .topBarLeading) {
+                        ToolbarItem(placement: .automatic) {
                             Button { showDeveloperTools = true } label: { Image(systemName: "hammer") }
                                 .accessibilityLabel("Developer Tools")
                                 .accessibilityIdentifier("profile.developerTools")
