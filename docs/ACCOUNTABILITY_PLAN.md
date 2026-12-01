@@ -70,3 +70,17 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Preferences tables, RLS tests, two-account tests | NS |
 | Security/privacy/concurrency review agents | NS |
 | Screenshots, final report | NS |
+
+## In-flight state (update as work lands)
+
+Started 2026-12-01 ~15:10 from 676f872. Three parallel agents, each in its own isolated worktree branch, to be merged
+into feature/healthkit-accountability by the coordinator:
+- Phase 1 remainder (tracking): nutrition consolidation, rings, sleep consistency, optional insights, tracking card,
+  commitment config, sharing-class enforcement.
+- Phase 3 (achievements engine, gallery, celebration, migration 0017).
+- Phase 2 backend (group modes, activity feed, reactions, prefs, migration 0016; UI in new files only).
+
+Next, after merge: Phase 4 (reward catalog 0018, wardrobe, Milo reactions) needs the achievement engine; Phase 5
+(Wrapped 0019, preferences, review agents, screenshots) needs everything. Circle identity from init-circles
+(init-bf, migration 0015) must be merged before the Today circle section and Circles tab redesign, which reuse
+`CircleAvatar(circle, size:)`. init-bf will message when committed; check `git -C ~/dev/init-circles log` too.
