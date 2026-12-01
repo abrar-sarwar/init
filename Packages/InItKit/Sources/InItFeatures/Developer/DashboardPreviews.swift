@@ -230,7 +230,10 @@
             let user = UserID()
             let calendar = Calendar.autoupdatingCurrent
             func ago(_ days: Double, _ hours: Double = 1) -> Date {
-                now.addingTimeInterval(-days * 86_400 - hours * 3600)
+                let wholeDays = Int(days)
+                let day = calendar.date(byAdding: .day, value: -wholeDays, to: now) ?? now
+                let offset = ((days - Double(wholeDays)) * 24 + hours) * 3600
+                return max(calendar.startOfDay(for: day), day.addingTimeInterval(-offset))
             }
             let store = InMemoryTrackingStore()
             var tracking = TrackingServices(store: store, sampleProvider: SampleHealthTrackingProvider())
@@ -332,13 +335,13 @@
                     ("Chicken wrap", .lunch, 640, 42, 0.5)
                 ]
                 for meal in meals {
-                    let time = min(now.addingTimeInterval(-60), start.addingTimeInterval(meal.4 * 86_400))
+                    let time = max(start, min(now.addingTimeInterval(-60), start.addingTimeInterval(meal.4 * 86_400)))
                     try? await isolated.nutrition.save(NutritionEntry(
                         ownerID: user, name: meal.0, meal: meal.1, energyKilocalories: meal.2, proteinGrams: meal.3, consumedAt: time,
                         createdAt: time
                     ))
                 }
-                let drink = min(now.addingTimeInterval(-30), start.addingTimeInterval(0.4 * 86_400))
+                let drink = max(start, min(now.addingTimeInterval(-30), start.addingTimeInterval(0.4 * 86_400)))
                 try? await isolated.nutrition.save(NutritionEntry(
                     ownerID: user, name: "Water", meal: .drink, waterMilliliters: 750, consumedAt: drink, createdAt: drink
                 ))
