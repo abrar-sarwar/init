@@ -1,7 +1,7 @@
 import Foundation
-@testable import InItCore
 import InItFixtures
 import Testing
+@testable import InItCore
 
 @Suite("Circle activity events")
 struct CircleActivityEventTests {
@@ -12,10 +12,18 @@ struct CircleActivityEventTests {
         let event = CircleActivityEvent.memberJoined(circleID: K.circleID, member: K.ana, at: K.now)
         let labels = Set(Mirror(reflecting: event).children.compactMap(\.label))
         #expect(labels == [
-            "id", "circleID", "kind", "actorID", "idempotencyKey", "occurredAt", "commitmentID", "title", "milestonePercent", "achievementID",
+            "id", "circleID", "kind", "actorID", "idempotencyKey", "occurredAt", "commitmentID", "title", "milestonePercent",
+            "achievementID",
         ])
         // The only numeric field is a milestone of the circle's own target, and it can only be 25/50/75/100.
-        let odd = CircleActivityEvent(circleID: K.circleID, kind: .milestoneReached, actorID: nil, idempotencyKey: "k", occurredAt: K.now, milestonePercent: 37)
+        let odd = CircleActivityEvent(
+            circleID: K.circleID,
+            kind: .milestoneReached,
+            actorID: nil,
+            idempotencyKey: "k",
+            occurredAt: K.now,
+            milestonePercent: 37
+        )
         #expect(odd.milestonePercent == nil)
         let encoded = String(data: (try? JSONEncoder().encode(event)) ?? Data(), encoding: .utf8) ?? ""
         for word in ["steps", "weight", "sleep", "calorie", "heart", "value", "amount", "kcal"] {
@@ -25,17 +33,28 @@ struct CircleActivityEventTests {
 
     @Test("A personal-only commitment is announced without its name")
     func personalNamesStayPrivate() throws {
-        let sleep = try K.commitment(mode: .together, metric: CommitmentMetric(source: .healthSleep, category: .sleep, tags: [.sleep]), target: 5)
+        let sleep = try K.commitment(
+            mode: .together,
+            metric: CommitmentMetric(source: .healthSleep, category: .sleep, tags: [.sleep]),
+            target: 5
+        )
         let event = CircleActivityEvent.memberCompleted(sleep, circleID: K.circleID, member: K.ana, day: K.today, at: K.now)
         #expect(event.title == nil)
         let steps = try K.commitment(mode: .together, target: 5)
-        #expect(CircleActivityEvent.memberCompleted(steps, circleID: K.circleID, member: K.ana, day: K.today, at: K.now).title == "Test commitment")
+        #expect(CircleActivityEvent.memberCompleted(steps, circleID: K.circleID, member: K.ana, day: K.today, at: K.now)
+            .title == "Test commitment")
     }
 
     @Test("Titles are trimmed and capped; achievements carry an id and a title only")
     func titles() {
         let long = String(repeating: "x", count: 300)
-        let event = CircleActivityEvent.achievementUnlocked(circleID: K.circleID, member: K.ana, achievementID: "week-one", title: "  \(long)  ", at: K.now)
+        let event = CircleActivityEvent.achievementUnlocked(
+            circleID: K.circleID,
+            member: K.ana,
+            achievementID: "week-one",
+            title: "  \(long)  ",
+            at: K.now
+        )
         #expect(event.title?.count == CircleActivityEvent.maxTitleLength)
         #expect(event.achievementID == "week-one" && event.kind == .achievementUnlocked)
     }
@@ -44,7 +63,13 @@ struct CircleActivityEventTests {
     func deterministic() throws {
         let c = try K.commitment(mode: .together, target: 5)
         let a = CircleActivityEvent.milestone(c, circleID: K.circleID, percent: 50, periodStart: K.monday, at: K.now)
-        let b = CircleActivityEvent.milestone(c, circleID: K.circleID, percent: 50, periodStart: K.monday, at: K.now.addingTimeInterval(500))
+        let b = CircleActivityEvent.milestone(
+            c,
+            circleID: K.circleID,
+            percent: 50,
+            periodStart: K.monday,
+            at: K.now.addingTimeInterval(500)
+        )
         let nextWeek = CircleActivityEvent.milestone(c, circleID: K.circleID, percent: 50, periodStart: K.monday.adding(days: 7), at: K.now)
         #expect(a.id == b.id && a.idempotencyKey == b.idempotencyKey)
         #expect(a.id != nextWeek.id)
@@ -61,12 +86,36 @@ struct CircleActivityEventTests {
         let p1 = K.progress(c, people, first)
         let p2 = K.progress(c, people, second)
         let p3 = K.progress(c, people, third)
-        #expect(CommitmentEventDeriver.events(for: first[0], by: people[0], commitment: c, circleID: K.circleID, before: p0, after: p1, now: K.now)
-            .map(\.kind) == [.memberCompletedCommitment])
-        let atEighty = CommitmentEventDeriver.events(for: second[1], by: people[1], commitment: c, circleID: K.circleID, before: p1, after: p2, now: K.now)
+        #expect(CommitmentEventDeriver.events(
+            for: first[0],
+            by: people[0],
+            commitment: c,
+            circleID: K.circleID,
+            before: p0,
+            after: p1,
+            now: K.now
+        )
+        .map(\.kind) == [.memberCompletedCommitment])
+        let atEighty = CommitmentEventDeriver.events(
+            for: second[1],
+            by: people[1],
+            commitment: c,
+            circleID: K.circleID,
+            before: p1,
+            after: p2,
+            now: K.now
+        )
         #expect(Set(atEighty.map(\.kind)) == [.memberCompletedCommitment, .milestoneReached])
         #expect(atEighty.compactMap(\.milestonePercent).sorted() == [50, 75])
-        let finish = CommitmentEventDeriver.events(for: third[2], by: people[0], commitment: c, circleID: K.circleID, before: p2, after: p3, now: K.now)
+        let finish = CommitmentEventDeriver.events(
+            for: third[2],
+            by: people[0],
+            commitment: c,
+            circleID: K.circleID,
+            before: p2,
+            after: p3,
+            now: K.now
+        )
         #expect(finish.contains { $0.kind == .challengeCompleted })
         #expect(!finish.contains { $0.kind == .milestoneReached }) // 100% is the completion, not a milestone
     }
@@ -89,7 +138,7 @@ struct ActivityRulesTests {
         }
         #expect(ActivityRules.reaction(.fire, by: K.ben, on: event, existing: many, now: K.now) == .dailyLimit)
         // Yesterday's reactions don't count against today.
-        #expect(ActivityRules.reaction(.fire, by: K.ben, on: event, existing: many, now: K.now.addingTimeInterval(86400)) == .allowed)
+        #expect(ActivityRules.reaction(.fire, by: K.ben, on: event, existing: many, now: K.now.addingTimeInterval(86_400)) == .allowed)
         #expect(ReactionKind.allCases.count == 5)
     }
 
@@ -100,7 +149,8 @@ struct ActivityRulesTests {
             Encouragement(circleID: K.circleID, senderID: K.ben, recipientID: to, preset: .keepGoing, sentAt: at)
         }
         #expect(ActivityRules.encouragement(from: K.ben, to: K.ana, existing: [sent(K.ana)], now: K.now) == .alreadyEncouragedToday)
-        #expect(ActivityRules.encouragement(from: K.ben, to: K.ana, existing: [sent(K.ana)], now: K.now.addingTimeInterval(86400)) == .allowed)
+        #expect(ActivityRules
+            .encouragement(from: K.ben, to: K.ana, existing: [sent(K.ana)], now: K.now.addingTimeInterval(86_400)) == .allowed)
         let five = (0 ..< ActivityRules.encouragementsPerDay).map { sent(UserID(StableID.uuid("u\($0)"))) }
         #expect(ActivityRules.encouragement(from: K.ben, to: K.ana, existing: five, now: K.now) == .dailyLimit)
         #expect(EncouragementPreset.allCases.allSatisfy { !$0.text.isEmpty && $0.text.count < 60 })
@@ -124,7 +174,13 @@ struct ActivityRulesTests {
     func unread() {
         let mark = K.now
         func event(_ key: String, by actor: UserID?, kind: CircleActivityKind, after: TimeInterval) -> CircleActivityEvent {
-            CircleActivityEvent(circleID: K.circleID, kind: kind, actorID: actor, idempotencyKey: key, occurredAt: mark.addingTimeInterval(after))
+            CircleActivityEvent(
+                circleID: K.circleID,
+                kind: kind,
+                actorID: actor,
+                idempotencyKey: key,
+                occurredAt: mark.addingTimeInterval(after)
+            )
         }
         let events = [
             event("a", by: K.ana, kind: .memberJoined, after: 60), event("b", by: K.ben, kind: .memberJoined, after: 70),
@@ -132,7 +188,13 @@ struct ActivityRulesTests {
             event("e", by: K.ana, kind: .focusSessionCompleted, after: 100), event("f", by: K.ana, kind: .memberJoined, after: -60),
         ]
         #expect(ActivityRules.unreadCount(events: events, readAt: mark, viewer: K.owner, hidden: [], hiddenKinds: []) == 4)
-        #expect(ActivityRules.unreadCount(events: events, readAt: mark, viewer: K.owner, hidden: [K.ben], hiddenKinds: [.focusSessionCompleted]) == 2)
+        #expect(ActivityRules.unreadCount(
+            events: events,
+            readAt: mark,
+            viewer: K.owner,
+            hidden: [K.ben],
+            hiddenKinds: [.focusSessionCompleted]
+        ) == 2)
         #expect(ActivityRules.unreadCount(events: events, readAt: nil, viewer: K.owner, hidden: [], hiddenKinds: []) == 5)
     }
 }
@@ -144,7 +206,8 @@ struct CircleActivityRepositoryTests {
     private static func repo(
         hidden: @escaping @Sendable (UserID) -> Set<UserID> = { _ in [] }, clock: @escaping @Sendable () -> Date = { K.now },
         seed: CircleActivityBook = CircleActivityBook(),
-        load: @escaping @Sendable () async -> CircleActivityBook? = { nil }, save: @escaping @Sendable (CircleActivityBook) async -> Void = { _ in }
+        load: @escaping @Sendable () async -> CircleActivityBook? = { nil },
+        save: @escaping @Sendable (CircleActivityBook) async -> Void = { _ in }
     ) -> InMemoryCircleActivityRepository {
         InMemoryCircleActivityRepository(
             seed: seed,
@@ -174,8 +237,17 @@ struct CircleActivityRepositoryTests {
     @Test("A person's opt-out of sharing a kind means it is never published")
     func optOut() async throws {
         let repo = Self.repo()
-        try await repo.setPreference(CircleNotificationPreference(circleID: K.circleID, unsharedKinds: [.achievementUnlocked]), viewer: K.ana)
-        let unlocked = CircleActivityEvent.achievementUnlocked(circleID: K.circleID, member: K.ana, achievementID: "x", title: "X", at: K.now)
+        try await repo.setPreference(
+            CircleNotificationPreference(circleID: K.circleID, unsharedKinds: [.achievementUnlocked]),
+            viewer: K.ana
+        )
+        let unlocked = CircleActivityEvent.achievementUnlocked(
+            circleID: K.circleID,
+            member: K.ana,
+            achievementID: "x",
+            title: "X",
+            at: K.now
+        )
         #expect(try await repo.publish(unlocked, viewer: K.ana) == false)
         #expect(try await repo.feed(circleID: K.circleID, viewer: K.owner, limit: 10).isEmpty)
         // Circle-wide events have no person to opt out.
@@ -187,7 +259,12 @@ struct CircleActivityRepositoryTests {
     func feed() async throws {
         let repo = Self.repo(hidden: { $0 == K.owner ? [K.ben] : [] })
         let a = CircleActivityEvent.memberJoined(circleID: K.circleID, member: K.ana, at: K.now.addingTimeInterval(-300))
-        let b = CircleActivityEvent.focusSessionCompleted(circleID: K.circleID, member: K.ben, sessionID: UUID(), at: K.now.addingTimeInterval(-200))
+        let b = CircleActivityEvent.focusSessionCompleted(
+            circleID: K.circleID,
+            member: K.ben,
+            sessionID: UUID(),
+            at: K.now.addingTimeInterval(-200)
+        )
         let c = CircleActivityEvent.memberJoined(circleID: K.circleID, member: K.owner, at: K.now.addingTimeInterval(-100))
         for (event, who) in [(a, K.ana), (b, K.ben), (c, K.owner)] {
             _ = try await repo.publish(event, viewer: who)
@@ -197,7 +274,13 @@ struct CircleActivityRepositoryTests {
         try await repo.setReaction(.clap, on: a.id, in: K.circleID, isOn: true, viewer: K.owner)
         try await repo.setReaction(.clap, on: a.id, in: K.circleID, isOn: true, viewer: K.owner) // idempotent
         try await repo.setReaction(.heart, on: a.id, in: K.circleID, isOn: true, viewer: K.ben)
-        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.setReaction(.heart, on: a.id, in: K.circleID, isOn: true, viewer: K.ana) }
+        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.setReaction(
+            .heart,
+            on: a.id,
+            in: K.circleID,
+            isOn: true,
+            viewer: K.ana
+        ) }
         let after = try await repo.feed(circleID: K.circleID, viewer: K.owner, limit: 10)
         let joined = try #require(after.first { $0.event.id == a.id })
         #expect(joined.reactionCounts == [.clap: 1]) // Ben's heart is hidden from Owen too
@@ -213,9 +296,27 @@ struct CircleActivityRepositoryTests {
     func encouragement() async throws {
         let repo = Self.repo()
         try await repo.encourage(.youGotThis, to: K.ana, in: K.circleID, commitmentID: nil, viewer: K.owner)
-        await #expect(throws: GroupCommitmentError.rateLimited) { try await repo.encourage(.proudOfYou, to: K.ana, in: K.circleID, commitmentID: nil, viewer: K.owner) }
-        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.encourage(.proudOfYou, to: K.owner, in: K.circleID, commitmentID: nil, viewer: K.owner) }
-        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.encourage(.proudOfYou, to: K.cy, in: K.circleID, commitmentID: nil, viewer: K.owner) }
+        await #expect(throws: GroupCommitmentError.rateLimited) { try await repo.encourage(
+            .proudOfYou,
+            to: K.ana,
+            in: K.circleID,
+            commitmentID: nil,
+            viewer: K.owner
+        ) }
+        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.encourage(
+            .proudOfYou,
+            to: K.owner,
+            in: K.circleID,
+            commitmentID: nil,
+            viewer: K.owner
+        ) }
+        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.encourage(
+            .proudOfYou,
+            to: K.cy,
+            in: K.circleID,
+            commitmentID: nil,
+            viewer: K.owner
+        ) }
         let received = try await repo.encouragementsReceived(in: K.circleID, viewer: K.ana)
         #expect(received.count == 1 && received[0].preset == .youGotThis)
     }
@@ -229,7 +330,12 @@ struct CircleActivityRepositoryTests {
         #expect(try await repo.unreadCounts(viewer: K.ana)[K.circleID] == 0) // your own doesn't count
         try await repo.markRead(circleID: K.circleID, viewer: K.owner)
         #expect(try await repo.unreadCounts(viewer: K.owner)[K.circleID] == 0)
-        let later = CircleActivityEvent.focusSessionCompleted(circleID: K.circleID, member: K.ben, sessionID: UUID(), at: K.now.addingTimeInterval(60))
+        let later = CircleActivityEvent.focusSessionCompleted(
+            circleID: K.circleID,
+            member: K.ben,
+            sessionID: UUID(),
+            at: K.now.addingTimeInterval(60)
+        )
         _ = try await repo.publish(later, viewer: K.ben)
         #expect(try await repo.unreadCounts(viewer: K.owner)[K.circleID] == 1)
     }
@@ -310,7 +416,10 @@ struct CircleRelevanceTests {
 
     @Test("Nearly-done circles get a nudge and unread is capped")
     func nudge() {
-        #expect(CircleRelevance.score(summary("a", progress: 0.8), now: K.now) > CircleRelevance.score(summary("b", progress: 0.2), now: K.now))
+        #expect(CircleRelevance.score(summary("a", progress: 0.8), now: K.now) > CircleRelevance.score(
+            summary("b", progress: 0.2),
+            now: K.now
+        ))
         #expect(CircleRelevance.score(summary("c", unread: 500), now: K.now) == CircleRelevance.score(summary("d", unread: 10), now: K.now))
     }
 }

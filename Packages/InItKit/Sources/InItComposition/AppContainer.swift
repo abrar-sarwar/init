@@ -101,6 +101,8 @@ public struct AppContainer: Sendable {
         var contactMatcher: (any ContactMatching)?
         var groupChallenges: (any GroupChallengeRepository)?
         var directMessages: (any DirectMessageRepository)?
+        var groupCommitments: (any GroupCommitmentRepository)?
+        var circleActivity: (any CircleActivityRepository)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         let backendDescription: String
@@ -115,6 +117,8 @@ public struct AppContainer: Sendable {
                 contactMatcher = SupabaseContactMatcher(client: client, configuration: supabase)
                 groupChallenges = SupabaseGroupChallengeRepository(client: client, configuration: supabase)
                 directMessages = SupabaseDirectMessageRepository(client: client, configuration: supabase)
+                groupCommitments = SupabaseGroupCommitmentRepository(client: client, configuration: supabase)
+                circleActivity = SupabaseCircleActivityRepository(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
                 profiles = SupabaseProfileRepository(client: client, configuration: supabase)
@@ -186,6 +190,39 @@ public struct AppContainer: Sendable {
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
         wired.directMessages = directMessages
+        // Without the backend, commitments and circle activity live on this device, among the people this device knows.
+        let blockStore = blocks
+        let profileStore = wired.profiles
+        let commitmentWorld = CommitmentEnvironment(
+            role: { user, circleID in
+                if case let .member(role) = await circles.membership(of: user, in: circleID) {
+                    return role
+                }
+                return nil
+            },
+            hidden: { await blockStore.hidden(from: $0) },
+            name: { try? await profileStore.profile(for: $0).displayName },
+            areFriends: { _, _ in false },
+            now: { Date() }
+        )
+        wired.groupCommitments = groupCommitments ?? InMemoryGroupCommitmentRepository(
+            seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
+            environment: commitmentWorld,
+            load: { await store.load(GroupCommitmentBook.self, key: "group-commitments") },
+            save: { await store.save($0, key: "group-commitments") }
+        )
+        wired.circleActivity = circleActivity ?? InMemoryCircleActivityRepository(
+            seed: isDevelopment ? DevelopmentFixtures.sampleCircleActivityBook : CircleActivityBook(),
+            environment: ActivityEnvironment(
+                isMember: { user, circleID in await circles.membership(of: user, in: circleID).isMember },
+                circles: { user in await ((try? circles.circles(containing: user)) ?? []).map(\.id) },
+                hidden: { await blockStore.hidden(from: $0) },
+                name: { try? await profileStore.profile(for: $0).displayName },
+                now: { Date() }
+            ),
+            load: { await store.load(CircleActivityBook.self, key: "circle-activity") },
+            save: { await store.save($0, key: "circle-activity") }
+        )
         #if canImport(Contacts) && os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.contactBook = DeviceContactBook()

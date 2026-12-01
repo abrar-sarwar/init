@@ -199,7 +199,12 @@ public enum ActivityRules {
         case dailyLimit
     }
 
-    public static func encouragement(from sender: UserID, to recipient: UserID, existing: [Encouragement], now: Date) -> EncouragementVerdict {
+    public static func encouragement(
+        from sender: UserID,
+        to recipient: UserID,
+        existing: [Encouragement],
+        now: Date
+    ) -> EncouragementVerdict {
         if sender == recipient {
             return .toSelf
         }
@@ -233,7 +238,12 @@ public enum ActivityRules {
     }
 
     /// Whether an event may be shown to `viewer` at all.
-    public static func isVisible(_ event: CircleActivityEvent, to viewer: UserID, hidden: Set<UserID>, hiddenKinds: Set<CircleActivityKind>) -> Bool {
+    public static func isVisible(
+        _ event: CircleActivityEvent,
+        to viewer: UserID,
+        hidden: Set<UserID>,
+        hiddenKinds: Set<CircleActivityKind>
+    ) -> Bool {
         if hiddenKinds.contains(event.kind) {
             return false
         }

@@ -141,8 +141,21 @@ public struct GroupCommitment: Identifiable, Sendable, Codable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, circleID, creatorID, title, mode, metric, sharedTarget, targetPeriod, dailyTarget, restDaysPerWeek
-        case startDay, endDay, completedAt, endedAt, createdAt
+        case id
+        case circleID
+        case creatorID
+        case title
+        case mode
+        case metric
+        case sharedTarget
+        case targetPeriod
+        case dailyTarget
+        case restDaysPerWeek
+        case startDay
+        case endDay
+        case completedAt
+        case endedAt
+        case createdAt
     }
 
     /// Decoding re-runs every rule, so a stored or received competitive commitment on a sensitive metric
@@ -229,7 +242,12 @@ public struct ParticipationSettings: Sendable, Codable, Hashable {
     /// The member's own daily target. `nil` uses the commitment's.
     public var individualDailyTarget: Double?
 
-    public init(timeZoneID: String, sharing: SharingDetail = .completionOnly, competitiveConsent: Bool = false, individualDailyTarget: Double? = nil) {
+    public init(
+        timeZoneID: String,
+        sharing: SharingDetail = .completionOnly,
+        competitiveConsent: Bool = false,
+        individualDailyTarget: Double? = nil
+    ) {
         self.timeZoneID = timeZoneID
         self.sharing = sharing
         self.competitiveConsent = competitiveConsent

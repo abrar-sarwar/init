@@ -46,8 +46,10 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Task | Status |
 |---|---|
 | Circle identity (pictures, creation) | BLOCKED on init-circles session; integrate when committed |
-| Together / side-by-side / competitive engine + backend (0016) | NS |
-| Activity events, reactions, encouragement, preferences | NS |
+| Together / side-by-side / competitive engine, participation, expiry, consent, sharing classes (InItCore, in-memory + persisted store) | VER (package tests, lint) |
+| Group commitment backend: migration 0016, RLS, SQL tests, contract tests, Supabase repositories | VER migration + 10 SQL test files on a local Postgres 17; Supabase repositories IMPL (compiled, parameter contract tested, not exercised over HTTP); not applied to any hosted database |
+| Activity events, reactions, encouragement, preferences, unread counts (domain, stores, backend) | VER (package tests, SQL tests) |
+| Group commitment detail, circle activity feed, Today circle summary + relevance ranking (new views, not wired into Today / Circles tab) | IMPL (compiled for iOS, view-model tests; previews not rendered; entry points listed in ADR 0017) |
 | Today circle section; Circles tab redesign; circle detail hierarchy | NS |
 
 ### Phase 3 Achievements

@@ -465,8 +465,11 @@ struct SupabaseSchemaContractTests {
         }
         #expect(!rows.isEmpty && seeded.count == 14)
         let known: [TrackingSourceID] = [
-            .healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep, .healthActiveEnergy, .healthExerciseMinutes,
-            .healthFlightsClimbed, .healthStandHours, .healthCyclingDistance, .healthSwimmingDistance, .healthMindfulMinutes, .gymAttendance, .focusTimer,
+            .healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep, .healthActiveEnergy,
+            .healthExerciseMinutes,
+            .healthFlightsClimbed, .healthStandHours, .healthCyclingDistance, .healthSwimmingDistance, .healthMindfulMinutes,
+            .gymAttendance,
+            .focusTimer,
         ]
         #expect(Set(seeded.keys) == Set(known.map(\.rawValue)))
         for source in known {
@@ -475,7 +478,10 @@ struct SupabaseSchemaContractTests {
             case .collectiveOnly: "collective_only"
             case .competitiveEligible: "competitive_eligible"
             }
-            #expect(seeded[source.rawValue] == expected, "\(source.rawValue) is \(seeded[source.rawValue] ?? "missing"), the app says \(expected)")
+            #expect(
+                seeded[source.rawValue] == expected,
+                "\(source.rawValue) is \(seeded[source.rawValue] ?? "missing"), the app says \(expected)"
+            )
         }
         // Per-kind workouts are rankable in the app and in SQL.
         for category in WorkoutCategory.allCases {
@@ -515,7 +521,8 @@ struct SupabaseSchemaContractTests {
         }
         #expect(CircleActivityEvent.milestonePercents == [25, 50, 75, 100])
         #expect(sql.contains("milestone_percent in (25, 50, 75, 100)"))
-        #expect(sql.contains("kind <> 'competitive' or") || sql.contains("new.kind = 'competitive' and new.metric_sharing <> 'competitive_eligible'"))
+        #expect(sql.contains("kind <> 'competitive' or") || sql
+            .contains("new.kind = 'competitive' and new.metric_sharing <> 'competitive_eligible'"))
     }
 
     @Test("0016: the feed table has no column that could hold a measurement or health value")
@@ -526,7 +533,9 @@ struct SupabaseSchemaContractTests {
         for word in ["value", "amount", "steps", "weight", "calorie", "sleep", "heart_rate", "health", "measure"] {
             #expect(!body.contains(word), "circle_activity_events must not have a \(word) column")
         }
-        let contributions = try #require(sql.firstMatch(of: try Regex(#"create table public\.commitment_contributions \((.*?)\n\);"#).dotMatchesNewlines())?.output[1].substring)
+        let contributions = try #require(try sql
+            .firstMatch(of: Regex(#"create table public\.commitment_contributions \((.*?)\n\);"#).dotMatchesNewlines())?.output[1]
+            .substring)
         #expect(!contributions.contains("sample") && !contributions.contains("raw"), "contributions are derived summaries, not samples")
     }
 
@@ -553,7 +562,10 @@ struct SupabaseSchemaContractTests {
         #expect(sql.contains("new.kind = 'competitive' and new.metric_sharing <> 'competitive_eligible'"))
         #expect(sql.contains("mode_kind = 'competitive' and class <> 'competitive_eligible'"))
         #expect(sql.contains("room.metric_sharing = 'personal_only' and day_value <> 0"), "a number for a personal-only metric is refused")
-        #expect(sql.contains("room.kind = 'competitive' and not member.competitive_consent"), "only consenting members contribute to a ranking")
+        #expect(
+            sql.contains("room.kind = 'competitive' and not member.competitive_consent"),
+            "only consenting members contribute to a ranking"
+        )
         #expect(sql.contains("array['finance', 'habit_reduction', 'wellness', 'recovery', 'sleep']"))
         for category in GoalCategory.allCases where category.isSensitiveByDefault {
             #expect(sql.contains("'\(Self.snakeCase(category.rawValue))'"), "sensitive category \(category.rawValue)")

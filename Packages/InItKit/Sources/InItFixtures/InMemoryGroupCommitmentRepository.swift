@@ -101,7 +101,12 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
 
     private func requireAdmin(_ action: CommitmentAction, commitment: GroupCommitment, viewer: UserID) async throws {
         let role = await role(of: viewer, in: commitment)
-        guard CommitmentPolicy.allows(action, circleRole: role, isCreator: commitment.creatorID == viewer, circleBound: commitment.circleID != nil)
+        guard CommitmentPolicy.allows(
+            action,
+            circleRole: role,
+            isCreator: commitment.creatorID == viewer,
+            circleBound: commitment.circleID != nil
+        )
         else { throw GroupCommitmentError.notAllowed }
     }
 
@@ -179,7 +184,13 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
             timeZoneID: settings.timeZoneID, sharing: settings.sharing, competitiveConsent: settings.competitiveConsent,
             individualDailyTarget: settings.individualDailyTarget
         )
-        let invited = CommitmentParticipation(commitmentID: commitment.id, userID: viewer, state: .invited, settings: starting, joinedAt: now)
+        let invited = CommitmentParticipation(
+            commitmentID: commitment.id,
+            userID: viewer,
+            state: .invited,
+            settings: starting,
+            joinedAt: now
+        )
         let joined = try CommitmentPolicy.join(invited, settings: starting, commitment: commitment, now: now)
         book.commitments.append(commitment)
         book.participations.append(joined)
@@ -224,14 +235,19 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
         let now = environment.now()
         if let at = participationIndex(id, viewer, in: book) {
             guard book.participations[at].state != .joined else { return }
-            book.participations[at] = try CommitmentPolicy.join(book.participations[at], settings: settings, commitment: commitment, now: now)
+            book.participations[at] = try CommitmentPolicy.join(
+                book.participations[at],
+                settings: settings,
+                commitment: commitment,
+                now: now
+            )
         } else {
             // Members of the circle a commitment belongs to may take part without waiting to be asked.
             guard await role(of: viewer, in: commitment) != nil else { throw GroupCommitmentError.notAllowed }
             let hidden = await environment.hidden(viewer)
             guard !hidden.contains(commitment.creatorID) else { throw GroupCommitmentError.notFound }
             let invited = CommitmentParticipation(commitmentID: id, userID: viewer, state: .invited, settings: settings, joinedAt: now)
-            book.participations.append(try CommitmentPolicy.join(invited, settings: settings, commitment: commitment, now: now))
+            try book.participations.append(CommitmentPolicy.join(invited, settings: settings, commitment: commitment, now: now))
         }
         await commit(book)
     }
@@ -269,7 +285,9 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
     }
 
     public func setRestDay(_ day: LocalDay, isRest: Bool, in id: GroupCommitmentID, viewer: UserID) async throws {
-        try await mutate(id, viewer: viewer) { p, c, now in try CommitmentPolicy.setRestDay(day, isRest: isRest, p, commitment: c, now: now) }
+        try await mutate(id, viewer: viewer) { p, c, now in
+            try CommitmentPolicy.setRestDay(day, isRest: isRest, p, commitment: c, now: now)
+        }
     }
 
     public func remove(_ member: UserID, from id: GroupCommitmentID, viewer: UserID) async throws {
@@ -298,7 +316,9 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
         let now = environment.now()
         let mine = participationIndex(commitment.id, viewer, in: book).map { book.participations[$0] }
         let accepted = try CommitmentPolicy.accepted(contribution, from: mine, commitment: commitment, now: now)
-        if let existing = book.contributions[accepted.idempotencyKey], existing.recordedAt > accepted.recordedAt { return }
+        if let existing = book.contributions[accepted.idempotencyKey], existing.recordedAt > accepted.recordedAt {
+            return
+        }
         book.contributions[accepted.idempotencyKey] = accepted
         // The moment the shared target is first met is written once and never taken back.
         if commitment.mode == .together, commitment.targetPeriod == .overall, commitment.completedAt == nil {

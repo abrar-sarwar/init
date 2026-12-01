@@ -37,7 +37,7 @@ public extension DevelopmentFixtures {
             make(
                 togetherStepsID, "70,000 steps this week", .together,
                 CommitmentMetric(source: .healthSteps, category: .fitness, unitLabel: "steps"),
-                target: 70000, period: .weekly, daily: 8000, start: monday, end: monday.adding(days: 6)
+                target: 70_000, period: .weekly, daily: 8000, start: monday, end: monday.adding(days: 6)
             ),
             make(
                 sideBySideReadingID, "Read before bed", .sideBySide,
@@ -117,15 +117,31 @@ public extension DevelopmentFixtures {
                 commitments[1], circleID: circleID, member: sampleMemberIDs[0], day: commitmentToday.adding(days: -1),
                 at: referenceDate.addingTimeInterval(-20 * 3600)
             ),
-            .milestone(commitments[0], circleID: circleID, percent: 50, periodStart: commitmentToday.weekStart, at: referenceDate.addingTimeInterval(-5 * 3600)),
+            .milestone(
+                commitments[0],
+                circleID: circleID,
+                percent: 50,
+                periodStart: commitmentToday.weekStart,
+                at: referenceDate.addingTimeInterval(-5 * 3600)
+            ),
             .achievementUnlocked(
                 circleID: circleID, member: sampleMemberIDs[1], achievementID: "first-week", title: "First full week",
                 at: referenceDate.addingTimeInterval(-2 * 3600)
             ),
         ]
         let reactions = [
-            EventReaction(eventID: events[2].id, userID: currentUserID, kind: .clap, createdAt: referenceDate.addingTimeInterval(-19 * 3600)),
-            EventReaction(eventID: events[3].id, userID: sampleMemberIDs[0], kind: .cheer, createdAt: referenceDate.addingTimeInterval(-4 * 3600)),
+            EventReaction(
+                eventID: events[2].id,
+                userID: currentUserID,
+                kind: .clap,
+                createdAt: referenceDate.addingTimeInterval(-19 * 3600)
+            ),
+            EventReaction(
+                eventID: events[3].id,
+                userID: sampleMemberIDs[0],
+                kind: .cheer,
+                createdAt: referenceDate.addingTimeInterval(-4 * 3600)
+            ),
         ]
         return CircleActivityBook(events: events, reactions: reactions, readMarks: [
             CircleActivityBook.key(circleID, currentUserID): referenceDate.addingTimeInterval(-6 * 3600),

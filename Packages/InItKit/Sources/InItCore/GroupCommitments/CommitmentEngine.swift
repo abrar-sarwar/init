@@ -138,16 +138,21 @@ public enum CommitmentEngine {
     ) -> [CommitmentContribution] {
         var latest: [String: CommitmentContribution] = [:]
         for c in contributions where c.commitmentID == commitment.id {
-            guard let p = participations[c.userID], p.hasCounted else { continue }
-            guard c.day >= commitment.startDay, c.day <= commitment.endDay else { continue }
-            guard c.day <= p.today(now: now) else { continue }
+            guard let p = participations[c.userID], p.hasCounted, c.day >= commitment.startDay, c.day <= commitment.endDay,
+                  c.day <= p.today(now: now) else { continue }
             // Late: after the end day finished everywhere, after an admin ended it, or after the target was met.
             guard c.recordedAt <= commitment.closeInstant else { continue }
-            if let done = commitment.completedAt, c.recordedAt > done { continue }
-            if let exit = p.exitDay, c.day > exit { continue }
+            if let done = commitment.completedAt, c.recordedAt > done {
+                continue
+            }
+            if let exit = p.exitDay, c.day > exit {
+                continue
+            }
             guard c.value.isFinite, c.value >= 0, c.value <= CommitmentContribution.maxValue else { continue }
             // The same member and day sent again replaces the earlier one.
-            if let existing = latest[c.idempotencyKey], existing.recordedAt >= c.recordedAt { continue }
+            if let existing = latest[c.idempotencyKey], existing.recordedAt >= c.recordedAt {
+                continue
+            }
             latest[c.idempotencyKey] = c
         }
         return latest.values.sorted { ($0.recordedAt, $0.idempotencyKey) < ($1.recordedAt, $1.idempotencyKey) }
@@ -215,7 +220,9 @@ public enum CommitmentEngine {
             if first <= last {
                 for ordinal in first.ordinal ... last.ordinal {
                     let day = LocalDay(ordinal: ordinal)
-                    if rest.contains(day) || p.pauses.contains(where: { $0.contains(day) }) { continue }
+                    if rest.contains(day) || p.pauses.contains(where: { $0.contains(day) }) {
+                        continue
+                    }
                     tally.expected += 1
                     if let c = days[day], isKept(c, participation: p, commitment: commitment) {
                         tally.kept += 1
@@ -223,8 +230,7 @@ public enum CommitmentEngine {
                 }
             }
             if p.state == .joined, today >= commitment.startDay, today <= commitment.endDay, today >= joinedDay,
-               !rest.contains(today), commitment.status(now: now) != .ended
-            {
+               !rest.contains(today), commitment.status(now: now) != .ended {
                 let kept = days[today].map { isKept($0, participation: p, commitment: commitment) } ?? false
                 tally.keptToday = kept
                 expectedTodayCount += 1
@@ -282,7 +288,9 @@ public enum CommitmentEngine {
         let ordered = visible.filter { $0.state != .invited }.sorted {
             let lhsActive = $0.state == .joined || $0.state == .paused
             let rhsActive = $1.state == .joined || $1.state == .paused
-            if lhsActive != rhsActive { return lhsActive }
+            if lhsActive != rhsActive {
+                return lhsActive
+            }
             return ($0.joinedAt, $0.userID.description) < ($1.joinedAt, $1.userID.description)
         }
         for p in ordered {
@@ -322,7 +330,8 @@ public enum CommitmentEngine {
         return CommitmentProgress(
             commitmentID: commitment.id,
             mode: commitment.mode,
-            status: isComplete && commitment.mode == .together && commitment.targetPeriod == .overall ? .completed : commitment.status(now: now),
+            status: isComplete && commitment.mode == .together && commitment.targetPeriod == .overall ? .completed : commitment
+                .status(now: now),
             total: total,
             totalCountsKeptDays: isPersonal,
             fraction: fraction,

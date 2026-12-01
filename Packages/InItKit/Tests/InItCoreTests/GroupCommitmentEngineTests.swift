@@ -1,7 +1,7 @@
 import Foundation
-@testable import InItCore
 import InItFixtures
 import Testing
+@testable import InItCore
 
 /// Shared builders for the group commitment tests. Time is frozen: Thursday 3 December 2026, 09:00 UTC.
 enum CommitmentTestKit {
@@ -25,13 +25,14 @@ enum CommitmentTestKit {
         try GroupCommitment(
             id: id, circleID: circleID, creatorID: owner, title: "Test commitment", mode: mode, metric: metric, sharedTarget: target,
             targetPeriod: period, dailyTarget: daily, restDaysPerWeek: rest, startDay: start, endDay: end, completedAt: completedAt,
-            endedAt: endedAt, createdAt: now.addingTimeInterval(-86400 * 5)
+            endedAt: endedAt, createdAt: now.addingTimeInterval(-86_400 * 5)
         )
     }
 
     static func person(
         _ user: UserID, in c: GroupCommitment, state: ParticipationState = .joined, zone: String = "UTC", sharing: SharingDetail = .amount,
-        consent: Bool = false, own: Double? = nil, hides: Bool = false, deleted: Bool = false, rest: Set<LocalDay> = [], pauses: [DaySpan] = [],
+        consent: Bool = false, own: Double? = nil, hides: Bool = false, deleted: Bool = false, rest: Set<LocalDay> = [],
+        pauses: [DaySpan] = [],
         exit: LocalDay? = nil, joined: Date? = nil
     ) -> CommitmentParticipation {
         CommitmentParticipation(
@@ -92,19 +93,26 @@ struct LocalDayTests {
         #expect(MemberCalendar.localDay(of: instant, timeZoneID: "UTC") == CommitmentTestKit.today)
         #expect(MemberCalendar.localDay(of: instant, timeZoneID: "Pacific/Auckland") == CommitmentTestKit.today) // 22:00 Thursday
         #expect(MemberCalendar.localDay(of: instant, timeZoneID: "Pacific/Kiritimati") == CommitmentTestKit.today) // 23:00
-        #expect(MemberCalendar.localDay(of: instant.addingTimeInterval(4 * 3600), timeZoneID: "Pacific/Kiritimati") == CommitmentTestKit.today.adding(days: 1))
+        #expect(MemberCalendar.localDay(of: instant.addingTimeInterval(4 * 3600), timeZoneID: "Pacific/Kiritimati") == CommitmentTestKit
+            .today.adding(days: 1))
         #expect(MemberCalendar.localDay(of: instant, timeZoneID: "America/Los_Angeles") == CommitmentTestKit.today) // 01:00 Thursday
         let late = instant.addingTimeInterval(-6 * 3600) // 03:00 UTC
         #expect(MemberCalendar.localDay(of: late, timeZoneID: "America/Los_Angeles") == CommitmentTestKit.today.adding(days: -1))
     }
 
     @Test("Clock changes make 23-hour and 25-hour days, and days still count once")
-    func daylightSaving() throws {
+    func daylightSaving() {
         let spring = LocalDay(year: 2026, month: 3, day: 8) // New York clocks go forward
         let fall = LocalDay(year: 2026, month: 11, day: 1) // and back
         let zone = "America/New_York"
-        let springLength = MemberCalendar.endOfDay(spring, timeZoneID: zone).timeIntervalSince(MemberCalendar.startOfDay(spring, timeZoneID: zone))
-        let fallLength = MemberCalendar.endOfDay(fall, timeZoneID: zone).timeIntervalSince(MemberCalendar.startOfDay(fall, timeZoneID: zone))
+        let springLength = MemberCalendar.endOfDay(spring, timeZoneID: zone).timeIntervalSince(MemberCalendar.startOfDay(
+            spring,
+            timeZoneID: zone
+        ))
+        let fallLength = MemberCalendar.endOfDay(fall, timeZoneID: zone).timeIntervalSince(MemberCalendar.startOfDay(
+            fall,
+            timeZoneID: zone
+        ))
         #expect(springLength == 23 * 3600)
         #expect(fallLength == 25 * 3600)
         // 23:30 local on the spring-forward day is already the 9th in UTC; for the member it is still the 8th.
@@ -121,12 +129,27 @@ struct LocalDayTests {
     @Test("A week of daily contributions across a clock change expects exactly seven days")
     func weekAcrossClockChange() throws {
         let start = LocalDay(year: 2026, month: 3, day: 2)
-        let c = try CommitmentTestKit.commitment(mode: .sideBySide, metric: CommitmentTestKit.reading, target: 0, daily: 1, rest: 0, start: start, end: start.adding(days: 13))
+        let c = try CommitmentTestKit.commitment(
+            mode: .sideBySide,
+            metric: CommitmentTestKit.reading,
+            target: 0,
+            daily: 1,
+            rest: 0,
+            start: start,
+            end: start.adding(days: 13)
+        )
         let now = MemberCalendar.startOfDay(start.adding(days: 7), timeZoneID: "America/New_York").addingTimeInterval(3600)
         let joined = MemberCalendar.startOfDay(start, timeZoneID: "America/New_York")
         let person = CommitmentTestKit.person(CommitmentTestKit.ana, in: c, zone: "America/New_York", joined: joined)
         let items = (0 ..< 7).map { offset in
-            CommitmentTestKit.contribution(c, CommitmentTestKit.ana, start.adding(days: offset), 0, done: true, at: now.addingTimeInterval(-3600 * Double(7 - offset)))
+            CommitmentTestKit.contribution(
+                c,
+                CommitmentTestKit.ana,
+                start.adding(days: offset),
+                0,
+                done: true,
+                at: now.addingTimeInterval(-3600 * Double(7 - offset))
+            )
         }
         let result = CommitmentTestKit.progress(c, [person], items, viewer: CommitmentTestKit.ana, at: now)
         let row = try #require(result.row(for: CommitmentTestKit.ana))
@@ -186,8 +209,16 @@ struct GroupCommitmentEngineTests {
     @Test("Sharing preference: amounts show only for people who chose to share them")
     func sharingPreference() throws {
         let c = try K.commitment(mode: .together, target: 100)
-        let people = [K.person(K.owner, in: c, sharing: .completionOnly), K.person(K.ana, in: c, sharing: .completionOnly), K.person(K.ben, in: c, sharing: .amount)]
-        let items = [K.contribution(c, K.owner, K.monday, 12), K.contribution(c, K.ana, K.monday, 14), K.contribution(c, K.ben, K.monday, 16)]
+        let people = [
+            K.person(K.owner, in: c, sharing: .completionOnly),
+            K.person(K.ana, in: c, sharing: .completionOnly),
+            K.person(K.ben, in: c, sharing: .amount)
+        ]
+        let items = [
+            K.contribution(c, K.owner, K.monday, 12),
+            K.contribution(c, K.ana, K.monday, 14),
+            K.contribution(c, K.ben, K.monday, 16)
+        ]
         let result = K.progress(c, people, items, viewer: K.owner)
         #expect(result.row(for: K.owner)?.amount == 12) // your own, always
         #expect(result.row(for: K.ana)?.amount == nil)
@@ -273,7 +304,11 @@ struct GroupCommitmentEngineTests {
             #expect(metric.rankingRefusal != nil)
         }
         // And the allowed ones.
-        for metric in [K.steps, CommitmentMetric(source: .healthWorkouts, category: .fitness), CommitmentMetric(source: .healthDistance, category: .fitness)] {
+        for metric in [
+            K.steps,
+            CommitmentMetric(source: .healthWorkouts, category: .fitness),
+            CommitmentMetric(source: .healthDistance, category: .fitness)
+        ] {
             _ = try CompetitiveMetric(metric)
             #expect(try K.commitment(mode: .competitive, metric: metric).competitiveMetric != nil)
         }
@@ -298,7 +333,11 @@ struct GroupCommitmentEngineTests {
         let sleep = CommitmentMetric(source: .healthSleep, category: .sleep, tags: [.sleep], unitLabel: "nights")
         let c = try K.commitment(mode: .together, metric: sleep, target: 4, daily: 1)
         let people = [K.person(K.owner, in: c, sharing: .amount), K.person(K.ana, in: c, sharing: .amount)]
-        let items = [K.contribution(c, K.owner, K.monday, 0, done: true), K.contribution(c, K.ana, K.monday, 0, done: true), K.contribution(c, K.ana, K.monday.adding(days: 1), 0, done: false)]
+        let items = [
+            K.contribution(c, K.owner, K.monday, 0, done: true),
+            K.contribution(c, K.ana, K.monday, 0, done: true),
+            K.contribution(c, K.ana, K.monday.adding(days: 1), 0, done: false)
+        ]
         let result = K.progress(c, people, items)
         #expect(result.totalCountsKeptDays)
         #expect(result.total == 2) // days kept, not hours
@@ -309,7 +348,12 @@ struct GroupCommitmentEngineTests {
         #expect(throws: GroupCommitmentError.metricNotShareable) {
             _ = try CommitmentPolicy.accepted(number, from: participation, commitment: c, now: K.now)
         }
-        _ = try CommitmentPolicy.accepted(K.contribution(c, K.owner, K.monday, 0, done: true), from: participation, commitment: c, now: K.now)
+        _ = try CommitmentPolicy.accepted(
+            K.contribution(c, K.owner, K.monday, 0, done: true),
+            from: participation,
+            commitment: c,
+            now: K.now
+        )
     }
 
     @Test("Collective-only metrics add to a total but cannot be ranked")
@@ -317,7 +361,11 @@ struct GroupCommitmentEngineTests {
         let focus = CommitmentMetric(source: .focusTimer, category: .education, unitLabel: "minutes")
         #expect(focus.sharing == .collectiveOnly)
         let c = try K.commitment(mode: .together, metric: focus, target: 100)
-        let result = K.progress(c, [K.person(K.owner, in: c), K.person(K.ana, in: c)], [K.contribution(c, K.owner, K.monday, 40), K.contribution(c, K.ana, K.monday, 30)])
+        let result = K.progress(
+            c,
+            [K.person(K.owner, in: c), K.person(K.ana, in: c)],
+            [K.contribution(c, K.owner, K.monday, 40), K.contribution(c, K.ana, K.monday, 30)]
+        )
         #expect(result.total == 70)
         #expect(result.ranking == nil)
         // A together list is never ordered by what people contributed.
@@ -329,7 +377,13 @@ struct GroupCommitmentEngineTests {
         let c = try K.commitment(mode: .together, target: 1000, start: K.monday.adding(days: -10), end: K.monday.adding(days: -1))
         let people = [K.person(K.owner, in: c, joined: MemberCalendar.startOfDay(K.monday.adding(days: -10), timeZoneID: "UTC"))]
         let onTime = K.contribution(c, K.owner, K.monday.adding(days: -2), 10)
-        let lateRecorded = K.contribution(c, K.owner, K.monday.adding(days: -1), 99, at: MemberCalendar.latestEndOfDay(K.monday.adding(days: -1)).addingTimeInterval(60))
+        let lateRecorded = K.contribution(
+            c,
+            K.owner,
+            K.monday.adding(days: -1),
+            99,
+            at: MemberCalendar.latestEndOfDay(K.monday.adding(days: -1)).addingTimeInterval(60)
+        )
         let afterEnd = K.contribution(c, K.owner, K.monday, 99)
         let result = K.progress(c, people, [onTime, lateRecorded, afterEnd])
         #expect(result.total == 10)
@@ -345,7 +399,7 @@ struct GroupCommitmentEngineTests {
 
     @Test("An admin ending a commitment stops what counts at that moment")
     func endedEarly() throws {
-        let endedAt = K.now.addingTimeInterval(-86400)
+        let endedAt = K.now.addingTimeInterval(-86_400)
         let c = try K.commitment(mode: .together, target: 1000, endedAt: endedAt)
         let before = K.contribution(c, K.owner, K.monday, 10, at: endedAt.addingTimeInterval(-60))
         let after = K.contribution(c, K.owner, K.monday.adding(days: 1), 10, at: endedAt.addingTimeInterval(60))
@@ -388,7 +442,11 @@ struct GroupCommitmentEngineTests {
     func blocked() throws {
         let c = try K.commitment(mode: .together, target: 100)
         let people = [K.person(K.owner, in: c), K.person(K.ana, in: c), K.person(K.ben, in: c)]
-        let items = [K.contribution(c, K.owner, K.monday, 10), K.contribution(c, K.ana, K.monday, 40), K.contribution(c, K.ben, K.monday, 25)]
+        let items = [
+            K.contribution(c, K.owner, K.monday, 10),
+            K.contribution(c, K.ana, K.monday, 40),
+            K.contribution(c, K.ben, K.monday, 25)
+        ]
         var book = BlockBook()
         book.setBlocked(true, user: K.ana, by: K.owner)
         book.setBlocked(true, user: K.owner, by: K.ben) // Ben blocked the viewer
@@ -417,7 +475,10 @@ struct GroupCommitmentEngineTests {
         let now = DevelopmentFixtures.referenceDate.addingTimeInterval(6 * 3600) // 15:00 UTC Thursday = 04:00 Friday in Auckland
         let auckland = K.person(K.ana, in: c, zone: "Pacific/Auckland")
         let la = K.person(K.ben, in: c, zone: "America/Los_Angeles")
-        let items = [K.contribution(c, K.ana, K.today.adding(days: 1), 0, done: true, at: now), K.contribution(c, K.ben, K.today, 0, done: true, at: now)]
+        let items = [
+            K.contribution(c, K.ana, K.today.adding(days: 1), 0, done: true, at: now),
+            K.contribution(c, K.ben, K.today, 0, done: true, at: now)
+        ]
         let result = K.progress(c, [auckland, la], items, at: now)
         #expect(result.row(for: K.ana)?.keptToday == true) // Auckland's today is Friday
         #expect(result.row(for: K.ben)?.keptToday == true) // LA's today is Thursday

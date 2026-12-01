@@ -1,7 +1,7 @@
 import Foundation
-@testable import InItCore
 import InItFixtures
 import Testing
+@testable import InItCore
 
 private actor Box<Value: Sendable> {
     var value: Value?
@@ -53,7 +53,9 @@ struct CommitmentPolicyTests {
         #expect(back.state == .joined && back.exitDay == nil && back.joinedAt == joined.joinedAt) // the original join date stays
         let removed = try CommitmentPolicy.remove(joined, now: K.now)
         #expect(removed.state == .removed)
-        #expect(throws: GroupCommitmentError.removed) { _ = try CommitmentPolicy.join(removed, settings: settings, commitment: c, now: K.now) }
+        #expect(throws: GroupCommitmentError.removed) {
+            _ = try CommitmentPolicy.join(removed, settings: settings, commitment: c, now: K.now)
+        }
     }
 
     @Test("Consent to ranking exists only in a rankable competitive commitment; personal metrics never show amounts")
@@ -62,10 +64,20 @@ struct CommitmentPolicyTests {
         let invited = K.person(K.ana, in: together, state: .invited)
         let asked = ParticipationSettings(timeZoneID: "UTC", sharing: .amount, competitiveConsent: true)
         #expect(try CommitmentPolicy.join(invited, settings: asked, commitment: together, now: K.now).settings.competitiveConsent == false)
-        let sleep = try K.commitment(mode: .together, metric: CommitmentMetric(source: .healthSleep, category: .sleep, tags: [.sleep]), target: 10)
-        #expect(try CommitmentPolicy.join(K.person(K.ana, in: sleep, state: .invited), settings: asked, commitment: sleep, now: K.now).settings.sharing == .completionOnly)
+        let sleep = try K.commitment(
+            mode: .together,
+            metric: CommitmentMetric(source: .healthSleep, category: .sleep, tags: [.sleep]),
+            target: 10
+        )
+        #expect(try CommitmentPolicy.join(K.person(K.ana, in: sleep, state: .invited), settings: asked, commitment: sleep, now: K.now)
+            .settings.sharing == .completionOnly)
         #expect(throws: GroupCommitmentError.invalidTimeZone) {
-            _ = try CommitmentPolicy.join(invited, settings: ParticipationSettings(timeZoneID: "Mars/Olympus"), commitment: together, now: K.now)
+            _ = try CommitmentPolicy.join(
+                invited,
+                settings: ParticipationSettings(timeZoneID: "Mars/Olympus"),
+                commitment: together,
+                now: K.now
+            )
         }
     }
 
@@ -94,14 +106,21 @@ struct CommitmentPolicyTests {
         let item = K.contribution(c, K.ana, K.monday, 100)
         _ = try CommitmentPolicy.accepted(item, from: ok, commitment: c, now: K.now)
         let noConsent = K.person(K.ana, in: c, consent: false)
-        #expect(throws: GroupCommitmentError.notConsenting) { _ = try CommitmentPolicy.accepted(item, from: noConsent, commitment: c, now: K.now) }
+        #expect(throws: GroupCommitmentError.notConsenting) { _ = try CommitmentPolicy.accepted(
+            item,
+            from: noConsent,
+            commitment: c,
+            now: K.now
+        ) }
         #expect(throws: GroupCommitmentError.notParticipant) {
             _ = try CommitmentPolicy.accepted(item, from: K.person(K.ana, in: c, state: .paused, consent: true), commitment: c, now: K.now)
         }
         #expect(throws: GroupCommitmentError.removed) {
             _ = try CommitmentPolicy.accepted(item, from: K.person(K.ana, in: c, state: .removed, consent: true), commitment: c, now: K.now)
         }
-        #expect(throws: GroupCommitmentError.notParticipant) { _ = try CommitmentPolicy.accepted(item, from: nil, commitment: c, now: K.now) }
+        #expect(throws: GroupCommitmentError.notParticipant) {
+            _ = try CommitmentPolicy.accepted(item, from: nil, commitment: c, now: K.now)
+        }
         #expect(throws: GroupCommitmentError.invalidValue) {
             _ = try CommitmentPolicy.accepted(K.contribution(c, K.ana, K.monday, .infinity), from: ok, commitment: c, now: K.now)
         }
@@ -109,7 +128,7 @@ struct CommitmentPolicyTests {
             _ = try CommitmentPolicy.accepted(K.contribution(c, K.ana, K.today.adding(days: 2), 1), from: ok, commitment: c, now: K.now)
         }
         #expect(throws: GroupCommitmentError.ended) {
-            _ = try CommitmentPolicy.accepted(item, from: ok, commitment: c, now: K.now.addingTimeInterval(40 * 86400))
+            _ = try CommitmentPolicy.accepted(item, from: ok, commitment: c, now: K.now.addingTimeInterval(40 * 86_400))
         }
     }
 }
@@ -177,9 +196,14 @@ struct GroupCommitmentRepositoryTests {
         let repo = InMemoryGroupCommitmentRepository(environment: Self.environment())
         let c = try K.commitment(mode: .sideBySide, metric: K.reading, target: 0, daily: 1)
         let asMember = try GroupCommitment(
-            circleID: K.circleID, creatorID: K.ana, title: "Mine", mode: .sideBySide, metric: K.reading, startDay: K.monday, endDay: K.monday.adding(days: 3)
+            circleID: K.circleID, creatorID: K.ana, title: "Mine", mode: .sideBySide, metric: K.reading, startDay: K.monday,
+            endDay: K.monday.adding(days: 3)
         )
-        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.create(asMember, settings: ParticipationSettings(timeZoneID: "UTC"), viewer: K.ana) }
+        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.create(
+            asMember,
+            settings: ParticipationSettings(timeZoneID: "UTC"),
+            viewer: K.ana
+        ) }
         try await repo.create(c, settings: ParticipationSettings(timeZoneID: "UTC"), viewer: K.owner)
         _ = try await repo.invite([K.ana, K.ben], to: c.id, viewer: K.owner)
         try await repo.join(c.id, settings: ParticipationSettings(timeZoneID: "UTC"), viewer: K.ana)
@@ -189,21 +213,38 @@ struct GroupCommitmentRepositoryTests {
         await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.end(c.id, viewer: K.ana) }
         try await repo.leave(c.id, viewer: K.ana)
         try await repo.remove(K.ben, from: c.id, viewer: K.owner)
-        await #expect(throws: GroupCommitmentError.removed) { try await repo.join(c.id, settings: ParticipationSettings(timeZoneID: "UTC"), viewer: K.ben) }
+        await #expect(throws: GroupCommitmentError.removed) { try await repo.join(
+            c.id,
+            settings: ParticipationSettings(timeZoneID: "UTC"),
+            viewer: K.ben
+        ) }
         // Ben, removed, can no longer open it, and a stranger never could.
         await #expect(throws: GroupCommitmentError.notFound) { _ = try await repo.snapshot(c.id, viewer: K.cy) }
         try await repo.end(c.id, viewer: K.owner)
-        await #expect(throws: GroupCommitmentError.ended) { try await repo.contribute(K.contribution(c, K.owner, K.monday, 0, done: true), viewer: K.owner) }
+        await #expect(throws: GroupCommitmentError.ended) { try await repo.contribute(
+            K.contribution(c, K.owner, K.monday, 0, done: true),
+            viewer: K.owner
+        ) }
     }
 
     @Test("Competitive: a member who never agreed to ranking can't contribute, and nobody can send for someone else")
     func competitiveConsent() async throws {
         let repo = InMemoryGroupCommitmentRepository(environment: Self.environment())
         let c = try K.commitment(mode: .competitive, target: 0)
-        try await repo.create(c, settings: ParticipationSettings(timeZoneID: "UTC", sharing: .amount, competitiveConsent: true), viewer: K.owner)
+        try await repo.create(
+            c,
+            settings: ParticipationSettings(timeZoneID: "UTC", sharing: .amount, competitiveConsent: true),
+            viewer: K.owner
+        )
         try await repo.join(c.id, settings: ParticipationSettings(timeZoneID: "UTC"), viewer: K.ana)
-        await #expect(throws: GroupCommitmentError.notConsenting) { try await repo.contribute(K.contribution(c, K.ana, K.monday, 9), viewer: K.ana) }
-        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.contribute(K.contribution(c, K.ana, K.monday, 9), viewer: K.owner) }
+        await #expect(throws: GroupCommitmentError.notConsenting) { try await repo.contribute(
+            K.contribution(c, K.ana, K.monday, 9),
+            viewer: K.ana
+        ) }
+        await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.contribute(
+            K.contribution(c, K.ana, K.monday, 9),
+            viewer: K.owner
+        ) }
         try await repo.updateSettings(ParticipationSettings(timeZoneID: "UTC", competitiveConsent: true), in: c.id, viewer: K.ana)
         try await repo.contribute(K.contribution(c, K.ana, K.monday, 9), viewer: K.ana)
         try await repo.contribute(K.contribution(c, K.owner, K.monday, 7), viewer: K.owner)
@@ -213,7 +254,8 @@ struct GroupCommitmentRepositoryTests {
 
     @Test("Blocked members are invisible to each other and to the totals they'd have joined")
     func blocks() async throws {
-        let repo = InMemoryGroupCommitmentRepository(environment: Self.environment(hidden: { $0 == K.owner ? [K.ana] : ($0 == K.ana ? [K.owner] : []) }))
+        let repo = InMemoryGroupCommitmentRepository(environment: Self
+            .environment(hidden: { $0 == K.owner ? [K.ana] : ($0 == K.ana ? [K.owner] : []) }))
         let c = try K.commitment(mode: .together, target: 100)
         try await repo.create(c, settings: ParticipationSettings(timeZoneID: "UTC", sharing: .amount), viewer: K.owner)
         try await repo.join(c.id, settings: ParticipationSettings(timeZoneID: "UTC", sharing: .amount), viewer: K.ben)
@@ -250,14 +292,19 @@ struct GroupCommitmentRepositoryTests {
         try await first.contribute(K.contribution(c, K.owner, K.monday, 33), viewer: K.owner)
         try await first.setRestDay(K.today.adding(days: 1), isRest: true, in: c.id, viewer: K.owner)
 
-        let relaunched = InMemoryGroupCommitmentRepository(seed: DevelopmentFixtures.sampleGroupCommitmentBook, environment: env, load: load, save: save)
+        let relaunched = InMemoryGroupCommitmentRepository(
+            seed: DevelopmentFixtures.sampleGroupCommitmentBook,
+            environment: env,
+            load: load,
+            save: save
+        )
         let snapshot = try await relaunched.snapshot(c.id, viewer: K.owner)
         #expect(snapshot.progress(viewer: K.owner, now: K.now).total == 33)
         #expect(snapshot.viewerParticipation(K.owner)?.restDays == [K.today.adding(days: 1)])
         // The stored data wins over the seed.
         #expect(try await relaunched.commitments(viewer: K.owner, circleID: nil).count == 1)
         // The data survives a round trip through JSON.
-        let data = try JSONEncoder().encode(try #require(await box.get()))
+        let data = try JSONEncoder().encode(#require(await box.get()))
         #expect(try JSONDecoder().decode(GroupCommitmentBook.self, from: data).contributions.count == 1)
     }
 
@@ -271,7 +318,10 @@ struct GroupCommitmentRepositoryTests {
         #expect(Set(all.map(\.mode)) == [.together, .sideBySide, .competitive])
         let together = try await repo.snapshot(DevelopmentFixtures.togetherStepsID, viewer: viewer).progress(viewer: viewer, now: K.now)
         #expect((together.total ?? 0) > 0)
-        let competitive = try await repo.snapshot(DevelopmentFixtures.competitiveStepsID, viewer: viewer).progress(viewer: viewer, now: K.now)
+        let competitive = try await repo.snapshot(DevelopmentFixtures.competitiveStepsID, viewer: viewer).progress(
+            viewer: viewer,
+            now: K.now
+        )
         #expect(competitive.ranking?.count == 2) // the third member never agreed
         let sleep = try await repo.snapshot(DevelopmentFixtures.sleepTogetherID, viewer: viewer).progress(viewer: viewer, now: K.now)
         #expect(sleep.totalCountsKeptDays && sleep.members.allSatisfy { $0.amount == nil })

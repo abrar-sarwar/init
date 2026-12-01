@@ -1,0 +1,214 @@
+import Foundation
+import InItCore
+import Observation
+
+/// Turns the numbers the engine works out into words. One place, so the ring, the rows and share text agree.
+public enum GroupCommitmentFormatter {
+    public static func amount(_ value: Double, unit: String) -> String {
+        let text = value.formatted(.number.precision(.fractionLength(0 ... 1)))
+        return unit.isEmpty ? text : "\(text) \(unit)"
+    }
+
+    public static func percent(_ fraction: Double) -> String {
+        "\(Int((min(max(fraction, 0), 1) * 100).rounded()))%"
+    }
+
+    /// "5 days left", "Ends today", "Starts in 2 days", "Ended".
+    public static func timeLine(_ commitment: GroupCommitment, now: Date, timeZoneID: String) -> String {
+        let today = MemberCalendar.localDay(of: now, timeZoneID: timeZoneID)
+        switch commitment.status(now: now) {
+        case .upcoming:
+            let days = max(0, commitment.startDay.days(since: today))
+            return days == 0 ? "Starts today" : "Starts in \(days) \(days == 1 ? "day" : "days")"
+        case .active:
+            let days = max(0, commitment.endDay.days(since: today))
+            return days == 0 ? "Ends today" : "\(days) \(days == 1 ? "day" : "days") left"
+        case .completed: return "Completed"
+        case .ended: return "Ended"
+        }
+    }
+
+    public static func headline(_ progress: CommitmentProgress, commitment: GroupCommitment) -> String {
+        switch commitment.mode {
+        case .together:
+            guard let total = progress.total else { return "" }
+            if progress.totalCountsKeptDays {
+                return "\(Int(total)) of \(Int(commitment.sharedTarget)) days kept together"
+            }
+            return "\(amount(total, unit: commitment.metric.unitLabel)) of \(amount(commitment.sharedTarget, unit: commitment.metric.unitLabel))"
+        case .sideBySide:
+            return progress.groupConsistency.map { "\(percent($0)) of days kept" } ?? "Just getting started"
+        case .competitive:
+            return progress.groupConsistency.map { "\(percent($0)) of days kept" } ?? "Everyone starts level"
+        }
+    }
+}
+
+/// Everything the commitment screen shows, worked out for one viewer.
+public struct GroupCommitmentDetail: Sendable {
+    public let snapshot: CommitmentSnapshot
+    public let progress: CommitmentProgress
+    public let viewerParticipation: CommitmentParticipation?
+    public let viewerState: ParticipationState?
+    public let canInvite: Bool
+    public let canRemove: Bool
+    public let canEnd: Bool
+    public let now: Date
+
+    public var commitment: GroupCommitment {
+        snapshot.commitment
+    }
+
+    /// Joined or paused: the viewer's own controls apply.
+    public var viewerIsIn: Bool {
+        viewerState == .joined || viewerState == .paused
+    }
+
+    public var canJoin: Bool {
+        guard commitment.isOpen(now: now), viewerState != .removed, !viewerIsIn else { return false }
+        return true
+    }
+
+    /// Whether a member may be encouraged: someone else, in, with today still open.
+    public func canEncourage(_ row: CommitmentMemberRow) -> Bool {
+        guard viewerIsIn, commitment.circleID != nil, !row.isViewer, row.userID != nil else { return false }
+        return row.state == .joined && row.keptToday == false
+    }
+}
+
+@MainActor
+@Observable
+public final class GroupCommitmentViewModel {
+    public private(set) var state: LoadState<GroupCommitmentDetail> = .idle
+    /// A short, kind message about the last thing tried. Cleared by the next success.
+    public private(set) var notice: String?
+    public private(set) var isWorking = false
+    public private(set) var encouraged: Set<UserID> = []
+
+    public let commitmentID: GroupCommitmentID
+    private let dependencies: AppDependencies
+    private let timeZoneID: String
+
+    public init(commitmentID: GroupCommitmentID, dependencies: AppDependencies, timeZoneID: String = TimeZone.current.identifier) {
+        self.commitmentID = commitmentID
+        self.dependencies = dependencies
+        self.timeZoneID = timeZoneID
+    }
+
+    private var viewer: UserID {
+        dependencies.currentUserID
+    }
+
+    public var viewerID: UserID {
+        dependencies.currentUserID
+    }
+
+    public func load() async {
+        if state.value == nil {
+            state = .loading
+        }
+        do {
+            let snapshot = try await dependencies.groupCommitments.snapshot(commitmentID, viewer: viewer)
+            let now = dependencies.dateProvider.now()
+            let mine = snapshot.viewerParticipation(viewer)
+            state = .loaded(GroupCommitmentDetail(
+                snapshot: snapshot, progress: snapshot.progress(viewer: viewer, now: now), viewerParticipation: mine,
+                viewerState: mine?.state, canInvite: snapshot.canPerform(.invite, viewer: viewer),
+                canRemove: snapshot.canPerform(.remove, viewer: viewer), canEnd: snapshot.canPerform(.end, viewer: viewer), now: now
+            ))
+        } catch {
+            state = .failed(message: "This commitment couldn't be opened. It may have ended, or you may not be part of it.")
+        }
+    }
+
+    /// The viewer's settings as they stand, or sensible first-time ones.
+    public func settings(sharing: SharingDetail? = nil, consent: Bool? = nil) -> ParticipationSettings {
+        let current = state.value?.viewerParticipation?.settings
+        return ParticipationSettings(
+            timeZoneID: current?.timeZoneID ?? timeZoneID,
+            sharing: sharing ?? current?.sharing ?? .completionOnly,
+            competitiveConsent: consent ?? current?.competitiveConsent ?? false,
+            individualDailyTarget: current?.individualDailyTarget
+        )
+    }
+
+    private func perform(_ failure: String, _ work: () async throws -> Void) async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await work()
+            notice = nil
+        } catch let error as GroupCommitmentError {
+            notice = error.errorDescription ?? failure
+        } catch {
+            notice = failure
+        }
+        await load()
+    }
+
+    public func join(sharing: SharingDetail, competitiveConsent: Bool) async {
+        await perform("That didn't work. Check your connection and try again.") {
+            try await dependencies.groupCommitments.join(
+                commitmentID, settings: settings(sharing: sharing, consent: competitiveConsent), viewer: viewer
+            )
+        }
+    }
+
+    public func leave() async {
+        await perform("You couldn't leave right now.") { try await dependencies.groupCommitments.leave(commitmentID, viewer: viewer) }
+    }
+
+    public func setPaused(_ paused: Bool) async {
+        await perform("That didn't work.") { try await dependencies.groupCommitments.setPaused(paused, in: commitmentID, viewer: viewer) }
+    }
+
+    public func setRestDay(_ day: LocalDay, isRest: Bool) async {
+        await perform("That rest day couldn't be set.") {
+            try await dependencies.groupCommitments.setRestDay(day, isRest: isRest, in: commitmentID, viewer: viewer)
+        }
+    }
+
+    public func setSharing(_ sharing: SharingDetail) async {
+        await perform("That setting didn't save.") {
+            try await dependencies.groupCommitments.updateSettings(settings(sharing: sharing), in: commitmentID, viewer: viewer)
+        }
+    }
+
+    public func setCompetitiveConsent(_ consent: Bool) async {
+        await perform("That setting didn't save.") {
+            try await dependencies.groupCommitments.updateSettings(settings(consent: consent), in: commitmentID, viewer: viewer)
+        }
+    }
+
+    public func setHidesName(_ hides: Bool) async {
+        await perform("That setting didn't save.") { try await dependencies.groupCommitments.setHidesName(
+            hides,
+            in: commitmentID,
+            viewer: viewer
+        ) }
+    }
+
+    public func remove(_ member: UserID) async {
+        await perform("That person couldn't be removed.") {
+            try await dependencies.groupCommitments.remove(member, from: commitmentID, viewer: viewer)
+        }
+    }
+
+    public func end() async {
+        await perform("This couldn't be ended.") { try await dependencies.groupCommitments.end(commitmentID, viewer: viewer) }
+    }
+
+    /// A kind word to someone in the circle. Capped server-side; the cap is explained, never punished.
+    public func encourage(_ member: UserID, preset: EncouragementPreset) async {
+        guard let circleID = state.value?.commitment.circleID else { return }
+        do {
+            try await dependencies.circleActivity.encourage(preset, to: member, in: circleID, commitmentID: commitmentID, viewer: viewer)
+            encouraged.insert(member)
+            notice = nil
+        } catch let error as GroupCommitmentError {
+            notice = error == .rateLimited ? "You've already cheered them on today. Tomorrow's another chance." : error.errorDescription
+        } catch {
+            notice = "That didn't send."
+        }
+    }
+}

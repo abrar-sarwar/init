@@ -57,6 +57,7 @@ public struct CircleActivityEvent: Identifiable, Sendable, Codable, Hashable {
     public let achievementID: String?
 
     public init(
+        id: UUID? = nil,
         circleID: CircleID,
         kind: CircleActivityKind,
         actorID: UserID?,
@@ -67,7 +68,8 @@ public struct CircleActivityEvent: Identifiable, Sendable, Codable, Hashable {
         milestonePercent: Int? = nil,
         achievementID: String? = nil
     ) {
-        self.id = StableID.uuid("circle-event|\(circleID)|\(idempotencyKey)")
+        // Events are keyed by their facts, so every device derives the same id; a server-assigned id wins.
+        self.id = id ?? StableID.uuid("circle-event|\(circleID)|\(idempotencyKey)")
         self.circleID = circleID
         self.kind = kind
         self.actorID = actorID
@@ -101,7 +103,13 @@ public struct CircleActivityEvent: Identifiable, Sendable, Codable, Hashable {
         )
     }
 
-    public static func milestone(_ commitment: GroupCommitment, circleID: CircleID, percent: Int, periodStart: LocalDay?, at: Date) -> Self {
+    public static func milestone(
+        _ commitment: GroupCommitment,
+        circleID: CircleID,
+        percent: Int,
+        periodStart: LocalDay?,
+        at: Date
+    ) -> Self {
         Self(
             circleID: circleID, kind: .milestoneReached, actorID: nil,
             idempotencyKey: "milestone|\(commitment.id)|\(periodStart?.key ?? "all")|\(percent)", occurredAt: at,
@@ -132,7 +140,13 @@ public struct CircleActivityEvent: Identifiable, Sendable, Codable, Hashable {
     }
 
     public static func focusSessionCompleted(circleID: CircleID, member: UserID, sessionID: UUID, at: Date) -> Self {
-        Self(circleID: circleID, kind: .focusSessionCompleted, actorID: member, idempotencyKey: "focus|\(sessionID)|\(member)", occurredAt: at)
+        Self(
+            circleID: circleID,
+            kind: .focusSessionCompleted,
+            actorID: member,
+            idempotencyKey: "focus|\(sessionID)|\(member)",
+            occurredAt: at
+        )
     }
 
     public static func memberJoined(circleID: CircleID, member: UserID, at: Date) -> Self {

@@ -171,8 +171,7 @@ public enum CommitmentPolicy {
         guard participation.state == .joined else {
             throw participation.state == .removed ? GroupCommitmentError.removed : GroupCommitmentError.notParticipant
         }
-        guard commitment.completedAt == nil else { throw GroupCommitmentError.ended }
-        guard commitment.isOpen(now: now) else { throw GroupCommitmentError.ended }
+        guard commitment.completedAt == nil, commitment.isOpen(now: now) else { throw GroupCommitmentError.ended }
         guard contribution.day >= commitment.startDay, contribution.day <= commitment.endDay,
               contribution.day <= participation.today(now: now) else { throw GroupCommitmentError.invalidDates }
         guard contribution.value.isFinite, contribution.value >= 0, contribution.value <= CommitmentContribution.maxValue else {

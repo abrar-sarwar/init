@@ -105,7 +105,8 @@ public actor InMemoryCircleActivityRepository: CircleActivityRepository {
             return false
         }
         if event.actorID != nil {
-            let preference = book.preferences[CircleActivityBook.key(event.circleID, viewer)] ?? CircleNotificationPreference(circleID: event.circleID)
+            let preference = book
+                .preferences[CircleActivityBook.key(event.circleID, viewer)] ?? CircleNotificationPreference(circleID: event.circleID)
             guard preference.shares(event.kind) else { return false }
         }
         book.events.append(event)
@@ -119,7 +120,9 @@ public actor InMemoryCircleActivityRepository: CircleActivityRepository {
         let hidden = await environment.hidden(viewer)
         let preference = book.preferences[CircleActivityBook.key(circleID, viewer)] ?? CircleNotificationPreference(circleID: circleID)
         let events = book.events
-            .filter { $0.circleID == circleID && ActivityRules.isVisible($0, to: viewer, hidden: hidden, hiddenKinds: preference.hiddenKinds) }
+            .filter {
+                $0.circleID == circleID && ActivityRules.isVisible($0, to: viewer, hidden: hidden, hiddenKinds: preference.hiddenKinds)
+            }
             .sorted { ($0.occurredAt, $0.id.uuidString) > ($1.occurredAt, $1.id.uuidString) }
             .prefix(max(0, limit))
         var items: [ActivityFeedItem] = []
@@ -130,7 +133,11 @@ public actor InMemoryCircleActivityRepository: CircleActivityRepository {
                 counts[reaction.kind, default: 0] += 1
             }
             let mine = Set(reactions.filter { $0.userID == viewer }.map(\.kind))
-            let name: String? = if let actor = event.actorID { await environment.name(actor) } else { nil }
+            let name: String? = if let actor = event.actorID {
+                await environment.name(actor)
+            } else {
+                nil
+            }
             items.append(ActivityFeedItem(event: event, actorName: name, reactionCounts: counts, viewerReactions: mine))
         }
         return items
@@ -170,14 +177,15 @@ public actor InMemoryCircleActivityRepository: CircleActivityRepository {
         viewer: UserID
     ) async throws {
         try await requireMember(viewer, circleID)
-        guard await environment.isMember(recipient, circleID), !(await environment.hidden(viewer)).contains(recipient) else {
+        guard await environment.isMember(recipient, circleID), await !(environment.hidden(viewer)).contains(recipient) else {
             throw GroupCommitmentError.notAllowed
         }
         var book = await current()
         switch ActivityRules.encouragement(from: viewer, to: recipient, existing: book.encouragements, now: environment.now()) {
         case .allowed:
             book.encouragements.append(Encouragement(
-                circleID: circleID, senderID: viewer, recipientID: recipient, commitmentID: commitmentID, preset: preset, sentAt: environment.now()
+                circleID: circleID, senderID: viewer, recipientID: recipient, commitmentID: commitmentID, preset: preset,
+                sentAt: environment.now()
             ))
             await commit(book)
         case .toSelf:
@@ -223,7 +231,12 @@ public actor InMemoryCircleActivityRepository: CircleActivityRepository {
         for circleID in await environment.circles(viewer) {
             let key = CircleActivityBook.key(circleID, viewer)
             let preference = book.preferences[key] ?? CircleNotificationPreference(circleID: circleID)
-            let events = book.events.filter { $0.circleID == circleID && ActivityRules.isVisible($0, to: viewer, hidden: hidden, hiddenKinds: preference.hiddenKinds) }
+            let events = book.events.filter { $0.circleID == circleID && ActivityRules.isVisible(
+                $0,
+                to: viewer,
+                hidden: hidden,
+                hiddenKinds: preference.hiddenKinds
+            ) }
             result[circleID] = ActivityRules.unreadCount(
                 events: events, readAt: book.readMarks[key], viewer: viewer, hidden: hidden, hiddenKinds: preference.hiddenKinds
             )

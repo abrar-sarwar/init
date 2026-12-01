@@ -118,8 +118,12 @@ public enum CircleRelevance {
             return (summary, base - mutedPenalty)
         }
         let ordered = scored.sorted {
-            if $0.1 != $1.1 { return $0.1 > $1.1 }
-            if $0.0.name != $1.0.name { return $0.0.name.localizedCaseInsensitiveCompare($1.0.name) == .orderedAscending }
+            if $0.1 != $1.1 {
+                return $0.1 > $1.1
+            }
+            if $0.0.name != $1.0.name {
+                return $0.0.name.localizedCaseInsensitiveCompare($1.0.name) == .orderedAscending
+            }
             return $0.0.circleID.description < $1.0.circleID.description
         }.map(\.0)
         return limit.map { Array(ordered.prefix($0)) } ?? ordered
