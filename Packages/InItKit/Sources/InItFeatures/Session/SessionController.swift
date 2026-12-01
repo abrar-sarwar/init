@@ -48,12 +48,15 @@ public final class SessionController {
     private func apply(_ state: AuthState) async {
         switch state {
         case .offline:
+            await dependencies.reminders?.activate(for: dependencies.currentUserID)
             phase = .offline
             profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         case .signedOut:
+            await dependencies.reminders?.activate(for: nil)
             profile = nil
             phase = .signedOut
         case let .signedIn(session):
+            await dependencies.reminders?.activate(for: session.userID)
             profile = try? await dependencies.profiles.profile(for: session.userID)
             phase = (profile?.hasCompletedOnboarding ?? false) ? .ready(session) : .onboarding(session)
         }

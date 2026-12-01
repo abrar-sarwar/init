@@ -166,6 +166,11 @@ public struct AppContainer: Sendable {
         wired.nutrition = LocalNutritionRepository(store: store)
         wired.dashboards = LocalDashboardStore(store: store)
         wired.completions = LocalCompletionRepository(store: store)
+        #if os(iOS)
+            if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
+                wired.reminders = LocalGoalReminderScheduler()
+            }
+        #endif
         wired.healthRecords = LocalHealthRecordsRepository(store: store)
         wired.rewards = LocalRewardRepository(store: store)
         wired.identityProviders = identityProviders(for: configuration)

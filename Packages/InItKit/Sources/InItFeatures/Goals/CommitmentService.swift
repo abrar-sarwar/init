@@ -133,7 +133,7 @@ public struct GoalReminderService: Sendable {
             calendar: dependencies.engine.commitments,
             now: dependencies.dateProvider.now()
         )
-        await scheduler.replace(plan, for: goal.id)
+        await scheduler.replace(plan, for: goal.id, ownerID: goal.ownerID)
     }
 
     /// Refreshes the goals that have reminders. Goals without any are skipped without a system call.

@@ -35,8 +35,10 @@ public protocol ReminderScheduling: Sendable {
     func authorization() async -> ReminderAuthorization
     /// Asks the system. Only ever called when the person adds a reminder to a goal.
     func requestAuthorization() async -> ReminderAuthorization
-    /// Replaces every pending reminder for `goalID` with `reminders`. An empty list clears them.
-    func replace(_ reminders: [PlannedReminder], for goalID: GoalID) async
+    /// Switches the active account and clears any reminders belonging to other accounts.
+    func activate(for userID: UserID?) async
+    /// Replaces every pending reminder for this goal. An empty list clears them.
+    func replace(_ reminders: [PlannedReminder], for goalID: GoalID, ownerID: UserID) async
 }
 
 /// Works out which reminders a goal should have pending. Pure, so the rules are testable:
