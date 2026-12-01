@@ -291,7 +291,7 @@ public extension CosmeticCatalog {
         CosmeticItem(.hat, "cap", "Cap", regions: [.head]),
         CosmeticItem(.hat, "flower", "Flower crown", regions: [.head]),
         CosmeticItem(.hat, "tophat", "Top hat", regions: [.head]),
-        CosmeticItem(.hat, "party", "Party hat", unlock: .achievement(.firstGoal), regions: [.head]),
+        CosmeticItem(.hat, "party", "Party hat", unlock: .achievement(.firstFocusSession), regions: [.head]),
         CosmeticItem(.hat, "crown", "Crown", unlock: .achievement(.firstCommitment), regions: [.head]),
 
         // Accessories

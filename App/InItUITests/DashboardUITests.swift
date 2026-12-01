@@ -112,8 +112,13 @@ final class DashboardUITests: XCTestCase {
         app.swipeUp()
         XCTAssertTrue(app.staticTexts["Costume fit"].exists)
         UITestSupport.snap("character-sheet-poses-and-costumes", in: self)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Back twice inside Developer Tools; the Profile bar underneath the sheet also has buttons.
+        let tools = everything(app)["screen.developerTools"]
+        for _ in 0 ..< 2 {
+            let back = tools.navigationBars.buttons["BackButton"]
+            XCTAssertTrue(back.waitForExistence(timeout: 4))
+            back.tap()
+        }
 
         // Leaving the previews, the signed-in account is as it was.
         app.buttons["Done"].tap()

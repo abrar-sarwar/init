@@ -5,6 +5,12 @@ import Testing
 
 @Suite("Milo cosmetics and achievements")
 struct CosmeticsTests {
+    /// Making a goal is not an achievement worth a costume: nothing unlocks from creating one.
+    @Test func creatingAGoalUnlocksNoCostume() {
+        let fromCreation = CosmeticCatalog.standard.items.filter { $0.unlock == .achievement(.firstGoal) }
+        #expect(fromCreation.isEmpty, "unlocked by creating a goal: \(fromCreation.map(\.name))")
+    }
+
     private let catalog = CosmeticCatalog.standard
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)

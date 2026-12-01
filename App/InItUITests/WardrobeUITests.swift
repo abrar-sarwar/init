@@ -26,9 +26,11 @@ final class WardrobeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Seven days in'")).firstMatch
             .waitForExistence(timeout: 4))
         UITestSupport.tap("milo.outfit.gamer", in: app)
-        // The party hat was unlocked by the first goal; the crown is still locked.
+        // Making a goal unlocks no costume: the party hat comes from a finished focus session, so
+        // here it only previews.
         UITestSupport.tap("wardrobe.category.hat", in: app)
         UITestSupport.tap("milo.hat.party", in: app)
+        XCTAssertFalse(app.buttons["milo.hat.party"].isSelected, "creating a goal didn't unlock the party hat")
         UITestSupport.tap("wardrobe.category.outfit", in: app)
         UITestSupport.tap("milo.outfit.gamer", in: app)
         UITestSupport.tap("wardrobe.category.shoes", in: app)

@@ -114,7 +114,8 @@ enum UITestSupport {
         // The floating tab bar sits over the content, and isHittable still says yes for what's
         // underneath it: a tap there lands on the bar. Treat that strip as covered.
         let tab = app.buttons["tab.today"]
-        if tab.exists, !element.identifier.hasPrefix("tab."), frame.midY > tab.frame.minY - 8 {
+        // Only when the bar is really on screen: under a sheet it stays in the hierarchy but isn't hittable.
+        if !element.identifier.hasPrefix("tab."), frame.midY > tab.frame.minY - 8, tab.exists, tab.isHittable {
             return false
         }
         return element.isHittable

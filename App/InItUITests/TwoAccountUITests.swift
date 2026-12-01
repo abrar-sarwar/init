@@ -200,6 +200,31 @@ final class TwoAccountUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [two], timeout: 15), .completed, "both members are listed")
         UITestSupport.snap("two-07-\(email.split(separator: "@").first ?? "")-challenge", in: self)
     }
+
+    func test08_AlexMessagesBea() {
+        let app = launch()
+        signIn("alex@verify.local", in: app)
+        openFriends(in: app)
+        UITestSupport.tap("friends.person.beaverify", in: app)
+        UITestSupport.tap("friend.message", in: app)
+        XCTAssertTrue(element("screen.directChat", in: app).waitForExistence(timeout: 10))
+        UITestSupport.type("Lock in at 7?", into: app.textFields["dm.draft"])
+        app.buttons["dm.send"].tap()
+        XCTAssertTrue(app.staticTexts["Lock in at 7?"].waitForExistence(timeout: 10), "the message is sent")
+        UITestSupport.snap("two-08-alex-sent", in: self)
+    }
+
+    func test09_BeaReadsAndReplies() {
+        let app = launch()
+        signIn("bea@verify.local", in: app)
+        UITestSupport.tap("messages.open", in: app)
+        UITestSupport.tap("messages.direct.alexverify", in: app)
+        XCTAssertTrue(app.staticTexts["Lock in at 7?"].waitForExistence(timeout: 10), "Alex's message reached Bea")
+        UITestSupport.type("See you there", into: app.textFields["dm.draft"])
+        app.buttons["dm.send"].tap()
+        XCTAssertTrue(app.staticTexts["See you there"].waitForExistence(timeout: 10))
+        UITestSupport.snap("two-09-bea-replied", in: self)
+    }
 }
 
 private extension XCUIElement {
