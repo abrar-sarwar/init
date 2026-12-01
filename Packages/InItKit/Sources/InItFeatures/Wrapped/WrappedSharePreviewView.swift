@@ -102,7 +102,8 @@ public struct WrappedSharePreviewView: View {
         let canToggle = viewModel.selection.canToggle(stat.id)
         HStack(spacing: Spacing.md) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(stat.namesCommitments ? "\(stat.label): \(stat.items.map(\.title).joined(separator: ", "))" : "\(stat.value) \(stat.label)")
+                Text(stat
+                    .namesCommitments ? "\(stat.label): \(stat.items.map(\.title).joined(separator: ", "))" : "\(stat.value) \(stat.label)")
                     .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let note = note(for: stat) {
@@ -133,7 +134,7 @@ public struct WrappedSharePreviewView: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
+    private var actions: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             #if canImport(UIKit)
                 Button {

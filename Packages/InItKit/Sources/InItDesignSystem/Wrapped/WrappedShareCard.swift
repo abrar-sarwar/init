@@ -187,7 +187,13 @@ public struct WrappedShareCard: View {
     }
 
     private func milo(_ unit: CGFloat, size: CGFloat) -> some View {
-        MiloAvatarView(state: content.isQuiet ? .encouraging : .proud, size: size * unit, style: content.style, animated: false, grounded: true)
+        MiloAvatarView(
+            state: content.isQuiet ? .encouraging : .proud,
+            size: size * unit,
+            style: content.style,
+            animated: false,
+            grounded: true
+        )
     }
 
     private func pea(_ stat: WrappedCardContent.Stat, unit: CGFloat, valueSize: CGFloat = 28) -> some View {
@@ -246,7 +252,9 @@ public struct WrappedShareCard: View {
             ForEach(content.stats.prefix(statLimit)) { pea($0, unit: unit) }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                if shape != .square, !content.badges.isEmpty { badgeRow(unit, size: 58, limit: 2) }
+                if shape != .square, !content.badges.isEmpty {
+                    badgeRow(unit, size: 58, limit: 2)
+                }
                 Spacer(minLength: 0)
                 milo(unit, size: shape == .story ? 150 : 100)
             }
@@ -269,7 +277,9 @@ public struct WrappedShareCard: View {
             HStack(alignment: .bottom) {
                 milo(unit, size: shape == .story ? 110 : 80)
                 Spacer(minLength: 0)
-                if shape != .square { badgeRow(unit, size: 52, limit: 3) }
+                if shape != .square {
+                    badgeRow(unit, size: 52, limit: 3)
+                }
             }
         }
     }
@@ -291,8 +301,10 @@ public struct WrappedShareCard: View {
             HStack(alignment: .top, spacing: 14 * unit) {
                 ForEach(content.stats.dropFirst().prefix(shape == .square ? 2 : 3)) { stat in
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(stat.value).font(.system(size: 20 * unit, weight: .heavy, design: .rounded).monospacedDigit()).foregroundStyle(ink)
-                        Text(stat.label).font(.system(size: 10 * unit, weight: .semibold, design: .rounded)).foregroundStyle(ink.opacity(0.85))
+                        Text(stat.value).font(.system(size: 20 * unit, weight: .heavy, design: .rounded).monospacedDigit())
+                            .foregroundStyle(ink)
+                        Text(stat.label).font(.system(size: 10 * unit, weight: .semibold, design: .rounded))
+                            .foregroundStyle(ink.opacity(0.85))
                             .lineLimit(2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -300,7 +312,9 @@ public struct WrappedShareCard: View {
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                if shape != .square { badgeRow(unit, size: 64, limit: 3) }
+                if shape != .square {
+                    badgeRow(unit, size: 64, limit: 3)
+                }
                 Spacer(minLength: 0)
                 milo(unit, size: shape == .story ? 130 : 90)
             }
@@ -335,7 +349,10 @@ public struct WrappedShareCard: View {
         public static func render(content: WrappedCardContent, shape: ShareCardShape, palette: Palette = .podLight) -> UIImage? {
             let points = CGSize(width: 360, height: 360 / shape.aspectRatio)
             let renderer = ImageRenderer(
-                content: WrappedShareCard(content: content, shape: shape, palette: palette).frame(width: points.width, height: points.height)
+                content: WrappedShareCard(content: content, shape: shape, palette: palette).frame(
+                    width: points.width,
+                    height: points.height
+                )
             )
             renderer.scale = shape.pixelSize.width / points.width
             return renderer.uiImage

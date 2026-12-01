@@ -185,7 +185,7 @@ public final class WrappedViewModel {
         let groupCommitments = await (try? dependencies.groupCommitments.commitments(viewer: me, circleID: nil)) ?? []
         var meals: [Date] = []
         if await dependencies.nutrition.isInUse(by: me) {
-            let window = DateInterval(start: now.addingTimeInterval(-400 * 86400), end: now)
+            let window = DateInterval(start: now.addingTimeInterval(-400 * 86_400), end: now)
             meals = await dependencies.nutrition.entries(for: me, in: window).map(\.consumedAt)
         }
         var next = Source()
@@ -270,7 +270,12 @@ public final class WrappedViewModel {
         var badges: [WrappedCardContent.Badge] = []
         for stat in chosen {
             if stat.namesCommitments {
-                cardStats += stat.items.map { WrappedCardContent.Stat(id: $0.id, value: $0.title, label: "most consistent", symbolName: stat.symbolName) }
+                cardStats += stat.items.map { WrappedCardContent.Stat(
+                    id: $0.id,
+                    value: $0.title,
+                    label: "most consistent",
+                    symbolName: stat.symbolName
+                ) }
             } else {
                 cardStats.append(WrappedCardContent.Stat(id: stat.id, value: stat.value, label: stat.label, symbolName: stat.symbolName))
             }
@@ -286,7 +291,8 @@ public final class WrappedViewModel {
         case .personal:
             guard let report else { return nil }
             return WrappedCardContent(
-                layout: layout, periodLabel: report.periodLabel, headline: isQuiet && !report.isQuiet ? "Here's my \(kind.rawValue)." : report.headline,
+                layout: layout, periodLabel: report.periodLabel,
+                headline: isQuiet && !report.isQuiet ? "Here's my \(kind.rawValue)." : report.headline,
                 subhead: report.subhead, stats: cardStats, badges: badges, style: miloStyle, isQuiet: isQuiet
             )
         case let .circle(id, _):
@@ -294,7 +300,11 @@ public final class WrappedViewModel {
             let known = circle.members.filter { !$0.isHidden }.count
             return WrappedCardContent(
                 layout: .circle, periodLabel: circleReport.periodLabel, headline: circleReport.headline, subhead: circleReport.subhead,
-                stats: cardStats, badges: badges, style: miloStyle, pod: PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID), others: max(0, known - 1), isQuiet: isQuiet
+                stats: cardStats, badges: badges, style: miloStyle, pod: PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID),
+                others: max(
+                    0,
+                    known - 1
+                ), isQuiet: isQuiet
             )
         }
     }

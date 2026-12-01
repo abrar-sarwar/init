@@ -6,8 +6,14 @@ struct PodHuskShape: Shape {
         var path = Path()
         let midY = rect.midY
         path.move(to: CGPoint(x: rect.minX, y: midY + rect.height * 0.12))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: midY - rect.height * 0.12), control: CGPoint(x: rect.midX, y: rect.minY - rect.height * 0.2))
-        path.addQuadCurve(to: CGPoint(x: rect.minX, y: midY + rect.height * 0.12), control: CGPoint(x: rect.midX, y: rect.maxY + rect.height * 0.2))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: midY - rect.height * 0.12),
+            control: CGPoint(x: rect.midX, y: rect.minY - rect.height * 0.2)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX, y: midY + rect.height * 0.12),
+            control: CGPoint(x: rect.midX, y: rect.maxY + rect.height * 0.2)
+        )
         path.closeSubpath()
         return path
     }

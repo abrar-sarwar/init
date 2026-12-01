@@ -229,7 +229,8 @@ public struct WrappedBuilder: Sendable {
             stats.append(WrappedStat(
                 id: "commitments.completed", category: .commitments, sensitivity: .publicSafe,
                 value: "\(general.completed)", label: general.completed == 1 ? "commitment met" : "commitments met",
-                detail: general.perGoal.values.filter { $0 > 0 }.count > 1 ? "across \(general.perGoal.values.filter { $0 > 0 }.count) commitments" : nil,
+                detail: general.perGoal.values.filter { $0 > 0 }
+                    .count > 1 ? "across \(general.perGoal.values.filter { $0 > 0 }.count) commitments" : nil,
                 symbolName: "checkmark.seal.fill"
             ))
         }
@@ -326,11 +327,18 @@ public struct WrappedBuilder: Sendable {
         if !done.isEmpty {
             stats.append(WrappedStat(
                 id: "circles.groupCommitments", category: .circles, sensitivity: .publicSafe,
-                value: "\(done.count)", label: done.count == 1 ? "group commitment finished together" : "group commitments finished together",
+                value: "\(done.count)",
+                label: done.count == 1 ? "group commitment finished together" : "group commitments finished together",
                 symbolName: "person.3.fill"
             ))
         }
-        let sent = events.filter { if case .encouragementSent = $0.payload { true } else { false } }.count
+        let sent = events.filter {
+            if case .encouragementSent = $0.payload {
+                true
+            } else {
+                false
+            }
+        }.count
         if sent > 0 {
             stats.append(WrappedStat(
                 id: "circles.encouragements", category: .circles, sensitivity: .publicSafe,
@@ -422,7 +430,13 @@ public struct WrappedBuilder: Sendable {
                 symbolName: "tshirt.fill"
             ))
         }
-        let growth = events.filter { if case .miloMilestone = $0.payload { true } else { false } }.count
+        let growth = events.filter {
+            if case .miloMilestone = $0.payload {
+                true
+            } else {
+                false
+            }
+        }.count
         if growth > 0 {
             stats.append(WrappedStat(
                 id: "milo.growth", category: .milo, sensitivity: .publicSafe,
@@ -478,17 +492,34 @@ public struct WrappedBuilder: Sendable {
         }
         var stats: [WrappedStat] = []
         func add(_ id: String, _ value: String, _ label: String, _ symbol: String) {
-            stats.append(WrappedStat(id: id, category: .health, sensitivity: .healthDerived, value: value, label: label, symbolName: symbol))
+            stats.append(WrappedStat(
+                id: id,
+                category: .health,
+                sensitivity: .healthDerived,
+                value: value,
+                label: label,
+                symbolName: symbol
+            ))
         }
-        if steps > 0 { add("health.steps", Int(steps).formatted(), "steps", "figure.walk") }
-        if distance > 0 { add("health.distance", String(format: "%.1f km", distance / 1000), "covered on foot", "map.fill") }
-        if workouts > 0 { add("health.workouts", "\(workouts)", workouts == 1 ? "workout" : "workouts", "figure.run") }
-        if mindful > 0 { add("health.mindful", WrappedCopy.duration(minutes: Int(mindful)), "of mindful time", "leaf.fill") }
+        if steps > 0 {
+            add("health.steps", Int(steps).formatted(), "steps", "figure.walk")
+        }
+        if distance > 0 {
+            add("health.distance", String(format: "%.1f km", distance / 1000), "covered on foot", "map.fill")
+        }
+        if workouts > 0 {
+            add("health.workouts", "\(workouts)", workouts == 1 ? "workout" : "workouts", "figure.run")
+        }
+        if mindful > 0 {
+            add("health.mindful", WrappedCopy.duration(minutes: Int(mindful)), "of mindful time", "leaf.fill")
+        }
         if let sleep = input.averageSleepHours, sleep > 0 {
             add("health.sleep", String(format: "%.1f h", sleep), "average sleep", "moon.zzz.fill")
         }
         let meals = input.mealsLogged.filter(period.contains).count
-        if meals > 0 { add("health.meals", "\(meals)", "meals logged", "fork.knife") }
+        if meals > 0 {
+            add("health.meals", "\(meals)", "meals logged", "fork.knife")
+        }
         if let change = input.weightChangeKg, change != 0 {
             add("health.weight", String(format: "%+.1f kg", change), "weight change", "scalemass.fill")
         }

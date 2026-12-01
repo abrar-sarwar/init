@@ -21,8 +21,12 @@ enum WrappedPages {
             pages.append(WrappedStoryPageContent(
                 id: "commitments", eyebrow: "Commitments", value: met.value, title: met.label, detail: met.detail,
                 symbolName: met.symbolName,
-                lines: [line(report.stat("consistency.rate")), line(report.stat("consistency.longestRun")), line(report.stat("consistency.activeDays"))]
-                    .compactMap(\.self)
+                lines: [
+                    line(report.stat("consistency.rate")),
+                    line(report.stat("consistency.longestRun")),
+                    line(report.stat("consistency.activeDays"))
+                ]
+                .compactMap(\.self)
             ))
         }
         if let focus = report.stat("focus.time") {
@@ -38,10 +42,16 @@ enum WrappedPages {
                 lines: together.dropFirst().compactMap { line($0) }
             ))
         }
-        let badges = report.stats(in: .achievements).filter(\.sensitivity.isShareable).flatMap(\.items).compactMap { item -> WrappedCardContent.Badge? in
-            guard let artwork = item.artworkID, let rarity = item.rarity else { return nil }
-            return WrappedCardContent.Badge(id: item.id, title: item.title, artworkID: artwork, rarity: BadgeRarity(rawValue: rarity.rawValue) ?? .common)
-        }
+        let badges = report.stats(in: .achievements).filter(\.sensitivity.isShareable).flatMap(\.items)
+            .compactMap { item -> WrappedCardContent.Badge? in
+                guard let artwork = item.artworkID, let rarity = item.rarity else { return nil }
+                return WrappedCardContent.Badge(
+                    id: item.id,
+                    title: item.title,
+                    artworkID: artwork,
+                    rarity: BadgeRarity(rawValue: rarity.rawValue) ?? .common
+                )
+            }
         let milo = report.stats(in: .milo)
         if !badges.isEmpty || !milo.isEmpty {
             let unlocked = report.stat("achievements.unlocked")
@@ -52,7 +62,8 @@ enum WrappedPages {
         }
         if let back = report.stat("comebacks.count") {
             pages.append(WrappedStoryPageContent(
-                id: "comebacks", eyebrow: "Comebacks", value: back.value, title: back.label, detail: back.detail, symbolName: back.symbolName
+                id: "comebacks", eyebrow: "Comebacks", value: back.value, title: back.label, detail: back.detail,
+                symbolName: back.symbolName
             ))
         }
         if let top = report.stat("commitments.top") {
@@ -81,7 +92,8 @@ enum WrappedPages {
 
     static func pages(for report: CircleWrappedReport) -> [WrappedStoryPageContent] {
         var pages = [WrappedStoryPageContent(
-            id: "intro", eyebrow: report.periodLabel, title: report.headline, detail: report.subhead, symbolName: "person.3.fill", showsMilo: true
+            id: "intro", eyebrow: report.periodLabel, title: report.headline, detail: report.subhead, symbolName: "person.3.fill",
+            showsMilo: true
         )]
         guard let lead = report.stats.first else { return pages }
         pages.append(WrappedStoryPageContent(

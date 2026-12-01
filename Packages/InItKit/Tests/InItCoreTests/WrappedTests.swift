@@ -30,7 +30,6 @@ struct WrappedTests {
         WrappedPeriod.containing(at(2026, 12, 2), kind: .week, calendar: calendar)!
     }
 
-
     private var reportNow: Date {
         at(2026, 12, 6, 10)
     }
@@ -60,7 +59,11 @@ struct WrappedTests {
         #expect(sunday.interval.start == at(2026, 11, 29, 0) && sunday.interval.end == at(2026, 12, 6, 0))
         #expect(sunday.contains(at(2026, 11, 29, 0)) && !sunday.contains(at(2026, 12, 6, 0)))
         // The same instant in a Monday-first calendar belongs to a different week.
-        let monday = try #require(WrappedPeriod.containing(at(2026, 11, 29, 12), kind: .week, calendar: Self.gregorian(Self.newYork, firstWeekday: 2)))
+        let monday = try #require(WrappedPeriod.containing(
+            at(2026, 11, 29, 12),
+            kind: .week,
+            calendar: Self.gregorian(Self.newYork, firstWeekday: 2)
+        ))
         #expect(monday.interval.start == at(2026, 11, 23, 0))
         let month = try #require(WrappedPeriod.containing(at(2026, 2, 14), kind: .month, calendar: calendar))
         #expect(month.interval.start == at(2026, 2, 1, 0) && month.interval.end == at(2026, 3, 1, 0))
@@ -119,11 +122,11 @@ struct WrappedTests {
     }
 
     @Test("Rest days are neutral: they do not count as planned days and they do not end a run")
-    func restDaysAreNeutral() {
+    func restDaysAreNeutral() throws {
         // Weekdays only (Calendar numbering: 2 Monday ... 6 Friday). Sunday and Saturday are rest days.
         let goal = daily(weekdays: [2, 3, 4, 5, 6])
         let input = WrappedInput(goals: [goal], entries: [goal.id: done(goal, on: [30], month: 11) + done(goal, on: [1, 2, 3, 4])])
-        let result = report(input, period: WrappedPeriod.containing(at(2026, 12, 2), kind: .week, calendar: calendar)!)
+        let result = try report(input, period: #require(WrappedPeriod.containing(at(2026, 12, 2), kind: .week, calendar: calendar)))
         #expect(result.stat("consistency.rate")?.value == "5 of 5", "Sunday and Saturday are rest days, not shortfalls")
         // A run that spans a weekend keeps going.
         let spanning = daily(weekdays: [2, 3, 4, 5, 6])
@@ -243,7 +246,7 @@ struct WrappedTests {
     }
 
     @Test("A personal-only stat can never be included in a share, whatever is asked")
-    func personalOnlyImpossible() throws {
+    func personalOnlyImpossible() {
         let sleep = daily("Sleep", source: .healthSleep)
         let result = report(WrappedInput(goals: [sleep], entries: [sleep.id: done(sleep, on: [1, 2])]))
         let ids = result.stats.filter { $0.sensitivity == .privateOnly }.map(\.id)
@@ -256,7 +259,15 @@ struct WrappedTests {
         }
         #expect(selection.included(from: result.stats).allSatisfy { $0.sensitivity != .privateOnly })
         // The stat type itself cannot be made default-on.
-        let forced = WrappedStat(id: "x", category: .health, sensitivity: .privateOnly, defaultIncluded: true, value: "1", label: "x", symbolName: "lock")
+        let forced = WrappedStat(
+            id: "x",
+            category: .health,
+            sensitivity: .privateOnly,
+            defaultIncluded: true,
+            value: "1",
+            label: "x",
+            symbolName: "lock"
+        )
         #expect(!forced.defaultIncluded)
         #expect(!ShareSelection(stats: [forced]).isIncluded("x"))
     }
@@ -264,7 +275,7 @@ struct WrappedTests {
     // MARK: Share selection
 
     @Test("Share defaults: public stats on, names off, health off; preferences lift names and trim categories")
-    func shareDefaults() throws {
+    func shareDefaults() {
         let read = daily("Read")
         let input = WrappedInput(goals: [read], entries: [read.id: done(read, on: [1, 2, 3])])
         let result = report(input)
@@ -280,7 +291,8 @@ struct WrappedTests {
         var toggled = selection
         toggled.set("commitments.completed", included: false)
         #expect(!toggled.included(from: result.stats).contains { $0.id == "commitments.completed" })
-        #expect(WrappedPreferences.standard.weeklyReadyNotification == false && WrappedPreferences.standard.monthlyReadyNotification == false)
+        #expect(WrappedPreferences.standard.weeklyReadyNotification == false && WrappedPreferences.standard
+            .monthlyReadyNotification == false)
     }
 
     @Test("The share gate allows no export until the preview has been shown")
@@ -320,7 +332,7 @@ struct WrappedTests {
     // MARK: Tone
 
     @Test("No Wrapped copy contains shaming or guilt language, busy or quiet")
-    func tone() {
+    func tone() throws {
         let goal = daily(weekdays: [2, 4])
         let busy = WrappedInput(
             goals: [goal], entries: [goal.id: done(goal, on: [30, 1])],
@@ -329,11 +341,16 @@ struct WrappedTests {
         var text: [String] = []
         for kind in WrappedPeriodKind.allCases {
             for input in [busy, WrappedInput()] {
-                let period = WrappedPeriod.containing(at(2026, 12, 2), kind: kind, calendar: calendar)!
+                let period = try #require(WrappedPeriod.containing(at(2026, 12, 2), kind: kind, calendar: calendar))
                 text += WrappedCopy.allText(of: builder.report(for: period, input: input, now: reportNow))
             }
         }
-        let circle = CircleWrappedBuilder.report(for: week, input: CircleWrappedInput(circleName: "Pod", members: []), calendar: calendar, now: reportNow)
+        let circle = CircleWrappedBuilder.report(
+            for: week,
+            input: CircleWrappedInput(circleName: "Pod", members: []),
+            calendar: calendar,
+            now: reportNow
+        )
         text += circle.allText
         for line in text {
             let lowered = line.lowercased()
@@ -355,12 +372,17 @@ struct WrappedTests {
     }
 
     @Test("A circle report is collective: blocked, deleted and non-sharing members add nothing")
-    func circleExclusions() throws {
+    func circleExclusions() {
         let members = [
             member(5, focus: 30), member(7, focus: 60), member(4, focus: 30), member(11),
             member(100, focus: 999, hidden: true), member(200, deleted: true), member(300, shares: false),
         ]
-        let report = CircleWrappedBuilder.report(for: week, input: CircleWrappedInput(circleName: "Pod", members: members), calendar: calendar, now: reportNow)
+        let report = CircleWrappedBuilder.report(
+            for: week,
+            input: CircleWrappedInput(circleName: "Pod", members: members),
+            calendar: calendar,
+            now: reportNow
+        )
         #expect(report.stat("circle.completions")?.value == "27")
         #expect(report.stat("circle.focus")?.value == "2h")
         #expect(report.stat("circle.contributors")?.value == "4")
@@ -407,11 +429,41 @@ struct WrappedTests {
         let visible = member(1), blocked = member(1, hidden: true)
         let members = [visible, member(1), member(1), blocked]
         let events = [
-            CircleActivityEvent(circleID: circleID, kind: .achievementUnlocked, actorID: visible.userID, idempotencyKey: "a", occurredAt: at(2026, 12, 2)),
-            CircleActivityEvent(circleID: circleID, kind: .achievementUnlocked, actorID: blocked.userID, idempotencyKey: "b", occurredAt: at(2026, 12, 2)),
-            CircleActivityEvent(circleID: circleID, kind: .achievementUnlocked, actorID: UserID(), idempotencyKey: "c", occurredAt: at(2026, 12, 2)),
-            CircleActivityEvent(circleID: circleID, kind: .challengeCompleted, actorID: nil, idempotencyKey: "d", occurredAt: at(2026, 12, 2)),
-            CircleActivityEvent(circleID: circleID, kind: .challengeCompleted, actorID: nil, idempotencyKey: "e", occurredAt: at(2026, 11, 2)),
+            CircleActivityEvent(
+                circleID: circleID,
+                kind: .achievementUnlocked,
+                actorID: visible.userID,
+                idempotencyKey: "a",
+                occurredAt: at(2026, 12, 2)
+            ),
+            CircleActivityEvent(
+                circleID: circleID,
+                kind: .achievementUnlocked,
+                actorID: blocked.userID,
+                idempotencyKey: "b",
+                occurredAt: at(2026, 12, 2)
+            ),
+            CircleActivityEvent(
+                circleID: circleID,
+                kind: .achievementUnlocked,
+                actorID: UserID(),
+                idempotencyKey: "c",
+                occurredAt: at(2026, 12, 2)
+            ),
+            CircleActivityEvent(
+                circleID: circleID,
+                kind: .challengeCompleted,
+                actorID: nil,
+                idempotencyKey: "d",
+                occurredAt: at(2026, 12, 2)
+            ),
+            CircleActivityEvent(
+                circleID: circleID,
+                kind: .challengeCompleted,
+                actorID: nil,
+                idempotencyKey: "e",
+                occurredAt: at(2026, 11, 2)
+            ),
         ]
         let report = CircleWrappedBuilder.report(
             for: week, input: CircleWrappedInput(circleName: "Pod", members: members, activity: events), calendar: calendar, now: reportNow

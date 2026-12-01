@@ -101,7 +101,12 @@ public struct WrappedStoryPage: View {
                             HStack(alignment: .top, spacing: Spacing.md) {
                                 ForEach(content.badges) { badge in
                                     VStack(spacing: Spacing.xs) {
-                                        AchievementBadgeView(artworkID: badge.artworkID, rarity: badge.rarity, size: 76 * min(unit, 1.15), animated: !reduceMotion)
+                                        AchievementBadgeView(
+                                            artworkID: badge.artworkID,
+                                            rarity: badge.rarity,
+                                            size: 76 * min(unit, 1.15),
+                                            animated: !reduceMotion
+                                        )
                                         Text(badge.title).font(Typography.label).foregroundStyle(colors.navigationContent)
                                             .multilineTextAlignment(.center).lineLimit(2).frame(width: 84 * min(unit, 1.15))
                                     }

@@ -48,7 +48,9 @@ public enum WrappedCopy {
 
     public static func duration(minutes: Int) -> String {
         let hours = minutes / 60, rest = minutes % 60
-        if hours == 0 { return "\(rest)m" }
+        if hours == 0 {
+            return "\(rest)m"
+        }
         return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
     }
 

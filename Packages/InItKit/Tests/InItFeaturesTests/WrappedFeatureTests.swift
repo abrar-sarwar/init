@@ -17,7 +17,10 @@ struct WrappedFeatureTests {
         return calendar
     }
 
-    private func dependencies(events: [AchievementEvent] = [], preferences: (any WrappedPreferencesStoring)? = nil) async -> AppDependencies {
+    private func dependencies(
+        events: [AchievementEvent] = [],
+        preferences: (any WrappedPreferencesStoring)? = nil
+    ) async -> AppDependencies {
         var deps = AppDependencies.preview
         deps.engine = ProgressionEngine(calendar: calendar)
         deps.achievementLedger = InMemoryAchievementLedgerStore()
@@ -105,7 +108,11 @@ struct WrappedFeatureTests {
     func circleSubject() async throws {
         let model = await loaded(dependencies())
         let circle = try #require(model.subjects.compactMap { subject -> WrappedViewModel.Subject? in
-            if case .circle = subject { subject } else { nil }
+            if case .circle = subject {
+                subject
+            } else {
+                nil
+            }
         }.first)
         model.setSubject(circle)
         let report = try #require(model.circleReport)
@@ -125,7 +132,7 @@ struct WrappedFeatureTests {
         first.setIncludesNames(true)
         first.setKind(.month)
         try? await Task.sleep(for: .milliseconds(100))
-        let second = WrappedViewModel(dependencies: await dependencies(preferences: store))
+        let second = await WrappedViewModel(dependencies: dependencies(preferences: store))
         await second.load()
         #expect(!second.preferences.enabledCategories.contains(.milo))
         #expect(second.preferences.includesCommitmentNames)

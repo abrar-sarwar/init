@@ -24,7 +24,12 @@ public struct WrappedView: View {
             case .idle, .loading:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case let .failed(message):
-                EmptyState(systemImage: "wifi.exclamationmark", title: "Couldn't open your Wrapped", message: message, actionTitle: "Try again") {
+                EmptyState(
+                    systemImage: "wifi.exclamationmark",
+                    title: "Couldn't open your Wrapped",
+                    message: message,
+                    actionTitle: "Try again"
+                ) {
                     Task { await viewModel.load() }
                 }
             case .loaded:

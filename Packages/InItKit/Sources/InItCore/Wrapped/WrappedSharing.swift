@@ -36,7 +36,11 @@ public struct WrappedPreferences: Sendable, Codable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabledCategories, includesCommitmentNames, weeklyReadyNotification, monthlyReadyNotification, lastPeriodKind
+        case enabledCategories
+        case includesCommitmentNames
+        case weeklyReadyNotification
+        case monthlyReadyNotification
+        case lastPeriodKind
     }
 
     public init(from decoder: any Decoder) throws {
@@ -74,7 +78,8 @@ public struct ShareSelection: Sendable, Hashable {
             let allowedNames = !stat.namesCommitments || preferences.includesCommitmentNames
             // Health-derived stats are off whatever the preferences say (`defaultIncluded` is false for them).
             // A stat that names commitments is `defaultIncluded == false` too, so the preference lifts it.
-            let natural = stat.defaultIncluded || (stat.namesCommitments && stat.sensitivity.isShareable && preferences.includesCommitmentNames)
+            let natural = stat
+                .defaultIncluded || (stat.namesCommitments && stat.sensitivity.isShareable && preferences.includesCommitmentNames)
             state[stat.id] = stat.sensitivity.isShareable && allowedByCategory && allowedNames && natural
         }
         self.state = state
