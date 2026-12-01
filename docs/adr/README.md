@@ -18,3 +18,4 @@
 | [0015](0015-onboarding-garden-and-milo-character.md) | Onboarding is one growing garden, and Milo is a drawn character system |
 | [0016](0016-achievement-engine.md) | Achievements are a pure fold over idempotent events; health is evaluated only on the device |
 | [0017](0017-group-commitments-and-circle-activity.md) | Group commitments run in three modes; a metric's sharing class decides what may be added or ranked |
+| [0018](0018-rewards-growth-and-milo-reactions.md) | Rewards come from one idempotent grant service; Milo's growth is derived and never decays; the server grants only what it can check |

@@ -68,11 +68,17 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Health-derived unlocks (steps, distance, flights, mindful, verified workouts) evaluate from local tracking events at Today load and when Health data changes the Today screen; no server path accepts their inputs | VER (tests); needs a device with Health data to see it live |
 | "Day One" / season dates are provisional (`AchievementSeason`) | open: set real release window |
 
-### Phase 4 Milo
+### Phase 4 Milo (ADR 0018)
 | Task | Status |
 |---|---|
-| Reward catalog tied to achievements, duplicate-proof grants (0018) | NS |
-| Wardrobe locked/owned/new, reactions, circle decorations | NS |
+| `RewardCatalog` (51 definitions: id, kind, rarity, source, preview copy, requirement); 26 of 35 achievements linked via `rewardID`, every rare+ one; 19 new wardrobe items drawn in the existing layer system (6 hats, 5 accessories, 2 shoes, 3 backdrops, 2 decorations) + 3 faces reusing animation states + 4 profile frames/banners | VER (package tests: catalog integrity, every item renders differently from the plain Milo) |
+| `RewardGrantService`: idempotent by grant key, concurrent/replay/relaunch tests, quiet backfill, legacy ownership adopted, server-eligible sources need server confirmation when a backend exists | VER (package tests incl. file-store relaunch and migration); NOT exercised against a live backend |
+| `MiloGrowth` (6 stages, capped distinct sources, no decay/hunger/shame); "Milo's Best Friend" v2 wired to Sapling | VER (package tests: anti-farming, order-independence, monotonic, version keeps old unlocks) |
+| Milo reactions (completed, 25/50/75%, circle challenge, achievement, cosmetic, growth stage, welcome back, upcoming) posted by publisher/centers into `MiloReactionFeed`; guilt-word scan | VER (package tests). Circle-challenge-completed has copy and a test but no emitter is wired yet |
+| Wardrobe: owned / locked with requirement / New / equipped, locked preview on Milo, Profile section, Today and Milo tab consume reactions, growth row on Milo tab | VER (view-model tests; simulator UI tests, see report) |
+| Migration 0018 (`reward_definitions`, `cosmetic_inventory`, `reward_grants`, `claim_reward`, achievement re-seed) + `supabase/tests/rewards.sql` | VER on a throwaway local Postgres 17 (supabase image); NOT applied to any hosted database |
+| `SupabaseRewardRepository` | IMPL (parameter mapping tested; never called against PostgREST). Wired with the other server-side social features |
+| Profile frames/banners drawn on the profile screen; earned circle decorations offered in the circle editor | NS (owned and listed in the wardrobe; applying them is an integration point, see ADR 0018) |
 
 ### Phase 5
 | Task | Status |
