@@ -50,12 +50,21 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Activity events, reactions, encouragement, preferences | NS |
 | Today circle section; Circles tab redesign; circle detail hierarchy | NS |
 
-### Phase 3 Achievements
+### Phase 3 Achievements (ADR 0016)
 | Task | Status |
 |---|---|
-| Event-driven, versioned, idempotent engine; full catalog | NS |
-| Persistence + backend (0017), offline reconcile | NS |
-| Gallery, artwork, rarity, unlock celebration | NS |
+| Event-driven, versioned, idempotent engine; 35-entry catalog (original nine kept); rest-day-safe streaks; anti-spam Encourager; Comeback; seasonal/annual windows as data | VER (package tests: per-achievement n-1 / n boundary, replay, out-of-order, backfill, version bump, rest days) |
+| One `AchievementEventPublisher` wired into goal save, `CommitmentService` (entries, new period completions, focus sessions), circle create/join (wrapper, no Circles file touched), challenges (history replay) | VER (feature tests) except as noted below |
+| Local persistence: file-backed ledger (events, unlocks, progress, unseen, sync queue), relaunch + concurrent-write tests | VER |
+| Offline sync queue with exponential backoff + idempotency keys; cross-device reconcile (union, earliest wins) | VER against `FakeAchievementRemote`; NOT exercised against a live backend |
+| Migration 0017 (definitions seeded, user_achievements, progress, events, RLS, server-checked unlock RPCs) | VER on a throwaway local Postgres 17 (supabase image): `supabase/tests/achievements.sql` passes, and fails when the visibility policy is loosened; NOT applied to any hosted database |
+| `SupabaseAchievementRepository` | IMPL (parameter and row mapping tested; never called against PostgREST). Wired only when `syncsFriends` is on |
+| Badge artwork (35 glyph drawings), five rarity plates, locked silhouettes with progress | VER (render tests, sheets reviewed in light and dark) |
+| Gallery (recent, categories, collection ring, locked progress, featured, circle section) on Profile; detail with visibility + feature + ShareLink | VER on simulator via `AchievementsUITests` (see report) |
+| Unlock celebration overlay + `AchievementCelebrationCoordinator` (queue from ledger, deferral during focus and editing) | VER (coordinator tests; simulator screenshot) |
+| Encourager has no emitter yet (encouragement UI is Phase 2); `AchievementEventPublisher.encouragementSent` is ready | BLOCKED on Phase 2 |
+| Health-derived unlocks (steps, distance, flights, mindful, verified workouts) evaluate from local tracking events at Today load and when Health data changes the Today screen; no server path accepts their inputs | VER (tests); needs a device with Health data to see it live |
+| "Day One" / season dates are provisional (`AchievementSeason`) | open: set real release window |
 
 ### Phase 4 Milo
 | Task | Status |

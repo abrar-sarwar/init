@@ -58,26 +58,32 @@ public struct AchievementsView: View {
 
     private var header: some View {
         Card(padding: Spacing.md, tinted: true) {
-            HStack(spacing: Spacing.lg) {
-                ZStack {
-                    ProgressRing(progress: viewModel.completion, size: 76, lineWidth: 8)
-                    VStack(spacing: 0) {
-                        Text("\(viewModel.earnedCount)").font(Typography.numeral).foregroundStyle(colors.textPrimary)
-                        Text("of \(viewModel.totalCount)").font(Typography.caption).foregroundStyle(colors.textSecondary)
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                HStack(spacing: Spacing.lg) {
+                    ZStack {
+                        ProgressRing(progress: viewModel.completion, size: 76, lineWidth: 8)
+                        VStack(spacing: 0) {
+                            Text("\(viewModel.earnedCount)").font(Typography.numeral).foregroundStyle(colors.textPrimary)
+                            Text("of \(viewModel.totalCount)").font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        }
+                        .accessibilityHidden(true)
                     }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(viewModel.earnedCount) of \(viewModel.totalCount) collected")
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        Text("Your collection").font(Typography.title3).foregroundStyle(colors.textPrimary)
+                        Text("Earned by showing up. Nothing here can be lost, and nothing is for sale.")
+                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    MiloAvatarView(
+                        state: viewModel.earnedCount > 0 ? .proud : .encouraging,
+                        size: Size.miloRow + Spacing.md,
+                        animated: false
+                    )
                     .accessibilityHidden(true)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(viewModel.earnedCount) of \(viewModel.totalCount) collected")
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text("Your collection").font(Typography.title3).foregroundStyle(colors.textPrimary)
-                    Text("Earned by showing up. Nothing here can be lost, and nothing is for sale.")
-                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                    rarityCounts
-                }
-                Spacer(minLength: 0)
-                MiloAvatarView(state: viewModel.earnedCount > 0 ? .proud : .encouraging, size: Size.miloRow + Spacing.md, animated: false)
-                    .accessibilityHidden(true)
+                rarityCounts
             }
         }
         .accessibilityIdentifier("achievements.summary")
@@ -96,7 +102,7 @@ public struct AchievementsView: View {
                             state: earned > 0 ? .earned : .locked(progress: 0),
                             size: 16
                         )
-                        Text("\(earned)/\(total)").font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        Text("\(earned)/\(total)").font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(1).fixedSize()
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(rarity.title): \(earned) of \(total)")
