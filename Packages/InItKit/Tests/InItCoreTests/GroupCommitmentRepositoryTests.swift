@@ -308,6 +308,15 @@ struct GroupCommitmentRepositoryTests {
         #expect(try JSONDecoder().decode(GroupCommitmentBook.self, from: data).contributions.count == 1)
     }
 
+    @Test("The stored books survive JSON exactly, as the on-device store writes them")
+    func booksSurviveJSON() throws {
+        let commitments = DevelopmentFixtures.sampleGroupCommitmentBook
+        let restored = try JSONDecoder().decode(GroupCommitmentBook.self, from: JSONEncoder().encode(commitments))
+        #expect(restored == commitments)
+        let activity = DevelopmentFixtures.sampleCircleActivityBook
+        #expect(try JSONDecoder().decode(CircleActivityBook.self, from: JSONEncoder().encode(activity)) == activity)
+    }
+
     @Test("Fixtures give each mode something to show")
     func fixtures() async throws {
         let repo = InMemoryGroupCommitmentRepository(
