@@ -368,9 +368,11 @@ public final class OnboardingViewModel {
             : "\(reason) You can keep going: manual check-ins and the focus timer work without it."
     }
 
-    /// The Apple Health readings this build can use, in the order they are listed on screen.
+    /// The Apple Health readings onboarding asks about, in the order they are listed on screen. Only
+    /// the everyday basics: later readings (mindful minutes, flights, energy) are requested one at a
+    /// time, from the commitment that needs them.
     public var healthCategories: [TrackingSource] {
-        TrackingSource.all.filter { $0.permission == .health }
+        TrackingRegistry.onboardingHealthSources.compactMap(TrackingSource.source)
     }
 
     public func refreshHealthStatus() async {

@@ -20,6 +20,18 @@ public struct TrackingSourceID: RawRepresentable, Hashable, Sendable, Codable, C
     public static let healthWorkoutMinutes = TrackingSourceID("healthkit.workout-minutes")
     public static let healthDistance = TrackingSourceID("healthkit.walking-distance")
     public static let healthSleep = TrackingSourceID("healthkit.sleep")
+    public static let healthActiveEnergy = TrackingSourceID("healthkit.active-energy")
+    public static let healthExerciseMinutes = TrackingSourceID("healthkit.exercise-minutes")
+    public static let healthFlightsClimbed = TrackingSourceID("healthkit.flights-climbed")
+    public static let healthStandHours = TrackingSourceID("healthkit.stand-hours")
+    public static let healthCyclingDistance = TrackingSourceID("healthkit.cycling-distance")
+    public static let healthSwimmingDistance = TrackingSourceID("healthkit.swimming-distance")
+    public static let healthMindfulMinutes = TrackingSourceID("healthkit.mindful-minutes")
+    /// Workouts of one kind. Each workout counts once, and only if Health labels it that kind.
+    public static func healthWorkouts(of category: WorkoutCategory) -> TrackingSourceID {
+        TrackingSourceID("healthkit.workouts.\(category.rawValue)")
+    }
+
     public static let gymAttendance = TrackingSourceID("location.gym")
     public static let focusTimer = TrackingSourceID("timer.focus")
 }
@@ -29,6 +41,7 @@ public enum TrackingUnit: String, Sendable, Codable {
     case seconds
     case meters
     case count
+    case kilocalories
 }
 
 /// Whether an event has reached the backend. In development everything stays `localOnly`.
@@ -144,7 +157,41 @@ public struct TrackingSource: Identifiable, Sendable, Hashable {
             id: .gymAttendance, title: "Gym visits", detail: "A visit counts when you spend 20 minutes at a place you saved.",
             symbolName: "mappin.and.ellipse", unit: .count, permission: .location, progressSource: .location
         ),
-    ]
+        TrackingSource(
+            id: .healthActiveEnergy, title: "Active energy", detail: "Active energy burned, from Apple Health.",
+            symbolName: "flame", unit: .kilocalories, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthExerciseMinutes, title: "Exercise minutes", detail: "Exercise minutes from Apple Health.",
+            symbolName: "figure.highintensity.intervaltraining", unit: .seconds, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthFlightsClimbed, title: "Flights climbed", detail: "Flights of stairs climbed, from Apple Health.",
+            symbolName: "figure.stairs", unit: .count, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthStandHours, title: "Stand hours", detail: "Hours you stood and moved, from Apple Health.",
+            symbolName: "figure.stand", unit: .count, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthCyclingDistance, title: "Cycling distance", detail: "Distance cycled, from Apple Health.",
+            symbolName: "bicycle", unit: .meters, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthSwimmingDistance, title: "Swimming distance", detail: "Distance swum, from Apple Health.",
+            symbolName: "figure.pool.swim", unit: .meters, permission: .health, progressSource: .healthKit
+        ),
+        TrackingSource(
+            id: .healthMindfulMinutes, title: "Mindful minutes", detail: "Mindfulness sessions from Apple Health.",
+            symbolName: "brain.head.profile", unit: .seconds, permission: .health, progressSource: .healthKit
+        ),
+    ] + WorkoutCategory.allCases.map { category in
+        TrackingSource(
+            id: .healthWorkouts(of: category), title: "\(category.title) workouts",
+            detail: "Each \(category.title.lowercased()) workout recorded in Apple Health counts once.",
+            symbolName: category.symbolName, unit: .count, permission: .health, progressSource: .healthKit
+        )
+    }
 
     public static func source(_ id: TrackingSourceID) -> TrackingSource? {
         all.first { $0.id == id }

@@ -191,8 +191,10 @@ struct OnboardingTests {
         #expect(viewModel.scene == .appleHealth)
         await viewModel.refreshHealthStatus()
         #expect(viewModel.isHealthAuthorizationFixture, "package tests never touch the real Health store")
-        // One provider, hence one request, stands behind all five readings.
-        #expect(Set(health.sourceIDs) == Set(viewModel.healthCategories.map(\.id)))
+        // One provider, hence one request, stands behind the five onboarding readings. The provider
+        // can serve more (mindful minutes, flights); those are asked for later, per commitment.
+        #expect(Set(viewModel.healthCategories.map(\.id)).isSubset(of: Set(health.sourceIDs)))
+        #expect(viewModel.healthCategories.count == 5)
 
         await viewModel.connectAppleHealth()
         #expect(await health.requestCount == 1)

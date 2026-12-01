@@ -41,32 +41,12 @@ public extension TrackingEvent {
 /// Decides which sources suit a goal and converts their events into progress. Pure Foundation.
 public enum TrackingImporter {
     /// Sources that can meaningfully feed `metric` for a goal in `category`. Empty means manual only.
-    public static func suitableSources(metric: GoalMetric, category: GoalCategory) -> [TrackingSourceID] {
-        let active = category == .fitness || category == .sports
-        switch metric {
-        case .duration:
-            var result: [TrackingSourceID] = category == .sleep ? [.healthSleep] : [.focusTimer]
-            if active {
-                result.append(.healthWorkoutMinutes)
-            }
-            return result
-        case let .count(unit):
-            if isSteps(unit) {
-                return [.healthSteps]
-            }
-            return active ? [.healthWorkouts, .gymAttendance] : []
-        case let .quantity(unit):
-            if isSteps(unit) {
-                return [.healthSteps]
-            }
-            return distanceFactor(unit) != nil ? [.healthDistance] : []
-        case .completion:
-            return active ? [.healthWorkouts, .gymAttendance] : []
-        }
+    public static func suitableSources(metric: GoalMetric, category: GoalCategory, hint: String = "") -> [TrackingSourceID] {
+        TrackingRegistry.suitableSources(metric: metric, category: category, hint: hint)
     }
 
     public static func isSuitable(_ source: TrackingSourceID, for goal: Goal) -> Bool {
-        suitableSources(metric: goal.target.metric, category: goal.category).contains(source)
+        suitableSources(metric: goal.target.metric, category: goal.category, hint: goal.title).contains(source)
     }
 
     private static func isSteps(_ unit: String) -> Bool {
@@ -97,7 +77,10 @@ public enum TrackingImporter {
         case (.count, .count): return event.measurement
         case let (.count(unit), .steps), let (.quantity(unit), .steps): return isSteps(unit) ? event.measurement : nil
         case let (.quantity(unit), .meters): return distanceFactor(unit).map { event.measurement / $0 }
-        case (.completion, .count): return 1
+        case let (.quantity(unit), .kilocalories):
+            let lowered = unit.lowercased()
+            return lowered.contains("kcal") || lowered.contains("calor") ? event.measurement : nil
+        case (.completion, .count), (.completion, .seconds): return 1
         default: return nil
         }
     }

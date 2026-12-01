@@ -24,7 +24,67 @@ import InItCore
         }
 
         public var sourceIDs: [TrackingSourceID] {
-            [.healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep]
+            [
+                .healthSteps,
+                .healthWorkouts,
+                .healthWorkoutMinutes,
+                .healthDistance,
+                .healthSleep,
+                .healthActiveEnergy,
+                .healthExerciseMinutes,
+                .healthFlightsClimbed,
+                .healthStandHours,
+                .healthCyclingDistance,
+                .healthSwimmingDistance,
+                .healthMindfulMinutes
+            ]
+                + WorkoutCategory.allCases.map { .healthWorkouts(of: $0) }
+        }
+
+        /// Daily-total sources: Health type, unit to read it in, and how the number is stored.
+        private static func dailyTotal(for source: TrackingSourceID)
+            -> (type: HKQuantityType, unit: HKUnit, event: TrackingUnit, scale: Double)? {
+            switch source {
+            case .healthSteps: (HKQuantityType(.stepCount), .count(), .steps, 1)
+            case .healthDistance: (HKQuantityType(.distanceWalkingRunning), .meter(), .meters, 1)
+            case .healthCyclingDistance: (HKQuantityType(.distanceCycling), .meter(), .meters, 1)
+            case .healthSwimmingDistance: (HKQuantityType(.distanceSwimming), .meter(), .meters, 1)
+            case .healthActiveEnergy: (HKQuantityType(.activeEnergyBurned), .kilocalorie(), .kilocalories, 1)
+            case .healthFlightsClimbed: (HKQuantityType(.flightsClimbed), .count(), .count, 1)
+            // Health reports exercise time in minutes; events store seconds.
+            case .healthExerciseMinutes: (HKQuantityType(.appleExerciseTime), .minute(), .seconds, 60)
+            default: nil
+            }
+        }
+
+        /// The workout kind a `healthkit.workouts.<kind>` source is limited to.
+        private static func workoutCategory(of source: TrackingSourceID) -> WorkoutCategory? {
+            WorkoutCategory.allCases.first { TrackingSourceID.healthWorkouts(of: $0) == source }
+        }
+
+        static func activityTypes(for category: WorkoutCategory) -> [HKWorkoutActivityType] {
+            switch category {
+            case .running: [.running]
+            case .walking: [.walking, .hiking]
+            case .cycling: [.cycling]
+            case .swimming: [.swimming]
+            case .strength: [.traditionalStrengthTraining, .functionalStrengthTraining, .crossTraining]
+            case .yoga: [.yoga, .pilates, .flexibility]
+            }
+        }
+
+        /// Exactly the Health types one source reads, so only those are requested for it.
+        static func readTypes(for source: TrackingSourceID) -> Set<HKObjectType>? {
+            if let total = dailyTotal(for: source) {
+                return [total.type]
+            }
+            switch source {
+            case .healthWorkouts, .healthWorkoutMinutes: return [HKObjectType.workoutType()]
+            case .healthSleep: return [HKCategoryType(.sleepAnalysis)]
+            case .healthStandHours: return [HKCategoryType(.appleStandHour)]
+            case .healthMindfulMinutes: return [HKCategoryType(.mindfulSession)]
+            default: return workoutCategory(of: source) == nil ? nil : [HKObjectType.workoutType()]
+            }
         }
 
         public var isFixture: Bool {
@@ -32,13 +92,7 @@ import InItCore
         }
 
         private func sampleType(for source: TrackingSourceID) -> HKSampleType? {
-            switch source {
-            case .healthSteps: HKQuantityType(.stepCount)
-            case .healthDistance: HKQuantityType(.distanceWalkingRunning)
-            case .healthWorkouts, .healthWorkoutMinutes: HKObjectType.workoutType()
-            case .healthSleep: HKCategoryType(.sleepAnalysis)
-            default: nil
-            }
+            Self.readTypes(for: source)?.first as? HKSampleType
         }
 
         public func availability(for source: TrackingSourceID) async -> TrackingAvailability {
@@ -49,13 +103,13 @@ import InItCore
         }
 
         public func authorization(for source: TrackingSourceID) async -> TrackingAuthorization {
-            guard let type = sampleType(for: source), HKHealthStore.isHealthDataAvailable() else {
+            guard let types = Self.readTypes(for: source), HKHealthStore.isHealthDataAvailable() else {
                 return .unavailable(reason: "Health data isn't available on this device.")
             }
             do {
                 // Health never tells an app whether *read* access was granted, only whether it has
                 // been asked. "Asked" is therefore the most we can honestly report.
-                switch try await store.statusForAuthorizationRequest(toShare: [], read: [type]) {
+                switch try await store.statusForAuthorizationRequest(toShare: [], read: types) {
                 case .shouldRequest: return .notDetermined
                 case .unnecessary: return .requested
                 case .unknown: return .notDetermined
@@ -67,8 +121,9 @@ import InItCore
         }
 
         public func requestAuthorization(for source: TrackingSourceID) async -> TrackingAuthorization {
-            guard sourceIDs.contains(source) else { return .unavailable(reason: "Not a Health source.") }
-            return await requestHealthAuthorization()
+            // Only what this one commitment needs, never the whole of Health.
+            guard let types = Self.readTypes(for: source) else { return .unavailable(reason: "Not a Health source.") }
+            return await requestAuthorization(reading: types)
         }
 
         static var readTypes: Set<HKObjectType> {
@@ -108,26 +163,25 @@ import InItCore
         public func events(for source: TrackingSourceID, since anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
             guard HKHealthStore.isHealthDataAvailable() else { throw TrackingError.unsupportedSource }
             do {
+                if let total = Self.dailyTotal(for: source) {
+                    return try await dailyTotals(
+                        source: source, type: total.type, unit: total.unit, eventUnit: total.event, scale: total.scale,
+                        anchor: anchor, now: now
+                    )
+                }
                 switch source {
-                case .healthSteps:
-                    return try await dailyTotals(
-                        source: source,
-                        type: HKQuantityType(.stepCount),
-                        unit: .count(),
-                        eventUnit: .steps,
-                        anchor: anchor,
-                        now: now
-                    )
-                case .healthDistance:
-                    return try await dailyTotals(
-                        source: source, type: HKQuantityType(.distanceWalkingRunning), unit: .meter(), eventUnit: .meters, anchor: anchor,
-                        now: now
-                    )
                 case .healthWorkouts, .healthWorkoutMinutes:
-                    return try await workouts(source: source, anchor: anchor, now: now)
+                    return try await workouts(source: source, category: nil, anchor: anchor, now: now)
                 case .healthSleep:
                     return try await sleep(anchor: anchor, now: now)
+                case .healthStandHours:
+                    return try await standHours(anchor: anchor, now: now)
+                case .healthMindfulMinutes:
+                    return try await mindfulMinutes(anchor: anchor, now: now)
                 default:
+                    if let category = Self.workoutCategory(of: source) {
+                        return try await workouts(source: source, category: category, anchor: anchor, now: now)
+                    }
                     throw TrackingError.unsupportedSource
                 }
             } catch let error as TrackingError {
@@ -153,6 +207,7 @@ import InItCore
             type: HKQuantityType,
             unit: HKUnit,
             eventUnit: TrackingUnit,
+            scale: Double = 1,
             anchor: TrackingAnchor?,
             now: Date
         ) async throws -> TrackingBatch {
@@ -168,7 +223,7 @@ import InItCore
             var events: [TrackingEvent] = []
             collection.enumerateStatistics(from: start, to: now) { statistics, _ in
                 guard let sum = statistics.sumQuantity() else { return }
-                let value = sum.doubleValue(for: unit)
+                let value = sum.doubleValue(for: unit) * scale
                 guard value > 0 else { return }
                 let key = "day-\(Int(statistics.startDate.timeIntervalSince1970))"
                 events.append(TrackingEvent(
@@ -187,11 +242,16 @@ import InItCore
         }
 
         /// Anchored query: only workouts added since the stored anchor come back.
-        private func workouts(source: TrackingSourceID, anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+        private func workouts(
+            source: TrackingSourceID,
+            category: WorkoutCategory?,
+            anchor: TrackingAnchor?,
+            now: Date
+        ) async throws -> TrackingBatch {
             let queryAnchor = anchor?.token.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
             let earliest = calendar.date(byAdding: .day, value: -lookbackDays, to: calendar.startOfDay(for: now)) ?? now
             let descriptor = HKAnchoredObjectQueryDescriptor(
-                predicates: [.workout(HKQuery.predicateForSamples(withStart: earliest, end: nil))],
+                predicates: [.workout(Self.workoutPredicate(since: earliest, category: category))],
                 anchor: queryAnchor
             )
             let result = try await descriptor.result(for: store)
@@ -200,8 +260,8 @@ import InItCore
                     id: StableID.uuid("\(source.rawValue)|\(workout.uuid.uuidString)"),
                     sourceID: source,
                     dedupKey: workout.uuid.uuidString,
-                    measurement: source == .healthWorkouts ? 1 : workout.duration.rounded(),
-                    unit: source == .healthWorkouts ? .count : .seconds,
+                    measurement: source == .healthWorkoutMinutes ? workout.duration.rounded() : 1,
+                    unit: source == .healthWorkoutMinutes ? .seconds : .count,
                     timestamp: workout.endDate,
                     periodStart: workout.startDate,
                     periodEnd: workout.endDate,
@@ -249,6 +309,72 @@ import InItCore
                 )
             }
             return TrackingBatch(events: events.sorted { $0.timestamp < $1.timestamp }, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        static func workoutPredicate(since start: Date, category: WorkoutCategory?) -> NSPredicate {
+            let dates = HKQuery.predicateForSamples(withStart: start, end: nil)
+            guard let category else { return dates }
+            let kinds = activityTypes(for: category).map { HKQuery.predicateForWorkouts(with: $0) }
+            return NSCompoundPredicate(andPredicateWithSubpredicates: [dates, NSCompoundPredicate(orPredicateWithSubpredicates: kinds)])
+        }
+
+        /// Whole hours stood, counted per day. Each hour Health marked "stood" is one.
+        private func standHours(anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+            let start = windowStart(anchor: anchor, now: now)
+            let descriptor = HKSampleQueryDescriptor(
+                predicates: [.categorySample(
+                    type: HKCategoryType(.appleStandHour),
+                    predicate: HKQuery.predicateForSamples(withStart: start, end: now)
+                )],
+                sortDescriptors: [SortDescriptor(\.startDate)]
+            )
+            let stood = try await descriptor.result(for: store).filter { $0.value == HKCategoryValueAppleStandHour.stood.rawValue }
+            var perDay: [Date: Set<Date>] = [:]
+            for sample in stood {
+                perDay[calendar.startOfDay(for: sample.startDate), default: []].insert(sample.startDate)
+            }
+            let events = perDay.map { day, hours in
+                dayEvent(source: .healthStandHours, day: day, value: Double(hours.count), unit: .count, now: now)
+            }
+            return TrackingBatch(events: events.sorted { $0.timestamp < $1.timestamp }, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        /// Mindful time per day. Overlapping sessions from several apps are merged, not added.
+        private func mindfulMinutes(anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+            let start = windowStart(anchor: anchor, now: now)
+            let descriptor = HKSampleQueryDescriptor(
+                predicates: [.categorySample(
+                    type: HKCategoryType(.mindfulSession),
+                    predicate: HKQuery.predicateForSamples(withStart: start, end: now)
+                )],
+                sortDescriptors: [SortDescriptor(\.startDate)]
+            )
+            let sessions = try await descriptor.result(for: store)
+                .filter { $0.endDate > $0.startDate }
+                .map { DateInterval(start: $0.startDate, end: $0.endDate) }
+            var perDay: [Date: Double] = [:]
+            for session in Self.merged(sessions) {
+                perDay[calendar.startOfDay(for: session.end), default: 0] += session.duration
+            }
+            let events = perDay.map { day, seconds in
+                dayEvent(source: .healthMindfulMinutes, day: day, value: seconds.rounded(), unit: .seconds, now: now)
+            }
+            return TrackingBatch(events: events.sorted { $0.timestamp < $1.timestamp }, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        private func dayEvent(source: TrackingSourceID, day: Date, value: Double, unit: TrackingUnit, now: Date) -> TrackingEvent {
+            let key = "day-\(Int(day.timeIntervalSince1970))"
+            return TrackingEvent(
+                id: StableID.uuid("\(source.rawValue)|\(key)"),
+                sourceID: source,
+                dedupKey: key,
+                measurement: value,
+                unit: unit,
+                timestamp: TrackingEvent.dayStamp(day, now: now),
+                periodStart: day,
+                periodEnd: calendar.date(byAdding: .day, value: 1, to: day) ?? day,
+                evidence: .deviceCorroborated
+            )
         }
 
         /// Overlapping or touching intervals joined into disjoint ones, in time order.

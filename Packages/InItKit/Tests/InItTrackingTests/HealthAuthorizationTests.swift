@@ -23,3 +23,16 @@
         #expect(HealthKitNutritionProvider.readTypes.isDisjoint(with: HealthKitTrackingProvider.readTypes))
     }
 #endif
+
+#if os(iOS)
+    @Test("Each Health source requests only its own types, so one commitment never asks for the rest of Health")
+    func perSourceTypes() {
+        #expect(HealthKitTrackingProvider.readTypes(for: .healthSteps) == [HKQuantityType(.stepCount)])
+        #expect(HealthKitTrackingProvider.readTypes(for: .healthMindfulMinutes) == [HKCategoryType(.mindfulSession)])
+        #expect(HealthKitTrackingProvider.readTypes(for: .healthWorkouts(of: .swimming)) == [HKObjectType.workoutType()])
+        #expect(HealthKitTrackingProvider.readTypes(for: .focusTimer) == nil)
+        for source in TrackingSource.all where source.permission == .health {
+            #expect(HealthKitTrackingProvider.readTypes(for: source.id) != nil, "\(source.id) has no Health type")
+        }
+    }
+#endif
