@@ -21,9 +21,13 @@ public actor LocalAchievementLedgerStore: AchievementLedgerStore {
     }
 
     private func loaded() async -> Persisted {
-        if let data { return data }
+        if let data {
+            return data
+        }
         let value = await store.load(Persisted.self, key: Self.key) ?? Persisted()
-        if let data { return data }
+        if let data {
+            return data
+        }
         data = value
         return value
     }
@@ -33,7 +37,10 @@ public actor LocalAchievementLedgerStore: AchievementLedgerStore {
     }
 
     @discardableResult
-    public func update(for userID: UserID, _ change: @Sendable (inout AchievementLedger) -> [AchievementUnlock]) async -> [AchievementUnlock] {
+    public func update(
+        for userID: UserID,
+        _ change: @Sendable (inout AchievementLedger) -> [AchievementUnlock]
+    ) async -> [AchievementUnlock] {
         var value = await loaded()
         var ledger = value.ledgers[userID.description] ?? AchievementLedger()
         let before = ledger

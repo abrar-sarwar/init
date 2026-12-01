@@ -44,7 +44,8 @@ struct AchievementHistory: Sendable {
 
         // Milo: pieces of the wardrobe beyond the free ones.
         let owned = await dependencies.achievements.ownedCosmetics(for: userID)
-        let extras = owned.filter { ref in dependencies.cosmetics.item(ref.slot, ref.id).map { !$0.isDefault && $0.unlock != .free } ?? false }
+        let extras = owned
+            .filter { ref in dependencies.cosmetics.item(ref.slot, ref.id).map { !$0.isDefault && $0.unlock != .free } ?? false }
         if !extras.isEmpty {
             events.append(.miloMilestone(.costumesOwned, value: extras.count, at: now))
         }

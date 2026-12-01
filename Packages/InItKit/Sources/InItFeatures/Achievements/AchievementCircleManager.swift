@@ -56,7 +56,11 @@ public struct AchievementCircleManager<Base: CircleManaging & CircleMembershipOb
 
     private func joined(_ circleID: CircleID, userID: UserID, createdAt: Date? = nil) async {
         let moment = now()
-        let created: Date? = if let createdAt { createdAt } else { try? await base.circle(id: circleID).createdAt }
+        let created: Date? = if let createdAt {
+            createdAt
+        } else {
+            try? await base.circle(id: circleID).createdAt
+        }
         // "In a circle at creation": joined within its first five minutes.
         let atCreation = created.map { moment.timeIntervalSince($0) <= 300 } ?? false
         await hook.send([.circleJoined(circleID: circleID, at: moment, atCreation: atCreation)], for: userID)

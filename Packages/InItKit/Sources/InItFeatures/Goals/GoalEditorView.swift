@@ -41,6 +41,7 @@ public struct GoalEditorView: View {
         }
         // A half-typed goal isn't lost to a stray downward swipe; Cancel still closes it.
         .interactiveDismissDisabled(hasTitle && !viewModel.isEditing)
+        .deferAchievementCelebrations(.editing)
     }
 
     private var hasTitle: Bool {

@@ -16,7 +16,7 @@ public struct AchievementEventPublisher: Sendable {
     private let dependencies: AppDependencies
     /// An unlock older than this when it is noticed (history replayed on a new install) is recorded
     /// quietly instead of being queued as a celebration.
-    static let celebrationWindow: TimeInterval = 2 * 86400
+    static let celebrationWindow: TimeInterval = 2 * 86_400
 
     public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
@@ -81,11 +81,17 @@ public struct AchievementEventPublisher: Sendable {
             do {
                 try await remote.submit(unlock)
                 sent += 1
-                await dependencies.achievementLedger.update(for: userID) { $0.markSynced(key); return [] }
+                await dependencies.achievementLedger.update(for: userID) { $0.markSynced(key)
+                    return []
+                }
             } catch AchievementSyncError.rejected {
-                await dependencies.achievementLedger.update(for: userID) { $0.markSynced(key); return [] }
+                await dependencies.achievementLedger.update(for: userID) { $0.markSynced(key)
+                    return []
+                }
             } catch {
-                await dependencies.achievementLedger.update(for: userID) { $0.markSyncFailed(key, now: now); return [] }
+                await dependencies.achievementLedger.update(for: userID) { $0.markSyncFailed(key, now: now)
+                    return []
+                }
             }
         }
         return sent
@@ -112,7 +118,11 @@ public struct AchievementEventPublisher: Sendable {
     /// A progress entry was written. Covers the day's activity, focus sessions and device-confirmed workouts.
     public func progressRecorded(_ entry: ProgressEntry, for goal: Goal) async {
         let own = CommitmentCalendar(calendar: calendar).ownCalendar(for: goal)
-        var events: [AchievementEvent] = [.progressUpdated(goalID: goal.id, at: entry.recordedAt, dayKey: DayKey(entry.recordedAt, calendar: own))]
+        var events: [AchievementEvent] = [.progressUpdated(
+            goalID: goal.id,
+            at: entry.recordedAt,
+            dayKey: DayKey(entry.recordedAt, calendar: own)
+        )]
         if entry.source == .timer, entry.value >= 60 {
             events.append(AchievementBackfill.focusEvent(for: entry, calendar: own))
         }

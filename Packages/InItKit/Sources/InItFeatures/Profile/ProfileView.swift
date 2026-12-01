@@ -51,6 +51,7 @@ public struct ProfileView: View {
                         }
                     }
                     achievementsRow
+                    AchievementShowcaseStrip(dependencies: dependencies)
                     if !archived.isEmpty {
                         archivedSection
                     }

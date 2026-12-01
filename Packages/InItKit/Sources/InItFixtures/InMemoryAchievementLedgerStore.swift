@@ -12,7 +12,10 @@ public actor InMemoryAchievementLedgerStore: AchievementLedgerStore {
     }
 
     @discardableResult
-    public func update(for userID: UserID, _ change: @Sendable (inout AchievementLedger) -> [AchievementUnlock]) async -> [AchievementUnlock] {
+    public func update(
+        for userID: UserID,
+        _ change: @Sendable (inout AchievementLedger) -> [AchievementUnlock]
+    ) async -> [AchievementUnlock] {
         var ledger = ledgers[userID] ?? AchievementLedger()
         let result = change(&ledger)
         ledgers[userID] = ledger
@@ -42,7 +45,9 @@ public actor FakeAchievementRemote: AchievementRemoteSyncing {
             throw URLError(.notConnectedToInternet)
         }
         // Same key twice is one unlock; the earliest time wins, as on the server.
-        if let existing = stored[unlock.idempotencyKey], existing.unlockedAt <= unlock.unlockedAt { return }
+        if let existing = stored[unlock.idempotencyKey], existing.unlockedAt <= unlock.unlockedAt {
+            return
+        }
         stored[unlock.idempotencyKey] = unlock
         submissions.append(unlock)
     }
