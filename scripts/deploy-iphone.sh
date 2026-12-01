@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SKIP=0; [ "${1:-}" = "--skip-tests" ] && { SKIP=1; shift; }
-UDID="${1:-$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && /available/ {print $3; exit}')}"
+UDID="${1:-$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ && (/available/ || /connected/) {print $3; exit}')}"
 [ -n "$UDID" ] || { echo "No available iPhone. Plug in, unlock, trust this Mac." >&2; exit 1; }
 BID=com.initapp.ios.dev
 DD=build/DerivedData
