@@ -136,15 +136,29 @@ enum UITestSupport {
         nudge(app, towardsEnd: frame.midY >= bounds.height * 0.5)
     }
 
-    /// Taps a piece of text (a goal's or circle's name in a list) once it is on screen and not
-    /// under the floating tab bar, scrolling toward it the way a person would.
-    static func open(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 8) {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), "missing \(element)")
-        for _ in 0 ..< 12 where !isReachable(element, in: app) {
-            bringCloser(element, in: app)
+    /// Activates a goal's navigation control by its displayed title.
+    static func openGoal(_ title: String, in app: XCUIApplication) {
+        let goal = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+            "today.goal.", title
+        )).firstMatch
+        guard goal.waitForExistence(timeout: 8) else {
+            XCTFail("Missing goal row for \(title)")
+            return
         }
-        XCTAssertTrue(isReachable(element, in: app), "\(element) never came into reach")
-        element.tap()
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0 ..< 6 {
+            if isReachable(goal, in: app) {
+                goal.tap()
+                return
+            }
+            scroll.swipeUp()
+        }
+        guard isReachable(goal, in: app) else {
+            XCTFail("Goal row for \(title) is outside the scroll viewport")
+            return
+        }
+        goal.tap()
     }
 
     /// A short, inertia-free scroll of about a fifth of the screen. A full swipe overshoots on

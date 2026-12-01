@@ -84,13 +84,15 @@ struct CommitmentCalendarTests {
         let daily = goal(start: at(2026, 1, 1))
         // Clocks go back on 1 November 2026: the day lasts 25 hours.
         let long = device.period(for: daily, containing: at(2026, 11, 1, 12))
-        #expect(long.end?.timeIntervalSince(long.start) == 25 * 3600)
+        let longEnd = try #require(long.end)
+        #expect(longEnd.timeIntervalSince(long.start) == TimeInterval(25 * 3600))
         #expect(long.key == "d:2026-11-01")
         #expect(device.period(for: daily, containing: at(2026, 11, 1, 23, 30)).key == "d:2026-11-01", "late evening is still the same day")
         #expect(try device.period(for: daily, containing: #require(long.end)).key == "d:2026-11-02")
         // Clocks go forward on 8 March 2026: the day lasts 23 hours and still ends at midnight.
         let short = device.period(for: daily, containing: at(2026, 3, 8, 12))
-        #expect(short.end?.timeIntervalSince(short.start) == 23 * 3600)
+        let shortEnd = try #require(short.end)
+        #expect(shortEnd.timeIntervalSince(short.start) == TimeInterval(23 * 3600))
         #expect(short.end == at(2026, 3, 9, 0))
         // A check-off late on the long day locks that day and nothing else.
         let done = [device.checkOff(for: daily, at: at(2026, 11, 1, 23, 30))]

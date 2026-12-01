@@ -37,6 +37,7 @@ public final class MiloLookModel {
     }
 
     public func load() async {
+        await RewardCenter(dependencies: dependencies).carryOverLegacyWardrobe()
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         appearance = await permitted(profile?.miloAppearance ?? .default)
     }

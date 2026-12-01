@@ -564,6 +564,7 @@ public struct CircleDetailView: View {
             pendingRequestCount: viewModel.pendingRequests.count,
             onChat: { showChat = true },
             onEdit: { showEditor = true },
+            onNewChallenge: { showChallengeEditor = true },
             onMessageOfTheDay: {
                 motdDraft = viewModel.circle.messageOfTheDay ?? ""
                 showMOTD = true

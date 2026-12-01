@@ -110,7 +110,7 @@ public final class FocusTimerViewModel {
     /// Mode for the next session. Fixed once a session has started.
     public var selectedMode: FocusSession.Mode = .stopwatch
     private let store: any FocusTimerStoring
-    private let repository: any GoalRepository
+    private let commitments: CommitmentService
     private let trackingStore: any TrackingStore
     private let clock: () -> Date
     public static let minimumSeconds: TimeInterval = 60
@@ -126,7 +126,7 @@ public final class FocusTimerViewModel {
     ) {
         self.goal = goal
         self.store = store
-        repository = dependencies.goals
+        commitments = CommitmentService(dependencies: dependencies)
         trackingStore = dependencies.tracking.store
         self.clock = clock
         now = clock()
@@ -266,14 +266,14 @@ public final class FocusTimerViewModel {
             note: "Focus session"
         )
         do {
-            try await repository.record(entry)
-            savedEntry = entry
+            let recorded = try await commitments.record(entry, for: goal)
+            savedEntry = recorded
             discard()
             errorMessage = nil
             await trackingStore.append(FocusSession(
                 id: Self.sessionID(goal.id, started),
                 goalID: goal.id, mode: current.mode, startedAt: started, endedAt: now,
-                seconds: seconds.rounded(), outcome: .logged, entryID: entry.id
+                seconds: seconds.rounded(), outcome: .logged, entryID: recorded.id
             ))
             await loadHistory()
         } catch {

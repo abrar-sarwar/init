@@ -86,9 +86,11 @@ public enum ConsistencyEngine {
         case .monthly:
             let commitments = CommitmentCalendar(calendar: calendar)
             let completed = Set(commitments.completions(for: goal, entries: entries, asOf: now).map(\.periodKey))
-            days = Set(totals.keys.filter { day in
-                completed.contains(commitments.period(for: goal, containing: day).key)
-            })
+            let eligible = unique.values.filter { entry in
+                commitments.isActive(goal, on: entry.recordedAt)
+                    && completed.contains(commitments.period(for: goal, containing: entry.recordedAt).key)
+            }
+            days = Set(eligible.map { calendar.startOfDay(for: $0.recordedAt) })
         }
         return Set(days.map { DayKey($0, calendar: calendar) })
     }

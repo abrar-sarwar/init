@@ -41,17 +41,17 @@ struct WardrobeTests {
         let (model, look) = makeModel(deps)
         await model.load()
         try model.select(entry(model, .bodyColor, "peach"))
-        try model.select(entry(model, .outfit, "explorer"))
+        try model.select(entry(model, .outfit, "gamer"))
         try model.select(entry(model, .accessory, "star"))
-        #expect(model.style.outfit == .explorer && model.style.body.id == "peach", "the preview follows the draft")
+        #expect(model.style.outfit == .gamer && model.style.body.id == "peach", "the preview follows the draft")
         #expect(model.hasChanges)
         #expect(look.appearance == .default, "nothing is saved yet")
         #expect(await model.save())
-        #expect(look.appearance == MiloAppearance(colorID: "peach", outfitID: "explorer", accessoryID: "star"))
+        #expect(look.appearance == MiloAppearance(colorID: "peach", outfitID: "gamer", accessoryID: "star"))
         // A fresh model over the same profile store sees the saved look: this is what relaunch does.
         let relaunched = MiloLookModel(dependencies: deps)
         await relaunched.load()
-        #expect(relaunched.appearance.outfitID == "explorer")
+        #expect(relaunched.appearance.outfitID == "gamer")
         #expect(relaunched.style.accessory == .star)
     }
 
@@ -75,14 +75,14 @@ struct WardrobeTests {
         let (model, _) = makeModel()
         await model.load()
         try model.select(entry(model, .hat, "beanie"))
-        try model.select(entry(model, .outfit, "chef"))
+        try model.select(entry(model, .outfit, "gamer"))
         #expect(model.draft.hatID == "none")
         #expect(model.notice?.contains("Beanie") == true)
-        try model.select(entry(model, .outfit, "chef"))
+        try model.select(entry(model, .outfit, "gamer"))
         #expect(model.draft.outfitID == "classic", "tapping the worn outfit takes it off")
     }
 
-    @Test("Earning an achievement unlocks its outfit for free")
+    @Test("A focus achievement preserves previously granted developer outfits and leaves new ones locked")
     func unlockThroughAchievement() async throws {
         let deps = AppDependencies.preview
         let (model, _) = makeModel(deps)
@@ -97,6 +97,9 @@ struct WardrobeTests {
         let summary = await AchievementCenter(dependencies: deps).refresh()
         #expect(summary.newlyEarned.contains { $0.id == .firstFocusSession })
         #expect(await AchievementCenter(dependencies: deps).refresh().newlyEarned.isEmpty, "celebrated once")
+        await model.load()
+        #expect(try !entry(model, .outfit, "programmer").state.isSelectable)
+        await deps.achievements.grant([CosmeticRef(.outfit, "programmer")], to: deps.currentUserID)
         await model.load()
         let programmer = try entry(model, .outfit, "programmer")
         #expect(programmer.state == .owned)
@@ -115,13 +118,13 @@ struct WardrobeTests {
 
         // A profile editor opened before the wardrobe save must not restore the old look.
         let stale = try await deps.profiles.profile(for: deps.currentUserID)
-        #expect(await look.save(MiloAppearance(colorID: "berry", outfitID: "chef")))
+        #expect(await look.save(MiloAppearance(colorID: "berry", outfitID: "gamer")))
         let editor = ProfileEditorViewModel(profile: stale, dependencies: deps)
         editor.bio = "New bio"
         #expect(await editor.save() != nil)
         let stored = try await deps.profiles.profile(for: deps.currentUserID)
         #expect(stored.bio == "New bio")
-        #expect(stored.miloAppearance?.outfitID == "chef")
+        #expect(stored.miloAppearance?.outfitID == "gamer")
     }
 
     @Test("Nothing can be saved before the wardrobe has loaded")

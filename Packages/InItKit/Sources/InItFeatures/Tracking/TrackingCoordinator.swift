@@ -289,10 +289,24 @@ public struct TrackingCoordinator: Sendable {
                       fresh.tracking == .automaticWhenAuthorized, !fresh.isArchived else { continue }
                 let imported = TrackingImporter.entries(from: events, for: fresh, now: now, calendar: dependencies.engine.calendar)
                 var known = Array(existing.values)
+                let replaceableVisits: Set<ProgressEntryID>
+                if sourceID == .healthWorkouts, !sample, fresh.target.metric == .completion,
+                   await services.store.gymSettings().countsVisits(for: fresh.id) {
+                    let plan = await GymPickup.plan(
+                        for: fresh,
+                        visits: services.store.visits(),
+                        workouts: events,
+                        calendar: dependencies.engine.calendar,
+                        now: now
+                    )
+                    replaceableVisits = Set(plan.superseded)
+                } else {
+                    replaceableVisits = []
+                }
                 for entry in imported where existing[entry.id] != entry {
-                    // A yes/no commitment already answered for the period (checked off by hand,
-                    // say) is not answered again by a reading that turns up for the same period.
-                    guard !dependencies.engine.commitments.repeatsCompletion(entry, for: fresh, existing: known) else { continue }
+                    // A late workout may replace its visit. A manual check-off still answers the period.
+                    let blockers = known.filter { !replaceableVisits.contains($0.id) }
+                    guard !dependencies.engine.commitments.repeatsCompletion(entry, for: fresh, existing: blockers) else { continue }
                     if await (try? dependencies.goals.record(entry)) != nil {
                         report.recorded += 1
                         known.removeAll { $0.id == entry.id }
@@ -319,11 +333,17 @@ public struct TrackingCoordinator: Sendable {
         for goal in chosen {
             // Read the goal again: it may have been edited while the sources were being read.
             guard let fresh = try? await dependencies.goals.goal(id: goal.id), GymPickup.applies(to: fresh) else { continue }
-            let plan = GymPickup.plan(for: fresh, visits: visits, workouts: workouts, calendar: dependencies.engine.calendar, now: now)
             let existing = await Dictionary(
                 ((try? dependencies.goals.entries(for: fresh.id)) ?? []).map { ($0.id, $0) },
                 uniquingKeysWith: { first, _ in first }
             )
+            // A workout may supersede a visit only once the goal actually has its workout entry.
+            let calendar = dependencies.engine.calendar
+            let recordedWorkouts = workouts.filter { workout in
+                TrackingImporter.entries(from: [workout], for: fresh, now: now, calendar: calendar)
+                    .contains { existing[$0.id]?.source == .healthKit }
+            }
+            let plan = GymPickup.plan(for: fresh, visits: visits, workouts: recordedWorkouts, calendar: calendar, now: now)
             var known = Array(existing.values)
             for entry in plan.record where existing[entry.id] != entry {
                 guard !dependencies.engine.commitments.repeatsCompletion(entry, for: fresh, existing: known) else { continue }

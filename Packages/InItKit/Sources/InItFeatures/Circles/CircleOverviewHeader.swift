@@ -95,6 +95,7 @@ struct CircleOverviewHeader: View {
     let pendingRequestCount: Int
     let onChat: () -> Void
     let onEdit: () -> Void
+    let onNewChallenge: () -> Void
     let onMessageOfTheDay: () -> Void
     let onRequests: () -> Void
     @Environment(\.colors) private var colors
@@ -179,6 +180,8 @@ struct CircleOverviewHeader: View {
     private var manageMenu: some View {
         Menu {
             Button(action: onEdit) { Label("Edit circle", systemImage: "pencil") }
+            Button(action: onNewChallenge) { Label("New challenge", systemImage: "flag") }
+                .accessibilityIdentifier("circle.manage.newChallenge")
             Button(action: onMessageOfTheDay) { Label("Message of the day", systemImage: "megaphone") }
             if pendingRequestCount > 0 {
                 Button(action: onRequests) {
@@ -288,6 +291,7 @@ struct CircleOverviewMilestoneBanner: View {
                 pendingRequestCount: 2,
                 onChat: {},
                 onEdit: {},
+                onNewChallenge: {},
                 onMessageOfTheDay: {},
                 onRequests: {}
             )

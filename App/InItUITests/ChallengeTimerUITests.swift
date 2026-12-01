@@ -37,7 +37,7 @@ final class ChallengeTimerUITests: XCTestCase {
         app.buttons["milo.send"].tap()
         UITestSupport.tap("milo.approve", in: app)
         UITestSupport.tab("Today", in: app).tap()
-        UITestSupport.open(app.staticTexts["Study 45 minutes a day"].firstMatch, in: app)
+        UITestSupport.openGoal("Study 45 minutes a day", in: app)
         UITestSupport.tap("goal.timer", in: app)
         UITestSupport.tap("timer.toggle", in: app)
         let clock = app.staticTexts["timer.clock"]

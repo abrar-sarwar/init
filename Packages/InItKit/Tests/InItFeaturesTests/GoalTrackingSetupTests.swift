@@ -254,12 +254,15 @@ struct GoalTrackingSetupTests {
         #expect(await monitor.monitored.isEmpty)
     }
 
-    @Test("A visit counts as a session, and a workout that turns up for the same visit replaces it instead of adding to it")
-    func visitThenWorkout() async throws {
+    @Test("A late workout replaces the visit for measured and binary goals", arguments: [false, true])
+    func visitThenWorkout(binary: Bool) async throws {
         let health = WorkoutHealthStore()
         let deps = dependencies(health: health)
         let calendar = deps.engine.calendar
         let editor = gymEditor(deps)
+        if binary {
+            editor.metricKind = .completion
+        }
         await editor.loadTrackingContext()
         editor.gymQuery = "iron"
         await editor.searchGyms()
@@ -295,14 +298,14 @@ struct GoalTrackingSetupTests {
         #expect(entries.count == 1, "one session, not two")
         #expect(entries[0].source == .healthKit && entries[0].evidence == .deviceCorroborated)
 
-        // An evening run the same day is a different session and counts on its own.
+        // An evening run is a separate session but cannot complete a binary goal again.
         await health.add(TrackingEvent(
             sourceID: .healthWorkouts, dedupKey: "evening-run", measurement: 1, unit: .count,
             timestamp: arrival.addingTimeInterval(12 * 3600), periodStart: arrival.addingTimeInterval(11.5 * 3600),
             periodEnd: arrival.addingTimeInterval(12 * 3600), evidence: .deviceCorroborated
         ))
         await coordinator.sync()
-        #expect(try await deps.goals.entries(for: goal.id).count == 2)
+        #expect(try await deps.goals.entries(for: goal.id).count == (binary ? 1 : 2))
         #expect(await coordinator.sync().recorded == 0)
     }
 

@@ -118,11 +118,9 @@ public struct RewardCenter: Sendable {
         guard await !dependencies.rewards.account(for: me).legacyWardrobeChecked,
               let profile = try? await dependencies.profiles.profile(for: me) else { return }
         var kept: Set<CosmeticRef> = []
-        if let appearance = profile.miloAppearance {
-            for slot in CosmeticSlot.allCases {
-                guard let item = dependencies.cosmetics.item(slot, appearance[slot]), case .consistency = item.unlock else { continue }
-                kept.insert(item.ref)
-            }
+        let formerlyFree: Set<String> = ["gym", "scholar", "sleepy", "explorer", "chef"]
+        if let outfit = profile.miloAppearance?.outfitID, formerlyFree.contains(outfit) {
+            kept.insert(CosmeticRef(.outfit, outfit))
         }
         if !kept.isEmpty {
             await dependencies.achievements.grant(kept, to: me)

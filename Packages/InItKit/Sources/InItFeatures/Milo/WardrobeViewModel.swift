@@ -62,8 +62,8 @@ public final class WardrobeViewModel {
         // Pick up anything earned since the last visit before deciding what is locked.
         let summary = await AchievementCenter(dependencies: dependencies).refresh()
         earned = Set(summary.earned.map(\.achievementID))
-        owned = await dependencies.achievements.ownedCosmetics(for: dependencies.currentUserID)
         await look.load()
+        owned = await dependencies.achievements.ownedCosmetics(for: dependencies.currentUserID)
         if !hasChanges {
             draft = look.appearance
         }

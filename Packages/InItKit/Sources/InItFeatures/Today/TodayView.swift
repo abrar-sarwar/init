@@ -65,11 +65,11 @@ public struct TodayView: View {
                             dayPlan
                         } else {
                             quickActions
-                            dashboard
                             if !items.isEmpty {
                                 commitments
                                 completed
                             }
+                            dashboard
                         }
                     }
                     circles

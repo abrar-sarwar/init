@@ -43,7 +43,7 @@ final class TrackingUITests: XCTestCase {
             UITestSupport.snap("60-goal-editor-tracking", in: self)
             UITestSupport.tap("goal.options.done", in: app)
         }
-        UITestSupport.open(app.staticTexts["Walk 8000 steps"].firstMatch, in: app)
+        UITestSupport.openGoal("Walk 8000 steps", in: app)
         XCTAssertTrue(app.buttons["goal.checkIn"].waitForExistence(timeout: 8), "goal detail opens")
         UITestSupport.snap("61a-goal-detail", in: self)
         XCTAssertTrue(app.buttons["goal.tracking.settings"].waitForExistence(timeout: 8), "goal shows its tracking source")
@@ -81,7 +81,7 @@ final class TrackingUITests: XCTestCase {
             UITestSupport.type("20", into: app.textFields["goal.target"])
             UITestSupport.dismissKeyboard(app)
         }
-        UITestSupport.open(app.staticTexts["Practice guitar"].firstMatch, in: app)
+        UITestSupport.openGoal("Practice guitar", in: app)
         UITestSupport.tap("goal.timer", in: app)
         // Countdown mode can be picked, started and cancelled without logging anything.
         UITestSupport.tap("timer.mode.countdown.15", in: app)
@@ -97,7 +97,7 @@ final class TrackingUITests: XCTestCase {
         app.launchArguments.removeAll { $0 == "--reset-local-store" }
         app.launch()
         XCTAssertTrue(app.staticTexts["Practice guitar"].waitForExistence(timeout: 15))
-        UITestSupport.open(app.staticTexts["Practice guitar"].firstMatch, in: app)
+        UITestSupport.openGoal("Practice guitar", in: app)
         UITestSupport.tap("goal.timer", in: app)
         XCTAssertTrue(app.buttons["timer.finish"].waitForExistence(timeout: 8), "the session is still there after relaunch")
         let clock = app.staticTexts["timer.clock"].label

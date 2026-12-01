@@ -292,7 +292,7 @@ struct NutritionActivityTests {
         #expect(viewModel.formError == nil)
         #expect(viewModel.day?.entries.count == 2)
 
-        #expect(await log(viewModel, "Nothing in it") == nil)
+        #expect(await log(viewModel, "   ") == nil)
         #expect(viewModel.formError == NutritionError.empty.errorDescription)
         #expect(await log(viewModel, "Typo", energy: "abc") == nil)
         #expect(viewModel.formError == "Use numbers only for calories, protein and water.")
