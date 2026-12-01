@@ -65,14 +65,32 @@ public enum TrackingSharing: Sendable, Hashable {
 public enum TrackingRegistry {
     public static func sharing(of source: TrackingSourceID) -> TrackingSharing {
         switch source {
-        case .healthSleep, .healthActiveEnergy, .healthStandHours:
+        case .healthSleep, .healthActiveEnergy, .healthStandHours, .healthRingMove, .healthRingStand:
             // Sleep and energy rankings reward deprivation and restriction; stand hours are a ring, not a contest.
             .personalOnly
-        case .healthMindfulMinutes, .healthExerciseMinutes, .focusTimer:
+        case .insightRestingHeartRate, .insightHeartRateVariability, .insightCardioFitness:
+            // Body readings are for the person alone, in every setting.
+            .personalOnly
+        case .healthMindfulMinutes, .healthExerciseMinutes, .healthRingExercise, .healthRingsClosed, .focusTimer:
             .collectiveOnly
         default:
             .competitiveEligible
         }
+    }
+
+    /// Optional private readings. Never read, requested or shown until the person turns each one on.
+    public static let personalInsightSources: [TrackingSourceID] = [
+        .insightRestingHeartRate, .insightHeartRateVariability, .insightCardioFitness,
+    ]
+
+    /// Sources that need an explicit switch before anything is read. Everything else is on until the
+    /// person turns it off for that integration.
+    public static func isOptIn(_ source: TrackingSourceID) -> Bool {
+        personalInsightSources.contains(source)
+    }
+
+    public static func isEnabledByDefault(_ source: TrackingSourceID) -> Bool {
+        !isOptIn(source)
     }
 
     /// What onboarding's single, up-front Health request covers. Everything else is asked for later,
@@ -95,10 +113,18 @@ public enum TrackingRegistry {
         case .healthFlightsClimbed: "InIt reads the flights of stairs you climb so this can update itself."
         case .healthStandHours: "InIt reads your stand hours so this can update itself."
         case .healthMindfulMinutes: "InIt reads your mindful minutes so this can update itself."
+        case .healthRingMove, .healthRingExercise, .healthRingStand, .healthRingsClosed:
+            "InIt reads your daily Activity ring progress so this can update itself. Nothing is changed in Health."
+        case .insightRestingHeartRate, .insightHeartRateVariability, .insightCardioFitness:
+            "InIt reads this one measure only to show you how your last week compares with your own usual. Only you see it."
         case .healthDistance, .healthCyclingDistance, .healthSwimmingDistance:
             "InIt reads the distance you cover so this can update itself."
         default: "InIt reads your workouts so this can update itself."
         }
+    }
+
+    private static func mentionsRings(_ text: String) -> Bool {
+        text.lowercased().split { !$0.isLetter }.contains { $0 == "ring" || $0 == "rings" }
     }
 
     /// Sources that can feed a commitment. Empty means manual check-ins only.
@@ -146,6 +172,9 @@ public enum TrackingRegistry {
             default: return [.healthDistance]
             }
         case .completion:
+            if Self.mentionsRings(hint) {
+                return [.healthRingsClosed]
+            }
             guard active else { return mindful ? [.healthMindfulMinutes] : [] }
             let specific = workout.map { [TrackingSourceID.healthWorkouts(of: $0)] } ?? []
             return specific + [.healthWorkouts, .gymAttendance]

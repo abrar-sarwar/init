@@ -36,8 +36,13 @@ import InItCore
                 .healthStandHours,
                 .healthCyclingDistance,
                 .healthSwimmingDistance,
-                .healthMindfulMinutes
+                .healthMindfulMinutes,
+                .healthRingMove,
+                .healthRingExercise,
+                .healthRingStand,
+                .healthRingsClosed,
             ]
+                + TrackingRegistry.personalInsightSources
                 + WorkoutCategory.allCases.map { .healthWorkouts(of: $0) }
         }
 
@@ -56,6 +61,23 @@ import InItCore
             default: nil
             }
         }
+
+        /// Optional personal insights: a daily average of one Health quantity, read in its own unit.
+        private static func dailyAverage(for source: TrackingSourceID)
+            -> (type: HKQuantityType, unit: HKUnit, event: TrackingUnit)? {
+            switch source {
+            case .insightRestingHeartRate:
+                (HKQuantityType(.restingHeartRate), HKUnit.count().unitDivided(by: .minute()), .beatsPerMinute)
+            case .insightHeartRateVariability:
+                (HKQuantityType(.heartRateVariabilitySDNN), .secondUnit(with: .milli), .milliseconds)
+            case .insightCardioFitness:
+                (HKQuantityType(.vo2Max), HKUnit(from: "ml/(kg*min)"), .mlPerKgMin)
+            default: nil
+            }
+        }
+
+        /// How many days an insight needs to read: the last week and the thirty before it.
+        private static let insightLookbackDays = PersonalInsights.recentDays + PersonalInsights.baselineDays + 2
 
         /// The workout kind a `healthkit.workouts.<kind>` source is limited to.
         private static func workoutCategory(of source: TrackingSourceID) -> WorkoutCategory? {
@@ -78,7 +100,12 @@ import InItCore
             if let total = dailyTotal(for: source) {
                 return [total.type]
             }
+            if let average = dailyAverage(for: source) {
+                return [average.type]
+            }
             switch source {
+            case .healthRingMove, .healthRingExercise, .healthRingStand, .healthRingsClosed:
+                return [HKObjectType.activitySummaryType()]
             case .healthWorkouts, .healthWorkoutMinutes: return [HKObjectType.workoutType()]
             case .healthSleep: return [HKCategoryType(.sleepAnalysis)]
             case .healthStandHours: return [HKCategoryType(.appleStandHour)]
@@ -96,7 +123,7 @@ import InItCore
         }
 
         public func availability(for source: TrackingSourceID) async -> TrackingAvailability {
-            guard sampleType(for: source) != nil else { return .unsupported(reason: "Not a Health source.") }
+            guard Self.readTypes(for: source) != nil else { return .unsupported(reason: "Not a Health source.") }
             return HKHealthStore.isHealthDataAvailable()
                 ? .available
                 : .unsupported(reason: "Health data isn't available on this device.")
@@ -163,6 +190,16 @@ import InItCore
         public func events(for source: TrackingSourceID, since anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
             guard HKHealthStore.isHealthDataAvailable() else { throw TrackingError.unsupportedSource }
             do {
+                if let average = Self.dailyAverage(for: source) {
+                    return try await dailyAverages(
+                        source: source,
+                        type: average.type,
+                        unit: average.unit,
+                        eventUnit: average.event,
+                        anchor: anchor,
+                        now: now
+                    )
+                }
                 if let total = Self.dailyTotal(for: source) {
                     return try await dailyTotals(
                         source: source, type: total.type, unit: total.unit, eventUnit: total.event, scale: total.scale,
@@ -172,6 +209,8 @@ import InItCore
                 switch source {
                 case .healthWorkouts, .healthWorkoutMinutes:
                     return try await workouts(source: source, category: nil, anchor: anchor, now: now)
+                case .healthRingMove, .healthRingExercise, .healthRingStand, .healthRingsClosed:
+                    return try await activityRings(source: source, anchor: anchor, now: now)
                 case .healthSleep:
                     return try await sleep(anchor: anchor, now: now)
                 case .healthStandHours:
@@ -191,9 +230,9 @@ import InItCore
             }
         }
 
-        private func windowStart(anchor: TrackingAnchor?, now: Date) -> Date {
+        private func windowStart(anchor: TrackingAnchor?, now: Date, lookback: Int? = nil) -> Date {
             let today = calendar.startOfDay(for: now)
-            let earliest = calendar.date(byAdding: .day, value: -lookbackDays, to: today) ?? today
+            let earliest = calendar.date(byAdding: .day, value: -(lookback ?? lookbackDays), to: today) ?? today
             guard let anchor else { return earliest }
             // Re-read the two days before the last sync: Health backfills (a watch syncing late).
             let overlap = calendar.date(byAdding: .day, value: -2, to: calendar.startOfDay(for: anchor.lastSync)) ?? earliest
@@ -238,6 +277,89 @@ import InItCore
                     evidence: .deviceCorroborated
                 ))
             }
+            return TrackingBatch(events: events, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        /// Daily average of a quantity (resting heart rate and similar). A day with no samples has no
+        /// event: no data is not zero.
+        private func dailyAverages(
+            source: TrackingSourceID,
+            type: HKQuantityType,
+            unit: HKUnit,
+            eventUnit: TrackingUnit,
+            anchor: TrackingAnchor?,
+            now: Date
+        ) async throws -> TrackingBatch {
+            let start = windowStart(anchor: anchor, now: now, lookback: Self.insightLookbackDays)
+            let predicate = HKQuery.predicateForSamples(withStart: start, end: now)
+            let descriptor = HKStatisticsCollectionQueryDescriptor(
+                predicate: .quantitySample(type: type, predicate: predicate),
+                options: .discreteAverage,
+                anchorDate: calendar.startOfDay(for: now),
+                intervalComponents: DateComponents(day: 1)
+            )
+            let collection = try await descriptor.result(for: store)
+            var events: [TrackingEvent] = []
+            collection.enumerateStatistics(from: start, to: now) { statistics, _ in
+                guard let average = statistics.averageQuantity() else { return }
+                let value = average.doubleValue(for: unit)
+                guard value > 0 else { return }
+                let key = "day-\(Int(statistics.startDate.timeIntervalSince1970))"
+                events.append(TrackingEvent(
+                    id: StableID.uuid("\(source.rawValue)|\(key)"),
+                    sourceID: source,
+                    dedupKey: key,
+                    measurement: (value * 10).rounded() / 10,
+                    unit: eventUnit,
+                    timestamp: TrackingEvent.dayStamp(statistics.startDate, now: now),
+                    periodStart: statistics.startDate,
+                    periodEnd: statistics.endDate,
+                    evidence: .deviceCorroborated
+                ))
+            }
+            return TrackingBatch(events: events, anchor: TrackingAnchor(lastSync: now))
+        }
+
+        /// Activity ring progress, one summary per day. A day Health has no summary for yields no
+        /// event, and a ring with no goal yields none either.
+        private func activityRings(source: TrackingSourceID, anchor: TrackingAnchor?, now: Date) async throws -> TrackingBatch {
+            let start = windowStart(anchor: anchor, now: now)
+            var calendar = calendar
+            calendar.timeZone = self.calendar.timeZone
+            let first = calendar.dateComponents([.era, .year, .month, .day], from: start)
+            let last = calendar.dateComponents([.era, .year, .month, .day], from: now)
+            let predicate = HKQuery.predicate(forActivitySummariesBetweenStart: first, end: last)
+            let summaries: [HKActivitySummary] = try await withCheckedThrowingContinuation { continuation in
+                let query = HKActivitySummaryQuery(predicate: predicate) { _, result, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: result ?? [])
+                    }
+                }
+                store.execute(query)
+            }
+            let days: [ActivityRingDay] = summaries.compactMap { summary in
+                var components = summary.dateComponents(for: calendar)
+                components.calendar = calendar
+                guard let day = calendar.date(from: components) else { return nil }
+                return ActivityRingDay(
+                    day: day,
+                    move: ActivityRingProgress(
+                        value: summary.activeEnergyBurned.doubleValue(for: .kilocalorie()),
+                        goal: summary.activeEnergyBurnedGoal.doubleValue(for: .kilocalorie())
+                    ),
+                    exercise: ActivityRingProgress(
+                        value: summary.appleExerciseTime.doubleValue(for: .minute()),
+                        goal: summary.appleExerciseTimeGoal.doubleValue(for: .minute())
+                    ),
+                    stand: ActivityRingProgress(
+                        value: summary.appleStandHours.doubleValue(for: .count()),
+                        goal: summary.appleStandHoursGoal.doubleValue(for: .count())
+                    )
+                )
+            }
+            let events = ActivityRingEvents.events(from: days, source: source, now: now, calendar: calendar)
             return TrackingBatch(events: events, anchor: TrackingAnchor(lastSync: now))
         }
 

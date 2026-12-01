@@ -11,8 +11,17 @@ public struct TrackingStoreData: Sendable, Codable, Hashable {
     public var visits: [RegionVisit] = []
     public var focusSessions: [FocusSession] = []
     public var usesSampleData = false
+    /// The person's own on/off choice per integration. A source with no entry follows
+    /// `TrackingRegistry.isEnabledByDefault`: on for everything except opt-in personal insights.
+    public var sourceSwitches: [String: Bool] = [:]
+    /// When each source last read successfully (even if it had nothing new). Keyed by source id.
+    public var lastSuccessfulSync: [String: Date] = [:]
 
     public init() {}
+
+    public func isSourceEnabled(_ source: TrackingSourceID) -> Bool {
+        sourceSwitches[source.rawValue] ?? TrackingRegistry.isEnabledByDefault(source)
+    }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
@@ -22,6 +31,8 @@ public struct TrackingStoreData: Sendable, Codable, Hashable {
         case visits
         case focusSessions
         case usesSampleData
+        case sourceSwitches
+        case lastSuccessfulSync
     }
 
     public init(from decoder: any Decoder) throws {
@@ -33,6 +44,8 @@ public struct TrackingStoreData: Sendable, Codable, Hashable {
         visits = try c.decodeIfPresent([RegionVisit].self, forKey: .visits) ?? []
         focusSessions = try c.decodeIfPresent([FocusSession].self, forKey: .focusSessions) ?? []
         usesSampleData = try c.decodeIfPresent(Bool.self, forKey: .usesSampleData) ?? false
+        sourceSwitches = try c.decodeIfPresent([String: Bool].self, forKey: .sourceSwitches) ?? [:]
+        lastSuccessfulSync = try c.decodeIfPresent([String: Date].self, forKey: .lastSuccessfulSync) ?? [:]
     }
 
     /// Visits older than this are dropped: only what attendance needs is kept.
