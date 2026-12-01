@@ -46,6 +46,15 @@ enum UITestSupport {
     /// The software keyboard covers footers and submit buttons; dismiss it first.
     static func dismissKeyboard(_ app: XCUIApplication) {
         guard app.keyboards.firstMatch.exists else { return }
+        // Forms with a keyboard Done button: use it, like a person would. A swipe there can miss.
+        let done = app.toolbars.buttons["Done"]
+        if done.exists, done.isHittable {
+            done.tap()
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+            if XCTWaiter().wait(for: [gone], timeout: 2) == .completed {
+                return
+            }
+        }
         // Scroll views dismiss interactively; a Return key would add blank lines to multi-line composers.
         app.swipeDown()
         if app.keyboards.firstMatch.exists, app.keyboards.buttons["Return"].exists || app.keyboards.buttons["return"].exists {
@@ -115,7 +124,7 @@ enum UITestSupport {
         // underneath it: a tap there lands on the bar. Treat that strip as covered.
         let tab = app.buttons["tab.today"]
         // Only when the bar is really on screen: under a sheet it stays in the hierarchy but isn't hittable.
-        if !element.identifier.hasPrefix("tab."), frame.midY > tab.frame.minY - 8, tab.exists, tab.isHittable {
+        if !element.identifier.hasPrefix("tab."), tab.exists, tab.isHittable, frame.midY > tab.frame.minY - 8 {
             return false
         }
         return element.isHittable

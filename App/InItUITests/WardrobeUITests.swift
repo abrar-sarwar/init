@@ -31,6 +31,8 @@ final class WardrobeUITests: XCTestCase {
         UITestSupport.tap("wardrobe.category.hat", in: app)
         UITestSupport.tap("milo.hat.party", in: app)
         XCTAssertFalse(app.buttons["milo.hat.party"].isSelected, "creating a goal didn't unlock the party hat")
+        // A free hat on the head takes the gamer outfit off (they overlap); put the outfit back on.
+        UITestSupport.tap("milo.hat.beanie", in: app)
         UITestSupport.tap("wardrobe.category.outfit", in: app)
         UITestSupport.tap("milo.outfit.gamer", in: app)
         UITestSupport.tap("wardrobe.category.shoes", in: app)
