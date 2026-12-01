@@ -18,3 +18,4 @@
 | [0015](0015-onboarding-garden-and-milo-character.md) | Onboarding is one growing garden, and Milo is a drawn character system |
 | [0016](0016-achievement-engine.md) | Achievements are a pure fold over idempotent events; health is evaluated only on the device |
 | [0017](0017-group-commitments-and-circle-activity.md) | Group commitments run in three modes; a metric's sharing class decides what may be added or ranked |
+| [0019](0019-wrapped.md) | Wrapped is built on the device from local data; sensitivity classes and a preview gate decide what is shared |

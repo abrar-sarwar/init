@@ -45,9 +45,27 @@ public struct RecapView: View {
         .background(colors.background)
         .navigationTitle("Your recap")
         .inlineTitle()
+        .toolbar {
+            // Wrapped entry (Phase 5): the story viewer for a week, month or year. Additive hook.
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink {
+                    WrappedView(viewModel: WrappedViewModel(dependencies: viewModel.dependencies, subject: wrappedSubject))
+                } label: {
+                    Label("Wrapped", systemImage: "sparkles")
+                }
+                .accessibilityIdentifier("recap.wrapped")
+            }
+        }
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.recap")
+    }
+
+    private var wrappedSubject: WrappedViewModel.Subject {
+        switch viewModel.subject {
+        case .personal: .personal
+        case let .circle(circle): .circle(circle.id, name: circle.name)
+        }
     }
 
     /// The card always uses the light brand palette: a shared image shouldn't depend on whether

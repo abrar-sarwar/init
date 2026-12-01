@@ -249,6 +249,12 @@ public struct AppContainer: Sendable {
         #endif
         wired.healthRecords = LocalHealthRecordsRepository(store: store)
         wired.rewards = LocalRewardRepository(store: store)
+        wired.wrapped = WrappedServices(preferences: LocalWrappedPreferencesStore(store: store))
+        #if os(iOS)
+            if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
+                wired.wrapped.readyScheduler = LocalWrappedReadyScheduler()
+            }
+        #endif
         wired.identityProviders = identityProviders(for: configuration)
         wired.activity = activityProvider(tracking: wired.tracking)
         (wired.bodyMeasurements, wired.nutritionHealth) = healthReaders(tracking: wired.tracking)
