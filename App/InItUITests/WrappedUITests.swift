@@ -26,7 +26,10 @@ final class WrappedUITests: XCTestCase {
 
         UITestSupport.tap("wrapped.share", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["screen.wrapped.preview"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.descendants(matching: .any)["wrapped.preview.card"].waitForExistence(timeout: 8), "the card is shown before sharing")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["wrapped.preview.card"].waitForExistence(timeout: 8),
+            "the card is shown before sharing"
+        )
         XCTAssertTrue(app.buttons["wrapped.export"].exists)
         UITestSupport.snap("73-wrapped-share-preview", in: self)
 
