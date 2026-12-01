@@ -124,7 +124,11 @@ enum UITestSupport {
         // underneath it: a tap there lands on the bar. Treat that strip as covered.
         let tab = app.buttons["tab.today"]
         // Only when the bar is really on screen: under a sheet it stays in the hierarchy but isn't hittable.
-        if !element.identifier.hasPrefix("tab."), tab.exists, tab.isHittable, frame.midY > tab.frame.minY - 8 {
+        // A hidden bar has no valid tap point, and asking whether it's hittable then fails the test:
+        // check that its frame is on screen first.
+        if !element.identifier.hasPrefix("tab."), tab.exists, !tab.frame.isEmpty,
+           window.contains(CGPoint(x: tab.frame.midX, y: tab.frame.midY)), tab.isHittable,
+           frame.midY > tab.frame.minY - 8 {
             return false
         }
         return element.isHittable
