@@ -106,7 +106,7 @@ struct CircleOverviewMembersSection: View {
     private func memberRow(_ member: CircleDetailViewModel.MemberProgress) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack(spacing: Spacing.md) {
-                MemberMilo(profile: member.profile, size: Size.miloRow, state: member.hasFinishedShared ? .proud : .happy)
+                MemberMilo(profile: member.profile, size: Size.miloRow, state: member.hasFinishedShared ? .proud : .happy, framed: false)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(member.id == viewModel.me ? "\(member.profile.displayName) (you)" : member.profile.displayName)
                         .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
@@ -114,7 +114,10 @@ struct CircleOverviewMembersSection: View {
                         .font(Typography.caption).foregroundStyle(colors.textSecondary)
                 }
                 Spacer(minLength: 0)
-                Avatar(initials: member.profile.initials, url: member.profile.avatarURL, size: Self.avatarSize)
+                FramedAvatar(
+                    initials: member.profile.initials, url: member.profile.avatarURL, size: Self.avatarSize,
+                    frameID: member.profile.equippedFrameID
+                )
                 Image(systemName: "chevron.right").font(Typography.caption).foregroundStyle(colors.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -212,7 +215,10 @@ struct CircleOverviewMemberSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Spacing.lg) {
-                    MemberMilo(profile: member.profile, size: Size.miloStage, state: .waving)
+                    if !member.profile.cosmetics.isEmpty {
+                        MemberProfileHeader(profile: member.profile)
+                    }
+                    MemberMilo(profile: member.profile, size: Size.miloStage, state: .waving, framed: false)
                     VStack(spacing: Spacing.xxs) {
                         Text(isMe ? "Your Milo" : member.profile.displayName).font(Typography.title2).foregroundStyle(colors.textPrimary)
                         Text("@\(member.profile.handle)" + (member.role == .owner ? " · owner" : ""))
@@ -305,5 +311,25 @@ struct CircleOverviewMemberSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Another member's banner and framed picture, as the server returned them for this viewer. Only drawn when they
+/// wear something; otherwise the sheet is exactly what it was.
+struct MemberProfileHeader: View {
+    let profile: UserProfile
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if ProfileBannerStyle(rewardID: profile.equippedBannerID) != nil {
+                ProfileBannerView(rewardID: profile.equippedBannerID, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                    .padding(.bottom, Spacing.xl)
+            }
+            FramedAvatar(initials: profile.initials, url: profile.avatarURL, size: 80, frameID: profile.equippedFrameID)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(profile.displayName)'s profile picture")
+        .accessibilityIdentifier("member.header")
     }
 }

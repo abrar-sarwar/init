@@ -13,6 +13,7 @@ public struct ProfileView: View {
     @State private var confirmDelete = false
     @State private var archived: [Goal] = []
     @State private var showWardrobe = false
+    @State private var showProfileRewards = false
     @State private var showTracking = false
     #if DEBUG
         @State private var showDeveloperTools = false
@@ -116,8 +117,11 @@ public struct ProfileView: View {
         .sheet(isPresented: $showTracking) {
             TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
         }
-        .sheet(isPresented: $showWardrobe) {
+        .sheet(isPresented: $showWardrobe, onDismiss: { Task { await reload() } }) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
+        }
+        .sheet(isPresented: $showProfileRewards, onDismiss: { Task { await reload() } }) {
+            ProfileRewardsView(viewModel: ProfileRewardsViewModel(dependencies: dependencies))
         }
         .sheet(item: $clipCollection) { collection in
             ClipsFeedView(
@@ -143,7 +147,9 @@ public struct ProfileView: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 Group {
-                    if let url = content.profile.bannerURL {
+                    if ProfileBannerStyle(rewardID: content.profile.equippedBannerID) != nil {
+                        ProfileBannerView(rewardID: content.profile.equippedBannerID, height: 150)
+                    } else if let url = content.profile.bannerURL {
                         RemoteImage(url: url).frame(height: 150).clipped()
                     } else {
                         Banner(seed: content.profile.handle.hashValue, height: 150)
@@ -160,10 +166,12 @@ public struct ProfileView: View {
                 .accessibilityHint("Opens Milo's wardrobe")
                 .accessibilityIdentifier("profile.milo")
             }
-            Avatar(initials: content.profile.initials, url: content.profile.avatarURL, size: 84)
-                .offset(y: -Spacing.xl)
-                .padding(.horizontal, Spacing.lg)
-                .padding(.bottom, -Spacing.lg)
+            FramedAvatar(
+                initials: content.profile.initials, url: content.profile.avatarURL, size: 84, frameID: content.profile.equippedFrameID
+            )
+            .offset(y: -Spacing.xl)
+            .padding(.horizontal, Spacing.lg)
+            .padding(.bottom, -Spacing.lg)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(content.profile.displayName).font(Typography.title).foregroundStyle(colors.textPrimary)
                 Text("@\(content.profile.handle)").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
@@ -229,6 +237,32 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.wardrobe")
+                Divider().padding(.leading, Spacing.md)
+                Button { showProfileRewards = true } label: {
+                    HStack(spacing: Spacing.md) {
+                        FramedAvatar(
+                            initials: profile.initials, url: profile.avatarURL, size: Size.minimumTouchTarget,
+                            frameID: profile.equippedFrameID
+                        )
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            HStack(spacing: Spacing.xs) {
+                                Text("Frames & banners").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                                if viewModel.newProfileRewards > 0 {
+                                    Circle().fill(colors.accent).frame(width: Size.newDot, height: Size.newDot)
+                                        .accessibilityLabel("Has new items")
+                                }
+                            }
+                            Text("Try one on, then wear it. Earned, never bought.").font(Typography.footnote)
+                                .foregroundStyle(colors.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+                    }
+                    .padding(Spacing.md)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.rewards")
                 Divider().padding(.leading, Spacing.md)
                 Toggle(isOn: Binding(
                     get: { profile.sharesMilo },

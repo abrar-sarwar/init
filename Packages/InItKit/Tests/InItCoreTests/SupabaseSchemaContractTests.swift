@@ -418,9 +418,14 @@ struct SupabaseSchemaContractTests {
             in: sql
         )
         #expect(projections.count == views.count)
+        // Since 0024 the projection also carries the worn frame and banner, only through the guard that checks the viewer
+        // is authorised, the item is still owned and it is not a private health-derived one (supabase/tests/profile_cosmetics.sql).
+        let base = "p.id, p.handle, p.display_name, p.bio, p.avatar_url, p.banner_url"
+        let guarded = base + ", init_authorization.visible_cosmetic(p.id, p.equipped_frame_id) as equipped_frame_id"
+            + ", init_authorization.visible_cosmetic(p.id, p.equipped_banner_id) as equipped_banner_id"
         for projection in projections {
-            let columns = projection.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            #expect(columns == ["p.id", "p.handle", "p.display_name", "p.bio", "p.avatar_url", "p.banner_url"])
+            let normalized = projection.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            #expect(normalized == base || normalized == guarded, "unexpected public projection: \(normalized)")
         }
         // A stored look is bounded, so a profile row can't be used to park arbitrary data.
         #expect(sql.contains("octet_length(milo_appearance::text) <= 2048"))

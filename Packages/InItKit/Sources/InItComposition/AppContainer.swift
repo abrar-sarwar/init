@@ -89,6 +89,7 @@ public struct AppContainer: Sendable {
         let achievementHook = AchievementPublishingHook()
         let profiles: any ProfileRepository
         let ledgerStore = LocalAchievementLedgerStore(store: store)
+        let inventoryStore = LocalRewardInventoryStore(store: store)
         let goals = LocalGoalRepository(
             store: store,
             seed: isDevelopment ? (
@@ -138,7 +139,12 @@ public struct AppContainer: Sendable {
                         return Set(ledger.unlocks.values.filter { $0.visibility != .privateOnly }.map(\.achievementID))
                     },
                     loadLocalLook: { await store.load(MiloAppearance.self, key: "milo-look-\($0.description)") },
-                    saveLocalLook: { await store.save($1, key: "milo-look-\($0.description)", excludedFromBackup: true) }
+                    saveLocalLook: { await store.save($1, key: "milo-look-\($0.description)", excludedFromBackup: true) },
+                    // Frames and banners: only what is owned goes out, nothing from a private Health-derived achievement,
+                    // and the owner's full choice stays on this device.
+                    ownedRewardIDs: { await inventoryStore.inventory(for: $0).ownedRewardIDs },
+                    loadLocalCosmetics: { await store.load(ProfileCosmetics.self, key: "profile-cosmetics-\($0.description)") },
+                    saveLocalCosmetics: { await store.save($1, key: "profile-cosmetics-\($0.description)", excludedFromBackup: true) }
                 )
                 backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
             } else {
@@ -195,7 +201,6 @@ public struct AppContainer: Sendable {
         wired.achievements = earnedStore
         wired.achievementLedger = ledgerStore
         wired.achievementSync = achievementSync
-        let inventoryStore = LocalRewardInventoryStore(store: store)
         wired.rewardInventory = inventoryStore
         wired.rewardRemote = rewardRemote
         wired.challenges = ChallengeLedger(
