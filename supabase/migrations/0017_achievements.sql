@@ -1,6 +1,6 @@
 -- 0017_achievements.sql
 -- Achievements (ADR 0016, InItCore.AchievementDefinition / AchievementUnlock). Additive; not applied
--- to any hosted database. Migration numbers 0015 and 0016 belong to other work.
+-- to any hosted database. 0015 is reserved by another worktree (circle identity); 0016 (group commitments) exists.
 --
 -- * `achievement_definitions` is the catalog, seeded here and readable by every signed-in user.
 --   The app ships the same catalog; a contract test pins the two together.

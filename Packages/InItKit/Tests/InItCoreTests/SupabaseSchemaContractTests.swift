@@ -629,4 +629,89 @@ struct SupabaseSchemaContractTests {
         #expect(reward.grantKey() == "grant:hat:crown:achievement:first-commitment")
         #expect(sql.contains("grant_key = 'grant:' || cosmetic_ref || ':' || source_type || ':' || source_ref"))
     }
+
+    // MARK: 0019 authorization hardening
+
+    private static func hardeningSQL() throws -> String {
+        let url = migrationURL.deletingLastPathComponent().appending(path: "0019_authorization_hardening.sql")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    @Test("0019: every function is SECURITY DEFINER with an empty search_path, and nothing is granted to PUBLIC or anon")
+    func hardeningFunctionsAreLocked() throws {
+        let sql = try Self.hardeningSQL()
+        let starts = try sql.matches(of: Regex(#"(?m)^create (?:or replace )?function "#)).map(\.range.lowerBound)
+        #expect(starts.count >= 20, "expected the hardening functions, found \(starts.count)")
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : sql.endIndex
+            let block = String(sql[start ..< end])
+            let name = block.prefix(90).split(separator: "\n").first.map(String.init) ?? ""
+            #expect(block.contains("set search_path = ''"), "\(name) must pin search_path")
+            if block.contains("security definer") == false {
+                // The only function that is not a definer is the pure JSON helper.
+                #expect(name.contains("close_open_pauses"), "\(name) is neither a definer nor the pure helper")
+            }
+        }
+        let grantsToOpenRoles = try Regex(#"grant\s[^;]*\sto\s+[^;]*\b(public|anon)\b"#).ignoresCase()
+        #expect(sql.firstMatch(of: grantsToOpenRoles) == nil, "nothing is granted to PUBLIC or anon")
+        #expect(!sql.lowercased().contains("grant all"))
+    }
+
+    @Test("0019: new helpers are not callable by API roles, and the trigger function is private")
+    func hardeningHelpersAreRevoked() throws {
+        let sql = try Self.hardeningSQL()
+        for signature in [
+            "init_authorization.local_today(text)",
+            "init_authorization.close_open_pauses(jsonb, date)",
+            "init_authorization.challenge_finished_with_others(uuid, uuid, boolean)",
+            "public.delete_personal_circle_events()",
+        ] {
+            #expect(sql.contains("revoke execute on function \(signature) from public, anon, authenticated;"), "\(signature) is revoked")
+        }
+    }
+
+    @Test("0019: hidden names use a random alias, members are not readable directly, standings refuse commitments")
+    func hardeningMembershipPrivacy() throws {
+        let sql = try Self.hardeningSQL()
+        #expect(sql.contains("add column alias uuid not null default gen_random_uuid()"))
+        #expect(sql.contains("revoke select on table public.challenge_members from public, anon, authenticated;"))
+        #expect(!sql.contains("md5("), "no reversible pseudonym")
+        #expect(sql.contains("m.alias"))
+        for name in [
+            "group_challenge_standings", "list_commitment_participants", "list_commitment_contributions", "commitment_total",
+            "record_commitment_contribution", "leave_group_challenge", "join_group_commitment", "remove_commitment_member",
+            "create_group_commitment", "create_group_challenge", "submit_achievement_unlock", "record_achievement_events",
+            "claim_reward", "publish_circle_activity", "react_to_event", "send_encouragement",
+        ] {
+            #expect(sql.contains("function public.\(name)("), "\(name) is replaced")
+        }
+        // Circle-wide visibility is for commitments only.
+        #expect(sql.contains("c.start_day is not null"))
+        #expect(sql.contains("m.state in ('joined', 'paused') and m.left_at is null"))
+    }
+
+    @Test("0019: rewards, achievements, feed and caps carry their guards")
+    func hardeningGuards() throws {
+        let sql = try Self.hardeningSQL()
+        #expect(sql.contains("get diagnostics inserted = row_count"))
+        #expect(sql.contains("def.window_start"))
+        #expect(sql.contains("count(distinct k.user_id) from public.challenge_contributions k where k.challenge_id = g.id) >= 2"))
+        #expect(sql.contains("starts < now() - interval '5 minutes'"))
+        #expect(sql.contains("or metric_source is null"))
+        #expect(sql.contains("before delete on public.profiles"))
+        #expect(sql.components(separatedBy: "pg_advisory_xact_lock(hashtext(me::text))").count - 1 >= 3)
+        #expect(sql.contains("circle_activity_events_personal_key"))
+        #expect(sql.contains("publisher_id"))
+        #expect(sql.contains("rank_me <= rank_target"))
+    }
+
+    @Test("0019: a SQL test reproduces each finding")
+    func hardeningHasSQLTest() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "tests/authorization_hardening.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        for finding in ["H1", "H2a", "H2b", "M1", "M2", "M3", "M4", "M5", "M6", "L1", "L2", "L3", "L5", "L6", "L7"] {
+            #expect(sql.contains("'\(finding) "), "the SQL test checks \(finding)")
+        }
+    }
 }

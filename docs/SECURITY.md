@@ -41,6 +41,34 @@
   padded, and a share card carries the sharer's own Milo and totals, never other members.
 - See ADR 0010 and `supabase/migrations/0003_pea_pod_redesign.sql`.
 
+## Shared commitments, achievements and rewards (migration 0019)
+
+- Membership tables are not readable by clients; roster, standings and totals come only from
+  `SECURITY DEFINER` functions that check the caller. A member who hides their name is shown under a random
+  per-membership alias, never a value derived from public ids. Zone, personal target and pauses reach only the
+  member and a commitment admin.
+- A group total is withheld (only "target reached" is answered) while fewer than three people have contributed
+  and someone's amount is withheld from the viewer, so a viewer cannot subtract their own number.
+- Circle-wide feed events (`challenge_started`, `challenge_completed`, `milestone_reached`) are verified against
+  server data and carry a server-built key and title; personal events are unique per publisher, capped per day,
+  and deleted with the account.
+- **Residual limits, stated plainly.**
+  - The server cannot classify free text. A competitive commitment needs a metric source the server recognises
+    as rankable (`tracking_source_classes`, or `healthkit.workouts.*`); title, categories and tags are
+    client-supplied, so a custom client can still describe a rankable metric in an unflattering way. It cannot
+    create a ranked commitment for an unknown, absent, personal-only or collective-only source.
+  - Achievements whose inputs live on the device (`server_eligible = false`: streaks, counts of commitments,
+    steps, focus time, Milo growth) are **self-reported by design** (ADR 0018). The server accepts the unlock
+    and, within a seasonal or day-one window, only inside that window; it cannot verify the underlying data.
+    `claim_reward` therefore grants cosmetics for those unlocks too: a custom client can obtain them. Cosmetics
+    carry no money, ranking or privilege, and a server-eligible unlock is granted only when the server verified
+    it. Server-eligible unlocks (circle membership, collective challenges) are checked against real rows, and a
+    pod or finisher unlock needs at least two contributing people; two accounts owned by one person can still
+    satisfy that.
+  - Honest late sync: a window achievement is accepted up to seven days after its window closes if the claimed
+    moment is inside the window; the stored moment is always clamped into the window.
+  - Deferred: deleting a challenge's creator cascades to the shared challenge for everyone (L8).
+
 ## Health, motion and location
 
 - Access is optional, requested per purpose, and only when a goal's `TrackingPreference` asks for it.

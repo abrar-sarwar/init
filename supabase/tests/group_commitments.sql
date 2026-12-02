@@ -34,6 +34,13 @@ begin
 end;
 $$;
 
+-- 0019 revoked direct reads of challenge_members, so the checks below read it through a definer helper.
+create function pg_temp.cm(c uuid, u uuid) returns public.challenge_members language sql security definer as
+  $f$ select * from public.challenge_members where challenge_id = c and user_id = u $f$;
+
+create function pg_temp.server_total(c uuid) returns numeric language sql security definer as
+  $f$ select init_authorization.commitment_total_for(c, null, true) $f$;
+
 set local role authenticated;
 
 -- Creating ---------------------------------------------------------------------------------------------------
@@ -97,11 +104,10 @@ begin
   exception when check_violation then null; end;
   -- Competitive steps is fine; consent forces amounts to be shared.
   if not public.create_group_commitment('c6a00000-0000-4000-8000-000000000003', 'Step showdown', '', 'competitive', 'healthkit.steps', '{}', '{fitness}',
-      'f6000000-0000-4000-8000-000000000001', 0, 'overall', 5, 1, current_date - 3, current_date + 10, 'UTC', 'completion_only', true, null) then
+      'f6000000-0000-4000-8000-000000000001', 0, 'overall', 5000, 1, current_date - 3, current_date + 10, 'UTC', 'completion_only', true, null) then
     raise exception 'a ranked steps commitment was refused';
   end if;
-  if (select sharing_detail from public.challenge_members where challenge_id = 'c6a00000-0000-4000-8000-000000000003'
-        and user_id = 'a6000000-0000-4000-8000-00000000000a') <> 'amount' then
+  if (pg_temp.cm('c6a00000-0000-4000-8000-000000000003', 'a6000000-0000-4000-8000-00000000000a')).sharing_detail <> 'amount' then
     raise exception 'consent to ranking did not imply sharing amounts';
   end if;
   -- Side by side, circle-less (friends) commitments are the creator's to run.
@@ -141,8 +147,7 @@ begin
     raise exception 'a circle member could not join';
   end if;
   if not public.join_group_commitment('c6a00000-0000-4000-8000-000000000002', 'UTC', 'amount', false, null) then raise exception 'could not join sleep'; end if;
-  if (select sharing_detail from public.challenge_members where challenge_id = 'c6a00000-0000-4000-8000-000000000002'
-        and user_id = 'b6000000-0000-4000-8000-00000000000b') <> 'completion_only' then
+  if (pg_temp.cm('c6a00000-0000-4000-8000-000000000002', 'b6000000-0000-4000-8000-00000000000b')).sharing_detail <> 'completion_only' then
     raise exception 'a personal-only metric accepted shared amounts';
   end if;
   -- Consent only means something in a competitive commitment, and a member who never agreed can't contribute there.
@@ -243,8 +248,7 @@ begin
   if not public.join_group_commitment('c6a00000-0000-4000-8000-000000000003', 'UTC', 'amount', true, null) then raise exception 'C could not join'; end if;
   if not public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000003', (now() at time zone 'UTC')::date, 12000, false) then raise exception 'C could not contribute'; end if;
   if not public.leave_group_challenge('c6a00000-0000-4000-8000-000000000003') then raise exception 'C could not leave'; end if;
-  if (select state from public.challenge_members where challenge_id = 'c6a00000-0000-4000-8000-000000000003'
-        and user_id = 'c6000000-0000-4000-8000-00000000000c') <> 'left' then raise exception 'leaving did not set the state'; end if;
+  if (pg_temp.cm('c6a00000-0000-4000-8000-000000000003', 'c6000000-0000-4000-8000-00000000000c')).state <> 'left' then raise exception 'leaving did not set the state'; end if;
   if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000003', (now() at time zone 'UTC')::date, 13000, false) then raise exception 'a member who left contributed'; end if;
   -- Rejoining restores them with their past intact.
   if not public.join_group_commitment('c6a00000-0000-4000-8000-000000000003', 'UTC', 'amount', true, null) then raise exception 'C could not come back'; end if;
@@ -255,8 +259,7 @@ begin
   if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000003', (now() at time zone 'UTC')::date, 1, false) then raise exception 'a paused member contributed'; end if;
   if public.set_commitment_paused('c6a00000-0000-4000-8000-000000000003', true) then raise exception 'paused twice'; end if;
   if not public.set_commitment_paused('c6a00000-0000-4000-8000-000000000003', false) then raise exception 'could not resume'; end if;
-  if jsonb_array_length((select pauses from public.challenge_members where challenge_id = 'c6a00000-0000-4000-8000-000000000003'
-        and user_id = 'c6000000-0000-4000-8000-00000000000c')) <> 0 then
+  if jsonb_array_length((pg_temp.cm('c6a00000-0000-4000-8000-000000000003', 'c6000000-0000-4000-8000-00000000000c')).pauses) <> 0 then
     raise exception 'resuming the day it was paused should leave no paused day';
   end if;
   if not public.set_commitment_rest_day('c6a00000-0000-4000-8000-000000000003', current_date + 1, true) then raise exception 'could not set a rest day'; end if;
@@ -313,7 +316,8 @@ begin
   if exists (select from public.list_commitment_contributions('c6a00000-0000-4000-8000-000000000001') where "userID" = 'b6000000-0000-4000-8000-00000000000b') then
     raise exception 'the pseudonymous member''s contributions carry their real id';
   end if;
-  if public.commitment_total('c6a00000-0000-4000-8000-000000000001') <> 135 then raise exception 'their past dropped out of the total'; end if;
+  -- 0019 (L2): the viewer's number is withheld while it could reveal a hidden amount, so the server's own total is checked.
+  if pg_temp.server_total('c6a00000-0000-4000-8000-000000000001') <> 135 then raise exception 'their past dropped out of the total'; end if;
 end;
 $$;
 
@@ -367,8 +371,10 @@ begin
     raise exception 'a milestone was refused';
   end if;
   if (select actor_id from public.circle_activity_events where id = 'e7000000-0000-4000-8000-000000000004') is not null then raise exception 'a circle-wide event has an actor'; end if;
-  perform public.publish_circle_activity('e7000000-0000-4000-8000-000000000005', 'f6000000-0000-4000-8000-000000000001', 'milestone_reached', 'milestone|c1|37', null, null, 37, null, now());
-  if (select milestone_percent from public.circle_activity_events where id = 'e7000000-0000-4000-8000-000000000005') is not null then raise exception 'an odd milestone was stored'; end if;
+  -- 0019: circle-wide events are verified, so an odd milestone (or one with no commitment) is refused outright.
+  if public.publish_circle_activity('e7000000-0000-4000-8000-000000000005', 'f6000000-0000-4000-8000-000000000001', 'milestone_reached', 'milestone|c1|37', null, null, 37, null, now()) then
+    raise exception 'an odd milestone was published';
+  end if;
   -- Times from the client never run ahead of the server.
   perform public.publish_circle_activity('e7000000-0000-4000-8000-000000000006', 'f6000000-0000-4000-8000-000000000001', 'focus_session_completed', 'focus|1', null, null, null, null, now() + interval '3 days');
   if (select occurred_at from public.circle_activity_events where id = 'e7000000-0000-4000-8000-000000000006') > now() then raise exception 'a future event time was stored'; end if;
@@ -399,8 +405,8 @@ declare
   seen integer;
 begin
   select count(*) into seen from public.list_circle_activity('f6000000-0000-4000-8000-000000000001');
-  if seen <> 4 then raise exception 'the feed should hold 4 events, held %', seen; end if;
-  if (select unread from public.circle_unread_counts() where "circleID" = 'f6000000-0000-4000-8000-000000000001') <> 4 then raise exception 'unread should be 4'; end if;
+  if seen <> 3 then raise exception 'the feed should hold 3 events, held %', seen; end if;
+  if (select unread from public.circle_unread_counts() where "circleID" = 'f6000000-0000-4000-8000-000000000001') <> 3 then raise exception 'unread should be 3'; end if;
   -- Reactions: one per kind, a repeat changes nothing, none on your own, off removes it.
   if not public.react_to_event('e7000000-0000-4000-8000-000000000001', 'clap', true) then raise exception 'could not react'; end if;
   if not public.react_to_event('e7000000-0000-4000-8000-000000000001', 'clap', true) then raise exception 'a repeat should be harmless'; end if;

@@ -1,6 +1,6 @@
 -- 0018_rewards.sql
 -- Milo's rewards (ADR 0018, InItCore.RewardCatalog / RewardGrantService). Additive; not applied to any
--- hosted database. Migrations 0015 (circle identity) and 0016/0017 belong to other work and already exist.
+-- hosted database. 0015 (circle identity) is reserved by another worktree; 0016 and 0017 already exist.
 --
 -- * `reward_definitions` is the reward catalog, seeded here from the app's `RewardCatalog.standard`
 --   (a contract test pins the two together) and readable by every signed-in user.
