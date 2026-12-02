@@ -354,26 +354,26 @@ final class AccountabilityFlowUITests: XCTestCase {
 
     /// Makes sure `who` is the signed-in account: signs the current one out first when it is someone else.
     /// How many times each account has been shown the circle celebration in this run.
-    var circleCelebrations: [String: Int] = [:]
+    nonisolated(unsafe) static var circleCelebrations: [String: Int] = [:]
 
     func circleCelebrationButton(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'circle.achievement.celebration' AND label == 'Nice'")).firstMatch
     }
 
     /// The circle celebration covers everything until it is tapped. Look at it (screenshot, the reward line), then dismiss it.
-    func captureCircleCelebration(_ who: String, in app: XCUIApplication, wait: TimeInterval = 12) {
+    func captureCircleCelebration(_ who: String, in app: XCUIApplication, wait: TimeInterval = 12, signedInIsKnown: Bool = false) {
         let nice = circleCelebrationButton(app)
         guard nice.waitForExistence(timeout: wait) else { return }
         // A session restored from the previous step may belong to someone else: that person's celebration is theirs.
         let firstName = String(Self.accounts[who]!.name.split(separator: " ").first ?? "")
         let greeting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", firstName + ".")).firstMatch
-        guard greeting.exists else {
+        guard greeting.exists || signedInIsKnown else {
             nice.tap()
             _ = gone(nice, within: 8)
             return
         }
-        circleCelebrations[who, default: 0] += 1
-        UITestSupport.snap("flow-G-\(who)-circle-celebration-\(circleCelebrations[who]!)", in: self)
+        Self.circleCelebrations[who, default: 0] += 1
+        UITestSupport.snap("flow-G-\(who)-circle-celebration-\(Self.circleCelebrations[who]!)", in: self)
         let reward = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'You took part, so you earned'")).firstMatch
         XCTAssertTrue(reward.exists, "\(who) is told what they earned for taking part")
         nice.tap()
@@ -669,6 +669,9 @@ final class AccountabilityFlowUITests: XCTestCase {
             .map { $0.label }
         XCTAssertEqual(amounts.count, 1, "only the member who chose to share shows an amount: \(amounts)")
         UITestSupport.snap("flow-F-08-alex-sees-both", in: self)
+        // The circle's unlock reaches him when the app evaluates after Bea's days: capture it here if it appears now (the
+        // later steps only check it was shown exactly once in this run).
+        captureCircleCelebration("alex", in: app, wait: 45, signedInIsKnown: true)
     }
 
     // MARK: G
@@ -681,17 +684,17 @@ final class AccountabilityFlowUITests: XCTestCase {
         first.terminate()
         let app = launch(health: script)
         ensureAccount(who, in: app)
-        if circleCelebrations[who, default: 0] == 0 {
+        if Self.circleCelebrations[who, default: 0] == 0 {
             // The server also evaluates when a member opens the circle: nudge it like a person would.
             openCircle(in: app)
             captureCircleCelebration(who, in: app, wait: 30)
         }
-        XCTAssertEqual(circleCelebrations[who], 1, "\(who) is shown the circle celebration once")
+        XCTAssertEqual(Self.circleCelebrations[who], 1, "\(who) is shown the circle celebration once")
         // Once only: after another launch it is not shown again.
         app.terminate()
         let again = launch(health: script)
         ensureAccount(who, in: again)
-        XCTAssertEqual(circleCelebrations[who], 1, "the celebration is not shown again after a relaunch")
+        XCTAssertEqual(Self.circleCelebrations[who], 1, "the celebration is not shown again after a relaunch")
         // The gallery's Circle section holds it.
         UITestSupport.tab("Profile", in: again).tap()
         UITestSupport.tap("profile.achievements", in: again)
@@ -814,6 +817,9 @@ final class AccountabilityFlowUITests: XCTestCase {
         let app = launch(health: healthScript(steps: 11_000), extra: ["--reset-local-store"])
         // The previous step ended signed out; a leftover session would not be a second device.
         signIn("alex", in: app)
+        // A device that never saw the celebration shows it again while the unlock is recent (its "seen" list lives on the
+        // device): look at it, then dismiss it so the rest can be reached.
+        captureCircleCelebration("alex", in: app, wait: 30, signedInIsKnown: true)
         UITestSupport.snap("flow-L01-alex-second-device-today", in: self)
         // The commitment comes from the server.
         let row = commitmentRow(in: app)
