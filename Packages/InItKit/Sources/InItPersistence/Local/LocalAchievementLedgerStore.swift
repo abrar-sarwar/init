@@ -43,9 +43,10 @@ public actor LocalAchievementLedgerStore: AchievementLedgerStore {
     ) async -> [AchievementUnlock] {
         var value = await loaded()
         var ledger = value.ledgers[userID.description] ?? AchievementLedger()
-        let before = ledger
+        let before = ledger.mutations.value
         let result = change(&ledger)
-        guard ledger != before else { return result }
+        // Only a ledger that was written to is saved; reads and no-op updates cost nothing.
+        guard ledger.mutations.value != before else { return result }
         value.ledgers[userID.description] = ledger
         data = value
         await store.save(value, key: Self.key, excludedFromBackup: true)

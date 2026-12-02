@@ -6,6 +6,11 @@ public extension Notification.Name {
     static let achievementsUnlocked = Notification.Name("InIt.achievementsUnlocked")
 }
 
+/// Serializes the paths that write unlocks and rewards (publishing and a refresh's reward reconcile).
+enum AchievementPipeline {
+    static let gate = SerialGate()
+}
+
 /// The one door every achievement-relevant fact goes through (ADR 0016).
 ///
 /// Code paths that already exist (creating a goal, completing a period, finishing a focus session,
@@ -29,8 +34,16 @@ public struct AchievementEventPublisher: Sendable {
     // MARK: Publishing
 
     /// Folds `events` in. Returns the unlocks that are new. Safe to call with events already seen.
+    ///
+    /// Runs through `AchievementPipeline.gate`, so a refresh's quiet reward reconcile can never
+    /// interleave with this call's loud grant.
     @discardableResult
     public func publish(_ events: [AchievementEvent], celebrate: Bool = true) async -> [AchievementUnlock] {
+        let copy = self
+        return await AchievementPipeline.gate.run { await copy.publishSerialized(events, celebrate: celebrate) }
+    }
+
+    private func publishSerialized(_ events: [AchievementEvent], celebrate: Bool) async -> [AchievementUnlock] {
         let userID = dependencies.currentUserID
         let now = dependencies.dateProvider.now()
         let definitions = AchievementCatalog.definitions
@@ -76,11 +89,26 @@ public struct AchievementEventPublisher: Sendable {
     }
 
     /// Sends the facts the server checks for itself (circle membership, challenge results). Health never.
+    /// A fact is sent until the server has accepted it once; the ledger remembers which were, so a
+    /// refresh that replays history does not send them again, and a failed send is retried next time.
     private func shareSocial(_ events: [AchievementEvent]) async {
         guard let remote = dependencies.achievementSync else { return }
         let social = events.filter(\.isServerShareable)
         guard !social.isEmpty else { return }
-        try? await remote.submitSocialEvents(social)
+        let userID = dependencies.currentUserID
+        let shared = await dependencies.achievementLedger.ledger(for: userID).sharedEventKeys
+        let pending = social.filter { !shared.contains($0.idempotencyKey) }
+        guard !pending.isEmpty else { return }
+        do {
+            try await remote.submitSocialEvents(pending)
+        } catch {
+            return
+        }
+        let keys = pending.map(\.idempotencyKey)
+        await dependencies.achievementLedger.update(for: userID) { ledger in
+            ledger.markShared(keys)
+            return []
+        }
     }
 
     // MARK: Server sync

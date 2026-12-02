@@ -20,14 +20,16 @@ struct AchievementHistory: Sendable {
         }
         var events = AchievementBackfill.events(goals: goals, entries: entries, calendar: calendar, now: now)
 
-        // Circles. The time someone joined is not kept on this device, so a membership is dated when it
-        // is first seen; the founder's circle is dated by its creation.
+        // Circles. The time someone joined is not kept on this device, so a joined circle is dated by the
+        // circle's creation (a real, old date: never "now", which would make an old fact look new on a
+        // fresh install). The live path dates the join when it happens and, being published first,
+        // keeps that date: the first event for a key stays.
         for circle in await ((try? dependencies.circles.circles(containing: userID)) ?? []) {
             if circle.ownerID == userID {
                 events.append(.circleCreated(circleID: circle.id, at: circle.createdAt))
                 events.append(.circleJoined(circleID: circle.id, at: circle.createdAt, atCreation: true))
             } else {
-                events.append(.circleJoined(circleID: circle.id, at: now, atCreation: false))
+                events.append(.circleJoined(circleID: circle.id, at: min(circle.createdAt, now), atCreation: false))
             }
         }
 
@@ -95,30 +97,59 @@ public struct AchievementCenter: Sendable {
         let now = dependencies.dateProvider.now()
         let publisher = AchievementEventPublisher(dependencies: dependencies)
         let history = await AchievementHistory(dependencies: dependencies).events(now: now)
-        let published = await publisher.publish(history)
+        // History is never celebrated: it is old news on a fresh install. Live paths celebrate.
+        let published = await publisher.publish(history, celebrate: false)
 
         let stats = await stats()
-        let already = await dependencies.achievements.earned(for: userID)
-        let legacy = AchievementEngine.newlyEarned(
-            stats: stats,
-            alreadyEarned: Set(already.map(\.achievementID)).union(published.map(\.achievementID)),
-            now: now
-        )
+        // The achievement repository (what the wardrobe and older screens read) and the ledger (what Milo's
+        // growth and Wrapped read) are two stores. Make them agree: whatever either holds, both hold.
+        let ledgerUnlocks = await dependencies.achievementLedger.ledger(for: userID).unlockList
+        var already = await dependencies.achievements.earned(for: userID)
+        let inRepository = Set(already.map(\.achievementID))
+        let missingInRepository = ledgerUnlocks.filter { !inRepository.contains($0.achievementID) }
+        if !missingInRepository.isEmpty {
+            // A previous run stopped between writing the ledger and the repository.
+            await dependencies.achievements.record(missingInRepository.map(\.earned), for: userID)
+        }
+        let known = inRepository.union(ledgerUnlocks.map(\.achievementID)).union(published.map(\.achievementID))
+        let legacy = AchievementEngine.newlyEarned(stats: stats, alreadyEarned: known, now: now)
         if !legacy.isEmpty {
             await dependencies.achievements.record(legacy, for: userID)
+        }
+        already += legacy
+        // Fold unlocks only the repository knows (the original stats rules) into the ledger, so Milo's
+        // growth and Wrapped see them. They are not celebrated and not queued for sync.
+        let ledgerIDs = Set(ledgerUnlocks.map(\.achievementID))
+        let legacyUnlocks = already.filter { !ledgerIDs.contains($0.achievementID) }.compactMap { earned -> AchievementUnlock? in
+            guard let definition = AchievementCatalog.definition(earned.achievementID) else { return nil }
+            return AchievementUnlock(
+                achievementID: earned.achievementID, unlockedAt: earned.earnedAt, definitionVersion: definition.version,
+                visibility: definition.defaultVisibility
+            )
+        }
+        if !legacyUnlocks.isEmpty {
+            await dependencies.achievementLedger.update(for: userID) { ledger in
+                ledger.merge(remote: legacyUnlocks)
+                return []
+            }
         }
         // Reconcile rewards for everything earned, not only what is new: if an earlier run recorded the
         // achievement but stopped before the grant (or the server could not confirm it then), this run
         // completes it. Granting is idempotent and quiet: it announces nothing that was already announced.
-        let earnedNow = await dependencies.achievements.earned(for: userID)
-        let rewardAccount = await dependencies.rewards.account(for: userID)
-        await dependencies.rewardGrants.reconcile(
-            for: userID,
-            unlocks: earnedNow.map(\.achievementID),
-            tracks: rewardAccount.entitlements.map(\.track),
-            growthStage: 1,
-            now: now
-        )
+        // Serialized with publishing, so this quiet pass can't win the race against a loud grant.
+        let grants = dependencies.rewardGrants
+        let dependencies = dependencies
+        await AchievementPipeline.gate.run {
+            let earnedNow = await dependencies.achievements.earned(for: userID)
+            let rewardAccount = await dependencies.rewards.account(for: userID)
+            await grants.reconcile(
+                for: userID,
+                unlocks: earnedNow.map(\.achievementID),
+                tracks: rewardAccount.entitlements.map(\.track),
+                growthStage: 1,
+                now: now
+            )
+        }
         // Milo's growth: derived from the ledger, never counted from taps. Publishes the stages reached
         // (what "Milo's Best Friend" waits for) and grants the growth rewards.
         await MiloGrowthCenter(dependencies: dependencies).refresh()

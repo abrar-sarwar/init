@@ -28,6 +28,9 @@ public actor FakeAchievementRemote: AchievementRemoteSyncing {
     public private(set) var submissions: [AchievementUnlock] = []
     public private(set) var submitCalls = 0
     public private(set) var socialEvents: [AchievementEvent] = []
+    /// How many times `submitSocialEvents` was called, and how many events it was handed in total.
+    public private(set) var socialSubmitCalls = 0
+    public private(set) var socialEventsSent = 0
     private var stored: [String: AchievementUnlock] = [:]
     private var failuresRemaining: Int
 
@@ -57,6 +60,8 @@ public actor FakeAchievementRemote: AchievementRemoteSyncing {
     }
 
     public func submitSocialEvents(_ events: [AchievementEvent]) async throws {
+        socialSubmitCalls += 1
+        socialEventsSent += events.count
         socialEvents.append(contentsOf: events.filter { event in !socialEvents.contains { $0.idempotencyKey == event.idempotencyKey } })
     }
 

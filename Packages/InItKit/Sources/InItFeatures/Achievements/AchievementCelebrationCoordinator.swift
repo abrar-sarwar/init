@@ -37,6 +37,8 @@ public final class AchievementCelebrationCoordinator {
     public private(set) var current: AchievementCelebration?
     public private(set) var queue: [AchievementCelebration] = []
     private var holds: [CelebrationDeferral: Int] = [:]
+    /// Ids dismissed in this session. A refresh that read the ledger before the `markCelebrated` write landed must not queue them again (an unlock is never earned twice, so the set is never trimmed).
+    private var dismissing: Set<AchievementID> = []
     private let dependencies: AppDependencies
     private let focusProbe: @MainActor () async -> Bool
 
@@ -80,7 +82,7 @@ public final class AchievementCelebrationCoordinator {
     public func refresh() async {
         let userID = dependencies.currentUserID
         let ledger = await dependencies.achievementLedger.ledger(for: userID)
-        let known = Set(queue.map(\.id) + [current?.id].compactMap(\.self))
+        let known = Set(queue.map(\.id) + [current?.id].compactMap(\.self)).union(dismissing)
         for unlock in ledger.unseenUnlocks where !known.contains(unlock.achievementID) {
             guard let definition = AchievementCatalog.definition(unlock.achievementID) else {
                 // A definition this build doesn't know (written by a newer one) can't be drawn; keep it unseen.
@@ -111,6 +113,7 @@ public final class AchievementCelebrationCoordinator {
     public func dismissCurrent() async {
         guard let shown = current else { return }
         current = nil
+        dismissing.insert(shown.id)
         await dependencies.achievementLedger.update(for: dependencies.currentUserID) { ledger in
             ledger.markCelebrated(shown.id)
             return []
