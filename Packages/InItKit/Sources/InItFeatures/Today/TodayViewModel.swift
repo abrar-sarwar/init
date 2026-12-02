@@ -107,8 +107,6 @@ public final class TodayViewModel {
 
     public private(set) var encouragement: String?
     public private(set) var lastQuickCheckIn: GoalID?
-    /// Achievements earned since the last look, waiting to be celebrated.
-    public private(set) var celebration: [Achievement] = []
     public private(set) var costumeCelebration: CostumeEntitlement?
     public private(set) var newGoalCostume: CostumeProgress?
     private var rewardCenter: RewardCenter {
@@ -230,7 +228,9 @@ public final class TodayViewModel {
             // Pull in anything automatic sources have seen since last time, including readings a
             // dashboard module shows without a goal behind it. Idempotent and quiet: sources that
             // aren't connected are simply skipped.
-            await TrackingCoordinator(dependencies: dependencies).sync(alsoReading: Set(chosen.compactMap(\.kind.healthSource)))
+            await TrackingCoordinator(dependencies: dependencies).sync(
+                alsoReading: Set(chosen.compactMap(\.kind.healthSource)), skipIfSyncedWithin: 120
+            )
             // Step goals made before a source could be chosen keep the original Health step sync.
             if let activity = dependencies.activity {
                 await StepSync(tracking: activity, goals: dependencies.goals).sync(userID: dependencies.currentUserID, now: now)
@@ -404,19 +404,6 @@ public final class TodayViewModel {
             .sorted {
                 ($0.presence == .focusing ? 0 : 1, $0.profile.displayName) < ($1.presence == .focusing ? 0 : 1, $1.profile.displayName)
             }
-    }
-
-    // MARK: Celebrations
-
-    public func dismissCelebration() {
-        celebration = []
-    }
-
-    /// Names of the free cosmetics the pending achievements unlocked.
-    public var celebrationRewards: [String] {
-        celebration.flatMap { achievement in
-            dependencies.cosmetics.items.filter { $0.unlock == .achievement(achievement.id) }.map(\.name)
-        }
     }
 
     // MARK: Check-ins

@@ -78,7 +78,7 @@ public enum ActivityRingEvents {
         days.sorted { $0.day < $1.day }.compactMap { day in
             let start = calendar.startOfDay(for: day.day)
             let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
-            let key = "day-\(Int(start.timeIntervalSince1970))"
+            let key = TrackingEvent.dayDedupKey(dayStart: start, calendar: calendar)
             let measurement: Double
             let unit: TrackingUnit
             if source == .healthRingsClosed {

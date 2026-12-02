@@ -13,6 +13,8 @@ public struct TrackingServices: Sendable {
     /// One sync at a time for everyone sharing these services, so an older read can't overwrite a newer one.
     public let gate = SerialGate()
     let healthAuthorizationGate = SerialGate()
+    /// Which sources an observer said have new data since they were last read.
+    let freshness = SourceFreshness()
 
     public init(
         store: any TrackingStore = InMemoryTrackingStore(),
@@ -33,6 +35,41 @@ public struct TrackingServices: Sendable {
             return sampleProvider
         }
         return providers.first { $0.sourceIDs.contains(source) }
+    }
+}
+
+/// Remembers which sources have been told (by an observer) that they have something new, so a sync
+/// that would otherwise be skipped as recent still reads them.
+actor SourceFreshness {
+    private var dirty: Set<TrackingSourceID> = []
+
+    func markDirty(_ source: TrackingSourceID) {
+        dirty.insert(source)
+    }
+
+    func isDirty(_ source: TrackingSourceID) -> Bool {
+        dirty.contains(source)
+    }
+
+    func clear(_ source: TrackingSourceID) {
+        dirty.remove(source)
+    }
+}
+
+/// Lets the first tick of a burst start a quiet period and swallows the rest of the burst.
+actor TickCoalescer {
+    private var waiting = false
+
+    func begin() -> Bool {
+        if waiting {
+            return false
+        }
+        waiting = true
+        return true
+    }
+
+    func finish() {
+        waiting = false
     }
 }
 
@@ -224,63 +261,98 @@ public struct TrackingCoordinator: Sendable {
     /// - Parameter alsoReading: sources to read even though no goal is connected to them (a
     ///   dashboard module showing today's steps, say). Their readings are stored like any other and
     ///   never become progress on a goal.
+    /// - Parameter skipIfSyncedWithin: automatic callers pass a window (say two minutes): a source that read
+    ///   successfully that recently is not read again unless an observer reported new data for it. The
+    ///   default, 0, always reads (a person pressing "Sync now").
     @discardableResult
-    public func sync(alsoReading extra: Set<TrackingSourceID> = []) async -> Report {
+    public func sync(alsoReading extra: Set<TrackingSourceID> = [], skipIfSyncedWithin: TimeInterval = 0) async -> Report {
         await services.gate.run {
-            let report = await performSync()
-            await readQuietly(extra.union(enabledInsights()), now: report.syncedAt)
+            let report = await performSync(skipIfSyncedWithin: skipIfSyncedWithin)
+            await readQuietly(extra.union(enabledInsights()), now: report.syncedAt, skipIfSyncedWithin: skipIfSyncedWithin)
             return report
         }
     }
 
+    /// True when `source` read fine within `window` of `now` and nothing has told us it has more.
+    /// Switching between real and sample data, or accounts, reads again: the anchor is per mode and account.
+    private func isRecentlySynced(_ source: TrackingSourceID, sample: Bool, now: Date, window: TimeInterval) async -> Bool {
+        guard window > 0, await !services.freshness.isDirty(source),
+              await services.store.anchor(for: anchorKey(source, sample: sample)) != nil,
+              let last = await services.store.lastSuccessfulSync(for: source) else { return false }
+        let age = now.timeIntervalSince(last)
+        return age >= 0 && age < window
+    }
+
     /// Reads sources no goal uses. Skips anything unavailable or not connected, without comment:
     /// the module that asked says so itself.
-    private func readQuietly(_ sources: Set<TrackingSourceID>, now: Date) async {
+    private func readQuietly(_ sources: Set<TrackingSourceID>, now: Date, skipIfSyncedWithin: TimeInterval) async {
         let tracked = await Set(trackedGoals().compactMap(\.trackingSource))
         for sourceID in sources.subtracting(tracked).sorted(by: { $0.rawValue < $1.rawValue }) where sourceID != .focusTimer {
             guard await services.store.isSourceEnabled(sourceID) else { continue }
             let sample = await usesSample(sourceID)
+            if await isRecentlySynced(sourceID, sample: sample, now: now, window: skipIfSyncedWithin) {
+                continue
+            }
             guard let provider = services.provider(for: sourceID, sample: sample), await provider.availability(for: sourceID).isAvailable,
                   await provider.authorization(for: sourceID).mayHaveAccess else { continue }
             let key = anchorKey(sourceID, sample: sample)
             let healthOwner = TrackingSource.source(sourceID)?.permission == .health ? dependencies.currentUserID : nil
+            await services.freshness.clear(sourceID)
             guard let batch = try? await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now) else { continue }
-            await services.store.upsert(batch.events.map { observation in
+            let scoped = batch.events.map { observation in
                 var event = observation
                 event.healthOwnerID = healthOwner
                 return event
-            })
+            }
             var anchor = batch.anchor
             anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
-            await services.store.setAnchor(anchor, for: key)
-            await services.store.recordSuccessfulSync(now, for: sourceID)
+            await services.store.recordSync(events: scoped, anchor: anchor, anchorKey: key, at: now, for: sourceID)
         }
     }
 
     /// Yields whenever a connected source says it has something new (while the app is running).
     /// The caller syncs in response; nothing is read here.
-    public func changes() -> AsyncStream<Void> {
+    ///
+    /// - The set of watched sources follows the goals: it is re-read every `goalRefresh`, starting
+    ///   observers for newly connected sources and stopping those no goal uses any more.
+    /// - Ticks are coalesced: any number arriving within `debounce` of the first produce one yield, so
+    ///   launch (every source reporting at once) reloads once, not once per source.
+    public func changes(debounce: Duration = .milliseconds(1500), goalRefresh: Duration = .seconds(30)) -> AsyncStream<Void> {
         let services = services
         let coordinator = self
         return AsyncStream { continuation in
+            let coalescer = TickCoalescer()
             let task = Task {
-                var sources = Set<TrackingSourceID>()
-                for source in await Set(coordinator.trackedGoals().compactMap(\.trackingSource)) {
-                    if await services.store.isSourceEnabled(source) {
-                        sources.insert(source)
+                var running: [TrackingSourceID: Task<Void, Never>] = [:]
+                defer { running.values.forEach { $0.cancel() } }
+                while !Task.isCancelled {
+                    var wanted = Set<TrackingSourceID>()
+                    for source in await Set(coordinator.trackedGoals().compactMap(\.trackingSource)) {
+                        if await services.store.isSourceEnabled(source) {
+                            wanted.insert(source)
+                        }
                     }
-                }
-                await withTaskGroup(of: Void.self) { group in
-                    for provider in services.providers {
-                        guard let observing = provider as? any TrackingChangeObserving else { continue }
-                        for source in provider.sourceIDs where sources.contains(source) {
-                            group.addTask {
-                                for await _ in observing.changes(for: source) {
+                    for (source, observer) in running where !wanted.contains(source) {
+                        observer.cancel()
+                        running[source] = nil
+                    }
+                    for source in wanted where running[source] == nil {
+                        guard let observing = services.providers
+                            .first(where: { $0.sourceIDs.contains(source) && $0 is any TrackingChangeObserving })
+                            .flatMap({ $0 as? any TrackingChangeObserving }) else { continue }
+                        running[source] = Task {
+                            for await _ in observing.changes(for: source) {
+                                await services.freshness.markDirty(source)
+                                guard await coalescer.begin() else { continue }
+                                Task {
+                                    try? await Task.sleep(for: debounce)
+                                    await coalescer.finish()
                                     continuation.yield()
                                 }
                             }
                         }
                     }
+                    try? await Task.sleep(for: goalRefresh)
                 }
                 continuation.finish()
             }
@@ -294,7 +366,7 @@ public struct TrackingCoordinator: Sendable {
         await monitor.monitor(services.store.gymSettings().locations)
     }
 
-    private func performSync() async -> Report {
+    private func performSync(skipIfSyncedWithin: TimeInterval) async -> Report {
         let now = dependencies.dateProvider.now()
         var report = Report(syncedAt: now)
         let goals = await trackedGoals()
@@ -305,6 +377,9 @@ public struct TrackingCoordinator: Sendable {
                 continue
             }
             let sample = await usesSample(sourceID)
+            if await isRecentlySynced(sourceID, sample: sample, now: now, window: skipIfSyncedWithin) {
+                continue
+            }
             guard let provider = services.provider(for: sourceID, sample: sample) else {
                 report.notes.append("\(title) isn't available in this build.")
                 continue
@@ -320,17 +395,16 @@ public struct TrackingCoordinator: Sendable {
             let key = anchorKey(sourceID, sample: sample)
             let healthOwner = TrackingSource.source(sourceID)?.permission == .health ? dependencies.currentUserID : nil
             do {
+                await services.freshness.clear(sourceID)
                 let batch = try await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now)
                 let scoped = batch.events.map { observation in
                     var event = observation
                     event.healthOwnerID = healthOwner
                     return event
                 }
-                await services.store.upsert(scoped)
                 var anchor = batch.anchor
                 anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
-                await services.store.setAnchor(anchor, for: key)
-                await services.store.recordSuccessfulSync(now, for: sourceID)
+                await services.store.recordSync(events: scoped, anchor: anchor, anchorKey: key, at: now, for: sourceID)
                 if batch.events.isEmpty {
                     // Health can lag behind the watch; the next read looks back over the last days again.
                     report.notes

@@ -47,6 +47,12 @@ public actor LocalTrackingStore: TrackingStore {
         await mutate { $0.upsert(events) }
     }
 
+    public func recordSync(
+        events: [TrackingEvent], anchor: TrackingAnchor?, anchorKey: TrackingSourceID, at date: Date, for source: TrackingSourceID
+    ) async -> [TrackingEvent] {
+        await mutate { $0.recordSync(events: events, anchor: anchor, anchorKey: anchorKey, at: date, for: source) }
+    }
+
     public func anchor(for source: TrackingSourceID) async -> TrackingAnchor? {
         await loaded().anchors[source.rawValue]
     }

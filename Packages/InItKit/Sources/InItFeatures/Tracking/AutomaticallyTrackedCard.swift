@@ -11,12 +11,22 @@ import SwiftUI
 @MainActor
 public struct AutomaticallyTrackedCard: View {
     @Bindable var model: AutomaticTrackingCardModel
+    /// The goal editor's one-line status ("Tracking with Apple Health"). When set, the card also carries the
+    /// editor's accessibility identifiers (`goal.health.status`, `goal.health.connect`, `goal.health.toggle`)
+    /// and shows an on/off switch for a connected source instead of the two buttons.
+    private let editorStatus: (() -> String)?
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.openURL) private var openURL
 
     public init(model: AutomaticTrackingCardModel) {
         self.model = model
+        editorStatus = nil
+    }
+
+    init(model: AutomaticTrackingCardModel, editorStatus: @escaping () -> String) {
+        self.model = model
+        self.editorStatus = editorStatus
     }
 
     public var body: some View {
@@ -54,7 +64,12 @@ public struct AutomaticallyTrackedCard: View {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Automatically tracked").font(Typography.subheadline.weight(.semibold)).foregroundStyle(colors.textSecondary)
                     .accessibilityAddTraits(.isHeader)
-                Text(state.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                if let editorStatus {
+                    Text(editorStatus()).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                        .accessibilityIdentifier("goal.health.status")
+                } else {
+                    Text(state.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                }
                 if state.isRecommended {
                     Text("Recommended for this commitment").font(Typography.caption).foregroundStyle(colors.textTertiary)
                 }
@@ -113,7 +128,16 @@ public struct AutomaticallyTrackedCard: View {
 
     private func actions(_ state: AutomaticTrackingCardState) -> some View {
         VStack(spacing: Spacing.sm) {
-            if state.tracking == .off {
+            if editorStatus != nil, state.connection.isGood {
+                // The editor's own switch, with the semantics of "Track with Apple Health".
+                Toggle("Track with \(state.title)", isOn: Binding(
+                    get: { model.isTracking },
+                    set: { isOn in Task { isOn ? await model.turnOn() : await model.useManual() } }
+                ))
+                .tint(colors.accentStrong)
+                .frame(minHeight: Size.minimumTouchTarget)
+                .accessibilityIdentifier("goal.health.toggle")
+            } else if state.tracking == .off {
                 Button { Task { await model.turnOn() } } label: {
                     HStack(spacing: Spacing.sm) {
                         if model.isBusy {
@@ -125,7 +149,7 @@ public struct AutomaticallyTrackedCard: View {
                 }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .disabled(model.isBusy || state.connection == .accessOff)
-                .accessibilityIdentifier("tracking.card.turnOn")
+                .accessibilityIdentifier(editorStatus == nil ? "tracking.card.turnOn" : "goal.health.connect")
             } else {
                 Button("Use check-ins by hand instead") { Task { await model.useManual() } }
                     .buttonStyle(.inIt(.secondary, fullWidth: true))

@@ -57,7 +57,7 @@ public struct AchievementCelebrationOverlay: View {
                     artworkID: definition.artworkID, rarity: definition.rarity.badge, size: 148, animated: true
                 )
             }
-            .frame(height: 160)
+            .frame(height: Size.celebrationStage)
             VStack(spacing: Spacing.xs) {
                 Text("Achievement unlocked")
                     .font(Typography.label).tracking(Typography.eyebrowTracking).textCase(.uppercase).foregroundStyle(colors.textSecondary)

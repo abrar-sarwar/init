@@ -71,9 +71,6 @@ public struct TodayView: View {
                             if let costume = viewModel.costumeCelebration {
                                 costumeUnlock(costume)
                             }
-                            if !viewModel.celebration.isEmpty {
-                                celebrationCard
-                            }
                             dashboard
                             if items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
                                 NavigationLink {
@@ -593,44 +590,6 @@ public struct TodayView: View {
             defer { animatingCostume = false }
             try? await Task.sleep(for: .seconds(1.8))
         }
-    }
-
-    private var celebrationCard: some View {
-        Card(style: .selected) {
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                HStack(alignment: .center, spacing: Spacing.md) {
-                    MiloAvatarView(state: .celebrating, size: 60)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text(viewModel.celebration.count == 1 ? "Achievement earned" : "\(viewModel.celebration.count) achievements earned")
-                            .eyebrowStyle()
-                        ForEach(viewModel.celebration) { achievement in
-                            Label(achievement.title, systemImage: achievement.symbolName).font(Typography.headline)
-                        }
-                        if !viewModel.celebrationRewards.isEmpty {
-                            Text("Unlocked for Milo: \(viewModel.celebrationRewards.joined(separator: ", "))")
-                                .font(Typography.footnote)
-                        }
-                    }
-                }
-                HStack(spacing: Spacing.sm) {
-                    if !viewModel.celebrationRewards.isEmpty {
-                        Button("Open wardrobe") {
-                            showWardrobe = true
-                            viewModel.dismissCelebration()
-                        }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("today.celebration.wardrobe")
-                    }
-                    Button("Nice") {
-                        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.dismissCelebration() }
-                    }
-                    .buttonStyle(.inItSecondary)
-                    .accessibilityIdentifier("today.celebration.dismiss")
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.celebration")
     }
 }
 

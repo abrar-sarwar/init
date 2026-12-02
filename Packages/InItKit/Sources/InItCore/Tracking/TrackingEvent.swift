@@ -403,6 +403,24 @@ public protocol TrackingStore: Sendable {
     /// The last time this source was read without error, whether or not it had anything new.
     func lastSuccessfulSync(for source: TrackingSourceID) async -> Date?
     func recordSuccessfulSync(_ date: Date, for source: TrackingSourceID) async
+    /// One source's sync as a single write: events, anchor (stored under `anchorKey`) and the time it last read.
+    /// Also drops observations older than `TrackingStoreData.eventRetention`. Returns the events that changed.
+    @discardableResult
+    func recordSync(
+        events: [TrackingEvent], anchor: TrackingAnchor?, anchorKey: TrackingSourceID, at date: Date, for source: TrackingSourceID
+    ) async -> [TrackingEvent]
+}
+
+public extension TrackingStore {
+    @discardableResult
+    func recordSync(
+        events: [TrackingEvent], anchor: TrackingAnchor?, anchorKey: TrackingSourceID, at date: Date, for source: TrackingSourceID
+    ) async -> [TrackingEvent] {
+        let changed = await upsert(events)
+        await setAnchor(anchor, for: anchorKey)
+        await recordSuccessfulSync(date, for: source)
+        return changed
+    }
 }
 
 /// Providers that can tell the app when new data has arrived (HealthKit observer queries).

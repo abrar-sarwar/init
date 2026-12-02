@@ -222,7 +222,9 @@ public struct ChallengeService: Sendable {
 
     /// The same facts as `achievementCounts`, one event per challenge, keyed by the challenge so
     /// asking again never counts one twice. Joining is dated by the enrolment; a finish by the end
-    /// date (`collective` means the shared target was reached), or the moment a shared target was first seen to be met.
+    /// date (`collective` means the shared target was reached), or the moment a shared target was first seen to be met
+    /// (the one fact with no earlier date; the ledger keeps the first event per key). Callers replaying this as
+    /// history publish it with `celebrate: false`.
     public func achievementEvents() async -> [AchievementEvent] {
         let userID = dependencies.currentUserID
         let now = dependencies.dateProvider.now()
@@ -234,13 +236,14 @@ public struct ChallengeService: Sendable {
             let loaded = await progress(for: challenge)
             let own = loaded.progress.standing(of: userID)?.contribution ?? 0
             if challenge.kind == .collective, own > 0 {
-                events.append(.challengeContributed(challengeID: id, at: now))
+                // The day of a contribution isn't kept; it is dated by the enrolment (a real, old date), never "now".
+                events.append(.challengeContributed(challengeID: id, at: min(now, enrolment?.joinedAt ?? challenge.startDate)))
             }
             let targetMet = challenge.kind == .collective && loaded.progress.isComplete
             if own > 0, challenge.hasEnded(now) || targetMet {
                 events.append(.challengeCompleted(
                     challengeID: id, collective: targetMet,
-                    at: challenge.hasEnded(now) ? challenge.endDate : now
+                    at: challenge.hasEnded(now) ? min(challenge.endDate, now) : now
                 ))
             }
         }

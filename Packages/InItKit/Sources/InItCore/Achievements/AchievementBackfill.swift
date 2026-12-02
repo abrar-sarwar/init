@@ -30,7 +30,8 @@ public enum AchievementBackfill {
                 events.append(.progressUpdated(goalID: goal.id, at: date, dayKey: day))
             }
 
-            for entry in valid where entry.source == .timer {
+            // A focus session is at least a minute, as on the live path (`progressRecorded`).
+            for entry in valid where entry.source == .timer && entry.value >= 60 {
                 events.append(focusEvent(for: entry, calendar: own))
             }
             for entry in valid where isVerifiedWorkout(entry, in: goal) {
@@ -95,11 +96,16 @@ public enum AchievementBackfill {
 
     /// Events from device-local observations (Health day totals, workouts). Sample data is skipped.
     /// These stay on the device: `isServerShareable` is false for every one of them.
-    public static func trackingEvents(from observations: [TrackingEvent], calendar: Calendar) -> [AchievementEvent] {
+    ///
+    /// A Health day total is dated with `TrackingEvent.dayStamp` (midday once midday has passed, else the
+    /// start of the day), never the period end: that is the next midnight, which would put today's
+    /// partial total in the future and the last day of a week or month into the next period. The
+    /// total's identity stays its `dayKey`.
+    public static func trackingEvents(from observations: [TrackingEvent], calendar: Calendar, now: Date) -> [AchievementEvent] {
         var events: [AchievementEvent] = []
         for observation in observations where !observation.isSample && observation.measurement > 0 {
             let day = DayKey(observation.periodStart, calendar: calendar)
-            let at = observation.periodEnd
+            let at = TrackingEvent.dayStamp(observation.periodStart, now: now)
             switch observation.sourceID {
             case .healthSteps:
                 events.append(.healthDayTotal(.steps, dayKey: day, value: observation.measurement, at: at))
