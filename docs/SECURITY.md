@@ -67,7 +67,8 @@
     satisfy that.
   - Honest late sync: a window achievement is accepted up to seven days after its window closes if the claimed
     moment is inside the window; the stored moment is always clamped into the window.
-  - Deferred: deleting a challenge's creator cascades to the shared challenge for everyone (L8).
+  - Closed by migration 0025 (was L8): deleting a challenge's creator used to cascade to the shared challenge for
+    everyone. The creator role is now handed over first; see "Account deletion" below.
 
 ## Health, motion and location
 
@@ -96,6 +97,108 @@ video) is enabled. Sponsored content is always disclosed.
 - No cloud infrastructure is deployed, purchased or published without explicit approval.
 - Logging uses `os.Logger`; personal data is marked `.private`.
 - Dependencies are limited to Apple frameworks and `supabase-swift`.
+
+## Account deletion (migration 0025)
+
+Entry point: `public.delete_my_account()`, `SECURITY DEFINER`, `search_path = ''`, no parameters (it can only delete the
+caller, identified by `auth.uid()`), refused when nobody is signed in (`28000`), revoked from `public` and `anon`,
+granted to `authenticated`. It returns `true` when it deleted the account and `false` when the account was already gone,
+so a retry after a lost response is a clean no-op. A `BEFORE DELETE` trigger on `auth.users`
+(`init_account_deletion.prepare`) hands over what other people still need, so the same rules apply to a deletion from
+the dashboard or the Auth admin API. Everything else is the existing `ON DELETE CASCADE` chain from `auth.users`, which
+`supabase/tests/account_deletion.sql` proves by scanning every foreign key to `profiles` and `auth.users`, and every
+`uuid` and `text` column in `public`, for the deleted id.
+
+Rules for what other people keep:
+
+- **Circles the user owns.** Ownership passes to the oldest admin, else the longest-standing member (tie: lowest id), and
+  that member's role becomes `owner`. A circle with nobody else in it is deleted. Images of transferred circles stay.
+- **Shared commitments the user created** (closes L8). While anyone else is still in it (joined or paused), it continues:
+  the creator role passes to the circle owner or admin who is in it, else the longest-standing joined member, and
+  pending invitations sent by the old creator now come from the new one. With nobody else in it (only invitees, or only
+  people who left), it is deleted. The deleted person's name appears nowhere on it afterwards.
+- **Circle-wide feed events** (`challenge_started`, `challenge_completed`, `milestone_reached`) stay for the circle with
+  `actor_id` and `publisher_id` null. Personal events are deleted.
+- **Direct messages.** A conversation has exactly two people, so the whole conversation is deleted for both of them:
+  the messages the user sent and the messages the other person sent in that thread. Said plainly in the confirmation.
+- **Shared totals.** The user's contributions are deleted, so a surviving commitment's total and standings drop by what
+  they contributed. Kept anonymised contributions would need a nullable owner on every contribution table and would
+  still be personal data; not done.
+- **Foreign keys changed.** `circles.owner_id` and `group_challenges.creator_id` are now `ON DELETE RESTRICT` (were
+  `CASCADE`). After the handover nothing references the user, so the rule never fires; if someone ever deletes a profile
+  row by hand while it still owns or created something shared, the database refuses instead of erasing other people's
+  history. `guard_circle_join_request_update` also now lets `decided_by` be cleared once the decider's account no longer
+  exists: the 0001 guard restored it on every update, so `ON DELETE SET NULL` never worked and deleting anyone who had
+  decided a join request would have failed.
+
+### Data map
+
+| Table or store | Outcome | Why |
+|---|---|---|
+| `auth.users`, `auth.identities`, `auth.sessions`, `auth.refresh_tokens` | deleted | the account and every sign-in on every device |
+| `profiles` (handle, name, bio, avatar and banner URLs, theme, Milo look, interests, flags) | deleted | personal |
+| `goals`, `progress_entries`, `goal_period_completions`, `goal_circle_shares` | deleted | personal |
+| `circles` owned by the user | transferred to an admin or the longest-standing member; deleted if nobody else is in it | other people keep their circle |
+| `circle_members` (own rows), `circle_join_requests` (own requests) | deleted | personal |
+| `circle_join_requests.decided_by` on other people's requests | anonymised (null) | the decision and its time stay for the requester and admins |
+| `user_blocks` (both directions), `friendships` (sent, received, pending) | deleted | a relationship with a deleted person has no meaning; the other person's list shrinks |
+| `friend_presence`, `friend_presence_devices` | deleted | personal |
+| `focus_rooms` hosted, with their invites, events, notes of other people | deleted | the room is the host's; others lose that room |
+| `focus_room_invites`, `focus_room_events`, `focus_room_notes` in other people's rooms | deleted (own rows) | personal |
+| `group_challenges` created by the user | transferred while others are in it; otherwise deleted with members, contributions, invitations | shared history survives for the others |
+| `challenge_members`, `challenge_contributions`, `commitment_contributions`, `commitment_rest_days`, `challenge_invitations` received | deleted (own rows) | personal; shared totals drop by this amount |
+| `challenge_invitations` sent for surviving commitments | re-attributed to the new creator | pending invitees can still join |
+| `challenge_members.removed_by` | anonymised (null) | |
+| `direct_conversations`, `direct_messages` | whole conversation deleted for both people | two-person data; no half conversation |
+| `circle_activity_events`, personal kinds | deleted | personal |
+| `circle_activity_events`, circle-wide kinds | kept, `actor_id` and `publisher_id` null | the circle's own history, no personal identifier |
+| `circle_event_reactions` | deleted (own reactions; reactions on deleted events cascade) | personal |
+| `circle_encouragements` | deleted, sent and received | a message to or from a person |
+| `circle_notification_preferences`, `circle_read_state` | deleted | personal |
+| `discovery_settings`, `contact_match_usage` | deleted | personal. Contact matching stores no hashes of the user's contacts at all (0013). |
+| `user_achievements`, `achievement_progress`, `achievement_events` | deleted | personal |
+| `cosmetic_inventory`, `reward_grants`, equipped cosmetics on the profile | deleted | personal |
+| `achievement_definitions`, `reward_definitions`, `tracking_source_classes` | kept | catalogs, no personal data |
+| `init_account_deletion.storage_cleanup_queue` | kept until cleaned | holds circle ids of deleted circles only, never a person; not readable by API roles |
+| Storage bucket `circle-avatars` | transferred circles: stay. Deleted circles: folder queued for removal, **not removed by SQL** | see below |
+| Reports, device push tokens | no such tables exist in this schema | nothing to delete; add to this map when they are built |
+| Hosted-database backups and logs | outside SQL's reach | retained per the Supabase plan's backup window, then gone; say so in the privacy policy |
+
+Storage: Supabase refuses direct deletes on `storage.objects` (the file would stay in the bucket regardless), so SQL
+cannot remove an avatar file. The folder of every circle deleted with an account is queued in
+`init_account_deletion.storage_cleanup_queue`; until a service-side job removes those prefixes through the Storage API
+the files stay in the private bucket, unreachable by anyone (the read policy needs the circle row). That job does not
+exist yet: see `docs/DEPLOYMENT.md`.
+
+### Sessions
+
+Deleting the `auth.users` row cascades to `auth.sessions` and `auth.refresh_tokens` in GoTrue, and the prepare step
+deletes both explicitly too, so no refresh token survives. An access token already issued stays cryptographically valid
+until it expires (one hour by default) but it names a user that no longer exists: it can read nothing, every insert
+fails the foreign key to `auth.users`, and `delete_my_account` answers `false`. The client also signs out with the global
+scope (best effort) and always clears its own stored session.
+
+### The client
+
+Order: typed confirmation (`DELETE` or the username) -> `delete_my_account` -> only on success, wipe everything this
+device holds for that account (`LocalDataWipers`, reminders, tracking binding, onboarding draft, saved challenge ideas,
+the SDK's Keychain session, Google's cached account) -> welcome screen. Offline or a server error wipes nothing, says so
+plainly, and can be retried; a second tap while one is running does nothing. The confirmation lists what is deleted, what
+other people will see, that it cannot be undone, and that Apple and Google accounts are deleted the same way.
+
+Known gaps: focus-timer state keyed by goal id stays in `UserDefaults` (a goal id and timestamps, no personal text); a
+retry after the access token expired and the refresh token was already revoked reports "signed out" rather than
+"deleted"; the person signs in again and finds no account.
+
+### Sign in with Apple (deploy blocker, not built)
+
+Apple requires an app that offers Sign in with Apple to revoke the user's tokens when the account is deleted. Revocation
+is a call to Apple's `/auth/revoke` with a client secret signed by the Apple private key and the user's Apple refresh
+token. That needs a server secret (key, key id, team id, services id) and server storage of the Apple refresh token,
+obtained by exchanging the authorization code at sign-in, which `signInWithIdToken` does not do. None of it belongs on
+the device, so nothing is done client-side. Until an Edge Function exists the deleted account's Apple relationship stays
+until the person removes InIt under Settings, their name, Sign in with Apple, which the confirmation tells them. This is a
+release blocker for App Store review of a build that ships Sign in with Apple; see `docs/DEPLOYMENT.md`.
 
 ## Privacy review batch 2 (migration 0020)
 
