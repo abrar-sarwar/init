@@ -668,6 +668,35 @@ struct OnboardingTests {
         #expect(afterEdit.first { $0.id == original.id }?.target.value != original.target.value)
     }
 
+    @Test("Interests grow leaves left, right, left, right, each higher than the last; a freed slot is reused")
+    func leavesAlternate() async {
+        let h = await harness()
+        let viewModel = await model(h)
+        for category in [GoalCategory.music, .reading, .fitness, .sleep] {
+            viewModel.toggleInterest(category)
+        }
+        func leaves() -> [(GoalCategory, Double, Double)] {
+            viewModel.interests.map { category in
+                let slot = viewModel.leafSlots[category] ?? -1
+                return (category, GardenState.leafSide(slot: slot), GardenState.leafPosition(slot: slot))
+            }
+        }
+        let first = leaves()
+        #expect(first.map(\.1) == [-1, 1, -1, 1], "left, right, left, right")
+        for (low, high) in zip(first, first.dropFirst()) {
+            #expect(high.2 > low.2, "\(high.0) is higher than \(low.0)")
+        }
+        // Taking the second one back frees its slot and moves nothing else; the next pick takes it.
+        viewModel.toggleInterest(.reading)
+        let kept = leaves()
+        #expect(kept.map(\.0) == [.music, .fitness, .sleep])
+        #expect(kept[0].1 == first[0].1 && kept[0].2 == first[0].2)
+        #expect(kept[1].1 == first[2].1 && kept[1].2 == first[2].2, "fitness did not move")
+        viewModel.toggleInterest(.relationships)
+        #expect(viewModel.leafSlots[.relationships] == 1, "the freed slot is reused")
+        #expect(viewModel.leafSlots[.fitness] == 2 && viewModel.leafSlots[.sleep] == 3)
+    }
+
     @Test("Several commitments: stable pea slots, no duplicates, removal leaves the others alone")
     func multipleCommitments() async throws {
         let h = await harness()
@@ -687,29 +716,45 @@ struct OnboardingTests {
         try await add("gym")
         try await add("move")
         #expect(viewModel.goals.count == 3)
-        let slots = viewModel.peaSlots
-        #expect(Set(slots.values) == [0, 1, 2])
+        // A pea is identified by the leaf it hangs beside and its place there.
+        func places() -> [String: String] {
+            Dictionary(uniqueKeysWithValues: viewModel.garden.peas.map { ($0.id, "\($0.anchorSlot ?? -1)#\($0.index)") })
+        }
+        let before = places()
+        #expect(Set(before.values).count == 3, "no two peas share a place")
+        // Reading and fitness are different interests, so they hang beside different leaves; two
+        // fitness commitments hang beside the same one, at different places.
+        let readSlot = try #require(viewModel.leafSlots[.reading])
+        let fitSlot = try #require(viewModel.leafSlots[.fitness])
+        let peas = viewModel.garden.peas
+        let read = try #require(viewModel.goals.first { $0.title == "Read more" })
+        #expect(peas.first { $0.id == read.id.description }?.anchorSlot == readSlot)
+        #expect(peas.filter { $0.anchorSlot == fitSlot }.count == 2)
+        #expect(Set(peas.filter { $0.anchorSlot == fitSlot }.map(\.index)).count == 2)
 
         // The same commitment twice is one goal.
         try await add("gym")
         #expect(viewModel.goals.count == 3, "adding the same commitment again edits it")
         #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).count == 3)
-        #expect(viewModel.peaSlots == slots, "nothing moved")
+        #expect(places() == before, "nothing moved")
 
-        // Removing the middle one leaves the others exactly where they were.
-        let middle = try #require(viewModel.goals.first { $0.title == "Go to the gym consistently" })
-        await viewModel.removeCommitment(middle.id)
+        // Removing one takes away only its pea; the others stay exactly where they were.
+        let gym = try #require(viewModel.goals.first { $0.title == "Go to the gym consistently" })
+        await viewModel.removeCommitment(gym.id)
         #expect(viewModel.goals.count == 2)
-        for goal in viewModel.goals {
-            #expect(viewModel.peaSlots[goal.id] == slots[goal.id], "\(goal.title) kept its pea")
+        var after = places()
+        #expect(after[gym.id.description] == nil)
+        for (id, place) in after {
+            #expect(before[id] == place, "a remaining pea did not move")
         }
-        #expect(viewModel.peaSlots[middle.id] == nil)
-        // It is archived, not erased, and adding it again takes the freed slot.
-        let archived = try await h.dependencies.goals.goal(id: middle.id)
+        // It is archived, not erased, and adding it again takes a free place at the same leaf.
+        let archived = try await h.dependencies.goals.goal(id: gym.id)
         #expect(archived.isArchived)
         try await add("gym")
         #expect(viewModel.goals.count == 3)
-        #expect(Set(viewModel.peaSlots.values) == [0, 1, 2], "the freed slot is reused")
+        after = places()
+        #expect(Set(after.values).count == 3)
+        #expect(after[gym.id.description]?.hasPrefix("\(fitSlot)#") == true)
 
         // An interrupted onboarding comes back with the same goals, and a resume makes no copies.
         let resumed = await model(h)

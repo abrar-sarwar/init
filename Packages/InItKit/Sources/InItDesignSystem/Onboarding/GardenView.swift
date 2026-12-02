@@ -319,11 +319,9 @@ struct GardenPlant: View {
                 .trim(from: 0, to: state.isPlanted ? state.growth : 0)
                 .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
             ForEach(state.leaves) { leaf in
-                // A node on the stem, with a branchlet and a leaf on each side.
-                ForEach(GardenState.leafSides, id: \.self) { side in
-                    GardenLeaf(leaf: leaf, side: side, k: k, crowd: state.leaves.count)
-                        .transition(.opacity)
-                }
+                // One leaf per interest, alternating sides up the stem.
+                GardenLeaf(leaf: leaf, side: GardenState.leafSide(slot: leaf.slot), k: k, crowd: state.leaves.count)
+                    .transition(.opacity)
             }
             if state.growth > 0.35 {
                 // A tendril curling off the stem, as peas do.
@@ -333,9 +331,10 @@ struct GardenPlant: View {
                     .position(x: (Self.point(0.33).x + 10) * k, y: (Self.point(0.33).y - 10) * k)
                     .transition(.opacity)
             }
-            if !state.peas.isEmpty {
-                GardenPeaPods(peas: state.peas, k: k)
-            } else if state.hasPod {
+            ForEach(state.peas) { pea in
+                GardenPea(pea: pea, leafCount: state.leaves.count, k: k)
+            }
+            if state.peas.isEmpty, state.hasPod {
                 let attach = Self.point(0.62)
                 GardenPod(k: k)
                     .rotationEffect(.degrees(28), anchor: .topLeading)
@@ -416,9 +415,13 @@ struct LeafGeometry: Equatable {
     let length: CGFloat
     let width: CGFloat
 
-    init(leaf: GardenState.Leaf, side: Double = 1, crowd: Int) {
-        let t = GardenState.leafPosition(slot: leaf.slot)
-        let variation = GardenState.leafVariation(slot: leaf.slot, side: side)
+    init(leaf: GardenState.Leaf, side: Double? = nil, crowd: Int) {
+        self.init(slot: leaf.slot, side: side ?? GardenState.leafSide(slot: leaf.slot), crowd: crowd)
+    }
+
+    init(slot: Int, side: Double, crowd: Int) {
+        let t = GardenState.leafPosition(slot: slot)
+        let variation = GardenState.leafVariation(slot: slot, side: side)
         let scale = crowd > 5 ? max(0.68, 1 - Double(crowd - 5) * 0.03) : 1
         // Degrees clockwise from straight up: the stem's heading, then out to the leaf's side.
         let angle = (GardenPlant.heading(t) + side * (50 + variation.angle)) * .pi / 180
@@ -571,67 +574,56 @@ private struct PeaPodOutline: Shape {
 
 // MARK: - Peas
 
-/// The commitments, as peas in pods on the vine. Four peas fit a pod; a second pod grows on the
-/// other side for the next four. Each pea is its own element keyed by its commitment, so it bounces
-/// in once, where it belongs, and nothing else moves when another is added or taken away.
-private struct GardenPeaPods: View {
-    let peas: [GardenState.Pea]
-    let k: CGFloat
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            pod(0, side: 1, along: 0.6)
-            if peas.contains(where: { $0.slot >= 4 }) {
-                pod(1, side: -1, along: 0.4)
-            }
-        }
-    }
-
-    private func pod(_ index: Int, side: Double, along: Double) -> some View {
-        let attach = GardenPlant.point(along)
-        let inPod = peas.filter { $0.slot / 4 == index }
-        return ZStack {
-            if !inPod.isEmpty {
-                PeaPodOutline().fill(GardenPalette.pod.color)
-                    .overlay(PeaPodOutline().stroke(GardenPalette.podShade.color, lineWidth: 1.5 * k))
-                    .frame(width: 62 * k, height: 26 * k)
-                    .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
-            }
-            ForEach(inPod) { pea in
-                GardenPea(pea: pea, k: k)
-                    .offset(x: (Double(pea.slot % 4) - 1.5) * 13 * k, y: CGFloat(pea.slot % 2 == 0 ? -3 : -1) * k)
-            }
-        }
-        .scaleEffect(x: side)
-        .rotationEffect(.degrees(side * 22), anchor: .center)
-        .position(x: (attach.x + side * 36) * k, y: (attach.y + 12) * k)
-    }
-}
-
-/// One pea: a round bead with a small highlight, bouncing in once when it first appears.
+/// One pea: it grows on a short stalk from the branchlet of the leaf its commitment belongs to (the
+/// interest it came from), at a fixed spot there. It bounces in once when it first appears, and
+/// nothing else moves when another pea is added or taken away. A pea with no leaf hangs from the
+/// stem.
 private struct GardenPea: View {
     let pea: GardenState.Pea
+    let leafCount: Int
     let k: CGFloat
     @Environment(\.reducedMotionEnabled) private var reduceMotion
-    @State private var grown = false
+    /// 0 = a bud on the branchlet, 1 = full size; springs past 1 for the bounce.
+    @State private var grown: Double = 0
+
+    private var anchor: (point: CGPoint, side: Double) {
+        guard let slot = pea.anchorSlot else {
+            return (GardenPlant.point(0.45), 1)
+        }
+        let side = GardenState.leafSide(slot: slot)
+        return (LeafGeometry(slot: slot, side: side, crowd: leafCount).attach, side)
+    }
 
     var body: some View {
-        Circle()
-            .fill(GardenPalette.leaves[2].color)
-            .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 1 * k))
-            .overlay(alignment: .topLeading) {
-                Circle().fill(.white.opacity(0.45)).frame(width: 3 * k, height: 3 * k).offset(x: 2.5 * k, y: 2 * k)
+        let (from, side) = anchor
+        let offset = GardenState.peaOffset(index: pea.index)
+        let target = CGPoint(x: from.x + side * offset.x, y: from.y + offset.y)
+        let center = CGPoint(x: from.x + (target.x - from.x) * grown, y: from.y + (target.y - from.y) * grown)
+        ZStack {
+            Path { path in
+                path.move(to: CGPoint(x: from.x * k, y: from.y * k))
+                path.addLine(to: CGPoint(x: center.x * k, y: (center.y - 4) * k))
             }
-            .frame(width: 11 * k, height: 11 * k)
-            .scaleEffect(grown ? 1 : 0.05)
-            .onAppear {
-                if reduceMotion {
-                    grown = true
-                } else {
-                    withAnimation(.spring(response: 0.5, dampingFraction: 0.5)) { grown = true }
+            .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.3 * k, lineCap: .round))
+            Circle()
+                .fill(GardenPalette.leaves[2].color)
+                .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 1 * k))
+                .overlay(alignment: .topLeading) {
+                    Circle().fill(.white.opacity(0.5)).frame(width: 3 * k, height: 3 * k).offset(x: 2.5 * k, y: 2 * k)
                 }
+                .frame(width: 10 * k, height: 10 * k)
+                .scaleEffect(max(0.05, grown))
+                .position(x: center.x * k, y: center.y * k)
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            if reduceMotion {
+                grown = 1
+            } else {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.5)) { grown = 1 }
             }
-            .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
     }
 }
 

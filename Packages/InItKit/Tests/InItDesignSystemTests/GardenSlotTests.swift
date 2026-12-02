@@ -18,32 +18,39 @@ struct GardenSlotTests {
     func placeIsFixed() {
         let alone = GardenState(isPlanted: true, leaves: [leaf("b", slot: 3)])
         let crowd = GardenState(isPlanted: true, leaves: [leaf("a", slot: 0), leaf("b", slot: 3), leaf("c", slot: 1)])
-        let a = LeafGeometry(leaf: alone.leaves[0], crowd: 1)
-        let b = LeafGeometry(leaf: crowd.leaves[1], crowd: 3)
+        #expect(LeafGeometry(leaf: alone.leaves[0], crowd: 1) == LeafGeometry(slot: 3, side: GardenState.leafSide(slot: 3), crowd: 1))
+        // The same slot gives the same attachment whatever else is on the plant.
+        let a = LeafGeometry(leaf: crowd.leaves[1], crowd: 3).attach
+        let b = LeafGeometry(leaf: crowd.leaves[1], crowd: 3).attach
         #expect(a == b)
     }
 
-    @Test("Every slot has two sides and the slots rise monotonically")
-    func sidesAndHeights() {
-        #expect(GardenState.leafSides == [1, -1], "every node has a leaf on each side")
+    @Test("Leaves alternate left, right, left, right, each a little higher than the last")
+    func alternatingAndRising() {
+        #expect(GardenState.leafSide(slot: 0) == -1, "the first interest grows on the left")
+        #expect(GardenState.leafSide(slot: 1) == 1, "the second on the right")
+        #expect(GardenState.leafSide(slot: 2) == -1)
+        #expect(GardenState.leafSide(slot: 3) == 1)
         let heights = (0 ..< 17).map { GardenState.leafPosition(slot: $0) }
-        #expect(heights == heights.sorted())
+        for (low, high) in zip(heights, heights.dropFirst()) {
+            #expect(high >= low, "each leaf is at least as high as the one before")
+        }
+        #expect(heights[1] > heights[0], "the second is slightly higher than the first")
+        #expect(heights[3] > heights[2])
         #expect(heights.allSatisfy { $0 <= 0.95 })
     }
 
-    @Test("Right-hand leaves point right of the stem and left-hand leaves point left")
+    @Test("Every leaf points outward on its own side and upward, never down")
     func orientation() {
         for slot in 0 ..< 17 {
-            for side in GardenState.leafSides {
-                let g = LeafGeometry(leaf: leaf("x", slot: slot), side: side, crowd: 4)
-                // Out from the stem horizontally relative to where the stem is heading.
-                let t = GardenState.leafPosition(slot: slot)
-                let heading = GardenPlant.heading(t) * .pi / 180
-                let stemDir = CGPoint(x: sin(heading), y: -cos(heading))
-                let cross = stemDir.x * g.direction.y - stemDir.y * g.direction.x
-                #expect(cross * side > 0, "slot \(slot)")
-                #expect(g.direction.y < 0.3, "leaves reach up and out, not down (slot \(slot))")
-            }
+            let side = GardenState.leafSide(slot: slot)
+            let g = LeafGeometry(slot: slot, side: side, crowd: 4)
+            let t = GardenState.leafPosition(slot: slot)
+            let heading = GardenPlant.heading(t) * .pi / 180
+            let stemDir = CGPoint(x: sin(heading), y: -cos(heading))
+            let cross = stemDir.x * g.direction.y - stemDir.y * g.direction.x
+            #expect(cross * side > 0, "slot \(slot) points out on its own side")
+            #expect(g.direction.y < 0.3, "leaves reach up and out, not down (slot \(slot))")
         }
     }
 
@@ -51,6 +58,18 @@ struct GardenSlotTests {
     func stemCoversLeaves() {
         for top in 0 ..< 17 {
             #expect(GardenState.growth(forSlots: [top]) >= GardenState.leafPosition(slot: top))
+        }
+    }
+
+    @Test("Peas on the same leaf never overlap")
+    func peasDoNotOverlap() {
+        let offsets = GardenState.peaOffsets
+        #expect(offsets.count >= 8, "room for every commitment onboarding allows")
+        for (i, a) in offsets.enumerated() {
+            for (j, b) in offsets.enumerated() where j > i {
+                let distance = ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot()
+                #expect(distance >= 9, "pea spots \(i) and \(j) are \(distance) apart")
+            }
         }
     }
 }

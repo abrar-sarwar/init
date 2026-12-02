@@ -1095,7 +1095,8 @@ struct TreeArtist {
 
         // The leaves the person's interests grew: same slots, same branchlets, always there.
         for leaf in leaves {
-            for side in GardenState.leafSides {
+            do {
+                let side = GardenState.leafSide(slot: leaf.slot)
                 let g = LeafGeometry(leaf: leaf, side: side, crowd: leaves.count)
                 let origin = swayed(CGPoint(x: g.attach.x - GardenView.root.x, y: g.attach.y - GardenView.root.y))
                 let stemAt = swayed(CGPoint(x: g.base.x - GardenView.root.x, y: g.base.y - GardenView.root.y))

@@ -35,7 +35,9 @@ public final class OnboardingViewModel {
     /// The place on the stem each picked interest's leaf grows from. A leaf keeps its slot until
     /// its interest is deselected, so picking or removing others never moves it; a freed slot is the
     /// next one handed out. Rebuilt in pick order when a draft is resumed.
-    public private(set) var leafSlots: [GoalCategory: Int] = [:]
+    public private(set) var leafSlots: [GoalCategory: Int] = [:] {
+        didSet { reconcilePeaSlots() }
+    }
 
     private func reconcileLeafSlots() {
         var slots = leafSlots.filter { interests.contains($0.key) }
@@ -69,27 +71,41 @@ public final class OnboardingViewModel {
     /// How many commitments onboarding takes: enough to start with, few enough to keep.
     public static let maximumCommitments = 8
 
-    /// The place in the pod each commitment's pea sits. Like a leaf's slot it stays with the
-    /// commitment until it is removed, so adding or removing others never moves it.
     public private(set) var peaSlots: [GoalID: Int] = [:]
 
     /// The commitment being adjusted in the stepper, when it is one already added.
     public private(set) var editingGoalID: GoalID?
 
     private func reconcilePeaSlots() {
-        var slots = peaSlots.filter { entry in goals.contains { $0.id == entry.key } }
-        var taken = Set(slots.values)
-        for goal in goals where slots[goal.id] == nil {
-            var slot = 0
-            while taken.contains(slot) {
-                slot += 1
+        var assigned: [GoalID: Int] = [:]
+        var used: [Int: Set<Int>] = [:]
+        // A pea keeps its place when that place is still free at its leaf.
+        for goal in goals {
+            let anchor = peaAnchor(for: goal) ?? -1
+            if let kept = peaSlots[goal.id], !(used[anchor] ?? []).contains(kept) {
+                assigned[goal.id] = kept
+                used[anchor, default: []].insert(kept)
             }
-            slots[goal.id] = slot
-            taken.insert(slot)
         }
-        if slots != peaSlots {
-            peaSlots = slots
+        // The rest take the lowest free place at their leaf.
+        for goal in goals where assigned[goal.id] == nil {
+            let anchor = peaAnchor(for: goal) ?? -1
+            var index = 0
+            while (used[anchor] ?? []).contains(index) {
+                index += 1
+            }
+            assigned[goal.id] = index
+            used[anchor, default: []].insert(index)
         }
+        if assigned != peaSlots {
+            peaSlots = assigned
+        }
+    }
+
+    /// The leaf a commitment's pea hangs beside: the one for its own interest, or, when that
+    /// interest isn't one of the person's picks, the first leaf. `nil` when there are no leaves.
+    func peaAnchor(for goal: Goal) -> Int? {
+        leafSlots[goal.category] ?? leafSlots.values.min()
     }
 
     /// The person asked to replace the goal they saved; the picker is open again until they
@@ -299,7 +315,8 @@ public final class OnboardingViewModel {
         state.peas = goals.map { goal in
             GardenState.Pea(
                 id: goal.id.description,
-                slot: peaSlots[goal.id] ?? 0,
+                anchorSlot: peaAnchor(for: goal),
+                index: peaSlots[goal.id] ?? 0,
                 accent: OnboardingArt.accent(for: goal.category)
             )
         }

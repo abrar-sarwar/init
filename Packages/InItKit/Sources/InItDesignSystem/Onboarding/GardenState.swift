@@ -33,12 +33,16 @@ public struct GardenState: Sendable, Hashable {
     /// one commitment never moves another's pea.
     public struct Pea: Sendable, Hashable, Identifiable {
         public let id: String
-        public let slot: Int
+        /// The slot of the leaf (the interest) this pea hangs beside, or `nil` when it belongs to none.
+        public let anchorSlot: Int?
+        /// Its place among the peas of that interest: stable until it is removed.
+        public let index: Int
         public let accent: GardenPalette.Accent
 
-        public init(id: String, slot: Int, accent: GardenPalette.Accent) {
+        public init(id: String, anchorSlot: Int?, index: Int, accent: GardenPalette.Accent) {
             self.id = id
-            self.slot = slot
+            self.anchorSlot = anchorSlot
+            self.index = index
             self.accent = accent
         }
     }
@@ -106,9 +110,22 @@ public struct GardenState: Sendable, Hashable {
         min(0.95, 0.17 + 0.05 * Double(max(0, slot)))
     }
 
-    /// A slot is a node on the stem with a leaf on *each* side of it, as a pea plant has. These
-    /// are the two sides: +1 right, -1 left.
-    public static let leafSides: [Double] = [1, -1]
+    /// Which side of the stem a slot is on: -1 left, +1 right. The first leaf grows on the left, the
+    /// second on the right, a little higher, and so on up the stem, so the plant fills out evenly.
+    public static func leafSide(slot: Int) -> Double {
+        slot.isMultiple(of: 2) ? -1 : 1
+    }
+
+    /// Where a pea hangs, relative to the branchlet of the leaf it belongs to (`x` is outward along
+    /// the leaf's side). Eight spots, each at least one pea's width from every other, so peas that
+    /// belong to the same interest never overlap.
+    public static let peaOffsets: [(x: Double, y: Double)] = [
+        (0, 10), (10, 8), (5, 19), (15, 17), (-5, 20), (24, 9), (-12, 12), (14, 27),
+    ]
+
+    public static func peaOffset(index: Int) -> (x: Double, y: Double) {
+        peaOffsets[min(max(0, index), peaOffsets.count - 1)]
+    }
 
     /// A small, fixed difference in each slot's angle (degrees) and length (factor), so the plant
     /// looks grown rather than stamped. Derived from the slot, never random.

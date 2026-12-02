@@ -48,7 +48,8 @@ struct RenderSheetTests {
     }
 
     static func peas(_ count: Int) -> [GardenState.Pea] {
-        (0 ..< count).map { GardenState.Pea(id: "pea\($0)", slot: $0, accent: GardenPalette.Accent.allCases[$0 % 6]) }
+        (0 ..< count)
+            .map { GardenState.Pea(id: "pea\($0)", anchorSlot: $0 % 3, index: $0 / 3, accent: GardenPalette.Accent.allCases[$0 % 6]) }
     }
 
     static func leaves(_ count: Int) -> [GardenState.Leaf] {
