@@ -54,7 +54,7 @@ public struct AppContainer: Sendable {
         } catch let error as ConfigurationError {
             logger.error("Configuration failed: \(error.description, privacy: .public)")
             switch error {
-            case .privilegedKeyDetected, .productionRequiresBackend, .invalidEnvironment:
+            case .privilegedKeyDetected, .productionRequiresBackend, .invalidEnvironment, .developmentBuildArchived:
                 return .failed(error)
             case .missingKey, .invalidURL:
                 #if DEBUG

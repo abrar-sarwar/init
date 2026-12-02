@@ -26,6 +26,12 @@ scripts/deploy-iphone.sh                           # tests, Release build, insta
 
 Or do the last step by hand in Xcode (section 5). Either way the build is **Release-Development**.
 
+This is a **development build for the owner's own device** (environment development: sample data, Developer Tools). It is
+never for TestFlight or the App Store. The script and Xcode's Run use `build`; the `InIt-Development` scheme's **archive**
+action uses the Debug configuration (not valid for distribution), and a development-environment build that is archived
+refuses to start (`InItBuildAction` is the Xcode `ACTION`, `install` for an archive; see `ConfigurationError.developmentBuildArchived`).
+Distribution is the `InIt-Production` scheme.
+
 ## 1. Prerequisites
 
 | Need | Detail | Status |

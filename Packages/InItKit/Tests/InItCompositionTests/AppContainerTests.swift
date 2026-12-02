@@ -148,4 +148,17 @@ struct CapabilityWiringTests {
         #expect(container.dependencies.goals is any EntryDeleting)
         #expect(container.dependencies.goals is any ArchivedGoalsProviding)
     }
+
+    @Test("A development-environment archive does not start, whatever the build configuration was")
+    func archivedDevelopmentDoesNotStart() {
+        let result = AppContainer.bootstrap(
+            values: [ConfigurationKey.environment: "development", ConfigurationKey.buildAction: "install"], storeDirectory: tempStore()
+        )
+        guard case let .failed(error) = result else {
+            Issue.record("a development archive must be refused")
+            return
+        }
+        #expect(error == .developmentBuildArchived)
+        #expect(error.description.contains("InIt-Production"))
+    }
 }
