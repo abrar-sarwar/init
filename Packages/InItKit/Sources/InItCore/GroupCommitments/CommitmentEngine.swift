@@ -176,6 +176,47 @@ public enum CommitmentEngine {
         return Set(perWeek.values.flatMap { $0.prefix(limit) })
     }
 
+    // MARK: Weekly Together completion
+
+    /// The Monday of every FULL Monday-to-Sunday week inside `startDay ... endDay`. A partial first or last week is
+    /// never in the list (so it is never judged).
+    public static func fullWeekStarts(startDay: LocalDay, endDay: LocalDay) -> [LocalDay] {
+        var week = startDay.weekdayIndex == 0 ? startDay : startDay.weekStart.adding(days: 7)
+        var weeks: [LocalDay] = []
+        while week.adding(days: 6) <= endDay {
+            weeks.append(week)
+            week = week.adding(days: 7)
+        }
+        return weeks
+    }
+
+    /// Whether a WEEKLY Together commitment has completed (the rule behind "First one together" for a weekly target;
+    /// migration 0028's `weekly_together_complete` is the same arithmetic):
+    /// - its end day is over everywhere (`endDay <= closedThrough`), and
+    /// - every full week that someone was expected on (`expectedWeeks`: not wholly rest days or pauses) reached the
+    ///   shared weekly target, and
+    /// - at least one such week exists.
+    /// A week nobody was expected on is neutral. A week that fell short only means "not completed yet": nothing here
+    /// is ever a miss, the commitment keeps showing as ongoing, and nothing is stored (it never closes contributions).
+    public static func weeklyTogetherCompleted(
+        startDay: LocalDay,
+        endDay: LocalDay,
+        weeklyTarget: Double,
+        weeklyTotals: [LocalDay: Double],
+        expectedWeeks: Set<LocalDay>,
+        closedThrough: LocalDay
+    ) -> Bool {
+        guard weeklyTarget > 0, endDay <= closedThrough else { return false }
+        var judged = 0
+        for week in fullWeekStarts(startDay: startDay, endDay: endDay) where expectedWeeks.contains(week) {
+            judged += 1
+            if (weeklyTotals[week] ?? 0) < weeklyTarget {
+                return false
+            }
+        }
+        return judged >= 1
+    }
+
     public static func progress(_ input: Input) -> CommitmentProgress {
         let commitment = input.commitment
         let now = input.now

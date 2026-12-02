@@ -12,6 +12,11 @@ public struct CircleAchievementInput: Sendable, Hashable {
         public let createdAt: Date
         /// Together only: the day the shared target was reached (the server's `completed_at`). `nil` while it is open.
         public let completedOn: LocalDay?
+        /// A WEEKLY Together commitment only: the shared target for each week. `nil` for every other commitment.
+        public let weeklyTarget: Double?
+        /// A weekly Together commitment: what the group added in each week, keyed by the week's Monday (the server's
+        /// `commitment_total_for(commitment, week, ...)`).
+        public let weeklyTotals: [LocalDay: Double]
 
         public init(
             id: GroupCommitmentID,
@@ -19,7 +24,9 @@ public struct CircleAchievementInput: Sendable, Hashable {
             startDay: LocalDay,
             endDay: LocalDay,
             createdAt: Date,
-            completedOn: LocalDay? = nil
+            completedOn: LocalDay? = nil,
+            weeklyTarget: Double? = nil,
+            weeklyTotals: [LocalDay: Double] = [:]
         ) {
             self.id = id
             self.mode = mode
@@ -27,6 +34,8 @@ public struct CircleAchievementInput: Sendable, Hashable {
             self.endDay = endDay
             self.createdAt = createdAt
             self.completedOn = completedOn
+            self.weeklyTarget = weeklyTarget
+            self.weeklyTotals = weeklyTotals
         }
     }
 
@@ -42,8 +51,6 @@ public struct CircleAchievementInput: Sendable, Hashable {
         public let pauses: [DaySpan]
         /// Days the member kept (done, or at or over their daily target).
         public let keptDays: Set<LocalDay>
-        /// Days whose value sat exactly at the server's per-day ceiling.
-        public let ceilingDays: Int
 
         public init(
             commitmentID: GroupCommitmentID,
@@ -52,8 +59,7 @@ public struct CircleAchievementInput: Sendable, Hashable {
             exitDay: LocalDay? = nil,
             restDays: Set<LocalDay> = [],
             pauses: [DaySpan] = [],
-            keptDays: Set<LocalDay>,
-            ceilingDays: Int = 0
+            keptDays: Set<LocalDay>
         ) {
             self.commitmentID = commitmentID
             self.userID = userID
@@ -62,7 +68,6 @@ public struct CircleAchievementInput: Sendable, Hashable {
             self.restDays = restDays
             self.pauses = pauses
             self.keptDays = keptDays
-            self.ceilingDays = ceilingDays
         }
     }
 
@@ -99,24 +104,25 @@ public extension CircleAchievementInput {
         var members: [MemberDays] = []
         for snapshot in snapshots where snapshot.commitment.circleID == circleID {
             let commitment = snapshot.commitment
+            let people = snapshot.participations.filter {
+                $0.commitmentID == commitment.id && $0.hasCounted && !$0.accountDeleted && !hidden.contains($0.userID)
+            }
+            let byUser = Dictionary(people.map { ($0.userID, $0) }, uniquingKeysWith: { first, _ in first })
+            let counted = CommitmentEngine.countable(snapshot.contributions, commitment: commitment, participations: byUser, now: now)
+            let weekly = commitment.mode == .together && commitment.targetPeriod == .weekly
             commitments.append(Commitment(
                 id: commitment.id,
                 mode: commitment.mode,
                 startDay: commitment.startDay,
                 endDay: commitment.endDay,
                 createdAt: commitment.createdAt,
-                completedOn: commitment.completedAt.map { MemberCalendar.localDay(of: $0, timeZoneID: "UTC") }
+                completedOn: commitment.completedAt.map { MemberCalendar.localDay(of: $0, timeZoneID: "UTC") },
+                weeklyTarget: weekly ? commitment.sharedTarget : nil,
+                weeklyTotals: weekly ? weeklyTotals(counted, byUser: byUser, commitment: commitment) : [:]
             ))
-            let people = snapshot.participations.filter {
-                $0.commitmentID == commitment.id && $0.hasCounted && !$0.accountDeleted && !hidden.contains($0.userID)
-            }
-            let byUser = Dictionary(people.map { ($0.userID, $0) }, uniquingKeysWith: { first, _ in first })
-            let counted = CommitmentEngine.countable(snapshot.contributions, commitment: commitment, participations: byUser, now: now)
             for person in people {
                 let own = counted.filter { $0.userID == person.userID }
                 let kept = Set(own.filter { CommitmentEngine.isKept($0, participation: person, commitment: commitment) }.map(\.day))
-                let ceiling = ceilingValue(person, commitment)
-                let atCeiling = own.filter { $0.value > 0 && $0.value >= ceiling }.count
                 members.append(MemberDays(
                     commitmentID: commitment.id,
                     userID: person.userID,
@@ -124,8 +130,7 @@ public extension CircleAchievementInput {
                     exitDay: person.exitDay,
                     restDays: CommitmentEngine.effectiveRestDays(person, limit: commitment.restDaysPerWeek),
                     pauses: person.pauses,
-                    keptDays: kept,
-                    ceilingDays: atCeiling
+                    keptDays: kept
                 ))
             }
         }
@@ -137,9 +142,23 @@ public extension CircleAchievementInput {
         )
     }
 
-    /// The server refuses a day above ten times the larger of the commitment's and the member's target.
-    private static func ceilingValue(_ person: CommitmentParticipation, _ commitment: GroupCommitment) -> Double {
-        min(CommitmentContribution.maxValue, max(commitment.dailyTarget, person.settings.individualDailyTarget ?? 0) * 10)
+    /// A weekly Together commitment's group total for each week (keyed by Monday): kept days for a personal-only
+    /// metric, amounts otherwise. The same sum the server's `commitment_total_for(commitment, week, true)` makes.
+    private static func weeklyTotals(
+        _ counted: [CommitmentContribution],
+        byUser: [UserID: CommitmentParticipation],
+        commitment: GroupCommitment
+    ) -> [LocalDay: Double] {
+        var totals: [LocalDay: Double] = [:]
+        let isPersonal = commitment.metric.sharing == .personalOnly
+        for contribution in counted {
+            guard let person = byUser[contribution.userID] else { continue }
+            let weight = isPersonal
+                ? (CommitmentEngine.isKept(contribution, participation: person, commitment: commitment) ? 1.0 : 0.0)
+                : contribution.value
+            totals[contribution.day.weekStart, default: 0] += weight
+        }
+        return totals
     }
 }
 
@@ -179,7 +198,7 @@ public struct CircleAchievementResult: Sendable, Hashable, Identifiable {
 /// - **Countable day** of a commitment: inside its dates, over everywhere (`closedThrough`), and starting at least
 ///   24 hours after the commitment was created (measured from UTC+14, the earliest zone).
 /// - **A member's days** run from their own joining day up to, not including, the day they left or were removed.
-///   A member whose value was at the per-day ceiling on 3 or more days is ignored for that commitment.
+///   Nobody is ever ignored for how large a day was: the server clamps a day to its ceiling and counts it (0028).
 /// - **Member-day** states: kept (done, or at or over their target; a kept rest day still counts as kept),
 ///   missed (expected and not kept), neutral (present on a rest day or in a pause). Neutral is never a miss.
 /// - **Qualifying member**: kept a commitment on 3 or more distinct countable days. **Qualifying commitment**: 2 or
@@ -212,6 +231,8 @@ public enum CircleAchievementEvaluator {
         /// member -> day -> state, countable days only, for members who are not ignored.
         let days: [UserID: [LocalDay: CommitmentDay]]
         let qualifyingMembers: Set<UserID>
+        /// Mondays of the weeks in which at least one member was expected on some day (not wholly rest days or pauses).
+        let expectedWeeks: Set<LocalDay>
         var qualifies: Bool {
             qualifyingMembers.count >= CircleAchievementThresholds.minimumMembersPerCommitment
         }
@@ -310,8 +331,8 @@ public enum CircleAchievementEvaluator {
         let firstAllowed = commitment.createdAt.addingTimeInterval(leadSeconds)
         var days: [UserID: [LocalDay: CommitmentDay]] = [:]
         var qualifying: Set<UserID> = []
+        var expectedWeeks: Set<LocalDay> = []
         for member in input.members where member.commitmentID == commitment.id {
-            guard member.ceilingDays < CircleAchievementThresholds.ceilingDaysThatDisqualify else { continue }
             var last = min(commitment.endDay, input.closedThrough)
             if let exit = member.exitDay {
                 last = min(last, exit.adding(days: -1))
@@ -330,11 +351,14 @@ public enum CircleAchievementEvaluator {
                 }
             }
             days[member.userID] = own
+            for (day, state) in own where state.expected {
+                expectedWeeks.insert(day.weekStart)
+            }
             if keptCount >= CircleAchievementThresholds.minimumKeptDaysPerMember {
                 qualifying.insert(member.userID)
             }
         }
-        return Prepared(commitment: commitment, days: days, qualifyingMembers: qualifying)
+        return Prepared(commitment: commitment, days: days, qualifyingMembers: qualifying, expectedWeeks: expectedWeeks)
     }
 
     // MARK: (a) First group commitment completed
@@ -349,7 +373,18 @@ public enum CircleAchievementEvaluator {
             let done: LocalDay?
             switch commitment.mode {
             case .together:
-                done = commitment.completedOn
+                if let completedOn = commitment.completedOn {
+                    done = completedOn
+                } else if let target = commitment.weeklyTarget,
+                          CommitmentEngine.weeklyTogetherCompleted(
+                              startDay: commitment.startDay, endDay: commitment.endDay, weeklyTarget: target,
+                              weeklyTotals: commitment.weeklyTotals, expectedWeeks: item.expectedWeeks, closedThrough: closedThrough
+                          ) {
+                    // A weekly target completes once every judged full week met it: on the commitment's last day.
+                    done = commitment.endDay
+                } else {
+                    done = nil
+                }
             case .sideBySide, .competitive:
                 // The window ended and the group was steady across it.
                 guard commitment.endDay <= closedThrough else { continue }
@@ -383,6 +418,7 @@ public enum CircleAchievementEvaluator {
     /// A day on which every member expected in a commitment kept it, with at least three expected. The earliest wins.
     private static func everyoneDay(_ commitments: [Prepared]) -> Unlocked? {
         var best: Unlocked?
+        var bestCommitment = ""
         for item in commitments {
             var byDay: [LocalDay: (expected: Int, kept: Int)] = [:]
             for states in item.days.values {
@@ -395,14 +431,17 @@ public enum CircleAchievementEvaluator {
             }
             for (day, tally) in byDay
                 where tally.expected >= CircleAchievementThresholds.minimumMembersForBigRules && tally.kept == tally.expected {
-                if best == nil || day < best!.day {
-                    best = Unlocked(
-                        day: day,
-                        commitmentID: nil,
-                        members: tally.expected,
-                        span: max(day.days(since: item.commitment.startDay) + 1, 1)
-                    )
+                // The earliest day wins; a tie goes to the smallest commitment id (the SQL's `order by day, challenge_id`).
+                if let current = best, (day, item.commitment.id.description) >= (current.day, bestCommitment) {
+                    continue
                 }
+                bestCommitment = item.commitment.id.description
+                best = Unlocked(
+                    day: day,
+                    commitmentID: nil,
+                    members: tally.expected,
+                    span: max(day.days(since: item.commitment.startDay) + 1, 1)
+                )
             }
         }
         return best

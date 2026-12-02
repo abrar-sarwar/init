@@ -20,18 +20,21 @@ enum CircleTestKit {
 
     static func commitment(
         mode: CommitmentMode = .sideBySide, start: Int = 0, end: Int = 89, completedOn: Int? = nil, created: Date = createdAt(),
-        id: GroupCommitmentID = commitmentID
+        id: GroupCommitmentID = commitmentID, weeklyTarget: Double? = nil, weeklyTotals: [Int: Double] = [:]
     ) -> CircleAchievementInput.Commitment {
-        .init(id: id, mode: mode, startDay: day(start), endDay: day(end), createdAt: created, completedOn: completedOn.map(day))
+        .init(
+            id: id, mode: mode, startDay: day(start), endDay: day(end), createdAt: created, completedOn: completedOn.map(day),
+            weeklyTarget: weeklyTarget, weeklyTotals: Dictionary(uniqueKeysWithValues: weeklyTotals.map { (day($0.key), $0.value) })
+        )
     }
 
     static func member(
         _ index: Int, kept: some Sequence<Int>, joined: Int = 0, exit: Int? = nil, rest: [Int] = [], pauses: [DaySpan] = [],
-        ceilingDays: Int = 0, in id: GroupCommitmentID = commitmentID
+        in id: GroupCommitmentID = commitmentID
     ) -> CircleAchievementInput.MemberDays {
         .init(
             commitmentID: id, userID: people[index], joinedDay: day(joined), exitDay: exit.map(day), restDays: Set(rest.map(day)),
-            pauses: pauses, keptDays: Set(kept.map(day)), ceilingDays: ceilingDays
+            pauses: pauses, keptDays: Set(kept.map(day))
         )
     }
 
@@ -396,12 +399,13 @@ struct CircleMembershipTests {
         #expect(!K.result(.circleSteadyWeek, earlier).isUnlocked)
     }
 
-    @Test("A member at the per-day ceiling on three days is ignored for that commitment; two days is not enough to ignore")
-    func ceiling() {
-        let ceilinged = K.input([K.member(0, kept: 0 ..< 10), K.member(1, kept: 0 ..< 10, ceilingDays: 3)], closed: 12)
-        #expect(K.unlockedIDs(ceilinged).isEmpty, "the only other member was ignored, so it is a solo commitment")
-        let twice = K.input([K.member(0, kept: 0 ..< 10), K.member(1, kept: 0 ..< 10, ceilingDays: 2)], closed: 12)
-        #expect(K.unlockedIDs(twice).contains(.circleSteadyWeek))
+    @Test("There is no ceiling guard: a member who sat at the per-day ceiling is never ignored (0028)")
+    func noCeilingGuard() {
+        // 0023 ignored a member at 10x the target on 3 days (so the only other member was "ignored" and the commitment
+        // was solo). Evidence never discounts progress: there is no such input any more, both members are real.
+        let input = K.input([K.member(0, kept: 0 ..< 10), K.member(1, kept: 0 ..< 10)], closed: 12)
+        #expect(K.unlockedIDs(input).contains(.circleSteadyWeek))
+        #expect(K.result(.circleDays25, input).progress == 20)
     }
 
     @Test("A commitment the circle's creator made and kept alone does not feed another commitment's totals")
@@ -488,5 +492,192 @@ struct CircleDerivationTests {
         #expect(joined[T.ana] == T.monday)
         #expect(joined[T.ben] == T.monday.adding(days: -1))
         #expect(CircleTestKit.unlockedIDs(input).contains(.circleSteadyWeek))
+    }
+}
+
+
+@Suite("Circle achievements: 'Everyone in' tie-break, over-achievers, weekly Together")
+struct CircleReviewFixTests {
+    typealias K = CircleTestKit
+    typealias T = CommitmentTestKit
+
+    private static let small = GroupCommitmentID(UUID(uuidString: "40000000-0000-4000-8000-0000000000d1")!)
+    private static let large = GroupCommitmentID(UUID(uuidString: "40000000-0000-4000-8000-0000000000d9")!)
+
+    @Test("'Everyone in' on a tied day goes to the smallest commitment id, whatever the order of the input (as the SQL does)")
+    func everyoneTieBreak() {
+        // Both commitments have their first all-kept day on day 5. The smaller id began on day 3 (span 3), the larger on day 0 (span 6).
+        let smallMembers = (0 ... 2).map { K.member($0, kept: 5 ... 10, in: Self.small) }
+        let largeMembers = (0 ... 2).map { K.member($0, kept: 5 ... 10, in: Self.large) }
+        let smallCommitment = K.commitment(start: 3, end: 20, id: Self.small)
+        let largeCommitment = K.commitment(start: 0, end: 20, id: Self.large)
+        for flipped in [false, true] {
+            let commitments = flipped ? [largeCommitment, smallCommitment] : [smallCommitment, largeCommitment]
+            let members = flipped ? largeMembers + smallMembers : smallMembers + largeMembers
+            let result = K.result(.circleEveryoneIn, K.input(members, commitments: commitments, closed: 20))
+            #expect(result.unlockedOn == K.day(5))
+            #expect(result.evidence?.daySpan == 3, "the smaller id decides (span 3), flipped: \(flipped)")
+        }
+    }
+
+    @Test("A day at twelve times the target still counts: derived over-achievers are real members")
+    func overAchiever() throws {
+        let commitment = try T.commitment(mode: .sideBySide, metric: T.steps, daily: 10, rest: 0, start: T.monday, end: T.monday.adding(days: 59))
+        let people = [T.person(T.ana, in: commitment), T.person(T.ben, in: commitment)]
+        var items: [CommitmentContribution] = []
+        for offset in 0 ..< 10 {
+            // Ben runs 12x his target every day (the server stores the ceiling; either way the day is kept).
+            items.append(T.contribution(commitment, T.ana, T.monday.adding(days: offset), 10))
+            items.append(T.contribution(commitment, T.ben, T.monday.adding(days: offset), 120))
+        }
+        let snapshot = CommitmentSnapshot(
+            commitment: commitment, participations: people, contributions: items, names: [:], viewerRole: .member, hidden: []
+        )
+        let at = MemberCalendar.startOfDay(T.monday.adding(days: 30), timeZoneID: "UTC").addingTimeInterval(9 * 3600)
+        let input = CircleAchievementInput.derive(circleID: T.circleID, snapshots: [snapshot], hidden: [], now: at)
+        #expect(K.unlockedIDs(input).contains(.circleSteadyWeek), "the over-achiever is not ignored")
+        #expect(K.result(.circleDays25, input).progress == 20)
+    }
+
+    // MARK: Weekly Together. Day 3 (Monday 4 January 2027) is a Monday: full weeks start on 3, 10, 17, 24.
+
+    private func weekly(
+        end: Int = 30, start: Int = 3, totals: [Int: Double], closed: Int = 40, target: Double = 10,
+        members: [CircleAchievementInput.MemberDays]? = nil
+    ) -> CircleAchievementInput {
+        let commitment = K.commitment(mode: .together, start: start, end: end, weeklyTarget: target, weeklyTotals: totals)
+        let kept = members ?? [K.member(0, kept: start ... end), K.member(1, kept: start ... end)]
+        return K.input(kept, commitments: [commitment], closed: closed)
+    }
+
+    private static let allMet: [Int: Double] = [3: 14, 10: 14, 17: 14, 24: 14]
+
+    @Test("Every full week met: First one together unlocks on the last day, with the commitment id")
+    func weeklyComplete() {
+        let result = K.result(.circleFirstCommitment, weekly(totals: Self.allMet))
+        #expect(result.unlockedOn == K.day(30))
+        #expect(result.commitmentID == K.commitmentID)
+    }
+
+    @Test("n-1 of n weeks met is not completed; exactly the target is met")
+    func weeklyBoundary() {
+        var short = Self.allMet
+        short[17] = 9.99
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: short)).isUnlocked)
+        var exact = Self.allMet
+        exact[17] = 10
+        #expect(K.result(.circleFirstCommitment, weekly(totals: exact)).isUnlocked)
+        var missing = Self.allMet
+        missing[24] = nil
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: missing)).isUnlocked, "a week with no total at all fell short")
+    }
+
+    @Test("A partial first or last week is never judged")
+    func partialWeeks() {
+        // Starts on Friday day 0 (partial 0...2) and ends on Wednesday day 33 (partial 31...33): totals only for full weeks.
+        #expect(K.result(.circleFirstCommitment, weekly(end: 33, start: 0, totals: Self.allMet)).isUnlocked)
+        // Ends on the Saturday before the last Sunday: the last week is partial too.
+        #expect(K.result(.circleFirstCommitment, weekly(end: 29, totals: [3: 14, 10: 14, 17: 14])).isUnlocked)
+    }
+
+    @Test("Not before the end day is over everywhere, and never without a full week")
+    func weeklyTiming() {
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: Self.allMet, closed: 29)).isUnlocked)
+        #expect(K.result(.circleFirstCommitment, weekly(totals: Self.allMet, closed: 30)).isUnlocked)
+        #expect(!K.result(.circleFirstCommitment, weekly(end: 11, start: 5, totals: [:])).isUnlocked, "Wed to Tue holds no full week")
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: Self.allMet, target: 0)).isUnlocked)
+    }
+
+    @Test("A week everybody paused is neutral; one paused member does not make it neutral")
+    func weeklyPausedWeek() {
+        let pause = [DaySpan(from: K.day(10), through: K.day(16))]
+        let away = Array(3 ... 9) + Array(17 ... 30)
+        var totals = Self.allMet
+        totals[10] = 0
+        let both = [K.member(0, kept: away, pauses: pause), K.member(1, kept: away, pauses: pause)]
+        #expect(K.result(.circleFirstCommitment, weekly(totals: totals, members: both)).isUnlocked, "nobody expected: not judged")
+        // Only B paused: A is expected that week, so it is judged, and a total of 0 falls short; met when A carried it.
+        let onePaused = [K.member(0, kept: 3 ... 30), K.member(1, kept: away, pauses: pause)]
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: totals, members: onePaused)).isUnlocked)
+        #expect(K.result(.circleFirstCommitment, weekly(totals: Self.allMet, members: onePaused)).isUnlocked)
+    }
+
+    @Test("Rest days stay inside a judged week: it is still judged on its total")
+    func weeklyRestDays() {
+        let rest = [5, 6, 12, 13, 19, 20, 26, 27]
+        let members = [K.member(0, kept: 3 ... 30, rest: rest), K.member(1, kept: 3 ... 30, rest: rest)]
+        #expect(K.result(.circleFirstCommitment, weekly(totals: Self.allMet, members: members)).isUnlocked)
+        var short = Self.allMet
+        short[10] = 9
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: short, members: members)).isUnlocked)
+    }
+
+    @Test("A member who joins mid-way does not change the bar; a solo weekly commitment unlocks nothing")
+    func weeklyJoiningAndSolo() {
+        let joining = [K.member(0, kept: 3 ... 30), K.member(1, kept: 17 ... 30, joined: 17)]
+        #expect(K.result(.circleFirstCommitment, weekly(totals: Self.allMet, members: joining)).isUnlocked)
+        #expect(!K.result(.circleFirstCommitment, weekly(totals: Self.allMet, members: [K.member(0, kept: 3 ... 30)])).isUnlocked)
+    }
+
+    @Test("Derived: a weekly Together commitment's totals come from the contributions, and a short week leaves it unfinished")
+    func weeklyDerived() throws {
+        let commitment = try T.commitment(
+            mode: .together, metric: T.steps, target: 100, period: .weekly, daily: 10, rest: 0, start: T.monday, end: T.monday.adding(days: 27)
+        )
+        let people = [T.person(T.ana, in: commitment), T.person(T.ben, in: commitment)]
+        let at = MemberCalendar.startOfDay(T.monday.adding(days: 40), timeZoneID: "UTC").addingTimeInterval(9 * 3600)
+        func input(weekThree value: Double) -> CircleAchievementInput {
+            var items: [CommitmentContribution] = []
+            for offset in 0 ..< 28 {
+                let amount: Double = (14 ..< 21).contains(offset) ? value : 10
+                items.append(T.contribution(commitment, T.ana, T.monday.adding(days: offset), amount))
+                items.append(T.contribution(commitment, T.ben, T.monday.adding(days: offset), amount))
+            }
+            let snapshot = CommitmentSnapshot(
+                commitment: commitment, participations: people, contributions: items, names: [:], viewerRole: .member, hidden: []
+            )
+            return CircleAchievementInput.derive(circleID: T.circleID, snapshots: [snapshot], hidden: [], now: at)
+        }
+        let met = input(weekThree: 10)
+        #expect(met.commitments.first?.weeklyTarget == 100)
+        #expect(met.commitments.first?.weeklyTotals[T.monday.adding(days: 14)] == 140)
+        #expect(K.result(.circleFirstCommitment, met).isUnlocked)
+        // Week three below target (2 people x 7 days x 7 = 98): not completed yet, the others unaffected.
+        let short = input(weekThree: 7)
+        #expect(short.commitments.first?.weeklyTotals[T.monday.adding(days: 14)] == 98)
+        #expect(!K.result(.circleFirstCommitment, short).isUnlocked)
+    }
+}
+
+@Suite("Commitment engine: weekly Together completion")
+struct WeeklyTogetherCompletionTests {
+    private let monday = LocalDay(year: 2026, month: 11, day: 30)
+
+    @Test("Full weeks are whole Monday-to-Sunday weeks inside the window")
+    func fullWeeks() {
+        #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 27)) == (0 ..< 4).map { monday.adding(days: 7 * $0) })
+        // Wednesday start: the first full week is the next Monday; a Saturday end drops the last week.
+        #expect(CommitmentEngine.fullWeekStarts(startDay: monday.adding(days: 2), endDay: monday.adding(days: 19)) == [monday.adding(days: 7)])
+        #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 5)).isEmpty)
+        #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 6)) == [monday])
+    }
+
+    @Test("The same boundaries as the SQL: end over, every judged week met, at least one week")
+    func completion() {
+        let weeks = Set((0 ..< 4).map { monday.adding(days: 7 * $0) })
+        let met = Dictionary(uniqueKeysWithValues: weeks.map { ($0, 10.0) })
+        let end = monday.adding(days: 27)
+        func done(_ totals: [LocalDay: Double], expected: Set<LocalDay> = weeks, closed: LocalDay = monday.adding(days: 27)) -> Bool {
+            CommitmentEngine.weeklyTogetherCompleted(
+                startDay: monday, endDay: end, weeklyTarget: 10, weeklyTotals: totals, expectedWeeks: expected, closedThrough: closed
+            )
+        }
+        #expect(done(met))
+        var short = met
+        short[monday.adding(days: 14)] = 9
+        #expect(!done(short))
+        #expect(!done(met, closed: monday.adding(days: 26)))
+        #expect(done(short, expected: weeks.subtracting([monday.adding(days: 14)])), "a week nobody was expected on is neutral")
+        #expect(!done(met, expected: []), "with no judged week there is nothing to complete")
     }
 }

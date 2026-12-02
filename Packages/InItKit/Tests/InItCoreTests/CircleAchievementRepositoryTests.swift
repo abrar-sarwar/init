@@ -30,6 +30,14 @@ struct CircleAchievementSeedTests {
         return "  (" + fields.joined(separator: ", ") + ")"
     }
 
+    static func migration(named name: String) throws -> String {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0 ..< 5 {
+            url.deleteLastPathComponent()
+        }
+        return try String(contentsOf: url.appending(path: "supabase/migrations/\(name)"), encoding: .utf8)
+    }
+
     static var migration: String {
         get throws {
             var url = URL(fileURLWithPath: #filePath)
@@ -56,7 +64,9 @@ struct CircleAchievementSeedTests {
         #expect(CircleAchievementThresholds.steadyNumerator == 3 && CircleAchievementThresholds.steadyDenominator == 5)
         #expect(sql.contains("* 5 >= tally.participating * 3"))
         #expect(sql.contains("interval '24 hours'") && CircleAchievementThresholds.creationLeadHours == 24)
-        #expect(sql.contains("having count(*) >= 3") && CircleAchievementThresholds.ceilingDaysThatDisqualify == 3)
+        // 0028 removed the ceiling guard: the latest definition reads no `ceilinged` set, and a day is clamped, not refused.
+        let fixes = try Self.migration(named: "0028_review_fixes.sql")
+        #expect(!fixes.contains("ceilinged") && fixes.contains("least(day_value, least(10000000"))
         #expect(sql.contains(">= 3 as is_real") && CircleAchievementThresholds.minimumKeptDaysPerMember == 3)
         #expect(sql.contains("quiet >= 5") && CircleAchievementThresholds.quietGapDays == 5)
         #expect(sql.contains("- window_start < 3") && CircleAchievementThresholds.returnWindowDays == 3)

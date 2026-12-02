@@ -21,9 +21,8 @@ public enum CircleAchievementThresholds {
     public static let minimumMembersPerCommitment = 2
     /// A commitment's first countable day starts at least this long after it was created (hours).
     public static let creationLeadHours = 24
-    /// A member whose value sits exactly at the server's per-day ceiling on this many days has all of that
-    /// commitment's contributions ignored: the ceiling is a bound, not a measurement.
-    public static let ceilingDaysThatDisqualify = 3
+    // There is deliberately no "ceiling guard" (0028): a member whose day sat at the server's per-day ceiling is never
+    // ignored. The server clamps what it stores to the ceiling; evidence never discounts progress.
     /// Days with nothing kept anywhere in the circle before a return is a "found your rhythm again".
     public static let quietGapDays = 5
     /// The return counts when it happens within this many days (the first kept day and the two after it).
