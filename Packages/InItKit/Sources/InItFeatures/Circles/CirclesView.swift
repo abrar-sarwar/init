@@ -118,7 +118,7 @@ public struct CirclesView: View {
             } }
             Button("Cancel", role: .cancel) { code = "" }
         } message: {
-            Text("Ask a friend for their circle's 6-character code.")
+            Text("Ask a friend for their circle's 10-character code.")
         }
         .alert(
             "Couldn't join",

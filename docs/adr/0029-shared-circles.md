@@ -14,7 +14,7 @@ check and no way to hand out a code without the server learning nothing about wh
 ### Server (`supabase/migrations/0029_shared_circles.sql`)
 - **Codes.** `circle_invites` holds one code per circle: 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no
   0/O/1/I, 32 symbols so `byte % 32` is unbiased, about 50 bits), generated in the database from `gen_random_uuid()`'s
-  CSPRNG, never by the client (the app's own 6-character code is not sent). RLS lets only members of circles whose
+  CSPRNG, never by the client (the earlier 6-character client code is not sent). RLS lets only members of circles whose
   visibility accepts codes (`public`, `invite_only`) read it; the table has no insert/update/delete grant. Owners and
   admins rotate it with `regenerate_circle_invite`; the old code stops working at once. Every circle has one (trigger and
   backfill) so a later switch from private to invite-only needs nothing else.
