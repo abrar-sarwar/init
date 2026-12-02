@@ -1087,7 +1087,16 @@ struct TreeArtist {
     /// A leaf seen from the side: its midrib arcs up and out and the tip droops, the upper surface is
     /// lit and the underside shows as a darker edge, with a midrib on the larger ones. Leaves lie
     /// closer to horizontal than the branch they grow from, as real ones do.
-    func fillLeaf(_ context: inout GraphicsContext, base: CGPoint, dir rawDir: CGPoint, length: Double, width: Double, tone: Int) {
+    func fillLeaf(
+        _ context: inout GraphicsContext,
+        base: CGPoint,
+        dir rawDir: CGPoint,
+        length rawLength: Double,
+        width rawWidth: Double,
+        tone: Int
+    ) {
+        // Kept smaller than the branch spacing, so the canopy reads as many leaves, not a few big ones.
+        let length = rawLength * 0.72, width = rawWidth * 0.72
         guard length > 0.2, !look.hasFallen(tone &* 31 &+ Int(base.x * 7)) else { return }
         // Pull the direction toward horizontal.
         let flat = CGPoint(x: rawDir.x * 1.3, y: rawDir.y * 0.6)
@@ -1315,10 +1324,11 @@ struct TreeArtist {
                 twig.addLine(to: origin)
                 context.stroke(twig, with: .color(GardenPalette.stem.color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 // The same curved, side-on leaf as in the garden, moved with the sway.
-                let shift = CGAffineTransform(
-                    translationX: origin.x - (g.attach.x - GardenView.root.x) - GardenView.root.x,
-                    y: origin.y - (g.attach.y - GardenView.root.y) - GardenView.root.y
-                )
+                // Three quarters of their garden size, scaled about where they attach, so they sit in
+                // proportion with the grown tree.
+                let shift = CGAffineTransform(translationX: -g.attach.x, y: -g.attach.y)
+                    .concatenating(CGAffineTransform(scaleX: 0.75, y: 0.75))
+                    .concatenating(CGAffineTransform(translationX: origin.x, y: origin.y))
                 let curve = LeafCurve(geometry: g, blade: 1)
                 let tone = (abs(leaf.tone) + (side > 0 ? 0 : 1)) % 4
                 context.fill(curve.outline().applying(shift), with: .color(GardenPalette.leaves[tone].color))
