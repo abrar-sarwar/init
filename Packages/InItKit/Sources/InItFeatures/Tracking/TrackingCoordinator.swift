@@ -19,6 +19,8 @@ public struct TrackingServices: Sendable {
     public var groupContributionOutbox: (any GroupContributionOutboxStoring)?
     /// One sync at a time for everyone sharing these services, so an older read can't overwrite a newer one.
     public let gate = SerialGate()
+    /// The one group-contribution service for the signed-in user (its commitment cache and gate live in it).
+    let groupSyncerHolder = GroupSyncerHolder()
     let healthAuthorizationGate = SerialGate()
     /// Which sources an observer said have new data since they were last read.
     let freshness = SourceFreshness()
@@ -46,6 +48,34 @@ public struct TrackingServices: Sendable {
             return sampleProvider
         }
         return providers.first { $0.sourceIDs.contains(source) }
+    }
+}
+
+/// Holds ONE `GroupContributionSyncService` for the signed-in user, so its cache, its fetch backoff and its gate
+/// outlive a single run. Keyed by user id: a different user gets a new service, and the id is compared at the moment
+/// of every call, so an instance built for one account can never be handed out for another.
+final class GroupSyncerHolder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var user: UserID?
+    private var service: (any GroupContributionSyncing)?
+
+    func service(for current: UserID, make: () -> any GroupContributionSyncing) -> any GroupContributionSyncing {
+        lock.withLock {
+            if let service, user == current {
+                return service
+            }
+            let fresh = make()
+            user = current
+            service = fresh
+            return fresh
+        }
+    }
+
+    func reset() {
+        lock.withLock {
+            user = nil
+            service = nil
+        }
     }
 }
 
@@ -166,14 +196,18 @@ public struct TrackingCoordinator: Sendable {
         }
         guard let outbox = services.groupContributionOutbox else { return nil }
         let clock = dependencies.dateProvider
-        return GroupContributionSyncService(
-            userID: dependencies.currentUserID,
-            repository: dependencies.groupCommitments,
-            links: dependencies.groupTrackingLinks,
-            tracking: services.store,
-            outbox: outbox,
-            now: { clock.now() }
-        )
+        let dependencies = dependencies
+        let services = services
+        return services.groupSyncerHolder.service(for: dependencies.currentUserID) {
+            GroupContributionSyncService(
+                userID: dependencies.currentUserID,
+                repository: dependencies.groupCommitments,
+                links: dependencies.groupTrackingLinks,
+                tracking: services.store,
+                outbox: outbox,
+                now: { clock.now() }
+            )
+        }
     }
 
     private func usesSample(_ source: TrackingSourceID) async -> Bool {
@@ -304,17 +338,36 @@ public struct TrackingCoordinator: Sendable {
     /// - Parameter skipIfSyncedWithin: automatic callers pass a window (say two minutes): a source that read
     ///   successfully that recently is not read again unless an observer reported new data for it. The
     ///   default, 0, always reads (a person pressing "Sync now").
+    /// - Parameter sendingGroupDays: `false` reads everything but leaves the network send of group commitment
+    ///   days to `sendGroupContributions` (Today runs it after first paint, never in its load).
     @discardableResult
-    public func sync(alsoReading extra: Set<TrackingSourceID> = [], skipIfSyncedWithin: TimeInterval = 0) async -> Report {
+    public func sync(
+        alsoReading extra: Set<TrackingSourceID> = [], skipIfSyncedWithin: TimeInterval = 0, sendingGroupDays: Bool = true
+    ) async -> Report {
         await services.gate.run {
             var report = await performSync(skipIfSyncedWithin: skipIfSyncedWithin)
             let linked = await groupSyncer?.linkedSources() ?? []
             await readQuietly(
                 extra.union(enabledInsights()).union(linked), now: report.syncedAt, skipIfSyncedWithin: skipIfSyncedWithin
             )
-            await sendGroupContributions(into: &report, ignoringBackoff: skipIfSyncedWithin == 0, window: skipIfSyncedWithin)
+            if sendingGroupDays {
+                await sendGroupContributions(into: &report, ignoringBackoff: skipIfSyncedWithin == 0, window: skipIfSyncedWithin)
+            }
             return report
         }
+    }
+
+    /// Sends group commitment days for the signed-in person, outside the tracking gate so a slow server never holds
+    /// up reading the sources. The service has its own gate: two runs never overlap.
+    @discardableResult
+    public func sendGroupContributions(ignoringBackoff: Bool = false, window: TimeInterval = 120) async -> GroupContributionSyncReport {
+        guard let syncer = groupSyncer else { return GroupContributionSyncReport() }
+        let coordinator = self
+        return await syncer.sync(
+            sourceState: { source in await coordinator.groupSourceState(source) },
+            ignoringBackoff: ignoringBackoff,
+            recentWindow: window
+        )
     }
 
     /// Hands the freshly read events to group commitments. Runs inside the sync gate, so it can't run twice at once.
@@ -330,7 +383,8 @@ public struct TrackingCoordinator: Sendable {
         report.notes.append(contentsOf: result.notes)
     }
 
-    func groupSourceState(_ source: TrackingSourceID) async -> GroupContributionSourceState {
+    /// Where a linked source stands right now: only `.ready` means anything is being counted from it.
+    public func groupSourceState(_ source: TrackingSourceID) async -> GroupContributionSourceState {
         guard let status = await status(for: source) else { return .unavailable }
         if !status.isEnabled {
             return .turnedOff

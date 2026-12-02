@@ -115,6 +115,9 @@ public final class TodayViewModel {
 
     /// Bumped after every load so dependent sections (challenges) refresh with the goals.
     public private(set) var loadCount = 0
+    /// Bumped when a background group-commitment sync finishes having sent something, so only that section reloads.
+    public private(set) var groupSyncCount = 0
+    private var groupSyncTask: Task<Void, Never>?
     public private(set) var week: [Day] = []
     public private(set) var circleMoments: [CircleMoment] = []
     public private(set) var firstName: String?
@@ -228,8 +231,10 @@ public final class TodayViewModel {
             // Pull in anything automatic sources have seen since last time, including readings a
             // dashboard module shows without a goal behind it. Idempotent and quiet: sources that
             // aren't connected are simply skipped.
+            // Group commitment days are sent after first paint (`startGroupSync`), never awaited here: a slow
+            // or hung server must not hold Today back.
             await TrackingCoordinator(dependencies: dependencies).sync(
-                alsoReading: Set(chosen.compactMap(\.kind.healthSource)), skipIfSyncedWithin: 120
+                alsoReading: Set(chosen.compactMap(\.kind.healthSource)), skipIfSyncedWithin: 120, sendingGroupDays: false
             )
             // Step goals made before a source could be chosen keep the original Health step sync.
             if let activity = dependencies.activity {
@@ -282,6 +287,7 @@ public final class TodayViewModel {
             modules = await dashboard.states(for: chosen, items: items)
             state = .loaded(items)
             loadCount += 1
+            startGroupSync()
             if reaction == nil {
                 restMilo()
             }
@@ -309,6 +315,31 @@ public final class TodayViewModel {
         } catch {
             state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
+    }
+
+    /// Sends group commitment days in the background: one at a time, cancellable, never part of the load. When it has
+    /// sent something, `groupSyncCount` changes so the group section refreshes.
+    public func startGroupSync() {
+        guard groupSyncTask == nil else { return }
+        let coordinator = TrackingCoordinator(dependencies: dependencies)
+        groupSyncTask = Task { [weak self] in
+            let report = await coordinator.sendGroupContributions(ignoringBackoff: false, window: 120)
+            guard !Task.isCancelled else { return }
+            await self?.groupSyncFinished(sent: report.sent)
+        }
+    }
+
+    private func groupSyncFinished(sent: Int) {
+        groupSyncTask = nil
+        if sent > 0 {
+            groupSyncCount += 1
+        }
+    }
+
+    /// Stops a group sync that is still waiting on the network (Today left the screen).
+    public func cancelGroupSync() {
+        groupSyncTask?.cancel()
+        groupSyncTask = nil
     }
 
     static func summary(of items: [GoalProgressItem], week: [Day]) -> Summary {

@@ -133,6 +133,12 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
         return result.sorted { ($0.startDay, $0.id.description) > ($1.startDay, $1.id.description) }
     }
 
+    public func participation(in id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentParticipation? {
+        let book = await current()
+        _ = try index(id, in: book)
+        return participationIndex(id, viewer, in: book).map { book.participations[$0] }
+    }
+
     public func snapshot(_ id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentSnapshot {
         let book = await current()
         let (commitment, _) = try index(id, in: book)

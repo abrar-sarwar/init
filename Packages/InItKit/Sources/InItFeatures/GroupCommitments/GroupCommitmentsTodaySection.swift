@@ -13,6 +13,10 @@ public struct GroupCommitmentsTodaySection: View {
     private let reloadToken: Int
     @Environment(\.colors) private var colors
 
+    /// Pass this while Today hasn't finished its first load: the section waits for the real token instead of loading
+    /// once now and again a moment later.
+    public static let waitingForToday = -1
+
     public init(dependencies: AppDependencies, reloadToken: Int = 0) {
         self.dependencies = dependencies
         self.reloadToken = reloadToken
@@ -35,15 +39,53 @@ public struct GroupCommitmentsTodaySection: View {
                 ForEach(model.rows) { row in
                     TodayCommitmentRow(
                         row: row, circleName: model.circleNames[row.id], dependencies: dependencies,
-                        isWorking: model.working.contains(row.id), onCheckIn: { Task { await model.checkIn(row) } }
+                        isWorking: model.working.contains(row.id), onCheckIn: { Task { await model.checkIn(row) } },
+                        onConnect: { Task { await model.connectSource(for: row) } },
+                        onCountMyself: { Task { await model.countByHand(row) } }
                     )
+                }
+                ForEach(model.upcoming) { item in
+                    NavigationLink {
+                        GroupCommitmentDetailView(commitmentID: item.id, dependencies: dependencies)
+                    } label: {
+                        Card(padding: Spacing.md) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                    Text(item.title).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+                                    Text(item.startsLine).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(Typography.caption).foregroundStyle(colors.textSecondary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.commitment.upcoming.\(item.id.rawValue.uuidString)")
+                }
+                if let error = model.loadError {
+                    Card(padding: Spacing.md) {
+                        VStack(alignment: .leading, spacing: Spacing.sm) {
+                            Text(error).font(Typography.callout).foregroundStyle(colors.textSecondary)
+                            Button("Try again") { Task { await model.load() } }
+                                .buttonStyle(.inIt(.secondary))
+                                .accessibilityIdentifier("today.groupCommitments.retry")
+                        }
+                    }
                 }
                 if let notice = model.notice {
                     NoticeBanner(notice, kind: .info)
                 }
             }
         }
-        .task(id: reloadToken) { await model.load() }
+        // One load per Today open: the first token waits for Today, and tokens that change together (the load
+        // finishing, the pull to refresh, a finished background send) are coalesced by this short pause.
+        .task(id: reloadToken) {
+            guard reloadToken != Self.waitingForToday else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await model.load()
+        }
         .sheet(isPresented: $showCreate, onDismiss: { Task { await model.load() } }, content: {
             CreateGroupCommitmentView(dependencies: dependencies)
         })
@@ -59,33 +101,50 @@ struct TodayCommitmentRow: View {
     let dependencies: AppDependencies
     let isWorking: Bool
     let onCheckIn: () -> Void
+    var onConnect: () -> Void = {}
+    var onCountMyself: () -> Void = {}
     @Environment(\.colors) private var colors
 
     var body: some View {
         Card(padding: Spacing.md) {
-            HStack(spacing: Spacing.md) {
-                NavigationLink {
-                    GroupCommitmentDetailView(commitmentID: row.id, dependencies: dependencies)
-                } label: {
-                    HStack(spacing: Spacing.md) {
-                        ProgressRing(progress: row.fraction, size: Size.iconBadge, lineWidth: Size.ringStrokeHeavy)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            HStack(spacing: Spacing.xs) {
-                                Text(row.title).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
-                                Chip(row.mode.title, tone: .neutral)
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                HStack(spacing: Spacing.md) {
+                    NavigationLink {
+                        GroupCommitmentDetailView(commitmentID: row.id, dependencies: dependencies)
+                    } label: {
+                        HStack(spacing: Spacing.md) {
+                            ProgressRing(progress: row.fraction, size: Size.iconBadge, lineWidth: Size.ringStrokeHeavy)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                HStack(spacing: Spacing.xs) {
+                                    Text(row.title).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+                                    Chip(row.mode.title, tone: .neutral)
+                                }
+                                Text(row.summary).font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(2)
+                                if let circleName {
+                                    Text(circleName).font(Typography.label).foregroundStyle(colors.textSecondary).lineLimit(1)
+                                }
                             }
-                            Text(row.summary).font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(2)
-                            if let circleName {
-                                Text(circleName).font(Typography.label).foregroundStyle(colors.textSecondary).lineLimit(1)
-                            }
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    trailing
                 }
-                .buttonStyle(.plain)
-                trailing
+                if let notice = row.sourceNotice {
+                    Text(notice).font(Typography.caption).foregroundStyle(colors.textPrimary)
+                    HStack(spacing: Spacing.sm) {
+                        Button("Connect", action: onConnect)
+                            .buttonStyle(.inIt(.primary))
+                            .disabled(isWorking)
+                            .accessibilityIdentifier("today.commitment.connect.\(row.id.rawValue.uuidString)")
+                        Button("Count it myself", action: onCountMyself)
+                            .buttonStyle(.inIt(.secondary))
+                            .disabled(isWorking)
+                            .accessibilityIdentifier("today.commitment.countMyself.\(row.id.rawValue.uuidString)")
+                    }
+                }
             }
         }
         .accessibilityIdentifier("today.commitment.\(row.id.rawValue.uuidString)")
@@ -100,7 +159,7 @@ struct TodayCommitmentRow: View {
             .buttonStyle(RoundIconButtonStyle(.primary))
             .disabled(isWorking)
             .accessibilityLabel("Check in for \(row.title)")
-            .accessibilityIdentifier("today.commitment.checkIn")
+            .accessibilityIdentifier("today.commitment.checkIn.\(row.id.rawValue.uuidString)")
         } else if row.viewerKeptToday == true {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(colors.success)
                 .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)

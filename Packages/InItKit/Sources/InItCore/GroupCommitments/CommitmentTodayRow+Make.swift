@@ -15,7 +15,7 @@ public extension CommitmentTodayRow {
     /// ring, the line and the detail screen can never disagree. Competitive: a rank only when the viewer agreed.
     static func make(
         commitment: GroupCommitment, progress: CommitmentProgress, viewer: UserID, viewerState: ParticipationState?,
-        countsByHand: Bool, now: Date
+        countsByHand: Bool, sourceNotice: String? = nil, now: Date
     ) -> CommitmentTodayRow {
         let mine = progress.row(for: viewer)
         let keptToday = mine?.keptToday
@@ -47,7 +47,8 @@ public extension CommitmentTodayRow {
         return CommitmentTodayRow(
             id: commitment.id, title: commitment.title, mode: commitment.mode, isInvitation: false,
             fraction: min(max(fraction, 0), 1), summary: summary, viewerKeptToday: keptToday,
-            canCheckInByHand: active && viewerState == .joined && countsByHand && keptToday == false, circleID: commitment.circleID
+            canCheckInByHand: active && viewerState == .joined && (countsByHand || sourceNotice != nil) && keptToday == false,
+            circleID: commitment.circleID, sourceNotice: sourceNotice
         )
     }
 }

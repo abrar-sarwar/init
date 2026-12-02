@@ -47,9 +47,20 @@ final class GroupChallengesModel {
     func load() async {
         guard let repository = dependencies.groupChallenges else { return }
         let now = dependencies.dateProvider.now()
-        let all = await (try? repository.challenges(viewer: dependencies.currentUserID)) ?? []
+        let viewer = dependencies.currentUserID
+        let loaded = await (try? repository.challenges(viewer: viewer)) ?? []
+        // A group commitment is stored as a group challenge too; it shows once, on its own card (group commitments).
+        let commitmentIDs = await Set(
+            ((try? dependencies.groupCommitments.overviews(viewer: viewer, circleID: nil)) ?? []).map(\.id.rawValue)
+        )
+        let all = Self.excludingCommitments(loaded, commitmentIDs: commitmentIDs)
         invitations = all.filter { $0.status == .pending && !$0.challenge.hasEnded(now) }
         active = all.filter { $0.status == .member }
+    }
+
+    /// Drops anything that is a group commitment, so an invitation never shows in two places.
+    static func excludingCommitments(_ all: [GroupChallenge], commitmentIDs: Set<UUID>) -> [GroupChallenge] {
+        all.filter { !commitmentIDs.contains($0.id.rawValue) }
     }
 
     func respond(_ group: GroupChallenge, accept: Bool) async {

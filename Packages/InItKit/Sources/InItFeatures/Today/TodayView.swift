@@ -94,7 +94,11 @@ public struct TodayView: View {
             onLockIn: { showLockIn = true }
         )
         GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
-        GroupCommitmentsTodaySection(dependencies: dependencies, reloadToken: viewModel.loadCount + challengeReload)
+        GroupCommitmentsTodaySection(
+            dependencies: dependencies,
+            reloadToken: viewModel.loadCount == 0 ? GroupCommitmentsTodaySection.waitingForToday
+                : viewModel.loadCount + viewModel.groupSyncCount + challengeReload
+        )
         circles
         recentActivity
         if !viewModel.items.isEmpty {
@@ -209,6 +213,7 @@ public struct TodayView: View {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.settleReaction() }
         }
         .miloHaptic(viewModel.reaction?.haptic, trigger: viewModel.reactionCount)
+        .onDisappear { viewModel.cancelGroupSync() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
     }
