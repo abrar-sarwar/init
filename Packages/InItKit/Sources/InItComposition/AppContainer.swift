@@ -102,10 +102,13 @@ public struct AppContainer: Sendable {
         var groupChallenges: (any GroupChallengeRepository)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
+        var phoneAuth: (any PhoneAuthenticating)?
         let backendDescription: String
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
-            auth = SupabaseAuthRepository(client: client)
+            let supabaseAuth = SupabaseAuthRepository(client: client)
+            auth = supabaseAuth
+            phoneAuth = supabaseAuth
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
@@ -181,6 +184,7 @@ public struct AppContainer: Sendable {
         wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
         wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.blocks = blocks
+        wired.phoneAuth = phoneAuth
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
         #if canImport(Contacts) && os(iOS)

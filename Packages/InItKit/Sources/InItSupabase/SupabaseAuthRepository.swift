@@ -84,3 +84,50 @@ public struct SupabaseAuthRepository: AuthRepository {
         return .unavailable(reason: "The sign-in service returned an error.")
     }
 }
+
+// MARK: - Phone (SMS one-time code)
+
+extension SupabaseAuthRepository: PhoneAuthenticating {
+    /// Asks Supabase Auth to text a one-time code. Requires a phone provider (Twilio, MessageBird,
+    /// Vonage or TextLocal) to be configured for the project: see docs/PHONE_AUTH_SETUP.md.
+    public func requestCode(for number: PhoneNumber) async throws {
+        do {
+            try await client.auth.signInWithOTP(phone: number.e164, shouldCreateUser: true)
+        } catch {
+            throw Self.phoneError(error)
+        }
+    }
+
+    public func verify(code: String, for number: PhoneNumber) async throws -> AuthSession {
+        do {
+            let response = try await client.auth.verifyOTP(phone: number.e164, token: code, type: .sms)
+            guard let session = response.session else { throw PhoneAuthError.unavailable }
+            return Self.map(session)
+        } catch let error as PhoneAuthError {
+            throw error
+        } catch {
+            throw Self.phoneError(error)
+        }
+    }
+
+    /// The service's wording is read only to choose a message; it is never shown or logged.
+    static func phoneError(_ error: any Error) -> PhoneAuthError {
+        let text = String(describing: error).lowercased()
+        if text.contains("rate limit") || text.contains("too many") || text.contains("over_sms_send_rate_limit") || text.contains("429") {
+            return .tooManyRequests(retryAfter: nil)
+        }
+        if text.contains("expired") {
+            return .expiredCode
+        }
+        if text.contains("invalid") && (text.contains("token") || text.contains("otp") || text.contains("code")) {
+            return .invalidCode
+        }
+        if text.contains("invalid") && text.contains("phone") {
+            return .invalidNumber
+        }
+        if text.contains("provider") || text.contains("sms") && text.contains("disabled") || text.contains("unsupported phone provider") {
+            return .notConfigured
+        }
+        return .unavailable
+    }
+}

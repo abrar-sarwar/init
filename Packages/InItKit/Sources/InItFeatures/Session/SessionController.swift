@@ -101,6 +101,12 @@ public final class SessionController {
         }
     }
 
+    /// A session obtained another way (a verified phone code) becomes the signed-in session, through
+    /// the same path as every other way in.
+    public func completeSignIn(with authSession: AuthSession) async {
+        await apply(.signedIn(authSession))
+    }
+
     private func perform(_ action: @escaping () async throws -> AuthSession) async {
         guard !isBusy else { return }
         isBusy = true
