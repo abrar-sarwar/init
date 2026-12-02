@@ -89,9 +89,51 @@ struct ProfileCosmeticsTests {
 
     @Test("Every frame and banner in the catalog is a profile kind with a profile id prefix")
     func catalogShape() {
-        #expect(rewards.rewards(for: .profileFrame).map(\.id).sorted() == ["profileframe:bloom", "profileframe:leaf"])
-        #expect(rewards.rewards(for: .profileBanner).map(\.id).sorted() == ["profilebanner:grove", "profilebanner:meadow"])
+        #expect(rewards.rewards(for: .profileFrame).map(\.id).sorted() == [
+            "profileframe:bloom",
+            "profileframe:finisher",
+            "profileframe:leaf",
+            "profileframe:steadymonth"
+        ])
+        #expect(rewards.rewards(for: .profileBanner).map(\.id).sorted() == [
+            "profilebanner:grove",
+            "profilebanner:meadow",
+            "profilebanner:podpower",
+            "profilebanner:steadyweek"
+        ])
         #expect(rewards.profileRewards.allSatisfy { !rewards.isHealthDerived($0) }, "today's items come from growth, not Health")
+    }
+
+    // MARK: Private to the owner
+
+    @Test("Milo's growth frames and banners never leave the device; the owner keeps wearing them; the server-verified ones do leave")
+    func growthItemsStayPrivate() async throws {
+        let growth = ProfileCosmetics(frameID: "profileframe:leaf", bannerID: "profilebanner:meadow")
+        #expect(rewards.shareable(growth, sharedAchievements: []).isEmpty)
+        let verified = ProfileCosmetics(frameID: "profileframe:finisher", bannerID: "profilebanner:steadyweek")
+        #expect(rewards.shareable(verified, sharedAchievements: []) == verified)
+        #expect(rewards.shareable(
+            ProfileCosmetics(frameID: "profileframe:leaf", bannerID: "profilebanner:podpower"),
+            sharedAchievements: []
+        )
+            == ProfileCosmetics(frameID: nil, bannerID: "profilebanner:podpower"))
+
+        let me = UserID()
+        let profile = UserProfile(id: me, handle: "ana", displayName: "Ana")
+        let server = InMemoryProfileRepository(profiles: [profile])
+        let local = Box<ProfileCosmetics?>(nil)
+        let owned = Box<Set<String>>(["profileframe:leaf", "profilebanner:meadow"])
+        let repo = ShareableLookProfileRepository(
+            wrapping: server, rewards: rewards, sharedAchievements: { _ in [] }, loadLocalLook: { _ in nil }, saveLocalLook: { _, _ in },
+            ownedRewardIDs: { _ in await owned.value }, loadLocalCosmetics: { _ in await local.value },
+            saveLocalCosmetics: { _, value in await local.set(value) }
+        )
+        var wearing = profile
+        wearing.cosmetics = growth
+        try await repo.update(wearing)
+        let onServer = try await server.profile(for: me)
+        #expect(onServer.equippedFrameID == nil && onServer.equippedBannerID == nil, "nothing private is sent")
+        #expect(try await repo.profile(for: me).cosmetics == growth, "the owner still sees their own choice")
     }
 
     // MARK: Health-derived
@@ -99,9 +141,9 @@ struct ProfileCosmeticsTests {
     @Test("A frame from a private Health-derived achievement is held back until the achievement is shared")
     func healthDerived() {
         let catalog = withHealthFrame
-        let worn = ProfileCosmetics(frameID: "profileframe:steps", bannerID: "profilebanner:meadow")
+        let worn = ProfileCosmetics(frameID: "profileframe:steps", bannerID: "profilebanner:podpower")
         let held = catalog.shareable(worn, sharedAchievements: [])
-        #expect(held.frameID == nil && held.bannerID == "profilebanner:meadow")
+        #expect(held.frameID == nil && held.bannerID == "profilebanner:podpower")
         #expect(catalog.shareable(worn, sharedAchievements: [.roadRunner]) == worn)
         #expect(catalog.shareable(worn, sharedAchievements: [.theLongWay]).frameID == nil, "another achievement does not publish it")
     }
@@ -114,7 +156,7 @@ struct ProfileCosmeticsTests {
         let server = InMemoryProfileRepository(profiles: [profile])
         let local = Box<ProfileCosmetics?>(nil)
         let shared = Box<Set<AchievementID>>([])
-        let owned = Box<Set<String>>(["profileframe:steps", "profilebanner:meadow"])
+        let owned = Box<Set<String>>(["profileframe:steps", "profilebanner:podpower"])
         let repo = ShareableLookProfileRepository(
             wrapping: server,
             rewards: catalog,
@@ -126,11 +168,11 @@ struct ProfileCosmeticsTests {
             saveLocalCosmetics: { _, value in await local.set(value) }
         )
         var wearing = profile
-        wearing.cosmetics = ProfileCosmetics(frameID: "profileframe:steps", bannerID: "profilebanner:meadow")
+        wearing.cosmetics = ProfileCosmetics(frameID: "profileframe:steps", bannerID: "profilebanner:podpower")
         try await repo.update(wearing)
 
         let onServer = try await server.profile(for: me)
-        #expect(onServer.equippedFrameID == nil && onServer.equippedBannerID == "profilebanner:meadow")
+        #expect(onServer.equippedFrameID == nil && onServer.equippedBannerID == "profilebanner:podpower")
         let seenByOwner = try await repo.profile(for: me)
         #expect(seenByOwner.equippedFrameID == "profileframe:steps", "the owner still sees their own frame")
 

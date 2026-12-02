@@ -146,4 +146,15 @@ public protocol RewardRemoteSyncing: Sendable {
     func claim(rewardID: String, grantKey: String) async throws -> RewardClaimResult
     /// Reward ids the server holds for the signed-in person.
     func fetchOwned() async throws -> Set<String>
+    /// Asks the server to grant the frame or banner a circle achievement gives its members (`claim_circle_member_reward`).
+    /// The server checks that the person is a current member of that circle, that the circle holds the achievement and that
+    /// they kept at least three days in a qualifying commitment. `rejected` is a normal answer, not an error.
+    func claimCircleMemberReward(circleID: CircleID, achievementID: AchievementID) async throws -> RewardClaimResult
+}
+
+public extension RewardRemoteSyncing {
+    /// A remote that cannot check circle membership never confirms a circle reward.
+    func claimCircleMemberReward(circleID _: CircleID, achievementID _: AchievementID) async throws -> RewardClaimResult {
+        .rejected
+    }
 }

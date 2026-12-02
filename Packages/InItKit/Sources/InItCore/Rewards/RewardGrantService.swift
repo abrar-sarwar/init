@@ -115,6 +115,43 @@ public struct RewardGrantService: Sendable {
         return grant
     }
 
+    /// Grants the frame or banner a CIRCLE achievement gives the people who took part in it. Never on the device's word
+    /// when a backend exists: the server must confirm membership and real contribution days first; a refusal or an
+    /// outage leaves it ungranted and the next call (every refresh does this for each unlocked circle achievement) retries.
+    /// Without a backend (development) the on-device store decides, and the grant is marked unverified.
+    /// - Parameter quiet: replayed history; recorded as already seen.
+    @discardableResult
+    public func grantCircleMemberRewards(
+        achievement: AchievementID, circleID: CircleID, for user: UserID, now: Date, quiet: Bool = false
+    ) async -> [RewardGrant] {
+        var fresh: [RewardGrant] = []
+        for reward in catalog.rewards(forCircleAchievement: achievement) {
+            let key = reward.grantKey()
+            if await inventory.inventory(for: user).owns(reward.id) {
+                continue
+            }
+            var verified = false
+            if let remote {
+                do {
+                    switch try await remote.claimCircleMemberReward(circleID: circleID, achievementID: achievement) {
+                    case .granted, .alreadyGranted: verified = true
+                    case .rejected: continue
+                    }
+                } catch {
+                    continue
+                }
+            }
+            let grant = RewardGrant(
+                grantKey: key, rewardID: reward.id, sourceKey: reward.source.key, grantedAt: now,
+                quiet: quiet, seenAt: quiet ? now : nil, verified: verified
+            )
+            if await inventory.update(for: user, { $0.record(grant) }) {
+                fresh.append(grant)
+            }
+        }
+        return fresh
+    }
+
     /// Replays everything already earned, quietly: unlocks, issued outfits and the growth stage.
     /// Also carries pre-inventory ownership over, so nothing a person owned is lost or announced.
     @discardableResult

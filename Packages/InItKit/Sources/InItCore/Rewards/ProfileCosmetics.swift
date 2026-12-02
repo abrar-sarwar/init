@@ -45,12 +45,13 @@ public extension RewardCatalog {
         )
     }
 
-    /// What another person may see. An item earned from a Health-derived achievement is only shown while the
+    /// What another person may see. Only what the server can verify leaves the device (`isShownToOthers`: Milo's growth
+    /// items stay private to the owner). An item earned from a Health-derived achievement is only shown while the
     /// person shares that achievement (`sharedAchievements`: those whose visibility is not private); the owner
     /// keeps seeing it on their own device.
     func shareable(_ cosmetics: ProfileCosmetics, sharedAchievements: Set<AchievementID>) -> ProfileCosmetics {
         func allowed(_ reward: RewardDefinition?) -> Bool {
-            guard let reward else { return false }
+            guard let reward, reward.isShownToOthers else { return false }
             guard isHealthDerived(reward), case let .achievement(id) = reward.source else { return true }
             return sharedAchievements.contains(id)
         }

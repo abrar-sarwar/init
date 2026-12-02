@@ -234,10 +234,13 @@ struct RewardGrantTests {
 
     @Test("A server outage leaves a server-checkable reward ungranted, and a later retry grants it")
     func outageThenRetry() async {
-        let remote = FakeRewardRemote(holding: ["pod-power"], failFirst: 1)
+        let remote = FakeRewardRemote(holding: ["pod-power"], failFirst: 2)
         let (grants, _, _) = service(remote: remote)
         #expect(await grants.grant([.achievementUnlocked(.podPower)], for: user, now: now).isEmpty)
-        #expect(await grants.grant([.achievementUnlocked(.podPower)], for: user, now: now).map(\.rewardID) == ["accessory:podpin"])
+        #expect(await grants.grant([.achievementUnlocked(.podPower)], for: user, now: now).map(\.rewardID) == [
+            "accessory:podpin",
+            "profilebanner:podpower"
+        ])
     }
 
     @Test("A device-evaluated reward is granted offline, and the server being down does not block it")
@@ -252,7 +255,7 @@ struct RewardGrantTests {
     func noSpamSources() {
         for definition in RewardCatalog.standard.definitions {
             switch definition.source {
-            case .achievement, .consistency, .milestone, .seasonal, .campaign: break
+            case .achievement, .circleAchievement, .consistency, .milestone, .seasonal, .campaign: break
             }
         }
         // The event type has exactly the four honest sources.
