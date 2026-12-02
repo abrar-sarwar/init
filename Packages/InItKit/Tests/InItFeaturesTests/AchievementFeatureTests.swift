@@ -291,7 +291,8 @@ struct AchievementFeatureTests {
         #expect(model.featured.count == 3)
         model.filter = .category(.circle)
         #expect(model.visibleRows.allSatisfy { $0.definition.category == .circle })
-        #expect(model.circleAchievements.isEmpty)
+        // The placeholder is gone: one section per circle the sample person is in, from the preview's circle achievements.
+        #expect(model.circleSections.count == DevelopmentFixtures.memberCircles.count)
     }
 
     // MARK: Circle wrapper

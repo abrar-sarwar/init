@@ -206,8 +206,8 @@ struct CircleMilestoneTests {
     }
 
     @Test("Two commitments on one day count a person once")
-    func distinctMemberDays() {
-        let other = GroupCommitmentID(UUID(uuidString: "40000000-0000-4000-8000-0000000000d2")!)
+    func distinctMemberDays() throws {
+        let other = try GroupCommitmentID(#require(UUID(uuidString: "40000000-0000-4000-8000-0000000000d2")))
         let commitments = [K.commitment(), K.commitment(id: other)]
         let members = [
             K.member(0, kept: 0 ..< 10), K.member(1, kept: 0 ..< 10),
@@ -405,8 +405,8 @@ struct CircleMembershipTests {
     }
 
     @Test("A commitment the circle's creator made and kept alone does not feed another commitment's totals")
-    func soloCommitmentIgnored() {
-        let other = GroupCommitmentID(UUID(uuidString: "40000000-0000-4000-8000-0000000000d3")!)
+    func soloCommitmentIgnored() throws {
+        let other = try GroupCommitmentID(#require(UUID(uuidString: "40000000-0000-4000-8000-0000000000d3")))
         let commitments = [K.commitment(), K.commitment(id: other)]
         // Commitment 1 is real (two people). Commitment 2 is person 0 alone, 50 days: ignored entirely.
         let members = [K.member(0, kept: 0 ..< 3), K.member(1, kept: 0 ..< 3), K.member(0, kept: 0 ..< 50, in: other)]
@@ -422,7 +422,14 @@ struct CircleDerivationTests {
     private func snapshot(
         _ people: [(UserID, String)], kept: [UserID: [Int]], hidden: Set<UserID> = [], deleted: Set<UserID> = []
     ) throws -> CommitmentSnapshot {
-        let commitment = try T.commitment(mode: .sideBySide, metric: T.reading, daily: 1, rest: 0, start: T.monday, end: T.monday.adding(days: 59))
+        let commitment = try T.commitment(
+            mode: .sideBySide,
+            metric: T.reading,
+            daily: 1,
+            rest: 0,
+            start: T.monday,
+            end: T.monday.adding(days: 59)
+        )
         let participations = people.map { user, zone in
             T.person(user, in: commitment, zone: zone, deleted: deleted.contains(user))
         }
