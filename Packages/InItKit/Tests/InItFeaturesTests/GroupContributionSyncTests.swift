@@ -64,6 +64,14 @@ private actor ScriptedRepository: GroupCommitmentRepository {
         try await inner.join(id, settings: settings, viewer: viewer)
     }
 
+    func decline(_ id: GroupCommitmentID, viewer: UserID) async throws {
+        try await inner.decline(id, viewer: viewer)
+    }
+
+    func overviews(viewer: UserID, circleID: CircleID?) async throws -> [CommitmentOverview] {
+        try await inner.overviews(viewer: viewer, circleID: circleID)
+    }
+
     func updateSettings(_ settings: ParticipationSettings, in id: GroupCommitmentID, viewer: UserID) async throws {
         try await inner.updateSettings(settings, in: id, viewer: viewer)
     }
@@ -101,8 +109,12 @@ private actor FakeLinks: GroupCommitmentTrackingLinking {
         all["\(user.description)|\(commitmentID.rawValue.uuidString)"]
     }
 
+    /// Whose links were asked for, in order: shows which account a sync ran for.
+    private(set) var askedFor: [UserID] = []
+
     func links(for user: UserID) async -> [GroupCommitmentTrackingLink] {
-        all.values.filter { $0.userID == user }
+        askedFor.append(user)
+        return all.values.filter { $0.userID == user }
     }
 
     func setLink(_ link: GroupCommitmentTrackingLink) async {
@@ -472,6 +484,27 @@ struct GroupContributionHookTests {
         #expect(calls[0].ignoringBackoff && calls[0].window == 0)
         #expect(!calls[1].ignoringBackoff && calls[1].window == 120)
         #expect(calls[0].focusState == .ready, "the focus timer is always ready")
+    }
+
+    @Test("With only the outbox configured, each sync runs for whoever is signed in at that moment")
+    func boundToTheCurrentUser() async throws {
+        var deps = AppDependencies.preview
+        let links = FakeLinks()
+        deps.groupTrackingLinks = links
+        deps.groupCommitments = ScriptedRepository(InMemoryGroupCommitmentRepository())
+        deps.tracking.groupContributionOutbox = InMemoryGroupContributionOutboxStore()
+        let first = UserID()
+        let second = UserID()
+        deps.currentUserID = first
+        _ = await TrackingCoordinator(dependencies: deps).sync()
+        deps.currentUserID = second
+        _ = await TrackingCoordinator(dependencies: deps).sync()
+        let asked = await links.askedFor
+        #expect(asked.contains(first) && asked.contains(second))
+        #expect(
+            try #require(asked.firstIndex(of: second)) > #require(asked.lastIndex(of: first)),
+            "the second sync never asked about the first account again"
+        )
     }
 
     @Test("Without a group syncer a sync is unchanged")

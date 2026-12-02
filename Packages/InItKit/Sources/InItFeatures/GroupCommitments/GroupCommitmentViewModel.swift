@@ -93,9 +93,16 @@ public struct GroupCommitmentDetail: Sendable {
         return CommitmentEngine.isKept(today, participation: mine, commitment: commitment)
     }
 
-    /// A hand check-in is always possible while the viewer is taking part (not paused) and it is open, even when
-    /// something also counts it automatically: sending a day twice never doubles it or lowers a bigger amount.
+    /// A hand check-in is possible while the viewer is taking part (not paused), it is open, and the commitment is
+    /// counted by hand. When it is linked to an automatic source the aggregate of that source is the one number for
+    /// the day (`GroupContributionPrecedence`): a hand amount would be overwritten by the next sync, so the screen
+    /// offers to switch to counting by hand instead.
     public var canCheckInByHand: Bool {
+        countsByHand && isOpenForViewerToday
+    }
+
+    /// Taking part, not paused, open, and today inside the window.
+    public var isOpenForViewerToday: Bool {
         viewerState == .joined && commitment.isOpen(now: now) && commitment.completedAt == nil
             && viewerToday >= commitment.startDay && viewerToday <= commitment.endDay
     }
@@ -204,6 +211,12 @@ public final class GroupCommitmentViewModel {
             next.individualDailyTarget = target
             try await dependencies.groupCommitments.updateSettings(next, in: commitmentID, viewer: viewer)
         }
+    }
+
+    /// Stops counting automatically for this commitment: from now on it is counted by hand.
+    public func countByHand() async {
+        await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: nil))
+        await load()
     }
 
     /// Counts today by hand. Without an amount it records the day's target (or a plain tick for personal metrics).

@@ -55,6 +55,8 @@ public struct GroupCommitmentDetailView: View {
         hero(detail)
         if detail.canCheckInByHand {
             checkInCard(detail)
+        } else if detail.isOpenForViewerToday {
+            automaticCard
         }
         if detail.commitment.mode == .competitive {
             rankingSection(detail)
@@ -275,6 +277,22 @@ public struct GroupCommitmentDetailView: View {
         }
     }
 
+    /// Said plainly when this commitment is counted from the person's own tracking: there is nothing to tap.
+    private var automaticCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Label("Counted for you", systemImage: "leaf.fill").font(Typography.headline)
+                Text("Your tracking adds to this by itself. Prefer to say when you did it?")
+                    .font(Typography.callout).foregroundStyle(colors.textSecondary)
+                Button("Count it myself") { Task { await model.countByHand() } }
+                    .buttonStyle(.inIt(.secondary, fullWidth: true))
+                    .accessibilityIdentifier("commitment.countByHand")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("commitment.automaticCard")
+    }
+
     /// Today's check-in for someone counting by hand: one tap, or a different amount.
     private func checkInCard(_ detail: GroupCommitmentDetail) -> some View {
         let commitment = detail.commitment
@@ -285,7 +303,7 @@ public struct GroupCommitmentDetailView: View {
                 if detail.keptToday {
                     Label("Counted for today", systemImage: "checkmark.circle.fill").font(Typography.headline)
                 } else {
-                    Text(detail.countsByHand ? "Today" : "Counted for you. You can also check in yourself.")
+                    Text("Today")
                         .font(Typography.label).foregroundStyle(colors.textSecondary)
                     Button(tickOnly ? "I kept it today" :
                         "Done: \(GroupCommitmentFormatter.amount(target, unit: commitment.metric.unitLabel))") {
