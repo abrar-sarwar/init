@@ -19,9 +19,20 @@ struct RewardSeedTests {
         return "  (" + fields.joined(separator: ", ") + ")"
     }
 
+    /// The rewards seeded by 0027 (verified frames and banners), in the order that migration lists them. Everything else is 0018's.
+    static let addedIn0027 = ["profileframe:finisher", "profilebanner:podpower", "profileframe:steadymonth", "profilebanner:steadyweek"]
+
     static var seed: String {
+        seed(of: RewardCatalog.standard.definitions.filter { !addedIn0027.contains($0.id) })
+    }
+
+    static var seed0027: String {
+        seed(of: addedIn0027.compactMap { RewardCatalog.standard.definition($0) })
+    }
+
+    static func seed(of definitions: [RewardDefinition]) -> String {
         let header = "insert into public.reward_definitions (id, kind, name, rarity, source_type, source_ref)\nvalues\n"
-        let rows = RewardCatalog.standard.definitions.map(row).joined(separator: ",\n")
+        let rows = definitions.map(row).joined(separator: ",\n")
         return header + rows + "\non conflict (id) do update set kind = excluded.kind, name = excluded.name, rarity = excluded.rarity,\n  source_type = excluded.source_type, source_ref = excluded.source_ref;\n"
     }
 
@@ -40,12 +51,50 @@ struct RewardSeedTests {
         try Self.seed.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
-    @Test("The migration seeds exactly the reward catalog, row for row")
+    static var migration0027: String {
+        get throws {
+            var url = URL(fileURLWithPath: #filePath)
+            for _ in 0 ..< 5 {
+                url.deleteLastPathComponent()
+            }
+            return try String(contentsOf: url.appending(path: "supabase/migrations/0027_circle_member_rewards.sql"), encoding: .utf8)
+        }
+    }
+
+    @Test("Migrations 0018 and 0027 seed exactly the reward catalog, row for row")
     func seedMatchesCatalog() throws {
         let sql = try Self.migration
         #expect(sql.contains(Self.seed), "re-run with INIT_WRITE_REWARD_SEED to regenerate the seed block")
+        let added = try Self.migration0027
+        #expect(added.contains(Self.seed0027), "0027's rows match the catalog's verified frames and banners")
         for definition in RewardCatalog.standard.definitions {
-            #expect(sql.contains(Self.row(definition)), "\(definition.id) is seeded")
+            let home = Self.addedIn0027.contains(definition.id) ? added : sql
+            #expect(home.contains(Self.row(definition)), "\(definition.id) is seeded")
+        }
+    }
+
+    @Test("Every frame and banner other people can see comes from a source the server checks; growth ones do not")
+    func shownToOthersMatchesServerSources() throws {
+        let added = try Self.migration0027
+        for reward in RewardCatalog.standard.profileRewards {
+            #expect(reward.isShownToOthers == reward.source.isServerValidatable, "\(reward.id)")
+            #expect(reward.isShownToOthers == Self.addedIn0027.contains(reward.id), "\(reward.id) is verifiable exactly when 0027 seeds it")
+            #expect(reward.audienceLabel == (reward.isShownToOthers ? "Others can see this one" : "Only you see this one"))
+        }
+        // The server's rules for frames and banners, in text.
+        #expect(added.contains("if is_profile and not achievement.server_eligible then"))
+        #expect(added.contains("function public.claim_circle_member_reward(target_circle uuid, circle_achievement text)"))
+        #expect(added.contains("having count(*) filter (where d.kept and d.day <= unlock_day) >= 3"))
+        #expect(added.contains("revoke execute on function public.claim_circle_member_reward(uuid, text) from public, anon;"))
+        #expect(added.contains("security definer set search_path = ''"))
+        #expect(!added.contains("service_role"))
+        // Each source achievement is something the server verifies: a server-eligible personal one, or a circle achievement.
+        for reward in RewardCatalog.standard.profileRewards where reward.isShownToOthers {
+            switch reward.source {
+            case let .achievement(id): #expect(AchievementCatalog.definition(id)?.serverEligible == true, "\(reward.id)")
+            case let .circleAchievement(id): #expect(CircleAchievementCatalog.definition(id) != nil, "\(reward.id)")
+            default: Issue.record("\(reward.id) has a source the server cannot verify")
+            }
         }
     }
 

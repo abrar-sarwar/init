@@ -5,6 +5,10 @@ import SwiftUI
 public enum ProfileBannerStyle: String, CaseIterable, Sendable {
     case meadow
     case grove
+    /// Verified by the server: Pod Power (a collective challenge finished with others).
+    case podpower
+    /// Verified by the server: a circle's steady week, for a member who took part.
+    case steadyweek
 
     /// `profilebanner:meadow` or just `meadow`. `nil` for anything else.
     public init?(rewardID: String?) {
@@ -97,10 +101,55 @@ private struct BannerArt: View {
                             .frame(width: h * (index % 2 == 0 ? 0.05 : 0.035), height: h * (index % 2 == 0 ? 0.05 : 0.035))
                             .position(x: w * (0.06 + 0.11 * CGFloat(index)), y: h * (0.18 + 0.2 * CGFloat((index * 5) % 4) / 3))
                     }
+                case .podpower:
+                    // A burst of light rays over a row of pods standing together.
+                    LinearGradient(colors: [colors.highlightSoft, colors.accentSoft], startPoint: .top, endPoint: .bottom)
+                    RayBurst(rays: 14, origin: CGPoint(x: 0.5, y: 1.05)).fill(colors.butter.opacity(0.45))
+                    Circle().fill(colors.butter).frame(width: h * 0.3, height: h * 0.3).position(x: w * 0.5, y: h * 0.34)
+                    ForEach(0 ..< 5, id: \.self) { index in
+                        let middle = abs(index - 2)
+                        PeaBodyShape().fill(index == 2 ? colors.accentStrong : colors.accent)
+                            .frame(width: h * (0.5 - 0.06 * CGFloat(middle)), height: h * (0.72 - 0.1 * CGFloat(middle)))
+                            .position(x: w * (0.2 + 0.15 * CGFloat(index)), y: h * (0.8 - 0.02 * CGFloat(middle)))
+                    }
+                case .steadyweek:
+                    // Seven pods along a gentle path, one for each day, the same size: steady.
+                    LinearGradient(colors: [colors.sky.opacity(0.55), colors.accentSoft], startPoint: .top, endPoint: .bottom)
+                    RollingHill(rise: 0.78, lift: 0.05, phase: 0.6).fill(colors.highlight.opacity(0.7))
+                    ForEach(0 ..< 7, id: \.self) { index in
+                        PeaBodyShape().fill(colors.surface.opacity(0.9))
+                            .frame(width: h * 0.34, height: h * 0.4)
+                            .position(x: w * (0.1 + 0.133 * CGFloat(index)), y: h * 0.58)
+                        Circle().fill(index % 2 == 0 ? colors.accent : colors.coral)
+                            .frame(width: h * 0.1, height: h * 0.1)
+                            .position(x: w * (0.1 + 0.133 * CGFloat(index)), y: h * 0.6)
+                    }
+                    RollingHill(rise: 0.9, lift: 0.04, phase: 1.7).fill(colors.accent)
                 }
             }
             .frame(width: w, height: h)
         }
+    }
+}
+
+/// Rays fanning up from `origin` (a share of the width and height), alternating lit and dark.
+private struct RayBurst: Shape {
+    let rays: Int
+    let origin: CGPoint
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let center = CGPoint(x: rect.minX + rect.width * origin.x, y: rect.minY + rect.height * origin.y)
+        let reach = rect.width + rect.height
+        let sweep = CGFloat.pi / CGFloat(rays * 2)
+        for index in 0 ..< rays {
+            let angle = -CGFloat.pi * (CGFloat(index) + 0.5) / CGFloat(rays)
+            path.move(to: center)
+            path.addLine(to: CGPoint(x: center.x + reach * cos(angle - sweep), y: center.y + reach * sin(angle - sweep)))
+            path.addLine(to: CGPoint(x: center.x + reach * cos(angle + sweep), y: center.y + reach * sin(angle + sweep)))
+            path.closeSubpath()
+        }
+        return path
     }
 }
 

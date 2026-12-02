@@ -14,6 +14,9 @@ import Foundation
 
 public enum RewardSource: Sendable, Hashable {
     case achievement(AchievementID)
+    /// A circle achievement (ADR 0023) the person took part in. The server checks it with `claim_circle_member_reward`
+    /// (a current member with at least three kept days in a qualifying commitment); `claim_reward` never grants it.
+    case circleAchievement(AchievementID)
     case consistency(CostumeTrackID)
     /// Milo reached this growth stage (`MiloGrowthStage.number`).
     case milestone(stage: Int)
@@ -24,7 +27,7 @@ public enum RewardSource: Sendable, Hashable {
     /// Stable text used in grant keys and on the server: `achievement:locked-in`, `track:gym`, `growth:4`.
     public var key: String {
         switch self {
-        case let .achievement(id): "achievement:\(id.rawValue)"
+        case let .achievement(id), let .circleAchievement(id): "achievement:\(id.rawValue)"
         case let .consistency(track): "track:\(track.rawValue)"
         case let .milestone(stage): "growth:\(stage)"
         case let .seasonal(name): "season:\(name.lowercased().split(separator: " ").first.map(String.init) ?? name.lowercased())"
@@ -50,10 +53,10 @@ public enum RewardSource: Sendable, Hashable {
     /// Whether the server can validate this source against its own tables (`user_achievements`). The
     /// others (consistency days, growth) are derived from data that stays on the device.
     public var isServerValidatable: Bool {
-        if case .achievement = self {
-            return true
+        switch self {
+        case .achievement, .circleAchievement: true
+        default: false
         }
-        return false
     }
 }
 
@@ -106,6 +109,24 @@ public struct RewardDefinition: Identifiable, Sendable, Hashable {
     public func grantKey() -> String {
         RewardCatalog.grantKey(rewardID: id, source: source)
     }
+
+    /// Whether other people can see this when it is worn on a profile: only what the server verified (an achievement it
+    /// checked itself, or a circle achievement the person took part in). Growth and consistency are worked out on the
+    /// device, which the server cannot check, so those stay private to the owner.
+    public var isShownToOthers: Bool {
+        switch kind {
+        case .profileFrame, .profileBanner: source.isServerValidatable
+        case .wardrobe: false
+        }
+    }
+
+    /// The short honest line shown on a profile frame or banner: who sees it. `nil` for wardrobe items.
+    public var audienceLabel: String? {
+        switch kind {
+        case .profileFrame, .profileBanner: isShownToOthers ? "Others can see this one" : "Only you see this one"
+        case .wardrobe: nil
+        }
+    }
 }
 
 public struct RewardCatalog: Sendable {
@@ -133,6 +154,10 @@ public struct RewardCatalog: Sendable {
 
     public func rewards(forAchievement id: AchievementID) -> [RewardDefinition] {
         definitions.filter { $0.source == .achievement(id) }
+    }
+
+    public func rewards(forCircleAchievement id: AchievementID) -> [RewardDefinition] {
+        definitions.filter { $0.source == .circleAchievement(id) }
     }
 
     public func rewards(forTrack track: CostumeTrackID) -> [RewardDefinition] {
@@ -205,6 +230,11 @@ public extension RewardCatalog {
         "profileframe:bloom": "A ring of blossoms for a blooming Milo.",
         "profilebanner:meadow": "A soft meadow behind your name.",
         "profilebanner:grove": "A whole grove behind your name.",
+        // Verified by the server, so other people can see them
+        "profileframe:finisher": "A laurel ring for seeing a challenge through with others.",
+        "profilebanner:podpower": "A burst of pods behind your name, for finishing together.",
+        "profileframe:steadymonth": "A ring of linked leaves, for a month your circle kept steady.",
+        "profilebanner:steadyweek": "A row of pods behind your name, for a steady week together.",
         // Seasonal decorations
         "outfit:winter": "Cosy for the cold months.",
         "decoration:blossoms": "Spring petals drifting by.",
@@ -235,6 +265,29 @@ public extension RewardCatalog {
             source: .milestone(stage: 6), previewCopy: previewCopy["profilebanner:grove"] ?? "",
             requirement: "Help Milo grow to Grove."
         ),
+        // Server-verified: other people can see these (migration 0027).
+        RewardDefinition(
+            id: "profileframe:finisher", kind: .profileFrame, itemID: "finisher", name: "Finisher frame", rarity: .uncommon,
+            source: .achievement(.challengeFinisher), previewCopy: previewCopy["profileframe:finisher"] ?? "",
+            requirement: "Finisher: see a challenge through to the end, with at least one other person contributing."
+        ),
+        RewardDefinition(
+            id: "profilebanner:podpower", kind: .profileBanner, itemID: "podpower", name: "Pod Power banner", rarity: .rare,
+            source: .achievement(.podPower), previewCopy: previewCopy["profilebanner:podpower"] ?? "",
+            requirement: "Pod Power: complete a collective challenge with your circle, with at least two people contributing."
+        ),
+        RewardDefinition(
+            id: "profileframe:steadymonth", kind: .profileFrame, itemID: "steadymonth", name: "Steady month frame",
+            rarity: .rare, source: .circleAchievement(AchievementID("circle-steady-month")),
+            previewCopy: previewCopy["profileframe:steadymonth"] ?? "",
+            requirement: "Your circle keeps a steady rhythm for thirty days, and you keep a shared commitment on at least three of them."
+        ),
+        RewardDefinition(
+            id: "profilebanner:steadyweek", kind: .profileBanner, itemID: "steadyweek", name: "Steady week banner",
+            rarity: .uncommon, source: .circleAchievement(AchievementID("circle-steady-week")),
+            previewCopy: previewCopy["profilebanner:steadyweek"] ?? "",
+            requirement: "Your circle keeps a steady rhythm for seven days, and you keep a shared commitment on at least three of them."
+        ),
     ]
 
     /// Every earnable cosmetic in `cosmetics`, plus the profile items.
@@ -264,6 +317,8 @@ public extension RewardCatalog {
             }
             let id = item.ref.description
             let requirement: String = switch source {
+            case let .circleAchievement(achievement):
+                CircleAchievementCatalog.definition(achievement).map { "\($0.title): \($0.detail)" } ?? "Earned with your circle."
             case let .achievement(achievement):
                 AchievementCatalog.copy(for: achievement).map { "\($0.title): \($0.detail)" } ?? "Earned through an achievement."
             case let .consistency(track):

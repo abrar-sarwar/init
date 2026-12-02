@@ -60,8 +60,10 @@ public struct ProfileRewardsContent: View {
             actions
             group("Frames", kind: .profileFrame)
             group("Banners", kind: .profileBanner)
-            Text("Earned as Milo grows, never bought. Friends and circles see the ones your account can confirm.")
-                .font(Typography.caption).foregroundStyle(colors.textTertiary)
+            Text(
+                "Earned, never bought. Friends and circle members only see the ones marked \"Others can see this one\", which our server can confirm. The rest are just for you."
+            )
+            .font(Typography.caption).foregroundStyle(colors.textTertiary)
         }
     }
 
@@ -116,6 +118,9 @@ public struct ProfileRewardsContent: View {
                 }
                 Text(entry.isOwned ? entry.reward.previewCopy : entry.reward.requirement)
                     .font(Typography.caption).foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
+                Label(entry.audienceLabel, systemImage: entry.reward.isShownToOthers ? "person.2.fill" : "eye.slash")
+                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                    .accessibilityIdentifier("\(identifierPrefix).audience.\(entry.reward.id)")
             }
             Spacer(minLength: 0)
             if !entry.isOwned {
@@ -145,6 +150,7 @@ public struct ProfileRewardsContent: View {
         if !entry.isOwned {
             parts.append("locked. \(entry.reward.requirement)")
         }
+        parts.append(entry.audienceLabel)
         return parts.joined(separator: ", ")
     }
 }

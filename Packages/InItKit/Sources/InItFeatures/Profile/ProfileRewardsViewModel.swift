@@ -20,6 +20,11 @@ public final class ProfileRewardsViewModel {
         public var id: String {
             reward.id
         }
+
+        /// "Others can see this one" (verified by the server) or "Only you see this one" (Milo's growth, kept on the device).
+        public var audienceLabel: String {
+            reward.audienceLabel ?? ""
+        }
     }
 
     public private(set) var profile: UserProfile?
@@ -108,9 +113,9 @@ public final class ProfileRewardsViewModel {
         }
         previewed = entry.reward
         if entry.isOwned {
-            notice = entry.isWorn ? "You're wearing this." : entry.reward.previewCopy
+            notice = (entry.isWorn ? "You're wearing this." : entry.reward.previewCopy) + " " + entry.audienceLabel + "."
         } else {
-            notice = "\(entry.reward.name) is locked. \(entry.reward.requirement) Earned, never bought. You can look, not wear it yet."
+            notice = "\(entry.reward.name) is locked. \(entry.reward.requirement) \(entry.audienceLabel). Earned, never bought. You can look, not wear it yet."
         }
     }
 

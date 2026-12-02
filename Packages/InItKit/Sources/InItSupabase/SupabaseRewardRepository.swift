@@ -13,6 +13,11 @@ public struct SupabaseRewardRepository: RewardRemoteSyncing {
         let grant_key: String
     }
 
+    struct CircleClaimParameters: Encodable, Equatable {
+        let target_circle: String
+        let circle_achievement: String
+    }
+
     private let client: SupabaseClient
     private let configuration: SupabaseConfiguration
 
@@ -25,6 +30,10 @@ public struct SupabaseRewardRepository: RewardRemoteSyncing {
 
     static func parameters(rewardID: String, grantKey: String) -> ClaimParameters {
         ClaimParameters(reward: rewardID, grant_key: grantKey)
+    }
+
+    static func circleParameters(circleID: CircleID, achievementID: AchievementID) -> CircleClaimParameters {
+        CircleClaimParameters(target_circle: circleID.rawValue.uuidString.lowercased(), circle_achievement: achievementID.rawValue)
     }
 
     static func result(from status: String) -> RewardClaimResult {
@@ -40,6 +49,14 @@ public struct SupabaseRewardRepository: RewardRemoteSyncing {
     public func claim(rewardID: String, grantKey: String) async throws -> RewardClaimResult {
         let api = try await database()
         let status: String = try await api.rpc("claim_reward", params: Self.parameters(rewardID: rewardID, grantKey: grantKey))
+            .execute().value
+        return Self.result(from: status)
+    }
+
+    public func claimCircleMemberReward(circleID: CircleID, achievementID: AchievementID) async throws -> RewardClaimResult {
+        let api = try await database()
+        let status: String = try await api
+            .rpc("claim_circle_member_reward", params: Self.circleParameters(circleID: circleID, achievementID: achievementID))
             .execute().value
         return Self.result(from: status)
     }
