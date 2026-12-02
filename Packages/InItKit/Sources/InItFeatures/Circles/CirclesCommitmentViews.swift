@@ -64,9 +64,10 @@ struct CircleCommitmentProgress: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             ForEach(model.rows.prefix(2)) { row in
-                HStack(spacing: Spacing.sm) {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                     ProgressBar(progress: row.fraction).frame(width: 56)
-                    Text("\(row.title): \(row.summary)").font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(1)
+                    // Two lines: the sentence after "this week" says whose part is done, and one line cut it off.
+                    Text("\(row.title): \(row.summary)").font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(2)
                 }
                 .accessibilityElement(children: .combine)
             }
