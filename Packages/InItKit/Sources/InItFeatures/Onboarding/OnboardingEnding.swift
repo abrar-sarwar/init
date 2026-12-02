@@ -199,7 +199,7 @@ struct OnboardingEndingOverlay: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .opacity(showSecond ? 1 : 0)
             } else if let line {
-                Text(line)
+                TypewriterText(line, reduceMotion: reduceMotion)
                     .font(Typography.title3)
                     .lineSpacing(3)
                     .foregroundStyle(.white)
@@ -221,17 +221,26 @@ struct OnboardingEndingOverlay: View {
         .accessibilityIdentifier("onboarding.ending.message")
     }
 
-    /// A quiet day counter: small, spaced capitals, no pill.
+    /// The day, big: a small "DAY" over a large number that rolls up steadily through the year.
     private func dayCounter(age: Double, milestone: Int) -> some View {
-        Text(TimelapseTimeline.dayText(atAge: age).uppercased())
-            .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .tracking(3)
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
-            .foregroundStyle(.white.opacity(0.78))
-            .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
-            .accessibilityLabel(TimelapseTimeline.milestones[milestone].spoken)
-            .accessibilityIdentifier("onboarding.ending.day")
+        let day = Int(TimelapseTimeline.day(atAge: age).rounded())
+        return VStack(spacing: -4) {
+            Text("DAY")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .tracking(5)
+                .foregroundStyle(.white.opacity(0.8))
+            Text("\(day)")
+                .font(.system(size: 78, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(day)))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(TimelapseTimeline.milestones[milestone].spoken)
+        .accessibilityIdentifier("onboarding.ending.day")
     }
 
     /// One haptic per beat: soft at Day 7, light at 30, a subtle tap at 60, medium at 100, strong at
@@ -338,5 +347,36 @@ private struct FinaleRays: View {
                     .blur(radius: 14)
             }
         }
+    }
+}
+
+/// A line that types itself out, letter by letter, with a soft cursor, then stays. Under Reduce
+/// Motion it simply appears. Only this small view runs on its own clock, and only while typing.
+struct TypewriterText: View {
+    let text: String
+    let reduceMotion: Bool
+    @State private var start = Date()
+
+    init(_ text: String, reduceMotion: Bool) {
+        self.text = text
+        self.reduceMotion = reduceMotion
+    }
+
+    private static let lettersPerSecond = 38.0
+
+    var body: some View {
+        let duration = Double(text.count) / Self.lettersPerSecond
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let elapsed = context.date.timeIntervalSince(start)
+            let shown = reduceMotion ? text.count : min(text.count, Int(elapsed * Self.lettersPerSecond))
+            let typing = !reduceMotion && elapsed < duration + 0.6
+            // The full line is laid out invisibly underneath, so the block never jumps as it types.
+            ZStack(alignment: .center) {
+                Text(text).hidden()
+                Text(String(text.prefix(shown))) + Text(typing ? "|" : " ").foregroundColor(.white.opacity(0.6))
+            }
+        }
+        .accessibilityLabel(text)
+        .onAppear { start = Date() }
     }
 }

@@ -33,6 +33,8 @@ public struct GardenView: View {
     /// to `miloX`: the welcome has him circle in toward the middle.
     private let miloOffset: CGSize
     private let miloScale: CGFloat
+    /// Degrees Milo is turned, for the spin of his entrance.
+    private let miloSpin: Double
     /// How much of the ground, plant and soil is shown: the welcome fades the garden in around him.
     private let groundOpacity: Double
     @Environment(\.reducedMotionEnabled) private var reduceMotion
@@ -54,6 +56,7 @@ public struct GardenView: View {
         featuresMilo: Bool = false,
         miloOffset: CGSize = .zero,
         miloScale: CGFloat = 1,
+        miloSpin: Double = 0,
         groundOpacity: Double = 1
     ) {
         self.state = state
@@ -68,6 +71,7 @@ public struct GardenView: View {
         self.featuresMilo = featuresMilo
         self.miloOffset = miloOffset
         self.miloScale = miloScale
+        self.miloSpin = miloSpin
         self.groundOpacity = groundOpacity
     }
 
@@ -134,6 +138,7 @@ public struct GardenView: View {
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
                     MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
+                        .rotationEffect(.degrees(miloSpin))
                         .scaleEffect(miloScale, anchor: .bottom)
                         .position(
                             x: (miloX * Self.designSize.width + miloOffset.width) * k,
@@ -961,7 +966,8 @@ private struct GardenGathering: View {
             [
                 Visitor(id: "c0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
                 Visitor(id: "c1", x: 32, state: .waving, plotX: nil, delay: 0.4, size: 46, lift: 0),
-                Visitor(id: "c2", x: 232, state: .happy, plotX: nil, delay: 0.7, size: 36, lift: 20),
+                // The third stands just behind Milo, toward his right, so the group reads as gathered round him.
+                Visitor(id: "c2", x: 140, state: .happy, plotX: nil, delay: 0.7, size: 38, lift: 18),
             ]
         }
     }

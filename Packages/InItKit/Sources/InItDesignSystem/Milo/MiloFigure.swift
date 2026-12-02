@@ -27,6 +27,7 @@ struct MiloFigure: View, Equatable {
     /// Marks around Milo (a question mark, sleepy z's) follow the theme so they read on dark surfaces.
     /// His own face and body never change with the theme.
     @Environment(\.colors) private var colors
+    @Environment(\.miloLeafArrival) private var leafArrival
 
     /// Compares only what changes the drawing, so the environment value above doesn't defeat it.
     nonisolated static func == (lhs: MiloFigure, rhs: MiloFigure) -> Bool {
@@ -94,8 +95,12 @@ struct MiloFigure: View, Equatable {
                 .mask(PeaBodyShape().frame(width: bodyWidth, height: bodyHeight))
             if showsSprout, detail != .minimal {
                 // Rooted just inside the top of his head, so the outline closes around it.
+                // While the leaf is being handed to him it hovers above this exact spot, larger, and
+                // comes straight down onto it.
+                let away = 1 - min(1, max(0, leafArrival))
                 MiloSprout(s: s, lean: lean, droops: pose.eyes == .sleepy)
-                    .offset(x: s * 0.09, y: -s * 0.46 - s * 0.1)
+                    .scaleEffect(1 + 0.35 * away, anchor: .bottom)
+                    .offset(x: s * 0.09, y: -s * 0.46 - s * 0.1 - s * 0.42 * away)
             }
             if pose.cheeks, detail == .full {
                 cheeks

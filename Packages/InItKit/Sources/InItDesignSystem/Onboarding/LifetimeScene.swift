@@ -144,8 +144,12 @@ struct LifetimeCamera {
         return min(byHeight, byWidth)
     }
 
+    /// Where the ground is on screen. It starts high, where the garden's ground was during
+    /// onboarding, and the camera tilts up over the first stretch of the year, so the ground sinks
+    /// toward the bottom and the sky the tree grows into opens up above.
     var groundY: CGFloat {
-        size.height * 0.82
+        let tilt = TimelapseTimeline.smooth(age / 1.8)
+        return size.height * (0.82 - 0.42 * (1 - tilt))
     }
 
     var userMiloSize: CGFloat {
@@ -1080,16 +1084,57 @@ struct TreeArtist {
         (swayed(c.base), swayed(c.control), swayed(c.end))
     }
 
-    func fillLeaf(_ context: inout GraphicsContext, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
+    /// A leaf seen from the side: its midrib arcs up and out and the tip droops, the upper surface is
+    /// lit and the underside shows as a darker edge, with a midrib on the larger ones. Leaves lie
+    /// closer to horizontal than the branch they grow from, as real ones do.
+    func fillLeaf(_ context: inout GraphicsContext, base: CGPoint, dir rawDir: CGPoint, length: Double, width: Double, tone: Int) {
         guard length > 0.2, !look.hasFallen(tone &* 31 &+ Int(base.x * 7)) else { return }
-        func pt(_ along: Double, _ across: Double) -> CGPoint {
-            CGPoint(x: base.x + dir.x * along + dir.y * across, y: base.y + dir.y * along - dir.x * across)
+        // Pull the direction toward horizontal.
+        let flat = CGPoint(x: rawDir.x * 1.3, y: rawDir.y * 0.6)
+        let norm = max(0.0001, (flat.x * flat.x + flat.y * flat.y).squareRoot())
+        let dir = CGPoint(x: flat.x / norm, y: flat.y / norm)
+        // "Up" on screen, perpendicular to the leaf.
+        let a = CGPoint(x: -dir.y, y: dir.x)
+        let up = a.y <= 0 ? a : CGPoint(x: dir.y, y: -dir.x)
+        func mid(_ t: Double) -> CGPoint {
+            let lift = sin(Double.pi * t) * length * 0.16 - t * t * length * 0.12
+            return CGPoint(x: base.x + dir.x * length * t + up.x * lift, y: base.y + dir.y * length * t + up.y * lift)
         }
-        var path = Path()
-        path.move(to: base)
-        path.addQuadCurve(to: pt(length, 0), control: pt(length * 0.45, width))
-        path.addQuadCurve(to: base, control: pt(length * 0.45, -width))
-        context.fill(path, with: .color(look.leaf(tone)))
+        func edge(_ t: Double, _ side: Double) -> CGPoint {
+            let m = mid(t)
+            let w = width * sin(Double.pi * pow(t, 0.75)) * (side > 0 ? 0.95 : 0.5)
+            return CGPoint(x: m.x + up.x * w * side, y: m.y + up.y * w * side)
+        }
+        let steps = length > 9 ? 7 : 4
+        var blade = Path()
+        blade.move(to: base)
+        for i in 1 ... steps {
+            blade.addLine(to: edge(Double(i) / Double(steps), 1))
+        }
+        for i in stride(from: steps, through: 0, by: -1) {
+            blade.addLine(to: edge(Double(i) / Double(steps), -1))
+        }
+        blade.closeSubpath()
+        context.fill(blade, with: .color(look.leaf(tone)))
+        // The underside: a darker sliver along the lower edge.
+        var under = Path()
+        under.move(to: base)
+        for i in 1 ... steps {
+            under.addLine(to: mid(Double(i) / Double(steps)))
+        }
+        for i in stride(from: steps, through: 0, by: -1) {
+            under.addLine(to: edge(Double(i) / Double(steps), -1))
+        }
+        under.closeSubpath()
+        context.fill(under, with: .color(.black.opacity(0.2)))
+        if length > 9 {
+            var rib = Path()
+            rib.move(to: mid(0.06))
+            for i in 1 ... steps {
+                rib.addLine(to: mid(0.06 + 0.8 * Double(i) / Double(steps)))
+            }
+            context.stroke(rib, with: .color(.black.opacity(0.18)), lineWidth: 0.6)
+        }
     }
 
     /// A branch as a filled shape that tapers from `w0` to `w1`, so it reads as wood, not a line.
@@ -1269,21 +1314,18 @@ struct TreeArtist {
                 twig.move(to: stemAt)
                 twig.addLine(to: origin)
                 context.stroke(twig, with: .color(GardenPalette.stem.color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                var blade = Path()
-                blade.move(to: origin)
-                blade.addQuadCurve(to: pt(g.length, 0), control: pt(g.length * 0.45, g.width))
-                blade.addQuadCurve(to: origin, control: pt(g.length * 0.45, -g.width))
-                let tone = (abs(leaf.tone) + (side > 0 ? 0 : 1)) % 4
-                context.fill(blade, with: .color(GardenPalette.leaves[tone].color))
-                context.stroke(blade, with: .color(GardenPalette.stem.color), lineWidth: 0.9)
-                var vein = Path()
-                vein.move(to: pt(3, 0))
-                vein.addLine(to: pt(g.length * 0.78, 0))
-                context.stroke(
-                    vein,
-                    with: .color(GardenPalette.stem.color.opacity(0.7)),
-                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round)
+                // The same curved, side-on leaf as in the garden, moved with the sway.
+                let shift = CGAffineTransform(
+                    translationX: origin.x - (g.attach.x - GardenView.root.x) - GardenView.root.x,
+                    y: origin.y - (g.attach.y - GardenView.root.y) - GardenView.root.y
                 )
+                let curve = LeafCurve(geometry: g, blade: 1)
+                let tone = (abs(leaf.tone) + (side > 0 ? 0 : 1)) % 4
+                context.fill(curve.outline().applying(shift), with: .color(GardenPalette.leaves[tone].color))
+                context.fill(curve.underside().applying(shift), with: .color(.black.opacity(0.22)))
+                context.fill(curve.upperHalf().applying(shift), with: .color(.white.opacity(0.14)))
+                context.stroke(curve.outline().applying(shift), with: .color(GardenPalette.stem.color), lineWidth: 0.9)
+                context.stroke(curve.midrib().applying(shift), with: .color(GardenPalette.stem.color.opacity(0.7)), lineWidth: 1)
             }
         }
 

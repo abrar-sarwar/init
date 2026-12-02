@@ -63,4 +63,34 @@ struct OnboardingTaxonomyTests {
         #expect(GoalCategory.wellness.isSensitiveByDefault)
         #expect(Set(wellness.map(\.id)).count == wellness.count, "no duplicate ids")
     }
+
+    @Test("Going nicotine-free is a streak: no amount, no 'once a day', explained when picked")
+    func nicotineStreak() throws {
+        let nicotine = try #require(GoalSuggestionCatalog.all.first { $0.id == "nicotine-free" })
+        guard case let .streak(intro) = nicotine.style else {
+            Issue.record("nicotine-free should be a streak")
+            return
+        }
+        #expect(intro.contains("quit nicotine"))
+        #expect(!nicotine.isAdjustable)
+        #expect(nicotine.summary(for: 1) == "Every day, as a streak")
+        #expect(!nicotine.summary(for: 1).contains("once a day"))
+        #expect(!GoalSuggestionCatalog.all.contains { $0.id == "vape-free" || $0.id == "smoke-free" })
+    }
+
+    @Test("Screen time asks for a daily limit, and the goal's title carries it")
+    func screenTimeLimit() throws {
+        let phone = try #require(GoalSuggestionCatalog.all.first { $0.id == "screens" })
+        guard case let .limit(question, _, _) = phone.style else {
+            Issue.record("screen time should ask for a limit")
+            return
+        }
+        #expect(question == "What screen time are you aiming for?")
+        #expect(phone.isAdjustable)
+        #expect(phone.summary(for: 3) == "Under 3 hours a day")
+        #expect(phone.goalTitle(for: 2) == "Keep screen time under 2 hours")
+        #expect(phone.goalTitle(for: 1) == "Keep screen time under 1 hour")
+        #expect(phone.matches(goalTitle: "Keep screen time under 4 hours"), "changing the limit edits the same goal")
+        #expect(phone.target(for: 3).metric == .completion, "checked in each day: the model counts what is reached, not a ceiling")
+    }
 }

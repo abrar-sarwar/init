@@ -13,6 +13,18 @@ public struct GoalSuggestion: Identifiable, Sendable, Hashable {
     public let options: [Double]
     /// The amount Milo proposes first. Always one of `options`.
     public let suggested: Double
+    /// How the commitment is set up. Most are an amount and a rhythm; some are different in kind.
+    public var style: Style = .standard
+
+    public enum Style: Sendable, Hashable {
+        case standard
+        /// Something kept every day, counted as a streak (going nicotine-free). No amount and no
+        /// days to choose: a missed day starts the streak over. `intro` is said when it is picked.
+        case streak(intro: String)
+        /// A daily limit the person picks (screen time). The goal model counts what is reached, not a
+        /// ceiling, so this is a daily check-in ("did I stay under it?") whose title carries the limit.
+        case limit(question: String, unit: String, titlePrefix: String)
+    }
 
     public init(
         id: String,
@@ -35,7 +47,29 @@ public struct GoalSuggestion: Identifiable, Sendable, Hashable {
 
     /// Whether there is an amount to choose. A done/not-done goal has nothing to adjust.
     public var isAdjustable: Bool {
-        metric != .completion && options.count > 1
+        if case .limit = style {
+            return options.count > 1
+        }
+        return metric != .completion && options.count > 1
+    }
+
+    /// The title the goal is saved with: a limit carries its number ("Keep screen time under 3 hours").
+    public func goalTitle(for amount: Double) -> String {
+        if case let .limit(_, unit, prefix) = style {
+            return "\(prefix) \(Self.number(amount)) \(amount == 1 ? Self.singular(unit) : unit)"
+        }
+        return title
+    }
+
+    /// Whether an existing goal is this suggestion (so picking it again edits it instead of adding).
+    public func matches(goalTitle other: String) -> Bool {
+        func key(_ s: String) -> String {
+            s.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        if case let .limit(_, _, prefix) = style {
+            return key(other).hasPrefix(key(prefix))
+        }
+        return key(other) == key(title) && !key(title).isEmpty
     }
 
     /// The next larger or smaller option, staying in range.
@@ -46,6 +80,14 @@ public struct GoalSuggestion: Identifiable, Sendable, Hashable {
 
     /// "15 minutes a day", "3 sessions a week", "once a day".
     public func summary(for amount: Double) -> String {
+        switch style {
+        case .streak:
+            return "Every day, as a streak"
+        case let .limit(_, unit, _):
+            return "Under \(Self.number(amount)) \(amount == 1 ? Self.singular(unit) : unit) a day"
+        case .standard:
+            break
+        }
         let period = switch cadence {
         case .daily: "a day"
         case .weekly: "a week"
@@ -160,6 +202,26 @@ public enum GoalSuggestionCatalog {
         )
     }
 
+    private static func streak(_ suggestion: GoalSuggestion, intro: String) -> GoalSuggestion {
+        var s = suggestion
+        s.style = .streak(intro: intro)
+        return s
+    }
+
+    private static func screenTime(_ id: String, _ title: String, _ category: GoalCategory) -> GoalSuggestion {
+        var s = GoalSuggestion(
+            id: id,
+            title: title,
+            category: category,
+            metric: .completion,
+            cadence: .daily,
+            options: [1, 2, 3, 4, 5, 6],
+            suggested: 3
+        )
+        s.style = .limit(question: "What screen time are you aiming for?", unit: "hours", titlePrefix: "Keep screen time under")
+        return s
+    }
+
     private static func daily(_ id: String, _ title: String, _ category: GoalCategory) -> GoalSuggestion {
         GoalSuggestion(id: id, title: title, category: category, metric: .completion, cadence: .daily, options: [1], suggested: 1)
     }
@@ -190,16 +252,16 @@ public enum GoalSuggestionCatalog {
         minutes("project", "Work on my project", .personalProjects, 30),
         daily("sleep", "Improve my sleep", .sleep),
         minutes("meditate", "Take a quiet moment", .wellness, 10),
-        daily("screens", "Spend less time on my phone", .habitReduction),
+        screenTime("screens", "Spend less time on my phone", .habitReduction),
         daily("recovery", "Take it one day at a time", .recovery),
         // Wellness commitments to stop or cut back. The goal model measures what you reach, not a
         // ceiling, so each is a daily check-in ("did today go the way I wanted"): the person decides
         // what that means for them. Plain wording, no promises and no shame.
-        daily("nicotine-free", "Go nicotine-free", .wellness),
+        streak(daily("nicotine-free", "Go nicotine-free", .wellness), intro: "We'll get you on the right track to quit nicotine!"),
         daily("alcohol-break", "Take a break from alcohol", .wellness),
         // Counted in the direction the goal model measures: alcohol-free days reached each week.
         weekly("alcohol-less", "Drink less alcohol", .wellness, unit: "alcohol-free days", 3),
-        daily("screen-time", "Cut back on screen time", .wellness),
+        screenTime("screen-time", "Cut back on screen time", .wellness),
         daily("routine", "Build a healthier routine", .wellness),
         weekly("meet-new", "Go out and meet someone new", .relationships, unit: "new people", 1),
         weekly("time-together", "Spend time with someone I love", .relationships, unit: "times", 2),

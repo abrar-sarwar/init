@@ -59,31 +59,25 @@ struct FirstLeafRevealView: View {
     /// then comes straight down onto it, so it never crosses his face and ends exactly where the real
     /// leaf appears when his saved look takes over.
     private var stage: some View {
-        let rest = CGSize(width: miloSize * 0.09, height: -miloSize * 0.56)
-        return MiloAvatarView(
-            // Milo bare, then with the leaf on once it has landed (his look is reloaded from the profile).
+        MiloAvatarView(
             state: phase == .celebrating ? .celebrating : (phase == .equipping ? .happy : .curious),
             size: miloSize,
-            style: bareStyle,
+            style: leafStyle,
             grounded: true
         )
-        .overlay {
-            MiloHeadLeaf(size: miloSize)
-                .scaleEffect(leafLanded ? 1 : 1.35)
-                .offset(x: rest.width, y: rest.height - (leafLanded ? 0 : (floatUp ? 62 : 50)))
-                .opacity(phase == .celebrating ? 0 : 1)
-                .accessibilityIdentifier("firstLeaf.leaf")
-        }
+        // The leaf is his own sprout: it hovers above his head (bobbing) and lands on it.
+        .environment(\.miloLeafArrival, leafLanded ? 1 : (floatUp ? 0 : 0.1))
+        .accessibilityElement()
+        .accessibilityLabel(leafLanded ? "Milo with his first leaf" : "Milo, with the leaf above him")
+        .accessibilityIdentifier("firstLeaf.leaf")
         .padding(.top, 70)
         .frame(height: miloSize + 90)
     }
 
-    private var bareStyle: MiloStyle {
+    /// His look with the leaf: before it is claimed it hovers; once claimed it is his for good.
+    private var leafStyle: MiloStyle {
         var look = session.profile?.miloAppearance ?? MiloAppearance()
-        // While offering, Milo has no leaf. Once claimed, the saved look has it.
-        if phase != .celebrating {
-            look.headLeafID = "none"
-        }
+        look.headLeafID = FirstLeaf.reward.id
         return MiloStyle(look)
     }
 

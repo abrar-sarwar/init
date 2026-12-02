@@ -19,6 +19,8 @@ public struct AuthFlowView: View {
     /// 0 nothing yet · 1 Milo walks in with the seed · 2 he plants it · 3 he says hello.
     @State private var intro = 0
     @State private var circleStart: Date?
+    /// The little pop as he stops and smiles.
+    @State private var popScale: CGFloat = 1
     @State private var tapLine: String?
     @State private var tapReaction: MiloAnimationState?
     @State private var tapCount = 0
@@ -44,8 +46,8 @@ public struct AuthFlowView: View {
             return reaction
         }
         return switch intro {
-        case 0: .walking
-        case 1: .waving
+        case 0: .excited
+        case 1: .celebrating
         default: .happy
         }
     }
@@ -99,7 +101,8 @@ public struct AuthFlowView: View {
                                     zoom: 1.5,
                                     headroom: 64,
                                     miloOffset: orbit.offset,
-                                    miloScale: orbit.scale,
+                                    miloScale: orbit.scale * popScale,
+                                    miloSpin: orbit.spin,
                                     groundOpacity: intro >= 2 ? 1 : 0
                                 )
                                 .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: intro >= 2)
@@ -243,16 +246,18 @@ public struct AuthFlowView: View {
     /// Where Milo is while he circles in: an ellipse on the ground around his resting place that
     /// tightens as he nears it, and a little larger on the near side of the loop so it reads as depth.
     /// `offset` is in the garden's design units.
-    static func orbit(at date: Date, since start: Date?, settled: Bool) -> (offset: CGSize, scale: CGFloat) {
-        guard !settled, let start else { return (.zero, 1) }
+    static func orbit(at date: Date, since start: Date?, settled: Bool) -> (offset: CGSize, scale: CGFloat, spin: Double) {
+        guard !settled, let start else { return (.zero, 1, 0) }
         let t = date.timeIntervalSince(start)
         let p = min(1, max(0, (t - 0.2) / 2.7))
         let eased = 1 - pow(1 - p, 2.2)
         let remaining = 1 - eased
         let angle = remaining * 2 * .pi * 1.4 + .pi
+        // He spins his way in, small and far at first, turning a little slower as he arrives.
         return (
             CGSize(width: 150 * remaining * cos(angle), height: 24 * remaining * sin(angle)),
-            1 + 0.18 * remaining * sin(angle)
+            (0.45 + 0.55 * eased) * (1 + 0.12 * remaining * sin(angle)),
+            -720 * remaining
         )
     }
 
@@ -287,6 +292,11 @@ public struct AuthFlowView: View {
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled, intro < step else { return }
             withAnimation(.easeInOut(duration: 0.4)) { intro = step }
+            if step == 1 {
+                // He pops out smiling.
+                popScale = 1.22
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.45)) { popScale = 1 }
+            }
         }
     }
 }
