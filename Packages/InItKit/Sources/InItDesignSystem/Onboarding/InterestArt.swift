@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// Hand-built illustrations for the things people want to grow, one per interest.
+/// The illustrated icon for each thing people want to grow.
 ///
-/// One style across the set: a 64 × 64 drawing, a deep green-brown outline (never black), flat
-/// fills from `GardenPalette` and paper tones, no gradients. Each reacts in its own way when it is
-/// picked (`phase` runs 0 → 1 over the reaction): a dumbbell tilts, a book opens, a note floats up.
-/// Under Reduce Motion the caller simply leaves `phase` at 0.
+/// One system across the set, designed for the dark Matcha background (and fine on light):
+/// soft rounded silhouettes, a light-to-deep gradient on every form for gentle depth, edges drawn as
+/// a darker tone of the form itself (never a black outline), a warm palette of coral, amber, cream,
+/// mint, lavender and sky, and a soft shadow underneath. Each reacts its own way when picked
+/// (`phase` runs 0 → 1 over the reaction): a dumbbell tilts, books fan open, notes float up, steam
+/// rises. Under Reduce Motion the caller leaves `phase` at 0.
 ///
-/// Keys are the interest's raw name (`GoalCategory.rawValue`), so the design system needs nothing
-/// from the domain module. An unknown key draws a seedling.
+/// Keys are the interest's raw name (`GoalCategory.rawValue`), so the design system needs nothing from
+/// the domain module. Interests no longer offered in onboarding keep their earlier drawings.
 public struct InterestArt: View {
     public let key: String
     public let phase: Double
@@ -21,517 +23,423 @@ public struct InterestArt: View {
     }
 
     /// Every key with its own drawing, in the order the interest screen shows them.
-    public static let keys = [
-        "fitness", "reading", "education", "programming", "music", "creative", "hobby", "personalProjects", "career",
-        "finance", "sports", "technology", "wellness", "sleep", "relationships", "habitReduction", "recovery",
+    public static let keys = LegacyInterestArt.keys
+
+    /// The keys drawn in the current system.
+    public static let currentKeys: Set<String> = [
+        "fitness", "reading", "education", "music", "creative", "hobby", "personalProjects", "sports",
+        "wellness", "sleep", "relationships", "habitReduction",
     ]
 
     public var body: some View {
-        ZStack {
-            drawing
+        if Self.currentKeys.contains(key) {
+            ZStack {
+                // A soft shadow so each icon sits on something.
+                Ellipse().fill(Color.black.opacity(0.22)).frame(width: 40, height: 7).blur(radius: 2.5).offset(y: 27)
+                drawing
+            }
+            .frame(width: 64, height: 64)
+            .scaleEffect(size / 64)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        } else {
+            LegacyInterestArt(key, phase: phase, size: size)
         }
-        .frame(width: 64, height: 64)
-        .scaleEffect(size / 64)
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 
-    /// 0 → 1 → 0 over the reaction.
     private var bump: CGFloat {
         CGFloat(sin(min(1, max(0, phase)) * .pi))
     }
 
     @ViewBuilder private var drawing: some View {
         switch key {
-        case "fitness": ArtFitness(bump: bump)
-        case "reading": ArtReading(bump: bump)
-        case "education": ArtEducation(bump: bump)
-        case "programming": ArtProgramming(bump: bump)
-        case "music": ArtMusic(bump: bump)
-        case "creative": ArtCreative(bump: bump)
-        case "hobby": ArtCooking(bump: bump)
-        case "personalProjects": ArtIdea(bump: bump)
-        case "career": ArtCareer(bump: bump)
-        case "finance": ArtSavings(bump: bump)
-        case "sports": ArtSports(bump: bump)
-        case "technology": ArtTechnology(bump: bump)
-        case "wellness": ArtWellness(bump: bump)
-        case "sleep": ArtSleep(bump: bump)
-        case "relationships": ArtRelationships(bump: bump)
-        case "habitReduction": ArtHourglass(bump: bump)
-        case "recovery": ArtSunrise(bump: bump)
-        default: ArtSeedling(bump: bump)
+        case "fitness": IconFitness(bump: bump)
+        case "reading": IconReading(bump: bump)
+        case "education": IconStudying(bump: bump)
+        case "music": IconMusic(bump: bump)
+        case "creative": IconCreative(bump: bump)
+        case "hobby": IconCooking(bump: bump)
+        case "personalProjects": IconIdea(bump: bump)
+        case "sports": IconSports(bump: bump)
+        case "wellness": IconWellness(bump: bump)
+        case "sleep": IconSleep(bump: bump)
+        case "relationships": IconRelationships(bump: bump)
+        default: IconHabits(bump: bump)
         }
     }
 }
 
-// MARK: - Shared pieces
+// MARK: - Shared system
 
-private enum Art {
-    static let ink = GardenPalette.ink.color
-    static let paper = GardenPalette.paper.color
-    static let paperShade = GardenPalette.paperShade.color
-    static let line: CGFloat = 2.2
-    static func accent(_ accent: GardenPalette.Accent) -> Color {
-        accent.color.color
+/// A form's three tones: lit, body and shade.
+private struct Tone {
+    let light: Color, base: Color, deep: Color
+
+    init(_ light: UInt32, _ base: UInt32, _ deep: UInt32) {
+        self.light = ColorValue(hex: light).color
+        self.base = ColorValue(hex: base).color
+        self.deep = ColorValue(hex: deep).color
     }
 
-    static let green = GardenPalette.leaves[0].color
-    static let greenDeep = GardenPalette.leaves[1].color
-    static let wood = ColorValue(hex: 0xC9955E).color
+    static let coral = Tone(0xFF9A82, 0xF2735B, 0xC8503F)
+    static let amber = Tone(0xFFD58A, 0xF4B24E, 0xCC8A2B)
+    static let cream = Tone(0xFFF6E2, 0xF3E3BF, 0xCDB98E)
+    static let mint = Tone(0xA9E9C8, 0x6FCFA0, 0x3F9F74)
+    static let leaf = Tone(0xB7E58A, 0x86CC5E, 0x5A9B3C)
+    static let lavender = Tone(0xD2C6FA, 0xA996EE, 0x7C69C4)
+    static let sky = Tone(0xA9D8FA, 0x74B8EE, 0x4C8DC4)
+    static let wood = Tone(0xE6B982, 0xC98F58, 0x9A6639)
+    static let terracotta = Tone(0xE79A74, 0xCB7650, 0x9D5334)
+    static let steel = Tone(0xE5ECEF, 0xB9C6CC, 0x8797A0)
 }
 
 private extension Shape {
-    /// A flat fill with the set's outline.
-    func inked(_ fill: Color, line: CGFloat = Art.line) -> some View {
-        self.fill(fill).overlay(stroke(Art.ink, style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round)))
-    }
-
-    func outline(_ line: CGFloat = Art.line, color: Color = Art.ink) -> some View {
-        stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
+    /// A soft, lit form: gradient from the lit corner to the shade, a hairline edge in the form's own
+    /// deep tone, and a small highlight along the top.
+    func soft(_ tone: Tone) -> some View {
+        fill(LinearGradient(colors: [tone.light, tone.base, tone.deep], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(stroke(tone.deep.opacity(0.55), lineWidth: 0.9))
     }
 }
 
-private struct Line: Shape {
+private func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+    CGPoint(x: x, y: y)
+}
+
+private struct Stroke: Shape {
     var points: [CGPoint]
-    func path(in rect: CGRect) -> Path {
+    var curved = false
+    func path(in _: CGRect) -> Path {
         var path = Path()
         guard let first = points.first else { return path }
         path.move(to: first)
-        points.dropFirst().forEach { path.addLine(to: $0) }
+        if curved, points.count == 3 {
+            path.addQuadCurve(to: points[2], control: points[1])
+        } else {
+            points.dropFirst().forEach { path.addLine(to: $0) }
+        }
         return path
     }
 }
 
-private struct Curve: Shape {
-    var from: CGPoint
-    var control: CGPoint
-    var to: CGPoint
+/// A full circle with a smaller, offset circle taken out of it.
+private struct Crescent: Shape {
     func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: from)
-        path.addQuadCurve(to: to, control: control)
-        return path
+        let d = rect.width
+        let moon = Path(ellipseIn: CGRect(x: 0, y: 0, width: d, height: d))
+        let bite = Path(ellipseIn: CGRect(x: d * 0.32, y: -d * 0.08, width: d * 0.8, height: d * 0.8))
+        return moon.subtracting(bite)
     }
 }
 
-private func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-    CGPoint(x: x, y: y)
+private struct Star: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: rect.midX, y: rect.midY), r = rect.width / 2
+        for i in 0 ..< 8 {
+            let a = Double(i) * .pi / 4
+            let rr = i.isMultiple(of: 2) ? r : r * 0.28
+            let q = CGPoint(x: c.x + CGFloat(sin(a)) * rr, y: c.y - CGFloat(cos(a)) * rr)
+            i == 0 ? p.move(to: q) : p.addLine(to: q)
+        }
+        p.closeSubpath()
+        return p
+    }
 }
 
 // MARK: - The set
 
-/// A dumbbell with a sweatband looped over it. Tilts like it's being lifted.
-private struct ArtFitness: View {
+private struct IconFitness: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            Capsule().inked(Art.paperShade).frame(width: 38, height: 6)
+            Capsule().soft(.steel).frame(width: 40, height: 6)
             ForEach([-1.0, 1.0], id: \.self) { side in
-                RoundedRectangle(cornerRadius: 3).inked(Art.accent(.tomato)).frame(width: 9, height: 26).offset(x: side * 15)
-                RoundedRectangle(cornerRadius: 2).inked(Art.accent(.tomato)).frame(width: 6, height: 18).offset(x: side * 22)
+                RoundedRectangle(cornerRadius: 4).soft(.coral).frame(width: 10, height: 30).offset(x: side * 14)
+                RoundedRectangle(cornerRadius: 3).soft(.coral).frame(width: 7, height: 21).offset(x: side * 22)
             }
-            // The sweatband, round the bar.
-            Capsule().inked(Art.accent(.sky)).frame(width: 8, height: 13).offset(x: 1)
-            Line(points: [at(29, 28), at(33, 36)]).outline(1.2, color: Art.paper).frame(width: 64, height: 64)
+            Capsule().fill(Color.white.opacity(0.35)).frame(width: 2, height: 16).offset(x: -17, y: -3)
         }
-        .rotationEffect(.degrees(-14 + 22 * bump))
-        .offset(y: 6 - 6 * bump)
+        .rotationEffect(.degrees(-16 + 24 * bump))
+        .offset(y: 2 - 6 * bump)
     }
 }
 
-/// An open book with a ribbon bookmark. The pages open wider when picked.
-private struct ArtReading: View {
+private struct IconReading: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            ForEach([-1.0, 1.0], id: \.self) { side in
-                ZStack {
-                    RoundedRectangle(cornerRadius: 3).inked(Art.paper).frame(width: 24, height: 32)
-                    ForEach(0 ..< 4, id: \.self) { row in
-                        Capsule().fill(Art.ink.opacity(0.3)).frame(width: 14, height: 1.6).offset(y: CGFloat(row) * 5 - 7)
-                    }
+            // The lower book, with its pages showing on the open side.
+            RoundedRectangle(cornerRadius: 4).soft(.mint).frame(width: 46, height: 14).offset(y: 14)
+            RoundedRectangle(cornerRadius: 2).fill(Tone.cream.base).frame(width: 40, height: 7).offset(x: 3, y: 14)
+            // The upper book, fanning open a little.
+            RoundedRectangle(cornerRadius: 4).soft(.amber).frame(width: 42, height: 14).offset(x: -1, y: 0)
+                .rotationEffect(.degrees(-6 - 8 * bump))
+                .offset(y: -1 - 3 * bump)
+            RoundedRectangle(cornerRadius: 2).fill(Tone.cream.base).frame(width: 36, height: 7).offset(x: 3, y: -1)
+                .rotationEffect(.degrees(-6 - 8 * bump)).offset(y: -1 - 3 * bump)
+            // A ribbon bookmark hanging from the top book.
+            Path { p in
+                p.move(to: pt(14, 0))
+                p.addLine(to: pt(14, 14))
+                p.addLine(to: pt(10.5, 11))
+                p.addLine(to: pt(7, 14))
+                p.addLine(to: pt(7, 0))
+                p.closeSubpath()
+            }
+            .fill(Tone.coral.base).frame(width: 20, height: 16).offset(x: 6, y: -1)
+        }
+        .offset(y: -3)
+    }
+}
+
+private struct IconStudying: View {
+    let bump: CGFloat
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6).soft(.lavender).frame(width: 36, height: 44).offset(x: -3, y: 2)
+            RoundedRectangle(cornerRadius: 3).fill(Tone.cream.light).frame(width: 25, height: 36).offset(x: 2, y: 2)
+            ForEach(0 ..< 4, id: \.self) { row in
+                Capsule().fill(Tone.lavender.deep.opacity(0.35)).frame(width: 16, height: 2).offset(x: 3, y: CGFloat(row) * 7 - 8)
+            }
+            ForEach(0 ..< 4, id: \.self) { row in
+                Circle().fill(Tone.lavender.deep).frame(width: 3.2, height: 3.2).offset(x: -18, y: CGFloat(row) * 9 - 11)
+            }
+            // The pencil, writing.
+            ZStack {
+                RoundedRectangle(cornerRadius: 2).soft(.amber).frame(width: 7, height: 26)
+                Path { p in p.move(to: pt(0, 0))
+                    p.addLine(to: pt(7, 0))
+                    p.addLine(to: pt(3.5, 7))
+                    p.closeSubpath()
                 }
-                .rotation3DEffect(
-                    .degrees(side * (28 - 26 * Double(bump))),
-                    axis: (x: 0, y: 1, z: 0),
-                    anchor: side < 0 ? .trailing : .leading
-                )
-                .offset(x: side * 12)
+                .fill(Tone.wood.base).frame(width: 7, height: 7).offset(y: 16)
+                RoundedRectangle(cornerRadius: 2).soft(.coral).frame(width: 7, height: 5).offset(y: -15)
             }
-            Line(points: [at(32, 18), at(32, 48)]).outline().frame(width: 64, height: 64)
-            // The bookmark ribbon hanging out of the bottom.
-            Line(points: [at(38, 46), at(38, 56), at(41, 53), at(44, 56), at(44, 46)])
-                .inked(Art.accent(.tomato), line: 1.6).frame(width: 64, height: 64)
+            .rotationEffect(.degrees(38 - 10 * bump)).offset(x: 17, y: 8 - 2 * bump)
+            Star().fill(Tone.cream.light).frame(width: 11 + 4 * bump, height: 11 + 4 * bump).offset(x: 17, y: -19 - 2 * bump)
         }
     }
 }
 
-/// Two stacked notebooks and a pencil that writes a little line when picked.
-private struct ArtEducation: View {
+private struct IconMusic: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 3).inked(Art.accent(.sky)).frame(width: 40, height: 10).offset(x: -2, y: 14)
-            RoundedRectangle(cornerRadius: 3).inked(Art.accent(.mustard)).frame(width: 36, height: 10).offset(x: 1, y: 4)
-                .rotationEffect(.degrees(-4))
-            Rectangle().fill(Art.paper).frame(width: 30, height: 2.5).offset(x: 3, y: 14)
-            Curve(from: at(14, 22), control: at(22, 18 - 4 * bump), to: at(30 + 8 * bump, 22)).outline(1.6).frame(width: 64, height: 64)
-            // The pencil.
-            ZStack {
-                Capsule().inked(Art.accent(.mustard)).frame(width: 32, height: 7)
-                Rectangle().fill(Art.accent(.tomato)).frame(width: 5, height: 5.5).offset(x: -13)
-                Line(points: [at(48, 28.5), at(54, 32), at(48, 35.5)]).inked(Art.paper, line: 1.6).frame(width: 64, height: 64)
-            }
-            .rotationEffect(.degrees(-30 - 10 * bump))
-            .offset(x: 6 + 4 * bump, y: -12)
-        }
-    }
-}
-
-/// A small terminal window. A prompt and cursor light up when picked.
-private struct ArtProgramming: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 5).inked(Art.ink.opacity(0.92)).frame(width: 46, height: 36)
-            Rectangle().fill(Art.paperShade).frame(width: 44, height: 7).offset(y: -14.5)
-            HStack(spacing: 2.5) {
-                ForEach([GardenPalette.Accent.tomato, .mustard, .sage], id: \.self) { Circle().fill(Art.accent($0)).frame(width: 3.2) }
-            }
-            .offset(x: -14, y: -14.5)
-            Line(points: [at(22, 30), at(27, 34), at(22, 38)]).outline(2, color: Art.accent(.sage)).frame(width: 64, height: 64)
-            Capsule().fill(Art.paper.opacity(0.85)).frame(width: 10 + 8 * bump, height: 2.2).offset(x: -1 + 4 * bump, y: 2)
-            RoundedRectangle(cornerRadius: 1).fill(Art.accent(.mustard).opacity(0.4 + 0.6 * bump)).frame(width: 5, height: 8).offset(
-                x: 9 + 8 * bump,
-                y: 2
-            )
-        }
-    }
-}
-
-/// Headphones; a note rises out of them when picked.
-private struct ArtMusic: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Curve(from: at(16, 36), control: at(32, -2), to: at(48, 36)).outline(4, color: Art.ink).frame(width: 64, height: 64)
-            Curve(from: at(16, 36), control: at(32, -2), to: at(48, 36)).outline(1.6, color: Art.accent(.plum)).frame(width: 64, height: 64)
+            Circle().trim(from: 0.5, to: 1).stroke(Tone.coral.base, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .frame(width: 34, height: 34).offset(y: 2)
             ForEach([-1.0, 1.0], id: \.self) { side in
-                RoundedRectangle(cornerRadius: 5).inked(Art.accent(.plum)).frame(width: 12, height: 18).offset(x: side * 16, y: 9)
-                RoundedRectangle(cornerRadius: 2).fill(Art.paper.opacity(0.6)).frame(width: 3, height: 9).offset(
-                    x: side * 16 - side * 2,
-                    y: 9
-                )
+                RoundedRectangle(cornerRadius: 6).soft(.lavender).frame(width: 12, height: 20).offset(x: side * 17, y: 8)
+                RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.3)).frame(width: 3, height: 10).offset(x: side * 17 - 2, y: 6)
             }
+            Group {
+                Circle().soft(.amber).frame(width: 7, height: 7).offset(x: -21, y: -14)
+                Capsule().fill(Tone.amber.deep).frame(width: 1.8, height: 11).offset(x: -18, y: -19)
+            }
+            .offset(y: -8 * bump)
+            Group {
+                Circle().soft(.cream).frame(width: 6, height: 6).offset(x: 20, y: -18)
+                Capsule().fill(Tone.cream.deep).frame(width: 1.6, height: 9).offset(x: 22.5, y: -22)
+            }
+            .offset(y: -6 * bump)
+        }
+        .offset(y: 3)
+    }
+}
+
+private struct IconCreative: View {
+    let bump: CGFloat
+    var body: some View {
+        ZStack {
+            // The palette, with its thumb hole and dabs of colour.
+            Ellipse().soft(.wood).frame(width: 46, height: 38).offset(x: -2, y: 4)
+            Circle().fill(Color(red: 0.12, green: 0.2, blue: 0.15)).frame(width: 7, height: 7).offset(x: 9, y: 12)
+            ForEach(
+                Array([(Tone.coral, -14.0, -2.0), (Tone.amber, -4.0, -9.0), (Tone.sky, 7.0, -6.0), (Tone.mint, -15.0, 11.0)].enumerated()),
+                id: \.offset
+            ) { _, dab in
+                Circle().soft(dab.0).frame(width: 8, height: 8).offset(x: dab.1, y: dab.2 + 4)
+            }
+            // The brush, dipping toward the colours.
             ZStack {
-                Line(points: [at(36, 14), at(36, 2), at(42, 4)]).outline(2).frame(width: 64, height: 64)
-                Ellipse().inked(Art.accent(.mustard), line: 1.6).frame(width: 7, height: 5.5).offset(x: 1.5, y: -18)
+                RoundedRectangle(cornerRadius: 2).soft(.cream).frame(width: 5, height: 24)
+                Capsule().fill(Tone.steel.base).frame(width: 6, height: 7).offset(y: 14)
+                Capsule().soft(.coral).frame(width: 7, height: 10).offset(y: 21)
             }
-            .offset(x: 2 * bump, y: -8 * bump)
-            .opacity(bump)
+            .rotationEffect(.degrees(36 - 12 * bump)).offset(x: 16, y: -2 + 3 * bump)
         }
     }
 }
 
-/// A sketchbook and a paintbrush that leaves a stroke when picked.
-private struct ArtCreative: View {
+private struct IconCooking: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 3).inked(Art.paper).frame(width: 38, height: 30).rotationEffect(.degrees(-6)).offset(x: -4, y: 6)
-            ForEach(0 ..< 6, id: \.self) { ring in
-                Circle().outline(1.4).frame(width: 3).offset(x: -21 + CGFloat(ring) * 5.5, y: -9).rotationEffect(.degrees(-6))
+            // Steam, curling up and fading.
+            ForEach(0 ..< 3, id: \.self) { i in
+                Stroke(points: [pt(0, 12), pt(4, 6), pt(0, 0)], curved: true)
+                    .stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .frame(width: 8, height: 14)
+                    .offset(x: CGFloat(i - 1) * 11, y: -20 - 6 * bump * CGFloat(1 + i % 2))
+                    .opacity(0.5 + 0.5 * Double(bump))
             }
-            Curve(from: at(18, 42), control: at(26, 30 - 6 * bump), to: at(34 + 6 * bump, 38))
-                .outline(4.5, color: Art.accent(.tomato)).frame(width: 64, height: 64)
-            ZStack {
-                Capsule().inked(Art.wood).frame(width: 6, height: 26)
-                Rectangle().fill(Art.paperShade).overlay(Rectangle().outline(1.6)).frame(width: 6, height: 5).offset(y: 12)
-                Ellipse().inked(Art.accent(.tomato), line: 1.6).frame(width: 7, height: 9).offset(y: 18)
-            }
-            .rotationEffect(.degrees(35 - 14 * bump), anchor: .bottom)
-            .offset(x: 16 + 3 * bump, y: -10)
-        }
-    }
-}
-
-/// A cooking pot with a wooden spoon; steam rises when picked.
-private struct ArtCooking: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Capsule().inked(Art.wood).frame(width: 5, height: 30).rotationEffect(.degrees(24)).offset(x: 8, y: -8)
-            Ellipse().inked(Art.wood).frame(width: 9, height: 7).rotationEffect(.degrees(24)).offset(x: 14, y: -21)
-            RoundedRectangle(cornerRadius: 6).inked(Art.accent(.terracotta)).frame(width: 40, height: 24).offset(y: 12)
-            Capsule().inked(Art.accent(.terracotta)).frame(width: 46, height: 6).offset(y: 1)
             ForEach([-1.0, 1.0], id: \.self) { side in
-                Capsule().inked(Art.ink).frame(width: 8, height: 4).offset(x: side * 25, y: 6)
+                Capsule().soft(.terracotta).frame(width: 9, height: 5).offset(x: side * 25, y: 3)
             }
-            ForEach(0 ..< 3, id: \.self) { index in
-                Curve(from: at(22 + CGFloat(index) * 9, 18), control: at(18 + CGFloat(index) * 9, 12), to: at(23 + CGFloat(index) * 9, 6))
-                    .outline(1.6, color: Art.ink.opacity(0.45))
-                    .frame(width: 64, height: 64)
-                    .offset(y: -6 * bump)
-                    .opacity(0.2 + 0.8 * bump)
+            RoundedRectangle(cornerRadius: 9).soft(.terracotta).frame(width: 40, height: 28).offset(y: 5)
+            Capsule().fill(Color.white.opacity(0.25)).frame(width: 3, height: 14).offset(x: -13, y: 5)
+            Capsule().soft(.cream).frame(width: 42, height: 8).offset(y: -9 - 2 * bump)
+            Circle().soft(.amber).frame(width: 6, height: 6).offset(y: -15 - 2 * bump)
+        }
+        .offset(y: 4)
+    }
+}
+
+private struct IconIdea: View {
+    let bump: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(Tone.amber.light.opacity(0.22 + 0.25 * bump)).frame(width: 54, height: 54).offset(y: -5)
+            Circle().soft(.amber).frame(width: 36, height: 36).offset(y: -6)
+            Circle().fill(Color.white.opacity(0.3)).frame(width: 9, height: 9).offset(x: -8, y: -14)
+            RoundedRectangle(cornerRadius: 3).soft(.steel).frame(width: 15, height: 11).offset(y: 16)
+            Capsule().fill(Tone.steel.deep.opacity(0.45)).frame(width: 15, height: 1.6).offset(y: 14)
+            Capsule().fill(Tone.steel.deep.opacity(0.45)).frame(width: 15, height: 1.6).offset(y: 18)
+            // A sprout where the filament would be: the idea is something growing.
+            Capsule().fill(Tone.leaf.deep).frame(width: 2.2, height: 12).offset(y: -2)
+            Ellipse().soft(.leaf).frame(width: 9, height: 5).rotationEffect(.degrees(-30)).offset(x: -5, y: -8 - 2 * bump)
+            Ellipse().soft(.leaf).frame(width: 9, height: 5).rotationEffect(.degrees(30)).offset(x: 5, y: -10 - 2 * bump)
+        }
+        .scaleEffect(1 + 0.05 * bump)
+    }
+}
+
+private struct IconSports: View {
+    let bump: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().soft(.coral).frame(width: 42, height: 42)
+            Circle().stroke(Tone.coral.deep.opacity(0.8), lineWidth: 1.8).frame(width: 42, height: 42)
+            Capsule().fill(Tone.coral.deep.opacity(0.8)).frame(width: 1.8, height: 42)
+            Capsule().fill(Tone.coral.deep.opacity(0.8)).frame(width: 42, height: 1.8)
+            Circle().trim(from: 0.62, to: 0.88).stroke(Tone.coral.deep.opacity(0.8), lineWidth: 1.8)
+                .frame(width: 64, height: 64).offset(x: -41).frame(width: 42, height: 42).clipShape(Circle())
+            Capsule().fill(Color.white.opacity(0.3)).frame(width: 4, height: 13).rotationEffect(.degrees(35)).offset(x: -10, y: -11)
+        }
+        .rotationEffect(.degrees(-20 + 50 * bump))
+        .offset(y: -8 * bump * (1 - bump))
+    }
+}
+
+private struct IconWellness: View {
+    let bump: CGFloat
+    var body: some View {
+        ZStack {
+            // A soft protective bubble around a sprout.
+            Circle().fill(RadialGradient(
+                colors: [Tone.mint.light.opacity(0.35), Tone.mint.base.opacity(0.5)],
+                center: .topLeading,
+                startRadius: 2,
+                endRadius: 40
+            ))
+            .frame(width: 50, height: 50).offset(y: -2)
+            Circle().stroke(Tone.mint.light.opacity(0.8), lineWidth: 1.6).frame(width: 50, height: 50).offset(y: -2)
+            Capsule().fill(Tone.leaf.deep).frame(width: 3, height: 20).offset(y: 6)
+            Ellipse().soft(.leaf).frame(width: 15, height: 8).rotationEffect(.degrees(-32)).offset(x: -8, y: -4 - 3 * bump)
+            Ellipse().soft(.leaf).frame(width: 15, height: 8).rotationEffect(.degrees(32)).offset(x: 8, y: -8 - 3 * bump)
+            Ellipse().fill(Tone.wood.base).frame(width: 18, height: 6).offset(y: 17)
+            Capsule().fill(Color.white.opacity(0.5)).frame(width: 3, height: 10).rotationEffect(.degrees(30)).offset(x: -15, y: -12)
+        }
+        .scaleEffect(1 + 0.06 * bump)
+    }
+}
+
+private struct IconSleep: View {
+    let bump: CGFloat
+    var body: some View {
+        ZStack {
+            Crescent().soft(.amber).frame(width: 34, height: 34).offset(x: -6, y: -12 - 2 * bump)
+            // The cloud it rests on.
+            Group {
+                Capsule().soft(.cream).frame(width: 42, height: 14).offset(y: 14)
+                Circle().soft(.cream).frame(width: 18, height: 18).offset(x: -8, y: 8)
+                Circle().soft(.cream).frame(width: 14, height: 14).offset(x: 7, y: 9)
             }
+            Star().fill(Tone.cream.light).frame(width: 7, height: 7).offset(x: 17, y: -20 - 3 * bump)
+            Star().fill(Tone.cream.light.opacity(0.8)).frame(width: 5, height: 5).offset(x: 22, y: -8)
         }
     }
 }
 
-/// A notebook with a lightbulb idea emerging from it; the bulb glows when picked.
-private struct ArtIdea: View {
+private struct IconRelationships: View {
     let bump: CGFloat
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3).inked(Art.accent(.sage)).frame(width: 36, height: 26).offset(y: 16)
-            Rectangle().fill(Art.paper).frame(width: 28, height: 2.4).offset(y: 12)
-            Rectangle().fill(Art.paper).frame(width: 20, height: 2.4).offset(x: -4, y: 18)
-            Circle().fill(Art.accent(.mustard).opacity(0.25 * bump)).frame(width: 38).offset(y: -12)
-            Circle().inked(Art.accent(.mustard).opacity(0.55 + 0.45 * bump)).frame(width: 20).offset(y: -12)
-            RoundedRectangle(cornerRadius: 2).inked(Art.paperShade, line: 1.8).frame(width: 9, height: 6).offset(y: 0.5)
-            ForEach([-50.0, 0, 50], id: \.self) { angle in
-                Capsule().fill(Art.ink).frame(width: 2, height: 5)
-                    .offset(y: -26 - 3 * bump).rotationEffect(.degrees(angle), anchor: .center).offset(y: -12)
-                    .opacity(bump)
-            }
-        }
-        .offset(y: -2)
-    }
-}
-
-/// A briefcase and a small notebook propped against it.
-private struct ArtCareer: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4).outline(2.4).frame(width: 14, height: 10).offset(y: -12 - 2 * bump)
-            RoundedRectangle(cornerRadius: 5).inked(Art.accent(.terracotta)).frame(width: 40, height: 28).offset(y: 3)
-            Rectangle().fill(Art.ink.opacity(0.5)).frame(width: 40, height: 1.8).offset(y: -1)
-            RoundedRectangle(cornerRadius: 1.5).inked(Art.accent(.mustard), line: 1.6).frame(width: 6, height: 6).offset(y: -1)
-            RoundedRectangle(cornerRadius: 2).inked(Art.paper).frame(width: 16, height: 20).rotationEffect(.degrees(12)).offset(
-                x: 20,
-                y: 12
+    private struct Heart: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            let w = rect.width, h = rect.height
+            p.move(to: CGPoint(x: w / 2, y: h))
+            p.addCurve(to: CGPoint(x: 0, y: h * 0.32), control1: CGPoint(x: w * 0.1, y: h * 0.8), control2: CGPoint(x: 0, y: h * 0.55))
+            p.addArc(
+                center: CGPoint(x: w * 0.25, y: h * 0.28),
+                radius: w * 0.25,
+                startAngle: .degrees(180),
+                endAngle: .degrees(0),
+                clockwise: false
             )
-            ForEach(0 ..< 3, id: \.self) { row in
-                Capsule().fill(Art.ink.opacity(0.3)).frame(width: 9, height: 1.5).rotationEffect(.degrees(12)).offset(
-                    x: 20,
-                    y: 7 + CGFloat(row) * 4.5
-                )
-            }
-        }
-        .rotationEffect(.degrees(-4 * bump))
-    }
-}
-
-/// A jar of coins; a coin drops in when picked.
-private struct ArtSavings: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8).inked(Art.paper.opacity(0.7)).frame(width: 34, height: 36).offset(y: 8)
-            ForEach(Array([(-7.0, 18.0), (6.0, 18.0), (0.0, 12.0), (-9.0, 9.0), (8.0, 10.0)].enumerated()), id: \.offset) { _, coin in
-                Ellipse().inked(Art.accent(.mustard), line: 1.6).frame(width: 11, height: 7).offset(x: coin.0, y: coin.1)
-            }
-            RoundedRectangle(cornerRadius: 2).inked(Art.wood).frame(width: 26, height: 6).offset(y: -12)
-            Circle().inked(Art.accent(.mustard), line: 1.6).frame(width: 10).offset(x: 2, y: -26 + 16 * bump).opacity(1 - 0.3 * bump)
-        }
-    }
-}
-
-/// A ball with seams that bounces when picked.
-private struct ArtSports: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Ellipse().fill(Art.ink.opacity(0.12)).frame(width: 30 - 8 * bump, height: 5).offset(y: 26)
-            ZStack {
-                Circle().inked(Art.accent(.terracotta)).frame(width: 36)
-                Curve(from: at(14, 24), control: at(32, 34), to: at(50, 24)).outline(1.6).frame(width: 64, height: 64)
-                Curve(from: at(14, 40), control: at(32, 30), to: at(50, 40)).outline(1.6).frame(width: 64, height: 64)
-                Line(points: [at(32, 14), at(32, 50)]).outline(1.6).frame(width: 64, height: 64)
-            }
-            .offset(y: 2 - 12 * bump)
-            .rotationEffect(.degrees(30 * bump))
-        }
-    }
-}
-
-/// A small phone with a spark on its screen.
-private struct ArtTechnology: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6).inked(Art.accent(.sky)).frame(width: 28, height: 44)
-            RoundedRectangle(cornerRadius: 3).fill(Art.paper.opacity(0.4 + 0.6 * bump)).frame(width: 20, height: 30).offset(y: -1)
-            Capsule().fill(Art.ink).frame(width: 8, height: 2).offset(y: 18)
-            TwinkleShape().fill(Art.accent(.mustard)).frame(width: 10 + 6 * bump, height: 10 + 6 * bump).offset(x: 1, y: -2)
-        }
-        .rotationEffect(.degrees(-8 + 8 * bump))
-    }
-}
-
-/// A small plant in a pot, for quiet time; its leaves lift when picked.
-private struct ArtWellness: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Line(points: [at(32, 46), at(32, 24)]).outline(2, color: GardenPalette.stem.color).frame(width: 64, height: 64)
-            ForEach([-1.0, 1.0], id: \.self) { side in
-                LeafShape().inked(Art.green, line: 1.6).frame(width: 16, height: 9)
-                    .scaleEffect(x: side)
-                    .rotationEffect(.degrees(side * (-20 - 15 * Double(bump))), anchor: side < 0 ? .trailing : .leading)
-                    .offset(x: side * 8, y: -6)
-            }
-            LeafShape().inked(Art.greenDeep, line: 1.6).frame(width: 14, height: 8).rotationEffect(.degrees(-70)).offset(
-                x: 2,
-                y: -16 - 2 * bump
+            p.addArc(
+                center: CGPoint(x: w * 0.75, y: h * 0.28),
+                radius: w * 0.25,
+                startAngle: .degrees(180),
+                endAngle: .degrees(0),
+                clockwise: false
             )
-            Path { path in
-                path.move(to: at(20, 44))
-                path.addLine(to: at(44, 44))
-                path.addLine(to: at(40, 58))
-                path.addLine(to: at(24, 58))
-                path.closeSubpath()
-            }
-            .inked(Art.accent(.terracotta)).frame(width: 64, height: 64)
+            p.addCurve(to: CGPoint(x: w / 2, y: h), control1: CGPoint(x: w, y: h * 0.55), control2: CGPoint(x: w * 0.9, y: h * 0.8))
+            return p
         }
+    }
+
+    var body: some View {
+        ZStack {
+            Heart().soft(.lavender).frame(width: 28, height: 26).rotationEffect(.degrees(14 + 8 * bump)).offset(x: 9, y: 2)
+            Heart().soft(.coral).frame(width: 32, height: 30).rotationEffect(.degrees(-12 - 8 * bump)).offset(x: -8, y: -2)
+            Capsule().fill(Color.white.opacity(0.4)).frame(width: 3, height: 9).rotationEffect(.degrees(35)).offset(x: -15, y: -11)
+        }
+        .scaleEffect(1 + 0.07 * bump)
     }
 }
 
-/// A crescent moon resting on a pillow; it rocks when picked.
-private struct ArtSleep: View {
+private struct IconHabits: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10).inked(Art.paper).frame(width: 46, height: 20).offset(y: 16)
-            Curve(from: at(14, 46), control: at(32, 40), to: at(50, 46)).outline(1.4, color: Art.ink.opacity(0.4)).frame(
-                width: 64,
-                height: 64
-            )
-            CrescentShape().inked(Art.accent(.mustard)).frame(width: 30, height: 30)
-                .rotationEffect(.degrees(-20 + 18 * bump))
-                .offset(x: -2, y: -8)
-            ForEach(0 ..< 2, id: \.self) { star in
-                TwinkleShape().fill(Art.accent(.plum)).frame(width: 7, height: 7)
-                    .offset(x: CGFloat(star) * 10 + 14, y: CGFloat(star) * -8 - 14)
-                    .opacity(0.4 + 0.6 * bump)
+            ForEach([-1.0, 1.0], id: \.self) { dy in
+                Capsule().soft(.wood).frame(width: 36, height: 6).offset(y: dy * 21)
             }
+            // The glass, with sand that has run down.
+            Path { p in
+                p.move(to: pt(0, 0))
+                p.addLine(to: pt(28, 0))
+                p.addLine(to: pt(17, 18))
+                p.addLine(to: pt(28, 36))
+                p.addLine(to: pt(0, 36))
+                p.addLine(to: pt(11, 18))
+                p.closeSubpath()
+            }
+            .fill(Color.white.opacity(0.14)).frame(width: 28, height: 36)
+            Path { p in p.move(to: pt(4, 36))
+                p.addLine(to: pt(24, 36))
+                p.addLine(to: pt(14, 26))
+                p.closeSubpath()
+            }
+            .soft(.amber).frame(width: 28, height: 36)
+            Path { p in p.move(to: pt(6, 2))
+                p.addLine(to: pt(22, 2))
+                p.addLine(to: pt(14, 14))
+                p.closeSubpath()
+            }
+            .fill(Tone.amber.base.opacity(0.9 - 0.4 * bump)).frame(width: 28, height: 36)
+            Capsule().fill(Tone.amber.light).frame(width: 1.6, height: 12).offset(y: 3)
         }
-    }
-}
-
-private struct CrescentShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width, h = rect.height
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + w * 0.62, y: rect.minY))
-        path.addArc(
-            center: CGPoint(x: rect.midX, y: rect.midY),
-            radius: w / 2,
-            startAngle: .degrees(-76),
-            endAngle: .degrees(76),
-            clockwise: true
-        )
-        path.addCurve(
-            to: CGPoint(x: rect.minX + w * 0.62, y: rect.minY),
-            control1: CGPoint(x: rect.minX + w * 0.2, y: rect.minY + h * 0.75),
-            control2: CGPoint(x: rect.minX + w * 0.2, y: rect.minY + h * 0.25)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// Two mugs; they meet in a little clink when picked.
-private struct ArtRelationships: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            ForEach([-1.0, 1.0], id: \.self) { side in
-                ZStack {
-                    RoundedRectangle(cornerRadius: 4).inked(side < 0 ? Art.accent(.sky) : Art.accent(.tomato)).frame(width: 18, height: 22)
-                    Circle().trim(from: 0.25, to: 0.75).outline(2.2).frame(width: 10).offset(x: -12)
-                        .rotationEffect(.degrees(side > 0 ? 180 : 0))
-                    Capsule().fill(Art.paper.opacity(0.8)).frame(width: 12, height: 2.5).offset(y: -7)
-                }
-                .rotationEffect(.degrees(side * (10 - 18 * Double(bump))), anchor: .bottom)
-                .offset(x: side * (13 - 4 * bump), y: 8)
-            }
-            Curve(from: at(26, 20), control: at(24, 14), to: at(28, 10)).outline(1.4, color: Art.ink.opacity(0.4)).frame(
-                width: 64,
-                height: 64
-            )
-            Curve(from: at(38, 20), control: at(36, 14), to: at(40, 10)).outline(1.4, color: Art.ink.opacity(0.4)).frame(
-                width: 64,
-                height: 64
-            )
-        }
-    }
-}
-
-/// An hourglass: changing habits takes the time it takes. It turns when picked.
-private struct ArtHourglass: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Path { path in
-                path.move(to: at(22, 14))
-                path.addLine(to: at(42, 14))
-                path.addQuadCurve(to: at(32, 32), control: at(42, 26))
-                path.addQuadCurve(to: at(42, 50), control: at(42, 38))
-                path.addLine(to: at(22, 50))
-                path.addQuadCurve(to: at(32, 32), control: at(22, 38))
-                path.addQuadCurve(to: at(22, 14), control: at(22, 26))
-            }
-            .inked(Art.paper.opacity(0.85)).frame(width: 64, height: 64)
-            Path { path in
-                path.move(to: at(25, 48))
-                path.addLine(to: at(39, 48))
-                path.addQuadCurve(to: at(32, 40), control: at(36, 41))
-                path.closeSubpath()
-            }
-            .fill(Art.accent(.mustard)).frame(width: 64, height: 64)
-            ForEach([11.0, 53.0], id: \.self) { y in
-                Capsule().inked(Art.wood).frame(width: 30, height: 5).offset(y: y - 32)
-            }
-        }
-        .rotationEffect(.degrees(180 * Double(bump)))
-    }
-}
-
-/// The sun coming up over a hill; it rises when picked.
-private struct ArtSunrise: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Circle().inked(Art.accent(.mustard)).frame(width: 22).offset(x: 6, y: 4 - 8 * bump)
-            ForEach(0 ..< 5, id: \.self) { ray in
-                Capsule().fill(Art.accent(.mustard)).frame(width: 2.4, height: 6)
-                    .offset(y: -18).rotationEffect(.degrees(-60 + Double(ray) * 30)).offset(x: 6, y: 4 - 8 * bump)
-                    .opacity(0.5 + 0.5 * bump)
-            }
-            Path { path in
-                path.move(to: at(6, 50))
-                path.addQuadCurve(to: at(58, 50), control: at(28, 28))
-                path.addLine(to: at(58, 54))
-                path.addLine(to: at(6, 54))
-                path.closeSubpath()
-            }
-            .inked(Art.green).frame(width: 64, height: 64)
-        }
-        .clipShape(Rectangle().offset(y: -6))
-    }
-}
-
-/// The fallback: a seedling.
-private struct ArtSeedling: View {
-    let bump: CGFloat
-    var body: some View {
-        ZStack {
-            Line(points: [at(32, 50), at(32, 30)]).outline(2, color: GardenPalette.stem.color).frame(width: 64, height: 64)
-            LeafShape().inked(Art.green, line: 1.6).frame(width: 16, height: 9).offset(x: 8, y: -6 - 2 * bump)
-            Ellipse().inked(GardenPalette.soil.color).frame(width: 34, height: 9).offset(y: 20)
-        }
+        .rotationEffect(.degrees(180 * bump))
     }
 }
