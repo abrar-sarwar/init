@@ -34,6 +34,8 @@ public struct AppDependencies: Sendable {
     public var currentUserID: UserID
     /// Whether this device's reward inventory is known to be complete for a person this session (see `RewardInventoryTrust`).
     public var rewardInventoryTrust = RewardInventoryTrust()
+    /// True when circles live on the server (two accounts can share one); false when they are on this device only.
+    public var circlesSyncedWithServer = false
     public var goals: any GoalRepository
     public var circles: any CircleRepository
     public var profiles: any ProfileRepository

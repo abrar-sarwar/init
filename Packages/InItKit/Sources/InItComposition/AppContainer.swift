@@ -80,7 +80,7 @@ public struct AppContainer: Sendable {
     private static func makeCircleAchievements(
         remote: (any CircleAchievementRepository)?,
         store: LocalStore,
-        circles: LocalCircleRepository,
+        circles: any CircleManaging,
         blocks: any BlockRepository,
         commitments: any GroupCommitmentRepository,
         activity: any CircleActivityRepository,
@@ -196,6 +196,8 @@ public struct AppContainer: Sendable {
         var directMessages: (any DirectMessageRepository)?
         var groupCommitments: (any GroupCommitmentRepository)?
         var circleActivity: (any CircleActivityRepository)?
+        var circleRemote: SupabaseCircleRepository?
+        let circleSnapshots = LocalCircleSnapshotStore(store: store)
         var achievementSync: (any AchievementRemoteSyncing)?
         var circleAchievementsRemote: (any CircleAchievementRepository)?
         var rewardRemote: (any RewardRemoteSyncing)?
@@ -218,6 +220,12 @@ public struct AppContainer: Sendable {
                 directMessages = SupabaseDirectMessageRepository(client: client, configuration: supabase)
                 groupCommitments = SupabaseGroupCommitmentRepository(client: client, configuration: supabase)
                 circleActivity = SupabaseCircleActivityRepository(client: client, configuration: supabase)
+                // Needs migration 0029: circles, members, requests and invite codes live on the server so two accounts share
+                // one. Circles this person made on this device before are uploaded once (same ids). Offline copy per account.
+                circleRemote = SupabaseCircleRepository(
+                    client: client, configuration: supabase, snapshots: circleSnapshots,
+                    localCircles: { user in ((try? await circles.circles(containing: user)) ?? []).filter { $0.ownerID == user } }
+                )
                 // Needs migration 0017; gated with the other server-side social features.
                 achievementSync = SupabaseAchievementRepository(client: client, configuration: supabase)
                 // Needs migration 0023; the server decides every circle unlock, the device only reads (and caches) them.
@@ -259,6 +267,10 @@ public struct AppContainer: Sendable {
             backendDescription = "Local development store"
         }
 
+        // THE circle source for everything that reads circles or membership (messages, commitments, challenges, feed,
+        // achievements, Wrapped, the screens): the server-backed repository when circles sync, else this device's.
+        let remoteCircles = circleRemote
+        let circleSource = remoteCircles.map(CircleSource.init) ?? CircleSource(circles)
         let sponsored = LocalSponsoredChallengeRepository(
             store: store,
             goals: goals,
@@ -268,13 +280,13 @@ public struct AppContainer: Sendable {
         let localVideos = LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : [])
         let localMessages = LocalMessageRepository(
             store: store,
-            membership: circles,
+            membership: circleSource,
             seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
         )
         var wired = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
             goals: goals,
-            circles: AchievementCircleManager(circles, hook: achievementHook),
+            circles: AchievementCircleManager(circleSource, hook: achievementHook),
             profiles: profiles,
             auth: auth,
             milo: FixtureMiloGuidance(),
@@ -288,11 +300,12 @@ public struct AppContainer: Sendable {
             media: localMedia,
             videos: localVideos,
             sponsoredChallenges: sponsored,
-            circleManager: AchievementCircleManager(circles, hook: achievementHook),
+            circleManager: AchievementCircleManager(circleSource, hook: achievementHook),
             goalMaintenance: goals,
             messages: localMessages
         )
         wired.rewardInventoryTrust = inventoryTrust
+        wired.circlesSyncedWithServer = remoteCircles != nil
         wired.friends = friends
         // Without the backend, focus rooms live on this device and are solo: nobody else can be
         // shown as present, because nobody else's activity is known here.
@@ -310,7 +323,7 @@ public struct AppContainer: Sendable {
         wired.rewardRemote = rewardRemote
         let challengeLedger = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
-            access: ChallengeLedger.access(from: circles),
+            access: ChallengeLedger.access(from: circleSource),
             load: {
                 // Sponsored challenges used this file name first; let them carry their data over before it is reused.
                 await sponsored.prepare()
@@ -333,7 +346,7 @@ public struct AppContainer: Sendable {
         let profileStore = wired.profiles
         let commitmentWorld = CommitmentEnvironment(
             role: { user, circleID in
-                if case let .member(role) = await circles.membership(of: user, in: circleID) {
+                if case let .member(role) = await circleSource.membership(of: user, in: circleID) {
                     return role
                 }
                 return nil
@@ -342,7 +355,7 @@ public struct AppContainer: Sendable {
             name: { try? await profileStore.profile(for: $0).displayName },
             areFriends: { _, _ in false },
             now: { Date() },
-            circleMembers: { await circles.members(of: $0) }
+            circleMembers: { await circleSource.members(of: $0) }
         )
         let localCommitments = InMemoryGroupCommitmentRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
@@ -354,8 +367,8 @@ public struct AppContainer: Sendable {
         let localActivity = InMemoryCircleActivityRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleCircleActivityBook : CircleActivityBook(),
             environment: ActivityEnvironment(
-                isMember: { user, circleID in await circles.membership(of: user, in: circleID).isMember },
-                circles: { user in await ((try? circles.circles(containing: user)) ?? []).map(\.id) },
+                isMember: { user, circleID in await circleSource.membership(of: user, in: circleID).isMember },
+                circles: { user in await ((try? circleSource.circles(containing: user)) ?? []).map(\.id) },
                 hidden: { await blockStore.hidden(from: $0) },
                 name: { try? await profileStore.profile(for: $0).displayName },
                 now: { Date() }
@@ -369,7 +382,7 @@ public struct AppContainer: Sendable {
         wired.circleCelebrations = circleCelebrations
         let circleAchievementCache = LocalCircleAchievementCache(store: store)
         let circleAchievementWiring = makeCircleAchievements(
-            remote: circleAchievementsRemote, store: store, circles: circles, blocks: blockStore,
+            remote: circleAchievementsRemote, store: store, circles: circleSource, blocks: blockStore,
             commitments: wired.groupCommitments, activity: wired.circleActivity, cache: circleAchievementCache,
             isDevelopment: isDevelopment
         )
@@ -432,6 +445,10 @@ public struct AppContainer: Sendable {
                 circleAchievementCache, circleCelebrations, localMedia,
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),
+                ClosureDataWiper { user in
+                    await store.remove(key: LocalCircleSnapshotStore.key(for: user))
+                    await remoteCircles?.discardCache()
+                },
                 ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
                 ClosureDataWiper { await store.remove(key: "profile-cosmetics-\($0.description)") },
                 ClosureDataWiper { await onboardingDrafts.clear(for: $0) },
