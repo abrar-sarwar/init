@@ -1,0 +1,197 @@
+import InItCore
+import InItDesignSystem
+import SwiftUI
+
+/// The sheet behind the profile screen's "Frames & banners" row: the same content the wardrobe's Profile section shows.
+@MainActor
+public struct ProfileRewardsView: View {
+    @State private var viewModel: ProfileRewardsViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colors) private var colors
+
+    public init(viewModel: ProfileRewardsViewModel) {
+        _viewModel = State(initialValue: viewModel)
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                ProfileRewardsContent(viewModel: viewModel, identifierPrefix: "profile.rewards")
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .padding(.vertical, Spacing.md)
+            }
+            .background(colors.background)
+            .navigationTitle("Frames & banners")
+            .inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("profile.rewards.close")
+                }
+            }
+        }
+        .task { await viewModel.load() }
+        .onDisappear { Task { await viewModel.markViewed() } }
+        .accessibilityIdentifier("screen.profileRewards")
+    }
+}
+
+/// A preview on the person's own picture and banner, then every frame and banner. Tap one to try it on; owned
+/// items can be worn or taken off, locked ones show what they take and can only be looked at.
+@MainActor
+public struct ProfileRewardsContent: View {
+    let viewModel: ProfileRewardsViewModel
+    let identifierPrefix: String
+    @Environment(\.colors) private var colors
+
+    public init(viewModel: ProfileRewardsViewModel, identifierPrefix: String) {
+        self.viewModel = viewModel
+        self.identifierPrefix = identifierPrefix
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            ProfilePreviewHeader(
+                profile: viewModel.profile, cosmetics: viewModel.shown
+            )
+            if let notice = viewModel.notice {
+                Text(notice).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    .accessibilityIdentifier("\(identifierPrefix).notice")
+            }
+            actions
+            group("Frames", kind: .profileFrame)
+            group("Banners", kind: .profileBanner)
+            Text("Earned as Milo grows, never bought. Friends and circles see the ones your account can confirm.")
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if viewModel.previewed != nil {
+            HStack(spacing: Spacing.sm) {
+                if viewModel.canTakeOff {
+                    Button("Take it off") { Task { await viewModel.takeOff() } }
+                        .buttonStyle(.inItSecondary)
+                        .accessibilityIdentifier("\(identifierPrefix).takeOff")
+                } else {
+                    Button("Wear it") { Task { await viewModel.wear() } }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .disabled(!viewModel.canWear)
+                        .accessibilityIdentifier("\(identifierPrefix).wear")
+                }
+            }
+        }
+    }
+
+    private func group(_ title: String, kind: RewardKind) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(viewModel.entries(of: kind)) { entry in
+                Button { viewModel.preview(entry) } label: {
+                    row(entry)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("wardrobe.profile.\(entry.reward.id)")
+            }
+        }
+    }
+
+    private func row(_ entry: ProfileRewardsViewModel.Entry) -> some View {
+        let isPreviewed = viewModel.previewed?.id == entry.id
+        return HStack(spacing: Spacing.md) {
+            ProfileRewardSwatch(reward: entry.reward, profile: viewModel.profile)
+                .opacity(entry.isOwned ? 1 : 0.45)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                HStack(spacing: Spacing.xs) {
+                    Text(entry.reward.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    if entry.isNew {
+                        Text("New").font(Typography.label).foregroundStyle(colors.textOnAccent)
+                            .padding(.horizontal, Spacing.xs).padding(.vertical, Size.hairline)
+                            .background(colors.accent, in: Capsule())
+                            .accessibilityHidden(true)
+                    }
+                    if entry.isWorn {
+                        Chip("Wearing", systemImage: "checkmark")
+                    }
+                }
+                Text(entry.isOwned ? entry.reward.previewCopy : entry.reward.requirement)
+                    .font(Typography.caption).foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            if !entry.isOwned {
+                Image(systemName: "lock.fill").foregroundStyle(colors.textTertiary)
+            }
+        }
+        .padding(Spacing.sm)
+        .background(isPreviewed ? colors.selected : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
+            isPreviewed ? colors.accentStrong : colors.border,
+            lineWidth: isPreviewed ? Size.selectionStroke : Size.hairline
+        ))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label(entry))
+        .accessibilityAddTraits(isPreviewed ? .isSelected : [])
+    }
+
+    private func label(_ entry: ProfileRewardsViewModel.Entry) -> String {
+        var parts = [entry.reward.name]
+        if entry.isNew { parts.append("new") }
+        if entry.isWorn { parts.append("wearing") }
+        if !entry.isOwned { parts.append("locked. \(entry.reward.requirement)") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The person's banner with their framed picture on it, as it would look on their profile.
+struct ProfilePreviewHeader: View {
+    let profile: UserProfile?
+    let cosmetics: ProfileCosmetics
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Group {
+                if ProfileBannerStyle(rewardID: cosmetics.bannerID) != nil {
+                    ProfileBannerView(rewardID: cosmetics.bannerID, aspectRatio: 2.8)
+                } else {
+                    Banner(seed: (profile?.handle ?? "you").hashValue, height: 110)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            FramedAvatar(initials: profile?.initials ?? "?", url: profile?.avatarURL, size: 72, frameID: cosmetics.frameID)
+                .padding(.leading, Spacing.md)
+                .offset(y: Spacing.lg)
+        }
+        .padding(.bottom, Spacing.lg)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of your profile")
+        .accessibilityIdentifier("profile.rewards.preview")
+    }
+}
+
+/// A small picture of one frame or banner, drawn by the design system.
+private struct ProfileRewardSwatch: View {
+    let reward: RewardDefinition
+    let profile: UserProfile?
+
+    var body: some View {
+        ZStack {
+            if reward.kind == .profileBanner {
+                ProfileBannerView(rewardID: reward.id, aspectRatio: Size.swatchWidth / Size.bannerSwatchHeight)
+                    .frame(width: Size.swatchWidth)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            } else {
+                FramedAvatar(initials: profile?.initials ?? "?", url: profile?.avatarURL, size: Size.iconBadge, frameID: reward.id)
+            }
+        }
+        .frame(width: Size.swatchWidth, height: Size.swatchHeight)
+        .accessibilityHidden(true)
+    }
+}
+
+#if os(iOS)
+    #Preview("Frames and banners") {
+        ProfileRewardsView(viewModel: ProfileRewardsViewModel(dependencies: .preview)).theme(.matcha)
+    }
+#endif

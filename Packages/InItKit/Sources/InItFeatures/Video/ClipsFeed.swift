@@ -488,7 +488,7 @@ private struct ClipPage: View {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Button(action: onCreator) {
                         HStack(spacing: Spacing.sm) {
-                            Avatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: Size.miloRow)
+                            FramedAvatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: Size.miloRow, frameID: author?.equippedFrameID)
                             Text(author?.displayName ?? "Member").font(Typography.bodyEmphasis)
                         }
                     }

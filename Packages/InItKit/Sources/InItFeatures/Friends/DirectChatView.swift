@@ -12,10 +12,14 @@ final class DirectChatViewModel {
     private(set) var isSending = false
     var draft = ""
     let friend: FriendProfile
+    /// The frame this friend wears: from the list they were opened from, or read from their profile (the server
+    /// returns it for a friend only).
+    private(set) var frameID: String?
     private let dependencies: AppDependencies
 
     init(friend: FriendProfile, dependencies: AppDependencies) {
         self.friend = friend
+        frameID = friend.equippedFrameID
         self.dependencies = dependencies
     }
 
@@ -27,6 +31,9 @@ final class DirectChatViewModel {
         guard let repository = dependencies.directMessages else {
             message = "Messages need an InIt account."
             return
+        }
+        if frameID == nil, let profile = try? await dependencies.profiles.profile(for: friend.id) {
+            frameID = profile.equippedFrameID
         }
         do {
             if conversation == nil {
@@ -108,6 +115,19 @@ struct DirectChatView: View {
         .background(colors.background)
         .navigationTitle(viewModel.friend.displayName)
         .inlineTitle()
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: Spacing.xs) {
+                    FramedAvatar(
+                        initials: String(viewModel.friend.displayName.prefix(1)).uppercased(), url: viewModel.friend.avatarURL,
+                        size: Size.miloInline + Spacing.xs, frameID: viewModel.frameID
+                    )
+                    Text(viewModel.friend.displayName).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("dm.header")
+            }
+        }
         .task {
             while !Task.isCancelled {
                 await viewModel.load()

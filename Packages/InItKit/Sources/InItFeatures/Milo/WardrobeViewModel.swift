@@ -18,15 +18,8 @@ public final class WardrobeViewModel {
         }
     }
 
-    /// A profile frame or banner: collected here, owned or not.
-    public struct ProfileEntry: Identifiable, Sendable, Hashable {
-        public let reward: RewardDefinition
-        public let isOwned: Bool
-        public var isNew = false
-        public var id: String {
-            reward.id
-        }
-    }
+    /// A profile frame or banner. The list and its state live in `ProfileRewardsViewModel`, shared with the profile sheet.
+    public typealias ProfileEntry = ProfileRewardsViewModel.Entry
 
     public private(set) var draft: MiloAppearance
     public private(set) var saved: MiloAppearance
@@ -45,7 +38,8 @@ public final class WardrobeViewModel {
     private var owned: Set<CosmeticRef> = []
     /// Reward ids owned and not yet opened.
     public private(set) var newRewardIDs: Set<String> = []
-    private var ownedRewardIDs: Set<String> = []
+    /// Frames and banners: the one model the profile screen's sheet uses too.
+    public let profileRewards: ProfileRewardsViewModel
     private var earned: Set<AchievementID> = []
     private let dependencies: AppDependencies
     private let look: MiloLookModel
@@ -53,6 +47,7 @@ public final class WardrobeViewModel {
     public init(dependencies: AppDependencies, look: MiloLookModel) {
         self.dependencies = dependencies
         self.look = look
+        profileRewards = ProfileRewardsViewModel(dependencies: dependencies)
         draft = look.appearance
         saved = look.appearance
     }
@@ -101,7 +96,7 @@ public final class WardrobeViewModel {
         let grants = dependencies.rewardGrants
         await grants.adoptLegacyOwnership(for: dependencies.currentUserID, now: dependencies.dateProvider.now())
         newRewardIDs = await grants.newRewardIDs(for: dependencies.currentUserID)
-        ownedRewardIDs = await grants.owned(for: dependencies.currentUserID)
+        await profileRewards.load()
         if !hasChanges {
             draft = look.appearance
         }
@@ -122,25 +117,23 @@ public final class WardrobeViewModel {
 
     /// Profile frames and banners, in catalog order.
     public var profileEntries: [ProfileEntry] {
-        dependencies.rewardCatalog.profileRewards.map {
-            ProfileEntry(reward: $0, isOwned: ownedRewardIDs.contains($0.id), isNew: newRewardIDs.contains($0.id))
-        }
+        profileRewards.entries
     }
 
     /// How many owned items are still waiting to be opened, for a badge on the entry point.
     public var newCount: Int {
-        newRewardIDs.count
+        let profileIDs = Set(dependencies.rewardCatalog.profileRewards.map(\.id))
+        return newRewardIDs.subtracting(profileIDs).count + profileRewards.newCount
     }
 
     /// The person looked at these: they are no longer new. Called when a category is left and when the
     /// wardrobe closes, so an item stays marked while it is on screen.
     public func markViewed(slot: CosmeticSlot?) async {
-        let viewed: Set<String> = if let slot {
-            Set(entries(in: slot).filter(\.isNew).map { $0.item.ref.description })
-        } else {
-            Set(profileEntries.filter(\.isNew).map(\.id))
+        guard let slot else {
+            await profileRewards.markViewed()
+            return
         }
-        await markSeen(viewed)
+        await markSeen(Set(entries(in: slot).filter(\.isNew).map { $0.item.ref.description }))
     }
 
     private func markSeen(_ ids: Set<String>) async {
