@@ -21,3 +21,4 @@
 | [0019](0019-wrapped.md) | Wrapped is built on the device from local data; sensitivity classes and a preview gate decide what is shared |
 - [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server
 - [0014](0014-circle-identity.md) Circle identity (picture) is separate from the living pod
+| [0021](0021-automatic-group-contributions.md) | Automatic group contributions are derived on the device, one number per day, and sent only when they change |

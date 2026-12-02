@@ -436,3 +436,46 @@ struct GroupContributionSyncTests {
         #expect(await again.outbox(for: alice).commitments.isEmpty)
     }
 }
+
+private actor RecordingSyncer: GroupContributionSyncing {
+    private(set) var calls: [(ignoringBackoff: Bool, window: TimeInterval, focusState: GroupContributionSourceState)] = []
+
+    func linkedSources() async -> Set<TrackingSourceID> {
+        []
+    }
+
+    func sync(
+        sourceState: @escaping @Sendable (TrackingSourceID) async -> GroupContributionSourceState,
+        ignoringBackoff: Bool,
+        recentWindow: TimeInterval
+    ) async -> GroupContributionSyncReport {
+        calls.append((ignoringBackoff, recentWindow, await sourceState(.focusTimer)))
+        return GroupContributionSyncReport(sent: 3, notes: ["Group note"])
+    }
+}
+
+@Suite("Group contributions are hooked to the tracking sync")
+struct GroupContributionHookTests {
+    @Test("Every coordinator sync runs the group sync once, with the caller's recency window, and reports its notes")
+    func hook() async {
+        var deps = AppDependencies.preview
+        let syncer = RecordingSyncer()
+        deps.tracking.groupContributions = syncer
+        let coordinator = TrackingCoordinator(dependencies: deps)
+        let manual = await coordinator.sync()
+        #expect(manual.groupDaysSent == 3 && manual.notes.contains("Group note"))
+        _ = await coordinator.sync(skipIfSyncedWithin: 120)
+        let calls = await syncer.calls
+        #expect(calls.count == 2)
+        #expect(calls[0].ignoringBackoff && calls[0].window == 0)
+        #expect(!calls[1].ignoringBackoff && calls[1].window == 120)
+        #expect(calls[0].focusState == .ready, "the focus timer is always ready")
+    }
+
+    @Test("Without a group syncer a sync is unchanged")
+    func absent() async {
+        let coordinator = TrackingCoordinator(dependencies: .preview)
+        let report = await coordinator.sync()
+        #expect(report.groupDaysSent == 0)
+    }
+}
