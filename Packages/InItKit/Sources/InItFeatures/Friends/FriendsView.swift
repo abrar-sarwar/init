@@ -162,7 +162,7 @@ public struct FriendsView: View {
                 EmptyState(
                     systemImage: "person.2",
                     title: "Friends need an InIt account",
-                    message: "This build keeps everything on this device, so there's no one else to find yet. Sign in to InIt's servers to add friends."
+                    message: "Friends need an account and a connection, so there's no one to find here yet. Once you're signed in you can add friends by username."
                 )
                 .padding(Spacing.screenMargin)
             }

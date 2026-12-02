@@ -258,8 +258,11 @@ enum UITestSupport {
     @discardableResult
     static func createAccount(_ app: XCUIApplication, test: XCTestCase, screenshots: Bool = false) -> Int {
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
+        XCTAssertTrue(
+            app.descendants(matching: .any)["auth.milo.line"].waitForExistence(timeout: 8),
+            "Milo introduces himself before sign-in"
+        )
         openSignUp(app)
-        XCTAssertTrue(app.staticTexts["Hey, I'm Milo."].exists, "Milo introduces himself before sign-in")
         if screenshots {
             snap("01-welcome", in: test)
         }
@@ -333,10 +336,16 @@ enum UITestSupport {
             line: line
         )
         let connect = app.buttons["onboarding.health.connect"]
-        XCTAssertTrue(connect.exists, file: file, line: line)
-        XCTAssertEqual(connect.label, "Connect Apple Health", file: file, line: line)
         let unavailable = everything["onboarding.health.unavailable"].exists
-        XCTAssertEqual(app.buttons["onboarding.continue"].label, unavailable ? "Continue" : "Maybe later", file: file, line: line)
+        if nothingToCount {
+            // Nothing to connect: no Connect button at all, and a plain Continue.
+            XCTAssertFalse(connect.exists, "no Connect button when nothing can be counted", file: file, line: line)
+            XCTAssertEqual(app.buttons["onboarding.continue"].label, "Continue", file: file, line: line)
+        } else {
+            XCTAssertTrue(connect.exists, file: file, line: line)
+            XCTAssertEqual(connect.label, "Connect Apple Health", file: file, line: line)
+            XCTAssertEqual(app.buttons["onboarding.continue"].label, unavailable ? "Continue" : "Maybe later", file: file, line: line)
+        }
     }
 
     /// Replaces whatever a field already holds (onboarding prefills from sign-in).
@@ -500,8 +509,6 @@ enum UITestSupport {
         shot("12b-onboarding-friends")
 
         // 8. Ready
-        proceed(to: "habit")
-        shot("12c-onboarding-habit")
         proceed(to: "ready")
         shot("13-onboarding-ready")
         UITestSupport.finishEnding(in: app)

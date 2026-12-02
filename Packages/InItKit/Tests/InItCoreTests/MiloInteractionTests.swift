@@ -19,7 +19,7 @@ struct MiloInteractionTests {
         #expect(MiloScript.opening(.meetMilo).first?.cue == .waving)
         #expect(MiloScript.opening(.name).first?.line == "What should I call you?")
         #expect(MiloScript.opening(.interests).first?.line == "What should we grow?")
-        #expect(MiloScript.opening(.firstGoal).first?.line == "What's one thing you'd like to start?")
+        #expect(MiloScript.opening(.firstGoal).first?.line == "What would you like to start growing?")
         #expect(MiloScript.opening(.appleHealth).first?.line == "I can keep count while you get on with it.")
         #expect(MiloScript.opening(.circles).map(\.line) == [
             "Growing on your own is great...",
@@ -40,13 +40,13 @@ struct MiloInteractionTests {
             .appleHealth,
             .circles,
             .friends,
-            .habit,
             .ready
         ])
         #expect(OnboardingScene.circles.next == .friends)
-        #expect(OnboardingScene.friends.next == .habit)
-        #expect(OnboardingScene.habit.next == .ready)
-        #expect(OnboardingScene.ready.previous == .habit)
+        #expect(OnboardingScene.friends.next == .ready)
+        #expect(OnboardingScene.ready.previous == .friends)
+        // A draft saved at the retired habit screen resumes at the ending.
+        #expect(OnboardingScene.habit.index == OnboardingScene.ready.index)
         // How to grow is now chosen inside the pod scene; an old draft saved there stands with it.
         #expect(!OnboardingScene.flow.contains(.participation))
         #expect(OnboardingScene.participation.index == OnboardingScene.circles.index)

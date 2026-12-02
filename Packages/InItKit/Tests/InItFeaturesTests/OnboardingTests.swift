@@ -331,7 +331,8 @@ struct OnboardingTests {
         let goal = try #require(viewModel.goal)
         #expect(customGoal == nil || goal.title == customGoal)
         #expect(viewModel.line == "I can keep count while you get on with it.")
-        #expect(viewModel.continueTitle == "Maybe later")
+        // Something Health can count offers "Maybe later"; nothing to count is a plain Continue.
+        #expect(viewModel.continueTitle == (viewModel.healthCategories.isEmpty ? "Continue" : "Maybe later"))
         #expect(viewModel.canContinue, "the step never blocks")
         #expect(viewModel.canGoBack)
 
@@ -452,9 +453,7 @@ struct OnboardingTests {
         viewModel.choose(.independently)
         await viewModel.advance()
         visited.append(viewModel.scene)
-        await viewModel.advance()
-        visited.append(viewModel.scene)
-        #expect(visited == [.name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .habit, .ready])
+        #expect(visited == [.name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
     }
 
     @Test("Without Apple Health the step still appears, says so plainly, and lets onboarding continue")
@@ -631,37 +630,38 @@ struct OnboardingTests {
         #expect(goal.visibility == .private)
 
         #expect(viewModel.line == "I can keep count while you get on with it.")
-        #expect(viewModel.continueTitle == "Maybe later")
-        #expect(viewModel.garden.hasBud && viewModel.garden.hasSupport, "the saved goal is a bud, its rhythm a cane")
+        #expect(viewModel.continueTitle == (viewModel.healthCategories.isEmpty ? "Continue" : "Maybe later"))
+        #expect(!viewModel.garden.hasBud && !viewModel.garden.hasSupport, "no bud or cane appears that nobody asked for")
+        #expect(viewModel.garden.peas.count == 1, "the saved goal is a pea on the plant")
         await viewModel.advance()
 
         #expect(viewModel.scene == .circles, "no stop to customize Milo: the shared pod comes next")
         #expect(viewModel.style == MiloStyle(.default))
         #expect(viewModel.line == "Growing on your own is great...")
-        #expect(viewModel.garden.companions == 3 && !viewModel.garden.companionsTogether)
+        #expect(viewModel.garden.gathering == .none, "nobody joins the garden until the person says how they want to grow")
         viewModel.circlesArrived()
         viewModel.finishDialogue()
         #expect(viewModel.line == "Things are better with your people.")
-        #expect(viewModel.garden.companionsTogether)
         #expect(viewModel.canContinue, "how to grow is a choice, not a requirement")
+        viewModel.choose(.independently)
+        #expect(viewModel.garden.gathering == .alone)
+        viewModel.choose(.withFriends)
+        #expect(viewModel.garden.gathering == .friends)
         viewModel.choose(.findCommunity)
+        #expect(viewModel.garden.gathering == .circle, "the garden follows the choice, and changes with it")
         await viewModel.advance()
 
         #expect(viewModel.scene == .friends)
         #expect(viewModel.canContinue)
         await viewModel.advance()
 
-        #expect(viewModel.scene == .habit)
-        #expect(viewModel.line == "Great things take time.")
-        #expect(viewModel.canContinue)
-        await viewModel.advance()
-
+        // There is no separate habit-education page: the ending tells that story.
         #expect(viewModel.scene == .ready)
         #expect(viewModel.line == "Look what we've started.")
         #expect(viewModel.continueTitle == "I'm InIt")
         #expect(viewModel.endingHasBegun, "the ending clock starts when the scene does")
         #expect(!viewModel.canGoBack, "the time-lapse cannot be backed out of")
-        #expect(viewModel.garden.hasPod && viewModel.garden.growth == 1)
+        #expect(viewModel.garden.hasPod)
         await viewModel.advance()
 
         guard case .ready = h.session.phase else {
@@ -737,8 +737,6 @@ struct OnboardingTests {
         first.choose(.withFriends)
         await first.advance()
         #expect(first.scene == .friends)
-        await first.advance()
-        #expect(first.scene == .habit)
         await first.advance()
         #expect(first.scene == .ready)
 
@@ -1009,7 +1007,6 @@ struct OnboardingTests {
             .appleHealth,
             .circles,
             .friends,
-            .habit,
             .ready
         ])
         let h = await harness()

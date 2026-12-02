@@ -108,7 +108,7 @@ struct DeveloperToolsTests {
             visited.append(later.model.scene)
             await later.model.advance() // skip the first goal
             visited.append(later.model.scene)
-            #expect(later.model.continueTitle == "Maybe later")
+            #expect(later.model.continueTitle == (later.model.healthCategories.isEmpty ? "Continue" : "Maybe later"))
             await later.model.advance()
             visited.append(later.model.scene)
             #expect(

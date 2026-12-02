@@ -1,7 +1,7 @@
 import Foundation
 
-/// The pacing of the time-lapse that ends onboarding: seven milestones across one year, from Day 1
-/// to Day 365. Pure and deterministic: given how long the sequence has been running, it says what "age"
+/// The pacing of the time-lapse that ends onboarding: seven stages across one year (Day 1, 7, 30, 66, 100, 180, 365), from Day 1
+/// to Day 365, narrated by Milo as it plays. Pure and deterministic: given how long the sequence has been running, it says what "age"
 /// the scene is at, which day to show, and when each beat (haptics, messages, the button) lands.
 /// Nothing here animates by itself, so an interrupted sequence resumes exactly where the clock says.
 ///
@@ -15,14 +15,45 @@ public struct TimelapseTimeline: Sendable, Equatable {
     }
 
     public static let milestones: [Milestone] = [
-        Milestone(day: 1, spoken: "Day 1. A small, healthy tree, and a few friends nearby."),
-        Milestone(day: 7, spoken: "Day 7. The tree is taller, and Milo waters it."),
-        Milestone(day: 30, spoken: "Day 30. Fuller branches, and the first pea pods."),
-        Milestone(day: 60, spoken: "Day 60. A fuller canopy, and small communities forming."),
-        Milestone(day: 100, spoken: "Day 100. A big, established tree with a garden around it."),
-        Milestone(day: 200, spoken: "Day 200. A growing village of Milos, and younger pea trees."),
-        Milestone(day: 365, spoken: "Day 365. One year of growth: a thriving tree, and friends all around it."),
+        Milestone(day: 1, spoken: "Day 1. Your plant, with Milo beside it in the morning light."),
+        Milestone(day: 7, spoken: "Day 7. The plant grows and Milo waters it. Small flowers appear."),
+        Milestone(day: 30, spoken: "Day 30. Friends arrive with plants of their own."),
+        Milestone(day: 66, spoken: "Day 66. A healthy young tree. Building a habit often takes around two months."),
+        Milestone(day: 100, spoken: "Day 100. Flowers and more plants nearby."),
+        Milestone(day: 180, spoken: "Day 180. The camera pulls back on a small community garden."),
+        Milestone(
+            day: 365,
+            spoken: "Day 365. A mature tree and a flourishing garden in golden light. An illustration of what is possible."
+        ),
     ]
+
+    /// What Milo says as the story passes each stage. `milestone` is the stage that brings it in;
+    /// it stays until the next one replaces it. `follow` is a second line that joins it shortly after.
+    public struct Narration: Sendable, Equatable {
+        public let milestone: Int
+        public let line: String
+        public let follow: String?
+    }
+
+    public static let narration: [Narration] = [
+        Narration(milestone: 0, line: "Every big change starts with a small decision.", follow: nil),
+        Narration(milestone: 1, line: "It's not about being perfect. It's about showing up.", follow: nil),
+        Narration(milestone: 2, line: "With your people beside you, staying consistent becomes easier.", follow: nil),
+        Narration(
+            milestone: 3, line: "Building a habit often takes around two months.",
+            follow: "Small actions can become part of who you are."
+        ),
+        Narration(milestone: 5, line: "Little by little, everything adds up.", follow: nil),
+        Narration(milestone: 6, line: "Imagine where you could be one year from now.", follow: nil),
+    ]
+
+    /// The narration for `age`, and its follow-up line once the stage has been held for a moment.
+    public func narration(atAge age: Double) -> (line: String, follow: String?)? {
+        let stage = Int((age + 0.0001).rounded(.down))
+        guard let current = Self.narration.last(where: { $0.milestone <= stage }) else { return nil }
+        let held = age - Double(current.milestone)
+        return (current.line, held >= 0.3 ? current.follow : nil)
+    }
 
     public let reduceMotion: Bool
     /// Seconds before the first move, and for each of the six steps between milestones.
@@ -31,8 +62,10 @@ public struct TimelapseTimeline: Sendable, Equatable {
 
     public init(reduceMotion: Bool = false) {
         self.reduceMotion = reduceMotion
-        leadIn = reduceMotion ? 0.3 : 0.5
-        steps = reduceMotion ? Array(repeating: 0.9, count: 6) : [1.1, 1.0, 1.1, 1.3, 1.7, 2.4]
+        leadIn = reduceMotion ? 0.3 : 0.4
+        // Day 1 to 7 arrives at 2 s, Day 30 at 4 s, Day 66 at 6 s, Day 180 at 9 s, Day 365 at 11 s
+        // (default). Day 100 is just a point on the way.
+        steps = reduceMotion ? Array(repeating: 0.9, count: 6) : [1.6, 2.0, 2.0, 1.4, 1.6, 2.0]
     }
 
     /// When the time-lapse finishes growing, in seconds from its start.
@@ -40,19 +73,20 @@ public struct TimelapseTimeline: Sendable, Equatable {
         leadIn + steps.reduce(0, +)
     }
 
-    /// "Big things grow from small beginnings." begins to appear.
+    /// "Imagine where you could be one year from now." is the Day 365 narration, which arrives with
+    /// the last milestone; this is when the closing words begin.
     public var firstMessageAt: Double {
-        growthDuration + (reduceMotion ? 0.4 : 0.9)
+        growthDuration + (reduceMotion ? 0.5 : 1.2)
     }
 
-    /// "Your journey starts today." begins to appear, and Milo waves.
+    /// "Good things grow together." then "Your journey starts today." and Milo waves.
     public var secondMessageAt: Double {
-        firstMessageAt + (reduceMotion ? 1.1 : 1.7)
+        firstMessageAt + (reduceMotion ? 0.9 : 1.1)
     }
 
     /// "I'm InIt" appears. Nothing before this moment can be tapped.
     public var buttonAt: Double {
-        secondMessageAt + (reduceMotion ? 0.8 : 1.0)
+        secondMessageAt + (reduceMotion ? 0.8 : 1.3)
     }
 
     /// When milestone `index` (1...6) is reached. Milestone 0 is the start.

@@ -24,6 +24,7 @@ public struct ProfileView: View {
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
     @Environment(\.replayTutorial) private var replayTutorial
+    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.default.rawValue
 
     public init(viewModel: ProfileViewModel, dependencies: AppDependencies, session: SessionController? = nil) {
         _viewModel = State(initialValue: viewModel)
@@ -380,6 +381,20 @@ public struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.friends")
+            Divider().padding(.leading, Spacing.xxxl)
+            Menu {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearancePreference.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } label: {
+                SettingsRow(
+                    systemImage: "circle.lefthalf.filled",
+                    title: "Appearance",
+                    detail: (AppearancePreference(rawValue: appearance) ?? .default).title
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.appearance")
             Divider().padding(.leading, Spacing.xxxl)
             Button { replayTutorial() } label: {
                 SettingsRow(systemImage: "sparkles", title: "Replay the tour", detail: "20 seconds")

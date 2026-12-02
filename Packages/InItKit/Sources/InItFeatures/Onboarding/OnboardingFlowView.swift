@@ -18,6 +18,8 @@ public struct OnboardingFlowView: View {
     #endif
     @State private var showEditor = false
     @State private var showFindFriends = false
+    /// Where the garden's ground line is on screen, so the world behind it meets it.
+    @State private var groundY: CGFloat?
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -57,7 +59,19 @@ public struct OnboardingFlowView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(colors.background.ignoresSafeArea())
+        .background {
+            ZStack {
+                colors.background
+                // The world behind the questions: one scene for the whole of onboarding, its light
+                // warming as the person gets further in.
+                OnboardingGardenScene(
+                    mood: Double(viewModel.scene.index) / Double(max(1, OnboardingScene.allCases.count - 1)),
+                    horizon: 0.335,
+                    horizonY: groundY
+                )
+            }
+            .ignoresSafeArea()
+        }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.scene)
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
@@ -125,8 +139,9 @@ public struct OnboardingFlowView: View {
     private var gardenZoom: CGFloat {
         let compact = verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
         let base: CGFloat = switch viewModel.scene {
-        case .name, .username, .interests, .firstGoal: 1.15
-        case .appleHealth, .meetMilo: 1.1
+        case .interests, .firstGoal: 1.15
+        case .name, .username: 1.4
+        case .appleHealth, .meetMilo: 1.3
         case .friends, .habit: 1.18
         case .circles, .participation: 1
         // The ending gives the garden the stage.
@@ -141,7 +156,7 @@ public struct OnboardingFlowView: View {
                 state: viewModel.garden,
                 milo: viewModel.animator.state,
                 miloX: OnboardingArt.miloX(for: viewModel.scene),
-                isWatering: viewModel.scene == .appleHealth,
+                isWatering: viewModel.scene == .appleHealth || (viewModel.scene == .circles && viewModel.participation == .independently),
                 isWide: viewModel.scene == .ready,
                 zoom: gardenZoom,
                 // Room above for Milo's bubble.
@@ -150,6 +165,11 @@ public struct OnboardingFlowView: View {
             )
             .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
             .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                // The soil sits near the bottom of the band.
+                let frame = proxy.frame(in: .global)
+                return (frame.minY + frame.height * 0.86).rounded()
+            } action: { groundY = $0 }
             if !viewModel.line.isEmpty {
                 SpeechBubble(viewModel.line, tail: .bottom)
                     .frame(maxWidth: 290, alignment: .leading)
@@ -173,7 +193,7 @@ public struct OnboardingFlowView: View {
         case .appleHealth: healthScene
         case .circles, .participation: CirclesScene(viewModel: viewModel)
         case .friends: FriendsScene(viewModel: viewModel)
-        case .habit: HabitScene()
+        case .habit: EmptyView()
         case .ready: ReadyScene(viewModel: viewModel)
         }
     }
@@ -274,7 +294,7 @@ public struct OnboardingFlowView: View {
     /// The main button steps back when it is the smaller of two choices: skipping the first goal, or
     /// "Maybe later" under Connect. Where Health can't be used, moving on is the only choice.
     private var isQuietChoice: Bool {
-        isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable)
+        isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable && !viewModel.healthCategories.isEmpty)
             || (viewModel.scene == .friends && viewModel.canFindFriends)
     }
 
@@ -288,7 +308,8 @@ public struct OnboardingFlowView: View {
                     .buttonStyle(.inIt(.primary, fullWidth: true))
                     .accessibilityIdentifier("onboarding.friends.find")
             }
-            if viewModel.scene == .appleHealth {
+            // With nothing to connect there is no Connect button at all, just a normal Continue.
+            if viewModel.scene == .appleHealth, !viewModel.healthCategories.isEmpty {
                 Button {
                     Task { await viewModel.connectAppleHealth() }
                 } label: {

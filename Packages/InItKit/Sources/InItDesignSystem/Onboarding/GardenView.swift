@@ -71,7 +71,7 @@ public struct GardenView: View {
             top = min(top, ground - 50)
         }
         if state.isPlanted {
-            let tip = GardenPlant.point(state.growth).y - (state.hasBud ? 26 : 10)
+            let tip = GardenPlant.point(state.growth).y - (state.hasBud ? 26 : 34)
             top = min(top, tip)
         }
         if state.hasSupport {
@@ -108,7 +108,7 @@ public struct GardenView: View {
                     .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
                 if isWatering, showsMilo {
                     GardenWaterStream(
-                        from: CGPoint(x: miloX * Self.designSize.width + 44, y: Self.ground - 50),
+                        from: CGPoint(x: miloX * Self.designSize.width + 70, y: Self.ground - 22),
                         k: k,
                         reduceMotion: reduceMotion
                     )
@@ -116,6 +116,7 @@ public struct GardenView: View {
                     .accessibilityHidden(true)
                 }
                 companions(k: k)
+                GardenGathering(gathering: state.gathering, k: k)
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
                     MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
@@ -315,9 +316,22 @@ struct GardenPlant: View {
                 MiloSeed(s: 90 * k).position(x: Self.p0.x * k, y: (Self.p0.y - 3) * k)
                     .transition(.opacity)
             }
-            OnboardingStem(k: k)
-                .trim(from: 0, to: state.isPlanted ? state.growth : 0)
-                .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+            OnboardingStem(k: k, growth: state.isPlanted ? state.growth : 0)
+                .fill(GardenPalette.stem.color)
+            OnboardingStem(k: k, growth: state.isPlanted ? state.growth : 0, highlight: true)
+                .fill(Color.white.opacity(0.16))
+            if state.isPlanted, state.leaves.isEmpty, state.growth > 0.02 {
+                // Before the first interest: the two small seed leaves of a new sprout.
+                let tip = Self.point(state.growth)
+                ForEach([-1.0, 1.0], id: \.self) { side in
+                    Ellipse().fill(GardenPalette.leaves[0].color)
+                        .overlay(Ellipse().stroke(GardenPalette.stem.color.opacity(0.7), lineWidth: 0.8 * k))
+                        .frame(width: 11 * k, height: 6 * k)
+                        .rotationEffect(.degrees(side * 28))
+                        .position(x: (tip.x + side * 6) * k, y: (tip.y - 1) * k)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
             ForEach(state.leaves) { leaf in
                 // One leaf per interest, alternating sides up the stem.
                 GardenLeaf(leaf: leaf, side: GardenState.leafSide(slot: leaf.slot), k: k, crowd: state.leaves.count)
@@ -352,16 +366,74 @@ struct GardenPlant: View {
     }
 }
 
+/// The stem as a filled shape that is thick at the soil and thin at the tip, following the same
+/// curve the leaves are placed on, so anything attached to the stem stays attached. `highlight`
+/// draws just the lit left edge for a little roundness.
 private struct OnboardingStem: Shape {
     let k: CGFloat
+    var growth: Double
+    var highlight = false
 
-    func path(in rect: CGRect) -> Path {
+    var animatableData: Double {
+        get { growth }
+        set { growth = newValue }
+    }
+
+    /// Thick at the soil and thin at the tip, whatever the height: a young sprout is slender and
+    /// thickens at the base as it grows, never ending in a blunt stub.
+    static func width(at t: Double, growth: Double) -> Double {
+        let base = 4.4 + 3.2 * min(1, growth / 0.6)
+        let tip = 2.2
+        return base + (tip - base) * min(1, t / max(0.01, growth))
+    }
+
+    func path(in _: CGRect) -> Path {
         var path = Path()
-        func at(_ point: CGPoint) -> CGPoint {
-            CGPoint(x: point.x * k, y: point.y * k)
+        guard growth > 0.005 else { return path }
+        let steps = max(4, Int(growth * 40))
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        for i in 0 ... steps {
+            let t = growth * Double(i) / Double(steps)
+            let c = GardenPlant.point(t)
+            let h = GardenPlant.heading(t) * .pi / 180
+            let w = Self.width(at: t, growth: growth) / 2
+            // Perpendicular to the heading.
+            left.append(CGPoint(x: (c.x - cos(h) * w) * k, y: (c.y - sin(h) * w) * k))
+            right.append(CGPoint(x: (c.x + cos(h) * w) * k, y: (c.y + sin(h) * w) * k))
         }
-        path.move(to: at(GardenPlant.p0))
-        path.addCurve(to: at(GardenPlant.p3), control1: at(GardenPlant.p1), control2: at(GardenPlant.p2))
+        if highlight {
+            let inner = left.enumerated().map { i, p -> CGPoint in
+                let q = right[i]
+                return CGPoint(x: p.x + (q.x - p.x) * 0.38, y: p.y + (q.y - p.y) * 0.38)
+            }
+            path.move(to: left[0])
+            for p in left.dropFirst() {
+                path.addLine(to: p)
+            }
+            for p in inner.reversed() {
+                path.addLine(to: p)
+            }
+            path.closeSubpath()
+            return path
+        }
+        path.move(to: left[0])
+        for p in left.dropFirst() {
+            path.addLine(to: p)
+        }
+        // A rounded tip, then back down the other side.
+        if let last = right.last, let l = left.last {
+            path.addQuadCurve(
+                to: last,
+                control: CGPoint(
+                    x: (l.x + last.x) / 2 + (GardenPlant.point(growth + 0.01).x - GardenPlant.point(growth).x) * k * 4,
+                    y: (l.y + last.y) / 2 + (GardenPlant.point(growth + 0.01).y - GardenPlant.point(growth).y) * k * 4
+                )
+            )
+        }
+        for p in right.reversed().dropFirst() {
+            path.addLine(to: p)
+        }
+        path.closeSubpath()
         return path
     }
 }
@@ -391,8 +463,13 @@ private struct GardenLeaf: View {
                     .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.2 * k, lineCap: .round, lineJoin: .round))
             )
             .overlay(
+                // The lit half of the blade, for a little form.
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k, half: true)
+                    .fill(Color.white.opacity(0.14))
+            )
+            .overlay(
                 GardenLeafVein(geometry: geometry, unfurl: unfurl, k: k)
-                    .stroke(leaf.accent.color.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
+                    .stroke(GardenPalette.stem.color.opacity(0.75), style: StrokeStyle(lineWidth: 1.1 * k, lineCap: .round))
             )
             .allowsHitTesting(false)
             .onAppear {
@@ -427,9 +504,9 @@ struct LeafGeometry: Equatable {
         let angle = (GardenPlant.heading(t) + side * (50 + variation.angle)) * .pi / 180
         base = GardenPlant.point(t)
         direction = CGPoint(x: sin(angle), y: -cos(angle))
-        twig = 11 * scale
-        length = 27 * scale * variation.length
-        width = 13 * scale
+        twig = 13 * scale
+        length = 37 * scale * variation.length
+        width = 17 * scale
     }
 
     /// Where the branchlet ends and the leaf begins.
@@ -444,6 +521,8 @@ private struct GardenLeafShape: Shape {
     let geometry: LeafGeometry
     var unfurl: Double
     let k: CGFloat
+    /// Only the half of the blade on the left of its midrib.
+    var half = false
 
     var animatableData: Double {
         get { unfurl }
@@ -475,9 +554,17 @@ private struct GardenLeafShape: Shape {
             ))
         }
         let l = g.length * blade, w = g.width * blade
+        if half {
+            var lit = Path()
+            lit.move(to: scaled(g.attach))
+            lit.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
+            lit.closeSubpath()
+            return lit
+        }
+        // A pointed blade, fullest a little past the middle, with a tip drawn out slightly.
         path.move(to: scaled(g.attach))
-        path.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
-        path.addQuadCurve(to: scaled(g.attach), control: pt(l * 0.45, -w))
+        path.addCurve(to: pt(l, 0), control1: pt(l * 0.25, w * 1.1), control2: pt(l * 0.75, w * 0.8))
+        path.addCurve(to: scaled(g.attach), control1: pt(l * 0.75, -w * 0.8), control2: pt(l * 0.25, -w * 1.1))
         path.closeSubpath()
         return path
     }
@@ -499,11 +586,21 @@ private struct GardenLeafVein: Shape {
         var path = Path()
         guard blade > 0.01 else { return path }
         let a = g.attach
-        path.move(to: CGPoint(x: (a.x + g.direction.x * 3) * k, y: (a.y + g.direction.y * 3) * k))
-        path.addLine(to: CGPoint(
-            x: (a.x + g.direction.x * g.length * 0.78 * blade) * k,
-            y: (a.y + g.direction.y * g.length * 0.78 * blade) * k
-        ))
+        func point(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
+            CGPoint(
+                x: (a.x + g.direction.x * along + g.direction.y * across) * k,
+                y: (a.y + g.direction.y * along - g.direction.x * across) * k
+            )
+        }
+        let l = g.length * blade, w = g.width * blade
+        path.move(to: point(1.5, 0))
+        path.addLine(to: point(l * 0.88, 0))
+        for f in [0.34, 0.58] as [CGFloat] {
+            for sign in [1, -1] as [CGFloat] {
+                path.move(to: point(l * f, 0))
+                path.addLine(to: point(l * (f + 0.2), sign * w * 0.5))
+            }
+        }
         return path
     }
 }
@@ -659,5 +756,115 @@ private struct GardenWaterStream: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Visitors
+
+/// The friends and community that join Milo's garden, depending on how the person wants to grow.
+/// They are illustrations, never real people: each walks in from the edge, greets Milo, and tends a
+/// little plant of their own (one brings a watering can).
+private struct GardenGathering: View {
+    let gathering: GardenState.Gathering
+    let k: CGFloat
+
+    struct Visitor: Identifiable {
+        let id: String
+        let x: CGFloat
+        let state: MiloAnimationState
+        let plotX: CGFloat?
+        let delay: Double
+        let size: CGFloat
+        let lift: CGFloat
+    }
+
+    static func visitors(for gathering: GardenState.Gathering) -> [Visitor] {
+        switch gathering {
+        case .none, .alone:
+            []
+        case .friends:
+            [
+                Visitor(id: "f0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
+                Visitor(id: "f1", x: 32, state: .waving, plotX: nil, delay: 0.5, size: 46, lift: 0),
+            ]
+        case .circle:
+            [
+                Visitor(id: "c0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
+                Visitor(id: "c1", x: 32, state: .waving, plotX: nil, delay: 0.4, size: 46, lift: 0),
+                Visitor(id: "c2", x: 168, state: .happy, plotX: 150, delay: 0.7, size: 34, lift: 26),
+                Visitor(id: "c3", x: 252, state: .curious, plotX: 272, delay: 1.0, size: 34, lift: 24),
+            ]
+        }
+    }
+
+    var body: some View {
+        ForEach(Self.visitors(for: gathering)) { visitor in
+            GardenVisitorView(visitor: visitor, index: Int(visitor.id.dropFirst()) ?? 0, k: k)
+        }
+    }
+}
+
+private struct GardenVisitorView: View {
+    let visitor: GardenGathering.Visitor
+    let index: Int
+    let k: CGFloat
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @State private var here = false
+    @State private var settled = false
+
+    private var startX: CGFloat {
+        visitor.x < 180 ? -40 : 400
+    }
+
+    var body: some View {
+        let ground = GardenView.ground - visitor.lift
+        ZStack(alignment: .topLeading) {
+            if let plotX = visitor.plotX {
+                GardenPlot(grown: settled, k: k)
+                    .position(x: plotX * k, y: (ground - 3) * k)
+            }
+            MiloAvatarView(
+                state: settled ? visitor.state : .walking,
+                size: visitor.size * k,
+                style: GardenView.companionStyles[(index + 1) % GardenView.companionStyles.count],
+                animated: true,
+                seed: index + 5,
+                grounded: true
+            )
+            .position(x: (here ? visitor.x : startX) * k, y: (ground - visitor.size * 0.44) * k)
+        }
+        .task {
+            if reduceMotion {
+                here = true
+                settled = true
+                return
+            }
+            try? await Task.sleep(for: .seconds(visitor.delay))
+            withAnimation(.easeOut(duration: 1.4)) { here = true }
+            try? await Task.sleep(for: .seconds(1.4))
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { settled = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A friend's own little plant: a mound of soil with a sprout that grows once they have arrived.
+private struct GardenPlot: View {
+    let grown: Bool
+    let k: CGFloat
+
+    var body: some View {
+        ZStack {
+            Ellipse().fill(GardenPalette.soil.color).frame(width: 30 * k, height: 8 * k)
+            Ellipse().fill(GardenPalette.soilLight.color.opacity(0.6)).frame(width: 18 * k, height: 3 * k).offset(y: -1 * k)
+            ZStack {
+                Capsule().fill(GardenPalette.stem.color).frame(width: 2.4 * k, height: 12 * k).offset(y: -6 * k)
+                Ellipse().fill(GardenPalette.leaves[0].color).frame(width: 9 * k, height: 5 * k)
+                    .rotationEffect(.degrees(-30)).offset(x: -5 * k, y: -12 * k)
+                Ellipse().fill(GardenPalette.leaves[2].color).frame(width: 9 * k, height: 5 * k)
+                    .rotationEffect(.degrees(30)).offset(x: 5 * k, y: -14 * k)
+            }
+            .scaleEffect(grown ? 1 : 0.05, anchor: .bottom)
+        }
     }
 }

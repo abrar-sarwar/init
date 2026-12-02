@@ -121,22 +121,40 @@ struct RenderSheetTests {
 
     @Test("Interest illustration sheet", .enabled(if: directory != nil))
     func interestSheet() {
+        let keys = [
+            "fitness",
+            "reading",
+            "education",
+            "music",
+            "creative",
+            "hobby",
+            "personalProjects",
+            "sports",
+            "wellness",
+            "sleep",
+            "relationships",
+            "habitReduction"
+        ]
         Self.render("interest-art") {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach([0.0, 0.5], id: \.self) { phase in
                     Text(phase == 0 ? "At rest" : "Mid-reaction").font(.system(size: 15, weight: .bold, design: .rounded))
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 8), count: 9), spacing: 12) {
-                        ForEach(InterestArt.keys, id: \.self) { key in
+                        .foregroundStyle(.white)
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(104), spacing: 8), count: 6), spacing: 14) {
+                        ForEach(keys, id: \.self) { key in
                             VStack(spacing: 4) {
-                                InterestArt(key, phase: phase, size: 80)
-                                Text(key).font(.system(size: 11, weight: .medium, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+                                ZStack {
+                                    Circle().fill(Color(red: 0.1, green: 0.14, blue: 0.11)).frame(width: 92, height: 92)
+                                    InterestArt(key, phase: phase, size: 76)
+                                }
+                                Text(key).font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.8))
                             }
                         }
                     }
                 }
             }
             .padding(24)
-            .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+            .background(Color(red: 0.063, green: 0.082, blue: 0.067))
         }
     }
 

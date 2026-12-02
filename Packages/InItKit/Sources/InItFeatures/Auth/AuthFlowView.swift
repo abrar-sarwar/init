@@ -18,6 +18,10 @@ public struct AuthFlowView: View {
     @State private var choosing: Bool?
     /// 0 nothing yet · 1 Milo walks in with the seed · 2 he plants it · 3 he says hello.
     @State private var intro = 0
+    @State private var wordmarkVisible = false
+    @State private var tapLine: String?
+    @State private var tapReaction: MiloAnimationState?
+    @State private var tapCount = 0
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
@@ -36,7 +40,10 @@ public struct AuthFlowView: View {
     }
 
     private var miloState: MiloAnimationState {
-        switch intro {
+        if let reaction = tapReaction {
+            return reaction
+        }
+        return switch intro {
         case 0, 1: .carrying
         case 2: .planting
         default: .waving
@@ -47,100 +54,167 @@ public struct AuthFlowView: View {
         intro >= 3
     }
 
+    /// What Milo says, in order: hello first, then the promise. Tapping him cycles a few more.
+    private var miloLine: String {
+        if let tapLine {
+            return tapLine
+        }
+        return intro >= 4 ? "Whatever you're working toward, we're InIt together." : "Hey, I'm Milo!"
+    }
+
+    private static let tapLines = [
+        "Hi again!",
+        "Psst. It grows faster with friends.",
+        "Ready when you are!",
+        "You and me, one small step at a time."
+    ]
+
     private var welcome: some View {
         GeometryReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.lg) {
-                    Wordmark(size: 30)
-                    ZStack(alignment: .topLeading) {
-                        GardenView(
-                            state: GardenState(isPlanted: intro >= 2),
-                            milo: miloState,
-                            miloX: intro == 0 ? -0.15 : 0.44,
-                            showsMilo: true,
-                            zoom: 1.5,
-                            headroom: 64
-                        )
-                        if isFinished {
-                            SpeechBubble("Hey, I'm Milo.", tail: .bottom)
-                                .padding(.leading, Spacing.xl)
-                                .padding(.top, Spacing.xl)
-                                .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
-                                .accessibilityIdentifier("auth.milo.line")
+            ZStack(alignment: .bottom) {
+                colors.background.ignoresSafeArea()
+                OnboardingGardenScene(mood: 0, horizon: 0.40)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.lg) {
+                        Wordmark(size: 30)
+                            .opacity(wordmarkVisible ? 1 : 0)
+                        ZStack(alignment: .topLeading) {
+                            GardenView(
+                                state: GardenState(isPlanted: intro >= 2, growth: intro >= 3 ? 0.3 : 0),
+                                milo: miloState,
+                                // New people meet a Milo without his head leaf: it is earned.
+                                miloStyle: MiloStyle(headLeafID: "none"),
+                                miloX: intro == 0 ? -0.15 : 0.44,
+                                showsMilo: true,
+                                zoom: 1.5,
+                                headroom: 64
+                            )
+                            if isFinished {
+                                SpeechBubble(miloLine, tail: .bottom)
+                                    .id(miloLine)
+                                    .padding(.leading, Spacing.xl)
+                                    .padding(.top, Spacing.xl)
+                                    .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
+                                    .accessibilityIdentifier("auth.milo.line")
+                            }
                         }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { tapMilo() }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("Milo")
+                        .accessibilityHint("Tap to say hi")
+                        VStack(alignment: .leading, spacing: Spacing.sm) {
+                            Text("Small steps. Big growth.")
+                                .font(Typography.hero)
+                                .tracking(Typography.tightTracking)
+                                .foregroundStyle(colors.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
+                            Text("Build better habits, keep each other going, and grow into who you want to be.")
+                                .font(Typography.body)
+                                .foregroundStyle(colors.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .opacity(isFinished ? 1 : 0)
+                        .offset(y: isFinished ? 0 : 10)
+                        Spacer(minLength: Spacing.sm)
+                        Color.clear.frame(height: choosing == nil ? 0 : 0)
+                        startActions
+                            .opacity(isFinished ? 1 : 0.001)
                     }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture { finishIntro() }
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        Text("Good things grow together.")
-                            .font(Typography.hero)
-                            .tracking(Typography.tightTracking)
-                            .foregroundStyle(colors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Pick something you want to grow. Milo and your people help it along.")
-                            .font(Typography.body)
-                            .foregroundStyle(colors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .opacity(isFinished ? 1 : 0)
-                    .offset(y: isFinished ? 0 : 10)
-                    Spacer(minLength: Spacing.sm)
-                    actions
-                        .opacity(isFinished ? 1 : 0.001)
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .padding(.vertical, Spacing.lg)
+                    .frame(minHeight: proxy.size.height)
                 }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.vertical, Spacing.lg)
-                .frame(minHeight: proxy.size.height)
+                .scrollDisabled(true)
+                .allowsHitTesting(choosing == nil)
+                .accessibilityHidden(choosing != nil)
+                if choosing != nil {
+                    colors.background.opacity(0.55).ignoresSafeArea()
+                        .onTapGesture { choosing = nil }
+                        .transition(.opacity)
+                    waysIn
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
-        .background(colors.background.ignoresSafeArea())
         .animation(Motion.standard(reduceMotion: reduceMotion), value: intro)
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: tapLine)
         .animation(Motion.snappy(reduceMotion: reduceMotion), value: choosing)
         .task { await playIntro() }
     }
 
-    private var actions: some View {
+    /// One strong call to action, and a quiet way back in for people who already have an account.
+    private var startActions: some View {
         VStack(spacing: Spacing.md) {
-            if let message = session.errorMessage, !showEmail {
-                NoticeBanner(message, kind: .error)
-            }
-            if let signsUp = choosing {
-                GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
-                Button {
-                    session.clearError()
-                    emailSignsUp = signsUp
-                    showEmail = true
-                } label: {
-                    Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
-                }
+            Button("Let's grow") { choose(signUp: true) }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
-                .accessibilityIdentifier("auth.email.continue")
-                Button {
-                    session.clearError()
-                    showPhone = true
-                } label: {
-                    Label("Continue with phone", systemImage: "phone.fill").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.inIt(.secondary, fullWidth: true))
-                .accessibilityIdentifier("auth.phone.continue")
-                Button(signsUp ? "I already have an account" : "I'm new here") { choosing = !signsUp }
-                    .buttonStyle(.inItTertiary)
-                    .accessibilityIdentifier(signsUp ? "auth.signIn" : "auth.start")
-            } else {
-                Button("Let's grow") { choose(signUp: true) }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("auth.start")
-                Button("I already have an account") { choose(signUp: false) }
-                    .buttonStyle(.inIt(.tertiary, fullWidth: true))
-                    .accessibilityIdentifier("auth.signIn")
+                .accessibilityIdentifier("auth.start")
+            Button { choose(signUp: false) } label: {
+                (Text("Already have an account? ").foregroundStyle(colors.textSecondary)
+                    + Text("Log in").foregroundStyle(colors.accentStrong).fontWeight(.semibold))
+                    .font(Typography.subheadline)
+                    .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Already have an account? Log in")
+            .accessibilityIdentifier("auth.signIn")
             Text("Free forever. No subscriptions.")
                 .font(Typography.caption)
                 .foregroundStyle(colors.textTertiary)
                 .frame(maxWidth: .infinity)
         }
+    }
+
+    /// The ways in, as a card that rises over the garden. Everything that was on the welcome
+    /// stays where it is; this only adds to it.
+    private var waysIn: some View {
+        let signsUp = choosing ?? true
+        return VStack(spacing: Spacing.md) {
+            Capsule().fill(colors.border).frame(width: 40, height: 4).padding(.top, Spacing.sm)
+            Text(signsUp ? "Create your account" : "Welcome back")
+                .font(Typography.title3).foregroundStyle(colors.textPrimary)
+            if let message = session.errorMessage, !showEmail {
+                NoticeBanner(message, kind: .error)
+            }
+            GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
+            Button {
+                session.clearError()
+                emailSignsUp = signsUp
+                showEmail = true
+            } label: {
+                Label("Continue with Email", systemImage: "envelope.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.inIt(.primary, fullWidth: true))
+            .accessibilityIdentifier("auth.email.continue")
+            Button {
+                session.clearError()
+                showPhone = true
+            } label: {
+                Label("Continue with phone", systemImage: "phone.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.inIt(.secondary, fullWidth: true))
+            .accessibilityIdentifier("auth.phone.continue")
+            Button(signsUp ? "I already have an account" : "I'm new here") { choosing = !signsUp }
+                .buttonStyle(.inItTertiary)
+                .accessibilityIdentifier(signsUp ? "auth.haveAccount" : "auth.newHere")
+            Button("Not now") { choosing = nil }
+                .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                .accessibilityIdentifier("auth.waysIn.close")
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.bottom, Spacing.lg)
+        .frame(maxWidth: .infinity)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: Radius.xl, topTrailingRadius: Radius.xl, style: .continuous)
+                .fill(colors.surfaceElevated)
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: Radius.xl, topTrailingRadius: Radius.xl, style: .continuous)
+                    .strokeBorder(colors.border, lineWidth: Size.hairline))
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("auth.waysIn")
     }
 
     private func choose(signUp: Bool) {
@@ -150,17 +224,39 @@ public struct AuthFlowView: View {
     }
 
     private func finishIntro() {
-        intro = 3
+        intro = max(intro, 3)
+        wordmarkVisible = true
     }
 
-    /// Walk in, plant, turn and wave. Each beat is short; the whole thing is under three seconds.
+    /// Milo waves, or jumps, and says something short. Never blocks anything.
+    private func tapMilo() {
+        guard isFinished else { finishIntro()
+            return
+        }
+        tapCount += 1
+        tapLine = Self.tapLines[tapCount % Self.tapLines.count]
+        tapReaction = tapCount.isMultiple(of: 2) ? .celebrating : .waving
+        let mark = tapCount
+        Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            if mark == tapCount {
+                tapLine = nil
+                tapReaction = nil
+            }
+        }
+    }
+
+    /// The wordmark, a seed in the soil, Milo walking in, the seed sprouting, then the promise.
+    /// Each beat is short and a tap skips ahead.
     private func playIntro() async {
         guard intro == 0 else { return }
         guard !reduceMotion else {
-            intro = 3
+            intro = 4
+            wordmarkVisible = true
             return
         }
-        for (step, pause) in [(1, 0.25), (2, 1.35), (3, 1.0)] {
+        withAnimation(.easeIn(duration: 0.6)) { wordmarkVisible = true }
+        for (step, pause) in [(1, 0.25), (2, 1.35), (3, 1.0), (4, 2.6)] {
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled, intro < step else { return }
             intro = step

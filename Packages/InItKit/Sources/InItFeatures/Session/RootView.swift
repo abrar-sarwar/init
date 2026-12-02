@@ -18,7 +18,8 @@ public struct RootView: View {
 
     public var body: some View {
         #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--ui-test-ending-demo") {
+            if ProcessInfo.processInfo.arguments
+                .contains(where: { $0 == "--ui-test-ending-demo" || $0.hasPrefix("--ui-test-onboarding-scene=") }) {
                 // Debug builds only: opens the ending directly (for profiling and frame measurement).
                 EndingDemo()
             } else {
@@ -136,8 +137,17 @@ private extension View {
                 }
             }
             .task {
-                let fresh = OnboardingPreview(scene: .ready)
+                let named = ProcessInfo.processInfo.arguments
+                    .first { $0.hasPrefix("--ui-test-onboarding-scene=") }
+                    .map { String($0.dropFirst("--ui-test-onboarding-scene=".count)) }
+                let scene = OnboardingScene.allCases.first { String(describing: $0) == named } ?? .ready
+                let fresh = OnboardingPreview(scene: scene)
                 await fresh.start()
+                if let raw = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-test-participation=") })
+                    .map({ String($0.dropFirst("--ui-test-participation=".count)) }),
+                   let preference = ParticipationPreference(rawValue: raw) {
+                    fresh.model.choose(preference)
+                }
                 preview = fresh
             }
         }

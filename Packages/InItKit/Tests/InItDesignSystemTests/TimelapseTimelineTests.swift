@@ -42,9 +42,45 @@ struct TimelapseTimelineTests {
     func dayText() {
         #expect(TimelapseTimeline.dayText(atAge: 0) == "Day 1")
         #expect(TimelapseTimeline.dayText(atAge: 1) == "Day 7")
+        #expect(TimelapseTimeline.dayText(atAge: 2) == "Day 30")
+        #expect(TimelapseTimeline.dayText(atAge: 3) == "Day 66")
         #expect(TimelapseTimeline.dayText(atAge: 4) == "Day 100")
-        #expect(TimelapseTimeline.dayText(atAge: 5) == "Day 200")
+        #expect(TimelapseTimeline.dayText(atAge: 5) == "Day 180")
         #expect(TimelapseTimeline.dayText(atAge: 6) == "Day 365")
+    }
+
+    @Test("The ending is one continuous story of about fifteen seconds, narrated at every stage")
+    func combinedStory() {
+        let t = TimelapseTimeline()
+        // Default: Day 365 by about 11 s and the button by about 15 s, including the garden flourish.
+        #expect(abs(t.arrival(of: 6) - 11.0) < 0.6)
+        #expect(t.buttonAt < 15)
+        // Every stage the brief names has a line, in order, and none is skipped over.
+        #expect(TimelapseTimeline.narration.map(\.milestone) == [0, 1, 2, 3, 5, 6])
+        #expect(t.narration(atAge: 0)?.line == "Every big change starts with a small decision.")
+        #expect(t.narration(atAge: 3.5)?.follow == "Small actions can become part of who you are.")
+        #expect(t.narration(atAge: 3.0)?.follow == nil, "the follow-up joins a moment after the stage arrives")
+        #expect(t.narration(atAge: 4.5)?.line == "Building a habit often takes around two months.", "Day 100 keeps the Day 66 line")
+        #expect(t.narration(atAge: 6)?.line == "Imagine where you could be one year from now.")
+        // The counter advances continuously: never jumps and never goes back.
+        var last = 0.0
+        for step in stride(from: 0.0, through: 6.0, by: 0.05) {
+            let day = TimelapseTimeline.day(atAge: step)
+            #expect(day >= last)
+            last = day
+        }
+    }
+
+    @Test("The camera only ever zooms out, which the cached back and front layers rely on")
+    func cameraNeverZoomsIn() {
+        for size in [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)] {
+            var last = LifetimeCamera(age: 0, size: size).scale
+            for step in stride(from: 0.0, through: 6.0, by: 0.01) {
+                let scale = LifetimeCamera(age: step, size: size).scale
+                #expect(scale <= last + 0.0001, "zoomed in at age \(step) on \(size)")
+                last = scale
+            }
+        }
     }
 
     @Test("The crowd only grows, and the branches are stable")

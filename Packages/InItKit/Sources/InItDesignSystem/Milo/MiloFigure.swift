@@ -258,8 +258,9 @@ struct MiloFigure: View, Equatable {
             MiloSeed(s: s)
                 .offset(x: 0, y: s * (pose.arms == .plant ? 0.47 : 0.2))
         case .wateringCan:
-            MiloWateringCan(s: s, pour: 18 + gesture * 12)
-                .offset(x: s * 0.62, y: s * -0.02)
+            // Big enough to read at a glance, held at the end of his arm, tipped over the plant.
+            MiloWateringCan(unit: s, pour: 30 + gesture * 8)
+                .offset(x: s * 0.56, y: s * 0.0)
         }
     }
 
