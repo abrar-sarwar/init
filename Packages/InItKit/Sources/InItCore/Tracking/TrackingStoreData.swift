@@ -115,8 +115,7 @@ public struct TrackingStoreData: Sendable, Codable, Hashable {
         var changed: [TrackingEvent] = []
         for var event in incoming {
             if index[event.storageIdentity] == nil, let parts = Self.dayKeyParts(event.dedupKey), parts.isCalendarDay,
-               let label = event.dedupKey.split(separator: "-", maxSplits: 1).last.map({ DayKey(rawValue: String($0)) })
-            {
+               let label = event.dedupKey.split(separator: "-", maxSplits: 1).last.map({ DayKey(rawValue: String($0)) }) {
                 let matches = events.indices.filter { position in
                     let stored = events[position]
                     guard stored.sourceID == event.sourceID, stored.healthOwnerID == event.healthOwnerID,

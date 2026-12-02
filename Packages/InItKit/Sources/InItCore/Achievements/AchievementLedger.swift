@@ -37,21 +37,44 @@ public enum AchievementSyncPolicy {
 /// All rules for changing it live here so the in-memory and on-disk stores behave identically.
 public struct AchievementLedger: Sendable, Codable, Equatable {
     public var schemaVersion = 1
-    public private(set) var events: [AchievementEvent] = [] { didSet { mutations.value &+= 1 } }
+    public private(set) var events: [AchievementEvent] = [] {
+        didSet { mutations.value &+= 1 }
+    }
+
     /// Keyed by `AchievementID.rawValue` (a plain string key keeps the JSON an object).
-    public private(set) var unlocks: [String: AchievementUnlock] = [:] { didSet { mutations.value &+= 1 } }
-    public private(set) var progress: [String: Int] = [:] { didSet { mutations.value &+= 1 } }
+    public private(set) var unlocks: [String: AchievementUnlock] = [:] {
+        didSet { mutations.value &+= 1 }
+    }
+
+    public private(set) var progress: [String: Int] = [:] {
+        didSet { mutations.value &+= 1 }
+    }
+
     /// Unlocks nobody has been shown yet, oldest first.
-    public private(set) var unseen: [String] = [] { didSet { mutations.value &+= 1 } }
-    public private(set) var pendingSync: [PendingUnlockSync] = [] { didSet { mutations.value &+= 1 } }
+    public private(set) var unseen: [String] = [] {
+        didSet { mutations.value &+= 1 }
+    }
+
+    public private(set) var pendingSync: [PendingUnlockSync] = [] {
+        didSet { mutations.value &+= 1 }
+    }
+
     /// Up to three achievements the person chose to feature on their profile.
-    public var showcase: [String] = [] { didSet { mutations.value &+= 1 } }
+    public var showcase: [String] = [] {
+        didSet { mutations.value &+= 1 }
+    }
+
     /// Idempotency keys of the social facts (circle membership, challenge results) the server has accepted,
     /// so a refresh that replays history does not send them again.
-    public private(set) var sharedEventKeys: Set<String> = [] { didSet { mutations.value &+= 1 } }
+    public private(set) var sharedEventKeys: Set<String> = [] {
+        didSet { mutations.value &+= 1 }
+    }
+
     /// Fingerprint of the definitions the stored unlocks were last evaluated against. While neither the
     /// events nor this change, re-evaluating can't produce anything new, so `apply` skips it.
-    public private(set) var evaluatedDefinitions = "" { didSet { mutations.value &+= 1 } }
+    public private(set) var evaluatedDefinitions = "" {
+        didSet { mutations.value &+= 1 }
+    }
 
     /// Counts every write to the stored state, so a store can tell "changed" from "same" without comparing
     /// the whole ledger. Not persisted and ignored by `==`.

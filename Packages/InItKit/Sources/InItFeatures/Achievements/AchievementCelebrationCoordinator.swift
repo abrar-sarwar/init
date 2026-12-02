@@ -37,7 +37,8 @@ public final class AchievementCelebrationCoordinator {
     public private(set) var current: AchievementCelebration?
     public private(set) var queue: [AchievementCelebration] = []
     private var holds: [CelebrationDeferral: Int] = [:]
-    /// Ids dismissed in this session. A refresh that read the ledger before the `markCelebrated` write landed must not queue them again (an unlock is never earned twice, so the set is never trimmed).
+    /// Ids dismissed in this session. A refresh that read the ledger before the `markCelebrated` write landed must not queue them again (an
+    /// unlock is never earned twice, so the set is never trimmed).
     private var dismissing: Set<AchievementID> = []
     private let dependencies: AppDependencies
     private let focusProbe: @MainActor () async -> Bool

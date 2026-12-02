@@ -73,7 +73,13 @@ struct ReviewBatchCoreTests {
         let events = AchievementBackfill.events(
             goals: [goal], entries: [goal.id: [short, long]], calendar: Self.calendar, now: date(2026, 11, 3)
         )
-        let focus = events.filter { if case .focusSessionCompleted = $0.payload { true } else { false } }
+        let focus = events.filter {
+            if case .focusSessionCompleted = $0.payload {
+                true
+            } else {
+                false
+            }
+        }
         #expect(focus.count == 1)
     }
 

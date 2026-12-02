@@ -75,8 +75,8 @@ struct ReviewBatchAchievementTests {
         let publisher = AchievementEventPublisher(dependencies: deps)
         let circle = CircleID()
         let events: [AchievementEvent] = [
-            .circleCreated(circleID: circle, at: now.addingTimeInterval(-86400 * 30)),
-            .circleJoined(circleID: circle, at: now.addingTimeInterval(-86400 * 30), atCreation: true),
+            .circleCreated(circleID: circle, at: now.addingTimeInterval(-86_400 * 30)),
+            .circleJoined(circleID: circle, at: now.addingTimeInterval(-86_400 * 30), atCreation: true),
         ]
         await publisher.publish(events, celebrate: false)
         let first = await remote.socialEventsSent
@@ -116,13 +116,25 @@ struct ReviewBatchAchievementTests {
     @Test("Replaying history dates old circle and challenge facts by their real dates and celebrates nothing")
     func historyIsNotNews() async {
         var deps = makeDependencies()
-        let founded = now.addingTimeInterval(-120 * 86400)
+        let founded = now.addingTimeInterval(-120 * 86_400)
         deps.circles = OldMembershipCircles(circle: Circle(name: "Old friends", ownerID: UserID(), createdAt: founded))
         await AchievementCenter(dependencies: deps).refresh()
         let ledger = await deps.achievementLedger.ledger(for: deps.currentUserID)
-        let joins = ledger.events.filter { if case .circleJoined = $0.payload { true } else { false } }
+        let joins = ledger.events.filter {
+            if case .circleJoined = $0.payload {
+                true
+            } else {
+                false
+            }
+        }
         #expect(joins.count == 1 && joins.allSatisfy { $0.occurredAt == founded })
-        let contributions = ledger.events.filter { if case .challengeContributed = $0.payload { true } else { false } }
+        let contributions = ledger.events.filter {
+            if case .challengeContributed = $0.payload {
+                true
+            } else {
+                false
+            }
+        }
         #expect(contributions.allSatisfy { $0.occurredAt < now })
         #expect(ledger.unseen.isEmpty, "nothing is queued for celebration from history")
     }
@@ -156,12 +168,20 @@ struct ReviewBatchAchievementTests {
         let store = LocalAchievementLedgerStore(store: LocalStore(directory: directory))
         let user = UserID()
         let event = completion()
-        await store.update(for: user) { $0.apply([event], definitions: AchievementCatalog.definitions, now: DevelopmentFixtures.referenceDate) }
+        await store.update(for: user) { $0.apply(
+            [event],
+            definitions: AchievementCatalog.definitions,
+            now: DevelopmentFixtures.referenceDate
+        ) }
         let file = try #require(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL }.first { $0.lastPathComponent.contains("achievement-ledger") })
         let first = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
         try await Task.sleep(for: .milliseconds(1100))
-        await store.update(for: user) { $0.apply([event], definitions: AchievementCatalog.definitions, now: DevelopmentFixtures.referenceDate) }
+        await store.update(for: user) { $0.apply(
+            [event],
+            definitions: AchievementCatalog.definitions,
+            now: DevelopmentFixtures.referenceDate
+        ) }
         let second = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
         #expect(first == second)
     }

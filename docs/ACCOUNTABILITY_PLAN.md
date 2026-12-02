@@ -121,3 +121,21 @@ Still to do after review findings are fixed:
 Decisions: Milo speaks in the rounded system font (owner confirmed; the Chalkboard line in the brief is stale).
 Achievement default visibility: friends for non-health, private for health-derived. Day One / seasonal dates are
 provisional. Nothing deployed; no migration applied to any hosted database.
+
+## Review batch 1
+
+Outcome of the first code-review batch (all confirmed against the code before changing it).
+
+1. Health day dating: fixed. Day totals are dated with `TrackingEvent.dayStamp` (never the next midnight or the future); `dayKey` stays the identity; Wrapped filters health day totals by `dayKey` so older ledgers dated at the next midnight are still counted in the right week, month and year.
+2. Double celebration: fixed. The coordinator remembers dismissed ids, so a refresh that read the ledger before `markCelebrated` landed cannot re-queue one.
+3. Social events re-sent: fixed. The ledger persists `sharedEventKeys`; only facts the server has not accepted are sent, and a failed send is retried.
+4. Two stores: fixed. `refresh` copies ledger unlocks missing from the repository, folds repository-only (legacy-rule) unlocks into the ledger, and reconciles rewards from the union.
+5. History replays old facts: fixed. History is published with `celebrate: false`; a joined circle is dated by the circle's creation, a challenge contribution by the enrolment. Deferred remainder: a shared challenge target seen to be met before it ends has no earlier date than "now" (the first event per key is kept).
+6. Reward quiet/loud race: fixed. Publishing and the quiet reward reconcile run through one `SerialGate`.
+7. Time-zone dedup keys: fixed. Whole-day keys are `day-yyyy-MM-dd` / `night-yyyy-MM-dd`; a stored epoch-keyed event for the same day is absorbed (its key and id are kept so progress entries stay stable) and extra old copies are dropped. Limits: a zone jump over twelve hours can leave an old day unmatched; progress entries already imported from a dropped duplicate are not removed.
+8. Performance: (a) fixed, `apply` skips evaluation when nothing changed and the catalog fingerprint is the same; (b) fixed, the ledger store writes only when the ledger was written to; (c) partly: `TrackingStoreData` events older than 400 days are pruned on sync (focus sessions kept); ledger health day totals are NOT pruned because lifetime sums (100,000 steps, 1,000 flights) are computed from them, so pruning would stall slow accumulators; deferred until a compacted per-month aggregate exists; (d) fixed, `recordSync` is one write per source per sync; (e) fixed for automatic callers (`skipIfSyncedWithin`, Today passes 120 s; an observer tick marks a source as having news).
+9. Backfill vs live focus: fixed (timer entries under 60 s are not focus sessions).
+10. Dead code: fixed. The Today celebration card, `celebration`, `dismissCelebration` and `celebrationRewards` are removed; no test or UI test referenced `today.celebration`.
+11. Duplicate Health block: fixed. The card now carries `goal.health.status`, `goal.health.toggle` and `goal.health.connect` on the goal tracking page; the old block is gone and the gym section is intact. UI tests not run.
+12. Tokens: fixed (new `Size` tokens; the wardrobe comment animation uses `Motion.snappy(reduceMotion:)`).
+13. Observers: fixed. `changes()` follows the goals (re-read every 30 s) and coalesces ticks within 1.5 s.

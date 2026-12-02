@@ -86,18 +86,20 @@ struct ReviewBatchStoreTests {
     func syncIsOneWriteAndPrunes() async {
         let now = DevelopmentFixtures.referenceDate
         let old = TrackingEvent(
-            sourceID: .healthSteps, dedupKey: "day-2025-01-01", measurement: 1, unit: .steps, timestamp: now.addingTimeInterval(-500 * 86400),
-            periodStart: now.addingTimeInterval(-500 * 86400), periodEnd: now.addingTimeInterval(-499 * 86400), evidence: .deviceCorroborated
+            sourceID: .healthSteps, dedupKey: "day-2025-01-01", measurement: 1, unit: .steps,
+            timestamp: now.addingTimeInterval(-500 * 86_400),
+            periodStart: now.addingTimeInterval(-500 * 86_400), periodEnd: now.addingTimeInterval(-499 * 86_400),
+            evidence: .deviceCorroborated
         )
         let recent = TrackingEvent(
-            sourceID: .healthSteps, dedupKey: "day-2026-11-30", measurement: 2, unit: .steps, timestamp: now.addingTimeInterval(-86400),
-            periodStart: now.addingTimeInterval(-86400), periodEnd: now, evidence: .deviceCorroborated
+            sourceID: .healthSteps, dedupKey: "day-2026-11-30", measurement: 2, unit: .steps, timestamp: now.addingTimeInterval(-86_400),
+            periodStart: now.addingTimeInterval(-86_400), periodEnd: now, evidence: .deviceCorroborated
         )
         let store = InMemoryTrackingStore()
         await store.upsert([old])
         let session = FocusSession(
-            goalID: GoalID(), mode: .stopwatch, startedAt: now.addingTimeInterval(-700 * 86400),
-            endedAt: now.addingTimeInterval(-700 * 86400 + 600), seconds: 600, outcome: .logged
+            goalID: GoalID(), mode: .stopwatch, startedAt: now.addingTimeInterval(-700 * 86_400),
+            endedAt: now.addingTimeInterval(-700 * 86_400 + 600), seconds: 600, outcome: .logged
         )
         await store.append(session)
         let anchorKey = TrackingSourceID("health-steps#me")
@@ -187,7 +189,7 @@ struct ReviewBatchObserverTests {
         let goal = Goal(
             ownerID: deps.currentUserID, title: title, category: .fitness,
             target: GoalTarget(metric: metric, value: source == .healthSteps ? 8000 : 1, cadence: .daily),
-            tracking: .automaticWhenAuthorized, trackingSource: source, createdAt: now.addingTimeInterval(-10 * 86400)
+            tracking: .automaticWhenAuthorized, trackingSource: source, createdAt: now.addingTimeInterval(-10 * 86_400)
         )
         try await deps.goals.save(goal)
         return goal
@@ -202,7 +204,9 @@ struct ReviewBatchObserverTests {
         _ = try await goal(deps, source: .healthWorkouts, metric: .completion, title: "Move")
         let yields = Counter()
         let stream = TrackingCoordinator(dependencies: deps).changes(debounce: .milliseconds(150), goalRefresh: .milliseconds(40))
-        let consumer = Task { for await _ in stream { await yields.bump() } }
+        let consumer = Task { for await _ in stream {
+            await yields.bump()
+        } }
         try await Task.sleep(for: .milliseconds(700))
         consumer.cancel()
         #expect(await yields.value == 1)

@@ -287,7 +287,9 @@ public struct TrackingCoordinator: Sendable {
         let tracked = await Set(trackedGoals().compactMap(\.trackingSource))
         for sourceID in sources.subtracting(tracked).sorted(by: { $0.rawValue < $1.rawValue }) where sourceID != .focusTimer {
             guard await services.store.isSourceEnabled(sourceID) else { continue }
-            if await isRecentlySynced(sourceID, now: now, window: skipIfSyncedWithin) { continue }
+            if await isRecentlySynced(sourceID, now: now, window: skipIfSyncedWithin) {
+                continue
+            }
             let sample = await usesSample(sourceID)
             guard let provider = services.provider(for: sourceID, sample: sample), await provider.availability(for: sourceID).isAvailable,
                   await provider.authorization(for: sourceID).mayHaveAccess else { continue }
@@ -372,7 +374,9 @@ public struct TrackingCoordinator: Sendable {
                 report.notes.append("\(title) is turned off in InIt. Manual check-ins still work.")
                 continue
             }
-            if await isRecentlySynced(sourceID, now: now, window: skipIfSyncedWithin) { continue }
+            if await isRecentlySynced(sourceID, now: now, window: skipIfSyncedWithin) {
+                continue
+            }
             let sample = await usesSample(sourceID)
             guard let provider = services.provider(for: sourceID, sample: sample) else {
                 report.notes.append("\(title) isn't available in this build.")

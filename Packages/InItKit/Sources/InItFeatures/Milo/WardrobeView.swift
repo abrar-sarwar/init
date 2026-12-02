@@ -293,7 +293,10 @@ private struct WardrobeTile: View {
         )
         .overlay {
             RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(isSelected ? colors.accentStrong : colors.border, lineWidth: isSelected ? Size.selectionStroke : Size.hairline)
+                .strokeBorder(
+                    isSelected ? colors.accentStrong : colors.border,
+                    lineWidth: isSelected ? Size.selectionStroke : Size.hairline
+                )
         }
         .contentShape(Rectangle())
     }
