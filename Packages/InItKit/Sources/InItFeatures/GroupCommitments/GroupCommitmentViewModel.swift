@@ -219,6 +219,14 @@ public final class GroupCommitmentViewModel {
         await load()
     }
 
+    /// Goes back to counting from the person's own tracking, for a commitment whose reading can be counted by itself.
+    /// The link only lives on this device and is dropped on sign-out, so this is also the way back after signing in again.
+    public func countAutomatically() async {
+        guard let detail = state.value, let source = CommitmentKind.matching(detail.commitment)?.automaticSource else { return }
+        await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: source))
+        await load()
+    }
+
     /// Counts today by hand. Without an amount it records the day's target (or a plain tick for personal metrics).
     /// Sending it again for the same day replaces it, never doubles it, and never lowers a bigger amount.
     public func checkIn(amount: Double? = nil) async {

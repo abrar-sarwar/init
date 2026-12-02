@@ -314,6 +314,12 @@ public struct GroupCommitmentDetailView: View {
                         .disabled(model.isWorking)
                         .accessibilityIdentifier("groupCommitment.checkIn")
                 }
+                if CommitmentKind.matching(commitment)?.automaticSource != nil {
+                    Button("Count it for me") { Task { await model.countAutomatically() } }
+                        .buttonStyle(.inIt(.secondary, fullWidth: true))
+                        .disabled(model.isWorking)
+                        .accessibilityIdentifier("commitment.countAutomatically")
+                }
                 if !tickOnly {
                     HStack(spacing: Spacing.sm) {
                         InItTextField(detail.keptToday ? "Add more" : "Or a different amount", text: $amountText)
@@ -331,6 +337,7 @@ public struct GroupCommitmentDetailView: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("groupCommitment.today")
     }
 
