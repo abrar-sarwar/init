@@ -25,13 +25,12 @@ extension AchievementVisibility {
     }
 }
 
-/// A circle's own milestone (as opposed to a person's achievement inside a circle). The gallery has a
-/// section ready for them; nothing produces them yet, so it shows a labelled placeholder until
-/// circle achievements are defined with the circle work.
+/// A circle's own milestone (as opposed to a person's achievement inside a circle), or the next one it is working toward.
 public struct CircleAchievementEntry: Identifiable, Sendable, Hashable {
     public let id: String
     public let circleName: String
     public let title: String
+    public let detail: String
     public let artworkID: String
     public let rarity: AchievementRarity
     public let earnedAt: Date?
@@ -42,6 +41,7 @@ public struct CircleAchievementEntry: Identifiable, Sendable, Hashable {
         id: String,
         circleName: String,
         title: String,
+        detail: String = "",
         artworkID: String,
         rarity: AchievementRarity,
         earnedAt: Date?,
@@ -51,11 +51,60 @@ public struct CircleAchievementEntry: Identifiable, Sendable, Hashable {
         self.id = id
         self.circleName = circleName
         self.title = title
+        self.detail = detail
         self.artworkID = artworkID
         self.rarity = rarity
         self.earnedAt = earnedAt
         self.progress = progress
         self.target = target
+    }
+
+    public var fraction: Double {
+        min(1, Double(max(progress, 0)) / Double(max(target, 1)))
+    }
+}
+
+/// What one circle the person is in has earned, and the nearest thing it is working toward.
+public struct CircleAchievementSection: Identifiable, Sendable, Hashable {
+    public let circle: Circle
+    public let unlocked: [CircleAchievementEntry]
+    public let next: CircleAchievementEntry?
+    public let totalCount: Int
+
+    public var id: CircleID {
+        circle.id
+    }
+
+    /// Builds one section per circle, ordered by circle name, from whatever states are known (a circle with none is empty, not
+    /// missing). Pure: the live answer and the cached one produce the same sections.
+    public static func make(circles: [Circle], states: [CircleAchievementState]) -> [CircleAchievementSection] {
+        let byCircle = Dictionary(states.map { ($0.circleID, $0) }, uniquingKeysWith: { first, _ in first })
+        return circles.sorted { ($0.name.lowercased(), $0.id.description) < ($1.name.lowercased(), $1.id.description) }.map { circle in
+            let state = byCircle[circle.id] ?? CircleAchievementState(circleID: circle.id, fetchedAt: .distantPast)
+            func entry(
+                _ definition: CircleAchievementDefinition,
+                unlock: CircleAchievementUnlock?,
+                progress: Int
+            ) -> CircleAchievementEntry {
+                CircleAchievementEntry(
+                    id: "\(circle.id)|\(definition.id.rawValue)", circleName: circle.name, title: definition.title,
+                    detail: definition.detail, artworkID: definition.artworkID, rarity: definition.rarity,
+                    earnedAt: unlock?.unlockedAt, progress: progress, target: definition.target
+                )
+            }
+            let unlocked: [CircleAchievementEntry] = state.unlocks
+                .sorted { ($0.unlockedAt, $0.achievementID.rawValue) > ($1.unlockedAt, $1.achievementID.rawValue) }
+                .compactMap { unlock in
+                    CircleAchievementCatalog.definition(unlock.achievementID).map { entry($0, unlock: unlock, progress: $0.target) }
+                }
+            let next = state.next.map { entry($0.definition, unlock: nil, progress: $0.progress.progress) }
+            return CircleAchievementSection(
+                circle: circle,
+                unlocked: unlocked,
+                next: next,
+                totalCount: CircleAchievementCatalog.definitions.count
+            )
+        }
     }
 }
 
@@ -125,12 +174,12 @@ public final class AchievementsViewModel {
     public private(set) var rows: [Row] = []
     public private(set) var isLoaded = false
     public var filter: Filter = .all
-    public private(set) var circleAchievements: [CircleAchievementEntry] = []
+    /// One section per circle the person is in. Empty until they are in one.
+    public private(set) var circleSections: [CircleAchievementSection] = []
     private let dependencies: AppDependencies
 
-    public init(dependencies: AppDependencies, circleAchievements: [CircleAchievementEntry] = []) {
+    public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
-        self.circleAchievements = circleAchievements
     }
 
     public var earnedCount: Int {
@@ -181,6 +230,17 @@ public final class AchievementsViewModel {
         await reload()
         await AchievementEventPublisher(dependencies: dependencies).reconcile()
         await reload()
+        await loadCircles(evaluating: true)
+    }
+
+    /// What the person's circles have earned together: the live answer, or the last known one when offline.
+    public func loadCircles(evaluating: Bool = false) async {
+        let center = CircleAchievementCenter(dependencies: dependencies)
+        if evaluating {
+            await center.evaluateAll()
+        }
+        let circles = await ((try? dependencies.circles.circles(containing: dependencies.currentUserID)) ?? [])
+        circleSections = await CircleAchievementSection.make(circles: circles, states: center.states())
     }
 
     private func reload() async {

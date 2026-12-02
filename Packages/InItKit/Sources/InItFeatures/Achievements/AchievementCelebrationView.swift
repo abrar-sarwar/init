@@ -27,10 +27,17 @@ public struct AchievementCelebrationOverlay: View {
                 card(celebration)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
                     .id(celebration.id)
+            } else if let circle = coordinator.currentCircle {
+                scrim
+                CircleAchievementCelebrationCard(celebration: circle, remaining: coordinator.circleQueue.count) {
+                    Task { await coordinator.dismissCurrentCircle() }
+                }
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+                .id(circle.id)
             }
         }
-        .animation(Motion.snappy(reduceMotion: reduceMotion), value: coordinator.current?.id)
-        .allowsHitTesting(coordinator.current != nil)
+        .animation(Motion.snappy(reduceMotion: reduceMotion), value: coordinator.current?.id.rawValue ?? coordinator.currentCircle?.id)
+        .allowsHitTesting(coordinator.current != nil || coordinator.currentCircle != nil)
     }
 
     private var scrim: some View {
@@ -41,7 +48,13 @@ public struct AchievementCelebrationOverlay: View {
     }
 
     private func dismiss() {
-        Task { await coordinator.dismissCurrent() }
+        Task {
+            if coordinator.current != nil {
+                await coordinator.dismissCurrent()
+            } else {
+                await coordinator.dismissCurrentCircle()
+            }
+        }
     }
 
     private func card(_ celebration: AchievementCelebration) -> some View {

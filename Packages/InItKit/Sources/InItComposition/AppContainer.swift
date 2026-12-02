@@ -75,6 +75,52 @@ public struct AppContainer: Sendable {
 
     // MARK: Assembly
 
+    /// Circle achievements. With a backend the server decides and this device caches the last answer (so the gallery works
+    /// offline); without one the same rules run here over the local circles and commitments.
+    private static func makeCircleAchievements(
+        remote: (any CircleAchievementRepository)?,
+        store: LocalStore,
+        circles: LocalCircleRepository,
+        blocks: any BlockRepository,
+        commitments: any GroupCommitmentRepository,
+        activity: any CircleActivityRepository,
+        isDevelopment: Bool
+    ) -> any CircleAchievementRepository {
+        if let remote {
+            return CachedCircleAchievementRepository(live: remote, cache: LocalCircleAchievementCache(store: store))
+        }
+        return InMemoryCircleAchievementRepository(
+            seed: isDevelopment ? [DevelopmentFixtures.sampleCircleAchievementState()] : [],
+            environment: CircleAchievementEnvironment(
+                circles: { user in await ((try? circles.circles(containing: user)) ?? []).map(\.id) },
+                role: { user, circleID in
+                    if case let .member(role) = await circles.membership(of: user, in: circleID) {
+                        return role
+                    }
+                    return nil
+                },
+                snapshots: { circleID, viewer in
+                    var result: [CommitmentSnapshot] = []
+                    for item in await ((try? commitments.commitments(viewer: viewer, circleID: circleID)) ?? []) {
+                        if let snapshot = try? await commitments.snapshot(item.id, viewer: viewer) {
+                            result.append(snapshot)
+                        }
+                    }
+                    return result
+                },
+                hidden: { await blocks.hidden(from: $0) },
+                setPodDecoration: { circleID, decoration in
+                    guard var circle = try? await circles.circle(id: circleID) else { return }
+                    circle.podDecorationID = decoration
+                    try? await circles.update(circle, by: circle.ownerID)
+                },
+                publish: { event, viewer in _ = try? await activity.publish(event, viewer: viewer) }
+            ),
+            load: { await store.load(InMemoryCircleAchievementRepository.Book.self, key: "circle-achievements") },
+            save: { await store.save($0, key: "circle-achievements") }
+        )
+    }
+
     public static func make(configuration: AppConfiguration, storeDirectory: URL? = nil) -> AppContainer {
         let isDevelopment = configuration.environment == .development
 
@@ -108,6 +154,7 @@ public struct AppContainer: Sendable {
         var groupCommitments: (any GroupCommitmentRepository)?
         var circleActivity: (any CircleActivityRepository)?
         var achievementSync: (any AchievementRemoteSyncing)?
+        var circleAchievementsRemote: (any CircleAchievementRepository)?
         var rewardRemote: (any RewardRemoteSyncing)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
@@ -127,6 +174,8 @@ public struct AppContainer: Sendable {
                 circleActivity = SupabaseCircleActivityRepository(client: client, configuration: supabase)
                 // Needs migration 0017; gated with the other server-side social features.
                 achievementSync = SupabaseAchievementRepository(client: client, configuration: supabase)
+                // Needs migration 0023; the server decides every circle unlock, the device only reads (and caches) them.
+                circleAchievementsRemote = SupabaseCircleAchievementRepository(client: client, configuration: supabase)
                 // Needs migration 0018; confirms achievement-sourced rewards against the server's own records.
                 rewardRemote = SupabaseRewardRepository(client: client, configuration: supabase)
             }
@@ -254,6 +303,11 @@ public struct AppContainer: Sendable {
             ),
             load: { await store.load(CircleActivityBook.self, key: "circle-activity") },
             save: { await store.save($0, key: "circle-activity") }
+        )
+        wired.circleCelebrations = LocalCircleCelebrationStore(store: store)
+        wired.circleAchievements = makeCircleAchievements(
+            remote: circleAchievementsRemote, store: store, circles: circles, blocks: blockStore,
+            commitments: wired.groupCommitments, activity: wired.circleActivity, isDevelopment: isDevelopment
         )
         #if canImport(Contacts) && os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {

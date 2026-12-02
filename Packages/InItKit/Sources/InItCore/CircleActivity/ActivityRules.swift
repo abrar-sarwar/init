@@ -251,6 +251,6 @@ public enum ActivityRules {
             return false
         }
         // Someone's deleted account leaves no trace of what they personally did.
-        return event.actorID != nil || event.kind.isAboutTheCircle
+        return event.actorID != nil || event.kind.isAboutTheCircle || event.isCircleAchievement
     }
 }

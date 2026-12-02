@@ -40,12 +40,21 @@ public final class AchievementCelebrationCoordinator {
     /// Ids dismissed in this session. A refresh that read the ledger before the `markCelebrated` write landed must not queue them again (an
     /// unlock is never earned twice, so the set is never trimmed).
     private var dismissing: Set<AchievementID> = []
+    public private(set) var currentCircle: CircleAchievementCelebration?
+    public private(set) var circleQueue: [CircleAchievementCelebration] = []
+    /// Circle unlocks dismissed in this session, so a refresh that read the store before `markSeen` landed cannot queue them again.
+    private var circleDismissing: Set<String> = []
+    private var lastCircleCheck: Date?
+    private let circleCheckInterval: TimeInterval
     private let dependencies: AppDependencies
     private let focusProbe: @MainActor () async -> Bool
 
     /// - Parameter focusProbe: whether a focus session is running right now. Defaults to the timer
     ///   store the focus screen writes to, so a session started elsewhere still holds celebrations back.
-    public init(dependencies: AppDependencies, focusProbe: (@MainActor () async -> Bool)? = nil) {
+    /// - Parameter circleCheckInterval: the least time between two looks at what circles have earned (each look asks the server
+    ///   to evaluate every circle), so opening the app twice in a minute is one look.
+    public init(dependencies: AppDependencies, focusProbe: (@MainActor () async -> Bool)? = nil, circleCheckInterval: TimeInterval = 60) {
+        self.circleCheckInterval = circleCheckInterval
         self.dependencies = dependencies
         self.focusProbe = focusProbe ?? { await FocusActivity.isSessionRunning(dependencies: dependencies) }
     }
@@ -97,17 +106,45 @@ public final class AchievementCelebrationCoordinator {
             ))
         }
         queue.sort { ($0.unlock.unlockedAt, $0.id.rawValue) < ($1.unlock.unlockedAt, $1.id.rawValue) }
+        await refreshCircleQueue()
         await presentNext()
     }
 
+    /// Looks at what the person's circles have earned and queues what this member has not been shown. Circle unlocks wait in
+    /// the same line as personal ones: one at a time, never during a focus session or while editing.
+    private func refreshCircleQueue() async {
+        let now = Date()
+        if let last = lastCircleCheck, now.timeIntervalSince(last) < circleCheckInterval {
+            return
+        }
+        lastCircleCheck = now
+        let known = Set(circleQueue.map(\.id) + [currentCircle?.id].compactMap(\.self)).union(circleDismissing)
+        let pending = await CircleAchievementCenter(dependencies: dependencies).pending()
+        circleQueue.append(contentsOf: pending.filter { !known.contains($0.id) })
+        circleQueue.sort { ($0.unlock.unlockedAt, $0.id) < ($1.unlock.unlockedAt, $1.id) }
+    }
+
     private func presentNext() async {
-        guard current == nil, !queue.isEmpty, !isDeferred else { return }
+        guard current == nil, currentCircle == nil, !queue.isEmpty || !circleQueue.isEmpty, !isDeferred else { return }
         if await focusProbe() {
             return
         }
         // Re-check: a hold may have been taken while the probe ran.
-        guard current == nil, !isDeferred, !queue.isEmpty else { return }
-        current = queue.removeFirst()
+        guard current == nil, currentCircle == nil, !isDeferred else { return }
+        if !queue.isEmpty {
+            current = queue.removeFirst()
+        } else if !circleQueue.isEmpty {
+            currentCircle = circleQueue.removeFirst()
+        }
+    }
+
+    /// The person saw their circle's unlock. It is never queued for them again.
+    public func dismissCurrentCircle() async {
+        guard let shown = currentCircle else { return }
+        currentCircle = nil
+        circleDismissing.insert(shown.id)
+        await dependencies.circleCelebrations.markSeen([shown.id], viewer: dependencies.currentUserID)
+        await presentNext()
     }
 
     /// The person saw it. It is never queued again.

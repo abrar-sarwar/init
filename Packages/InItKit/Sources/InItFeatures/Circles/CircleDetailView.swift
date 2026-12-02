@@ -600,6 +600,7 @@ public struct CircleDetailView: View {
             )
         case .activity:
             CircleGroupCommitmentsSection(circleID: viewModel.circle.id, dependencies: dependencies)
+            CircleAchievementsStrip(circle: viewModel.circle, dependencies: dependencies)
             CircleOverviewActivitySection(viewModel: viewModel, onShow: { tab = $0 }) {
                 showRecap = true
             }

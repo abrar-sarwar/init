@@ -20,6 +20,9 @@ public enum CircleActivityText {
         case .challengeCompleted:
             return named.map { "The circle completed \($0)" } ?? "The circle completed a commitment"
         case .achievementUnlocked:
+            if event.isCircleAchievement {
+                return named.map { "Your circle earned \($0)" } ?? "Your circle earned an achievement"
+            }
             return named.map { "\(who) unlocked \($0)" } ?? "\(who) unlocked an achievement"
         case .focusSessionCompleted:
             return "\(who) finished a shared focus session"
