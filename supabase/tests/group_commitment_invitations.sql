@@ -134,7 +134,11 @@ begin
   if exists (select 1 from public.list_my_commitment_invitations() where id = 'c7a00000-0000-4000-8000-000000000001') then
     raise exception 'a declined invitation is still listed';
   end if;
-  if public.respond_to_challenge('c7a00000-0000-4000-8000-000000000001', true) then raise exception 'a declined invitation was accepted without being asked again'; end if;
+  -- 0028: accepting a commitment through respond_to_challenge is refused outright (an error naming join_group_commitment).
+  begin
+    if public.respond_to_challenge('c7a00000-0000-4000-8000-000000000001', true) then raise exception 'a declined invitation was accepted without being asked again'; end if;
+  exception when sqlstate '22023' then null;
+  end;
 end;
 $$;
 

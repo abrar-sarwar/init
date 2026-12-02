@@ -160,14 +160,20 @@ begin
 end;
 $$;
 
--- L3: one person's day cannot be many times their own daily target --------------------------------------------
+-- L3: one person's day cannot be many times their own daily target (0028: clamped to the ceiling, no longer refused)
+reset role;
+create function pg_temp.stored_value(c uuid, u uuid, d date) returns numeric language sql security definer as
+  $f$ select value from public.commitment_contributions where challenge_id = c and user_id = u and day = d $f$;
+set local role authenticated;
 select set_config('request.jwt.claim.sub', 'b9000000-0000-4000-8000-00000000000b', true);
 do $$
-declare refused boolean; accepted boolean;
+declare clamped boolean; exact boolean;
 begin
-  refused := not public.record_commitment_contribution('c9100000-0000-4000-8000-000000000003', current_date - 1, 101, false);
-  accepted := public.record_commitment_contribution('c9100000-0000-4000-8000-000000000003', current_date - 1, 100, false);
-  insert into chk values ('L3 day value capped at ten times the daily target', refused and accepted);
+  clamped := public.record_commitment_contribution('c9100000-0000-4000-8000-000000000003', current_date - 1, 101, false)
+    and pg_temp.stored_value('c9100000-0000-4000-8000-000000000003', 'b9000000-0000-4000-8000-00000000000b', current_date - 1) = 100;
+  exact := public.record_commitment_contribution('c9100000-0000-4000-8000-000000000003', current_date - 1, 100, false)
+    and pg_temp.stored_value('c9100000-0000-4000-8000-000000000003', 'b9000000-0000-4000-8000-00000000000b', current_date - 1) = 100;
+  insert into chk values ('L3 day value above ten times the daily target is clamped to it (stored 100), not refused', clamped and exact);
 end;
 $$;
 
@@ -351,20 +357,32 @@ begin
   insert into chk values ('M1 solo target-reached challenge is not pod-power', r = 'rejected');
 end;
 $$;
+-- 0028: a genuine pod is two accounts that each contributed on three distinct days, all of which began at least 24 hours
+-- after the challenge was created. The history is built by hand (a challenge can't be backdated through the API).
 select set_config('request.jwt.claim.sub', 'a9000000-0000-4000-8000-00000000000a', true);
 do $$
-declare r text;
 begin
   perform public.create_group_challenge('c9100000-0000-4000-8000-0000000000e3', 'Pair', '', 'collective', '{"x":1}', 20, '{}', 'f9100000-0000-4000-8000-000000000001',
     now(), now() + interval '5 days');
   perform public.invite_to_challenge('c9100000-0000-4000-8000-0000000000e3', array['b9000000-0000-4000-8000-00000000000b'::uuid]);
-  perform public.record_challenge_contribution('c9100000-0000-4000-8000-0000000000e3', gen_random_uuid(), 10, now());
   perform set_config('request.jwt.claim.sub', 'b9000000-0000-4000-8000-00000000000b', true);
   perform public.respond_to_challenge('c9100000-0000-4000-8000-0000000000e3', true);
-  perform public.record_challenge_contribution('c9100000-0000-4000-8000-0000000000e3', gen_random_uuid(), 10, now());
+  perform set_config('request.jwt.claim.sub', 'a9000000-0000-4000-8000-00000000000a', true);
+end;
+$$;
+reset role;
+update public.group_challenges set created_at = now() - interval '10 days', starts_at = now() - interval '10 days' where id = 'c9100000-0000-4000-8000-0000000000e3';
+insert into public.challenge_contributions (challenge_id, user_id, entry_id, amount, recorded_at)
+select 'c9100000-0000-4000-8000-0000000000e3', u, gen_random_uuid(), 10, now() - make_interval(days => d)
+from unnest(array['a9000000-0000-4000-8000-00000000000a'::uuid, 'b9000000-0000-4000-8000-00000000000b'::uuid]) as u
+cross join generate_series(3, 5) as d;
+set local role authenticated;
+do $$
+declare r text;
+begin
   perform set_config('request.jwt.claim.sub', 'a9000000-0000-4000-8000-00000000000a', true);
   r := public.submit_achievement_unlock('pod-power', 'unlock:pod-power', now(), 'private', 1);
-  insert into chk values ('M1 genuine two-member pod still earns pod-power', r = 'accepted');
+  insert into chk values ('M1 genuine two-member pod still earns pod-power (two contributors, three days each, 24 h lead)', r = 'accepted');
 end;
 $$;
 select set_config('request.jwt.claim.sub', 'c9000000-0000-4000-8000-00000000000c', true);

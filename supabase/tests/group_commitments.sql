@@ -40,6 +40,8 @@ create function pg_temp.cm(c uuid, u uuid) returns public.challenge_members lang
 
 create function pg_temp.server_total(c uuid) returns numeric language sql security definer as
   $f$ select init_authorization.commitment_total_for(c, null, true) $f$;
+create function pg_temp.stored_value(c uuid, u uuid, d date) returns numeric language sql security definer as
+  $f$ select value from public.commitment_contributions where challenge_id = c and user_id = u and day = d $f$;
 
 set local role authenticated;
 
@@ -181,7 +183,16 @@ begin
   if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000001', current_date - 30, 10, false) then raise exception 'a day before the start counted'; end if;
   if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000001', current_date + 5, 10, false) then raise exception 'a future day counted'; end if;
   if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000001', today, -1, false) then raise exception 'a negative value counted'; end if;
-  if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000001', today, 99999999, false) then raise exception 'an absurd value counted'; end if;
+  -- 0028: an absurd value is no longer refused (that disqualified honest over-achievers): it is clamped to ten times the
+  -- larger of the commitment's and the member's daily target and counted at that. Checked on the ranked commitment, where
+  -- the member consented (a Together one would complete from a clamped day and close for the next test).
+  if not public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000003', (now() at time zone 'UTC')::date, 99999999, false) then raise exception 'an absurd value was refused instead of clamped'; end if;
+  if pg_temp.stored_value('c6a00000-0000-4000-8000-000000000003', 'b6000000-0000-4000-8000-00000000000b', (now() at time zone 'UTC')::date)
+     <> least(10000000, 10 * (select g.daily_target from public.group_challenges g where g.id = 'c6a00000-0000-4000-8000-000000000003')) then
+    raise exception 'an absurd value was not clamped to the ceiling';
+  end if;
+  -- Put the day back to the 9000 the later ranking checks expect (same member and day: a correction replaces).
+  perform public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000003', (now() at time zone 'UTC')::date, 9000, false);
   -- A number for a personal-only metric is refused; a tick is fine.
   if public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000002', today, 7.5, true) then raise exception 'hours of sleep were accepted'; end if;
   if not public.record_commitment_contribution('c6a00000-0000-4000-8000-000000000002', today, 0, true) then raise exception 'a done tick was refused'; end if;

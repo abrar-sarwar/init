@@ -88,7 +88,7 @@ begin
   -- 7  25 member-days: A 12 and B 12 = 24.
   c := pg_temp.circle(7, array['b']); k := pg_temp.commit(7, c, 'parallel', array['a', 'b']);
   perform pg_temp.keep(k, 'a', 0, 11); perform pg_temp.keep(k, 'b', 0, 11);
-  -- 8  B's value sits exactly at the ceiling (10 * 10 = 100) on three days; A is ordinary.
+  -- 8  B's value sits exactly at the ceiling (10 * 10 = 100) on three days; A is ordinary. (0028 removed the ceiling guard: B counts.)
   c := pg_temp.circle(8, array['b']); k := pg_temp.commit(8, c, 'parallel', array['a', 'b']);
   perform pg_temp.keep(k, 'a', 0, 9); perform pg_temp.keep(k, 'b', 0, 2, 100); perform pg_temp.keep(k, 'b', 3, 9, 15);
   -- 9  created exactly 24 hours before offset 0 began (UTC+14): every day counts. 10  one minute later: offset 0 does not.
@@ -180,10 +180,12 @@ begin
   c := 'f7000000-0000-4000-8000-000000000007';
   perform public.evaluate_circle_achievements(c);
   perform pg_temp.expect(not 'circle-days-25' = any (pg_temp.unlocked(c)) and pg_temp.progress(c, 'circle-days-25') = 24, '24 member-days must not unlock 25');
-  -- 8  the ceiling: B is ignored, so A is alone.
+  -- 8  the ceiling (0023 ignored B here; 0028 removed that guard, an honest over-achiever is a real member): A and B both
+  --    kept ten days, so the circle holds a steady week and 20 kept member-days.
   c := 'f7000000-0000-4000-8000-000000000008';
   perform public.evaluate_circle_achievements(c);
-  perform pg_temp.expect(pg_temp.unlocked(c) = '{}', 'a member at the ceiling on three days must be ignored');
+  perform pg_temp.expect('circle-steady-week' = any (pg_temp.unlocked(c)), 'a member at the ceiling on three days must still count (evidence never discounts progress)');
+  perform pg_temp.expect(pg_temp.progress(c, 'circle-days-25') = 20, 'both members'' ten days count: expected 20, got ' || coalesce(pg_temp.progress(c, 'circle-days-25')::text, 'null'));
   -- 9  created exactly 24h before offset 0 began (UTC+14): offsets 0, 1, 2 all count: 6 member-days. 10: offset 0 excluded.
   perform public.evaluate_circle_achievements('f7000000-0000-4000-8000-000000000009');
   perform pg_temp.expect(pg_temp.progress('f7000000-0000-4000-8000-000000000009', 'circle-days-25') = 6, 'a day beginning exactly 24h after creation counts');

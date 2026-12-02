@@ -12,6 +12,8 @@ create function pg_temp.expect(ok boolean, what text) returns void language plpg
 create function pg_temp.u(n int) returns uuid language sql as $f$ select (lpad(to_hex(n), 2, '0') || '1a1000-0000-4000-8000-000000000a01')::uuid $f$;
 create function pg_temp.who(n int) returns void language sql as $f$ select set_config('request.jwt.claim.sub', pg_temp.u(n)::text, true) $f$;
 create function pg_temp.g(n int) returns uuid language sql as $f$ select ('91000000-0000-4000-8000-0000000000' || lpad(n::text, 2, '0'))::uuid $f$;
+create function pg_temp.stored_value(c uuid, u uuid, d date) returns numeric language sql security definer as
+  $f$ select value from public.commitment_contributions where challenge_id = c and user_id = u and day = d $f$;
 
 -- The evaluation's internal view (not callable by API roles), read as the owner but for whoever is impersonated.
 create function pg_temp.days(circle uuid, who uuid default null) returns bigint language sql security definer as
@@ -262,7 +264,10 @@ begin
   exception when insufficient_privilege then null; end;
   begin insert into public.commitment_contributions (challenge_id, user_id, day, idempotency_key, value) values (pg_temp.g(1), pg_temp.u(3), current_date, 'x', 1);
     raise exception 'FAIL: contributions writable'; exception when insufficient_privilege then null; end;
-  if public.record_commitment_contribution(pg_temp.g(1), current_date - 1, 1000000, false) then raise exception 'FAIL: a ceiling-busting day was accepted'; end if;
+  -- 0028: a ceiling-busting day is clamped to the ceiling (10 * 5 = 50), never refused and never held against the member.
+  -- Day -5 is used so the member's later honest contribution for that day replaces it.
+  if not public.record_commitment_contribution(pg_temp.g(1), current_date - 5, 1000000, false) then raise exception 'FAIL: a ceiling-busting day was refused instead of clamped'; end if;
+  if pg_temp.stored_value(pg_temp.g(1), pg_temp.u(3), current_date - 5) <> 50 then raise exception 'FAIL: a ceiling-busting day was not clamped to the ceiling'; end if;
   if public.record_commitment_contribution(pg_temp.g(1), current_date + 1, 1, false) then raise exception 'FAIL: a future day was accepted'; end if;
 end $$;
 select pg_temp.who(6);
