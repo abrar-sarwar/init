@@ -155,7 +155,10 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
         let user = userID
         let linked = await links.links(for: user).filter { $0.userID == user }
         // A commitment whose link is gone (or switched to by hand) stops being fed and forgets its outbox.
-        let automatic = Dictionary(linked.compactMap { link in link.source.map { (link.commitmentID, $0) } }, uniquingKeysWith: { first, _ in first })
+        let automatic = Dictionary(
+            linked.compactMap { link in link.source.map { (link.commitmentID, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         let stale = await outbox.outbox(for: user).commitments.keys.filter { key in
             !automatic.keys.contains { GroupContributionOutbox.key($0) == key }
         }
@@ -205,7 +208,9 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
                 entry.failureCount = 0
                 entry.retryAfter = nil
             }
-            if !ignoringBackoff, let retry = entry.retryAfter, retry > moment { continue }
+            if !ignoringBackoff, let retry = entry.retryAfter, retry > moment {
+                continue
+            }
 
             let state = await sourceState(source)
             guard state == .ready else {
@@ -221,9 +226,9 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
             }
 
             let memberToday = MemberCalendar.localDay(of: moment, timeZoneID: participation.timeZoneID)
-            let plan = GroupContributionPlanner.plan(.init(
+            let plan = await GroupContributionPlanner.plan(.init(
                 commitment: commitment, userID: user, participation: participation, source: source,
-                events: await events(for: source), zoneEras: eras, now: moment, latestDay: memberToday,
+                events: events(for: source), zoneEras: eras, now: moment, latestDay: memberToday,
                 allowsAutomaticSharing: true, isLimit: false
             ))
             let deviceToday = MemberCalendar.localDay(of: moment, timeZoneID: eras.last?.timeZoneID ?? participation.timeZoneID)

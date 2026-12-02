@@ -15,7 +15,10 @@ struct GroupContributionEngineTests {
     /// Thursday 3 December 2026, 20:00 UTC: already Friday 4 December in Tokyo, still Thursday in Los Angeles.
     private let now = Date(timeIntervalSince1970: 1_796_328_000)
 
-    private func repository(_ commitment: GroupCommitment, _ participations: [CommitmentParticipation]) -> InMemoryGroupCommitmentRepository {
+    private func repository(
+        _ commitment: GroupCommitment,
+        _ participations: [CommitmentParticipation]
+    ) -> InMemoryGroupCommitmentRepository {
         let moment = now
         return InMemoryGroupCommitmentRepository(
             seed: GroupCommitmentBook(commitments: [commitment], participations: participations),
@@ -26,7 +29,15 @@ struct GroupContributionEngineTests {
     private func member(
         _ c: GroupCommitment, _ user: UserID, zone: String, sharing: SharingDetail = .amount, consent: Bool = false, target: Double? = nil
     ) -> CommitmentParticipation {
-        K.participation(c, zone: zone, sharing: sharing, consent: consent, joined: K.instant(2026, 11, 30, 0, zone: zone), target: target, user: user)
+        K.participation(
+            c,
+            zone: zone,
+            sharing: sharing,
+            consent: consent,
+            joined: K.instant(2026, 11, 30, 0, zone: zone),
+            target: target,
+            user: user
+        )
     }
 
     /// Plans from `events` and sends every planned day, as the sync service would on a first run.
@@ -109,19 +120,26 @@ struct GroupContributionEngineTests {
         let k = member(c, cleo, zone: "America/Los_Angeles", sharing: .amount, consent: false)
         let repo = repository(c, [a, b, k])
         try await feed(c, a, events: [K.dayEvent("2026-12-01", 7000), K.dayEvent("2026-12-02", 3000)], into: repo)
-        try await feed(c, b, events: [K.dayEvent("2026-12-01", 12000)], into: repo)
-        let refused = try await feed(c, k, events: [K.dayEvent("2026-12-01", 99000)], into: repo)
+        try await feed(c, b, events: [K.dayEvent("2026-12-01", 12_000)], into: repo)
+        let refused = try await feed(c, k, events: [K.dayEvent("2026-12-01", 99_000)], into: repo)
         #expect(refused.skipped == .notRankable && refused.days.isEmpty)
         // Even if a client sent it anyway, the repository refuses a member who never agreed.
         await #expect(throws: GroupCommitmentError.self) {
             try await repo.contribute(
-                CommitmentContribution(commitmentID: c.id, userID: cleo, day: K.day(2026, 12, 1), value: 99000, completed: true, recordedAt: now),
+                CommitmentContribution(
+                    commitmentID: c.id,
+                    userID: cleo,
+                    day: K.day(2026, 12, 1),
+                    value: 99_000,
+                    completed: true,
+                    recordedAt: now
+                ),
                 viewer: cleo
             )
         }
         let ranking = try #require(try await repo.snapshot(c.id, viewer: alice).progress(viewer: alice, now: now).ranking)
         #expect(ranking.map(\.userID) == [bao, alice])
-        #expect(ranking.map(\.score) == [12000, 10000])
+        #expect(ranking.map(\.score) == [12_000, 10_000])
     }
 
     @Test("A sensitive metric can never be ranked, and a personal-only source only ever sends ticks")

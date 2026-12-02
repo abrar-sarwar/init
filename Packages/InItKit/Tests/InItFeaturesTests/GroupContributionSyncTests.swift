@@ -1,9 +1,9 @@
 import Foundation
 import InItCore
-@testable import InItFeatures
 import InItFixtures
 import InItPersistence
 import Testing
+@testable import InItFeatures
 
 /// Forwards to the in-memory repository, counts calls and can be told to fail like a network or refuse like the server.
 private actor ScriptedRepository: GroupCommitmentRepository {
@@ -31,7 +31,9 @@ private actor ScriptedRepository: GroupCommitmentRepository {
 
     func commitments(viewer: UserID, circleID: CircleID?) async throws -> [GroupCommitment] {
         listCalls += 1
-        if case .offline = behaviour { throw URLError(.notConnectedToInternet) }
+        if case .offline = behaviour {
+            throw URLError(.notConnectedToInternet)
+        }
         return try await inner.commitments(viewer: viewer, circleID: circleID)
     }
 
@@ -160,7 +162,7 @@ private enum ContributionTestKit {
         let noon = MemberCalendar.startOfDay(day(parts[0], parts[1], parts[2]), timeZoneID: "UTC").addingTimeInterval(12 * 3600)
         return TrackingEvent(
             sourceID: .healthSteps, dedupKey: "day-\(key)", measurement: amount, unit: .steps, timestamp: noon,
-            periodStart: noon.addingTimeInterval(-43200), periodEnd: noon.addingTimeInterval(43200),
+            periodStart: noon.addingTimeInterval(-43_200), periodEnd: noon.addingTimeInterval(43_200),
             evidence: .deviceCorroborated, isSample: sample
         )
     }
@@ -414,7 +416,7 @@ struct GroupContributionSyncTests {
     }
 
     @Test("The file-backed outbox survives a relaunch, is per user, and wipes with the account's health data")
-    func persistence() async throws {
+    func persistence() async {
         let folder = FileManager.default.temporaryDirectory.appending(path: "group-outbox-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let id = GroupCommitmentID()
@@ -449,7 +451,7 @@ private actor RecordingSyncer: GroupContributionSyncing {
         ignoringBackoff: Bool,
         recentWindow: TimeInterval
     ) async -> GroupContributionSyncReport {
-        calls.append((ignoringBackoff, recentWindow, await sourceState(.focusTimer)))
+        await calls.append((ignoringBackoff, recentWindow, sourceState(.focusTimer)))
         return GroupContributionSyncReport(sent: 3, notes: ["Group note"])
     }
 }

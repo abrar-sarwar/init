@@ -20,7 +20,7 @@ struct GroupContributionPrivacyTests {
         let directory = packageRoot.appendingPathComponent("Sources/\(folder)")
         let urls = try #require(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
         return try urls.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
-            .map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }
+            .map { try ($0.lastPathComponent, String(contentsOf: $0, encoding: .utf8)) }
     }
 
     @Test("The server function takes exactly a commitment, a day, a number and a flag")
@@ -33,7 +33,8 @@ struct GroupContributionPrivacyTests {
             let sql = try String(contentsOf: migrations.appendingPathComponent(name), encoding: .utf8)
             let regex = try Regex("create (?:or replace )?function public\\.record_commitment_contribution\\(([^)]*)\\)")
             if let match = sql.firstMatch(of: regex), let text = match.output[1].substring {
-                signature = text.split(separator: ",").map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.joined(separator: ",")
+                signature = text.split(separator: ",").map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+                    .joined(separator: ",")
             }
         }
         #expect(signature == "challenge_ref uuid,for_day date,day_value numeric,day_completed boolean")

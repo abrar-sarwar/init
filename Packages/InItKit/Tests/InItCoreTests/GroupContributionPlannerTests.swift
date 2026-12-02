@@ -49,7 +49,7 @@ enum ContributionTestKit {
         let noon = instant(parts[0], parts[1], parts[2], 12)
         return TrackingEvent(
             sourceID: source, dedupKey: "\(prefix)-\(key)", measurement: amount, unit: unit, timestamp: noon,
-            periodStart: noon.addingTimeInterval(-43200), periodEnd: noon.addingTimeInterval(43200),
+            periodStart: noon.addingTimeInterval(-43_200), periodEnd: noon.addingTimeInterval(43_200),
             evidence: .deviceCorroborated, isSample: sample
         )
     }
@@ -136,7 +136,11 @@ struct GroupContributionPlannerTests {
         let p = K.participation(
             c, restDays: [K.day(2026, 12, 1)], pauses: [DaySpan(from: K.day(2026, 12, 2), through: K.day(2026, 12, 2))]
         )
-        let plan = GroupContributionPlanner.plan(K.input(c, p, events: ["2026-12-01", "2026-12-02", "2026-12-03"].map { K.dayEvent($0, 500) }))
+        let plan = GroupContributionPlanner.plan(K.input(
+            c,
+            p,
+            events: ["2026-12-01", "2026-12-02", "2026-12-03"].map { K.dayEvent($0, 500) }
+        ))
         #expect(plan.days.map(\.day) == [K.day(2026, 12, 1), K.day(2026, 12, 3)])
     }
 
@@ -146,7 +150,7 @@ struct GroupContributionPlannerTests {
             let c = try K.commitment(source: source, unit: unit, daily: daily)
             return GroupContributionPlanner.plan(K.input(c, source: source, events: [event]))
         }
-        let ten = K.dayEvent("2026-12-01", 10000, source: .healthDistance, unit: .meters)
+        let ten = K.dayEvent("2026-12-01", 10_000, source: .healthDistance, unit: .meters)
         #expect(try plan(unit: "km", source: .healthDistance, ten).days.first?.value == 10)
         let miles = try #require(plan(unit: "miles", source: .healthDistance, ten).days.first?.value)
         #expect(abs(miles - 6.214) < 0.001)
@@ -154,7 +158,8 @@ struct GroupContributionPlannerTests {
         #expect(try plan(unit: "minutes", source: .healthWorkoutMinutes, minutes, daily: 30).days.first?.value == 90)
         #expect(try plan(unit: "hours", source: .healthWorkoutMinutes, minutes).days.first?.value == 1.5)
         // A steps reading can't answer a distance commitment, and a distance can't answer a "sessions" one.
-        #expect(try plan(unit: "km", source: .healthDistance, K.dayEvent("2026-12-01", 5000, source: .healthDistance, unit: .steps)).days.isEmpty)
+        #expect(try plan(unit: "km", source: .healthDistance, K.dayEvent("2026-12-01", 5000, source: .healthDistance, unit: .steps)).days
+            .isEmpty)
         #expect(try plan(unit: "sessions", source: .healthWorkoutMinutes, minutes).days.isEmpty)
         // Incompatible units never turn a day into a zero or a guess.
         #expect(try plan(unit: "km", source: .healthDistance, ten).days.count == 1)
@@ -168,7 +173,10 @@ struct GroupContributionPlannerTests {
         let plan = GroupContributionPlanner.plan(K.input(c, source: .healthWorkouts, events: [a, b, a, b]))
         #expect(plan.days == [PlannedContributionDay(day: K.day(2026, 12, 1), value: 2, completed: true)])
         // A whole-day reading keyed twice (a revised copy) is one day, taking the larger.
-        let steps = GroupContributionPlanner.plan(K.input(try K.commitment(), events: [K.dayEvent("2026-12-01", 5000), K.dayEvent("2026-12-01", 5600)]))
+        let steps = try GroupContributionPlanner.plan(K.input(
+            K.commitment(),
+            events: [K.dayEvent("2026-12-01", 5000), K.dayEvent("2026-12-01", 5600)]
+        ))
         #expect(steps.days.first?.value == 5600)
     }
 
@@ -182,8 +190,8 @@ struct GroupContributionPlannerTests {
     func cap() throws {
         let c = try K.commitment(daily: 8000)
         let plan = GroupContributionPlanner.plan(K.input(c, events: [K.dayEvent("2026-12-01", 500_000)]))
-        #expect(plan.days.first?.value == 80000)
-        let own = K.participation(c, target: 20000)
+        #expect(plan.days.first?.value == 80_000)
+        let own = K.participation(c, target: 20_000)
         #expect(GroupContributionPlanner.plan(K.input(c, own, events: [K.dayEvent("2026-12-01", 500_000)])).days.first?.value == 200_000)
     }
 
@@ -200,7 +208,11 @@ struct GroupContributionPlannerTests {
     func personalOnlyTicks() throws {
         let c = try K.commitment(source: .healthSleep, unit: "hours", category: .sleep, tags: [.sleep], daily: 7)
         let night = { (key: String, hours: Double) in K.dayEvent(key, hours * 3600, source: .healthSleep, unit: .seconds, prefix: "night") }
-        let plan = GroupContributionPlanner.plan(K.input(c, source: .healthSleep, events: [night("2026-12-01", 7.5), night("2026-12-02", 5)]))
+        let plan = GroupContributionPlanner.plan(K.input(
+            c,
+            source: .healthSleep,
+            events: [night("2026-12-01", 7.5), night("2026-12-02", 5)]
+        ))
         #expect(plan.days == [PlannedContributionDay(day: K.day(2026, 12, 1), value: 0, completed: true)])
         // The class also comes from the source alone: active energy toward an ordinary commitment is still a tick.
         let energy = try K.commitment(source: .healthActiveEnergy, unit: "kcal", daily: 300)
