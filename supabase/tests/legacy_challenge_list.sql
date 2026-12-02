@@ -1,4 +1,4 @@
--- Migration 0028: the legacy challenge list never returns group commitments (a commitment has a start day), so a
+-- Migration 0028 (review fixes, A6): the legacy challenge list never returns group commitments (a commitment has a start day), so a
 -- commitment invitation is drawn once, by the commitment card, and a legacy challenge still is listed.
 -- Run on a disposable local database only.
 begin;
