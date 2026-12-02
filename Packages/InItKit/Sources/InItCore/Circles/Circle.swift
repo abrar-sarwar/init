@@ -88,8 +88,12 @@ public struct Circle: Identifiable, Sendable, Codable, Hashable {
     public var podStyleID: String?
     /// A seasonal decoration around the pod. `nil` or an unknown id draws none.
     public var podDecorationID: String?
+    /// Legacy. Circles no longer show an emoji; see `resolvedIdentity`. Kept so saved circles still decode.
     public var emoji: String?
+    /// Legacy uploaded picture. `identity` supersedes it; `resolvedIdentity` reads both.
     public var avatarURL: URL?
+    /// The circle's picture. `nil` on circles saved before identities existed.
+    public var identity: CircleIdentity?
     public var bannerURL: URL?
     /// Join code for invite-only circles (and a shortcut for any circle).
     public var inviteCode: String
@@ -118,7 +122,8 @@ public struct Circle: Identifiable, Sendable, Codable, Hashable {
         inviteCode: String = Circle.makeInviteCode(),
         isOfficial: Bool = false,
         leaderboardEnabled: Bool? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        identity: CircleIdentity? = nil
     ) {
         self.id = id
         self.name = name
@@ -139,6 +144,7 @@ public struct Circle: Identifiable, Sendable, Codable, Hashable {
         self.isOfficial = isOfficial
         self.leaderboardEnabled = leaderboardEnabled
         self.createdAt = createdAt
+        self.identity = identity
     }
 
     public var isFull: Bool {

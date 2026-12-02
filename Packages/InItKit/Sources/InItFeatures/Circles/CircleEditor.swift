@@ -19,22 +19,21 @@ public final class CircleEditorViewModel {
     public var podStyleID: String?
     /// A seasonal decoration around the pod. `nil` draws none.
     public var podDecorationID: String?
-    public var emoji = "🌱"
+    public var identity: CircleIdentity = .default
+    /// Set once a circle has been created, to show the celebration.
+    public private(set) var createdCircle: InItCore.Circle?
     public var limitText = ""
     public var leaderboardEnabled = false
     public var leaderboardAllowed: Bool {
         !categories.contains(where: \.isSensitiveByDefault)
     }
 
-    public private(set) var avatarURL: URL?
     public private(set) var bannerURL: URL?
     public private(set) var errorMessage: String?
     public private(set) var isSaving = false
     public let isEditing: Bool
     private let existing: InItCore.Circle?
     private let dependencies: AppDependencies
-
-    public static let emojiOptions = ["🌱", "🔥", "📚", "🏃", "🎸", "💻", "🎨", "🧘", "⚽️", "💰", "✍️", "🌙", "🧠", "🚀", "☕️", "🏔️"]
 
     public init(dependencies: AppDependencies, circle: InItCore.Circle? = nil) {
         self.dependencies = dependencies
@@ -50,22 +49,43 @@ public final class CircleEditorViewModel {
             themeID = circle.themeID ?? Theme.matcha.id
             podStyleID = circle.podStyleID
             podDecorationID = circle.podDecorationID
-            emoji = circle.emoji ?? "🌱"
+            identity = circle.resolvedIdentity
             limitText = circle.memberLimit.map(String.init) ?? ""
             leaderboardEnabled = circle.leaderboardEnabled ?? false
-            avatarURL = circle.avatarURL
             bannerURL = circle.bannerURL
         }
     }
 
-    public func setImage(data: Data, kind: MediaKind) async {
+    /// Whether this person may change the circle's identity. New circles: always (they own it).
+    public private(set) var canEditIdentity = true
+
+    public func refreshPermissions() async {
+        guard let existing, let manager = dependencies.circleManager else { return }
+        if case let .member(role) = await manager.membership(of: dependencies.currentUserID, in: existing.id) {
+            canEditIdentity = role == .owner || role == .admin
+        } else {
+            canEditIdentity = false
+        }
+    }
+
+    public func makeIdentityEditor() -> CircleIdentityEditorViewModel {
+        CircleIdentityEditorViewModel(
+            identity: identity,
+            circleName: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            circleID: existing?.id,
+            media: dependencies.media,
+            ownerID: dependencies.currentUserID
+        )
+    }
+
+    public func setBanner(data: Data) async {
         do {
-            let url = try await dependencies.media.store(data, kind: kind, fileExtension: "jpg", ownerID: dependencies.currentUserID)
-            if kind == .circleAvatar {
-                avatarURL = url
-            } else {
-                bannerURL = url
-            }
+            bannerURL = try await dependencies.media.store(
+                data,
+                kind: .circleBanner,
+                fileExtension: "jpg",
+                ownerID: dependencies.currentUserID
+            )
         } catch {
             errorMessage = (error as? MediaError)?.errorDescription ?? "Couldn't save the image."
         }
@@ -98,10 +118,10 @@ public final class CircleEditorViewModel {
         circle.themeID = themeID
         circle.podStyleID = podStyleID
         circle.podDecorationID = podDecorationID
-        circle.emoji = emoji
+        circle.identity = identity
+        circle.avatarURL = identity.kind == .image ? identity.imageURL : nil
         circle.memberLimit = limit
         circle.leaderboardEnabled = leaderboardEnabled && leaderboardAllowed
-        circle.avatarURL = avatarURL
         circle.bannerURL = bannerURL
         do {
             if isEditing {
@@ -111,6 +131,13 @@ public final class CircleEditorViewModel {
                     circle,
                     ownerID: dependencies.currentUserID
                 )
+            }
+            // A replaced or removed picture's file is no longer needed.
+            if let old = existing?.resolvedIdentity.imageURL, old != identity.imageURL {
+                await dependencies.media.delete(old)
+            }
+            if !isEditing {
+                createdCircle = circle
             }
             return circle
         } catch let error as CircleError {
@@ -127,6 +154,12 @@ public final class CircleEditorViewModel {
 public struct CircleEditorView: View {
     @State private var viewModel: CircleEditorViewModel
     private let onSaved: (InItCore.Circle) -> Void
+    private let onEnter: ((InItCore.Circle) -> Void)?
+    private let dependencies: AppDependencies?
+    @State private var showIdentityEditor = false
+    @State private var showCelebration = false
+    @State private var showMore: Bool
+    @State private var inviteCode: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
     @Environment(\.miloStyle) private var miloStyle
@@ -134,58 +167,56 @@ public struct CircleEditorView: View {
         @State private var bannerItem: PhotosPickerItem?
     #endif
 
-    public init(viewModel: CircleEditorViewModel, onSaved: @escaping (InItCore.Circle) -> Void) {
+    /// - Parameters:
+    ///   - onEnter: called from the creation celebration's "Enter the circle".
+    public init(
+        viewModel: CircleEditorViewModel,
+        dependencies: AppDependencies? = nil,
+        onSaved: @escaping (InItCore.Circle) -> Void,
+        onEnter: ((InItCore.Circle) -> Void)? = nil
+    ) {
         _viewModel = State(initialValue: viewModel)
+        _showMore = State(initialValue: viewModel.isEditing)
+        self.dependencies = dependencies
         self.onSaved = onSaved
+        self.onEnter = onEnter
     }
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
-                    preview
-                    section("Identity") {
-                        InItTextField("Circle name", text: $viewModel.name, systemImage: "person.3").accessibilityIdentifier("circle.name")
-                        InItTextField("Tagline", text: $viewModel.tagline, systemImage: "quote.bubble")
-                        InItTextField("About (optional)", text: $viewModel.about, systemImage: "text.alignleft")
-                        emojiPicker
-                    }
-                    section("Look") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: Spacing.md) {
-                                ForEach(Theme.builtIn) { theme in
-                                    ThemeSwatch(theme: theme, isSelected: viewModel.themeID == theme.id) { viewModel.themeID = theme.id }
-                                }
-                            }.padding(.horizontal, 1)
-                        }
-                        bannerPicker
-                    }
-                    section("Pod") {
-                        podPicker
-                    }
-                    section("Who can join") {
-                        ForEach(CircleVisibility.allCases, id: \.self) { option in
-                            Button { viewModel.visibility = option } label: {
-                                Card(padding: Spacing.md, tinted: viewModel.visibility == option) {
-                                    HStack(spacing: Spacing.md) {
-                                        Image(systemName: option.symbol).foregroundStyle(colors.accentStrong).frame(width: 24)
-                                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                                            Text(option.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                            Text(option.detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: viewModel.visibility == option ? "largecircle.fill.circle" : "circle")
-                                            .foregroundStyle(colors.accentStrong)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("circle.visibility.\(option.rawValue)")
-                        }
-                        InItTextField("Member limit (optional)", text: $viewModel.limitText, systemImage: "person.2").numberPad()
-                    }
-                    section("Focus") {
-                        FlowLayout(spacing: Spacing.sm) {
+            if let created = viewModel.createdCircle, showCelebration {
+                CircleCreatedCelebrationView(
+                    circle: created,
+                    inviteCode: inviteCode,
+                    onEnter: {
+                        onEnter?(created)
+                        dismiss()
+                    },
+                    onClose: { dismiss() }
+                )
+                .task {
+                    inviteCode = await dependencies?.circleManager?.inviteCode(for: created.id, requestedBy: created.ownerID)
+                }
+            } else {
+                form
+            }
+        }
+        .theme(Theme.builtIn(id: viewModel.themeID))
+        .task { await viewModel.refreshPermissions() }
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.lg) {
+                identityHeader
+                VStack(spacing: Spacing.sm) {
+                    InItTextField("Circle name", text: $viewModel.name, systemImage: "person.3").accessibilityIdentifier("circle.name")
+                    InItTextField("Description (optional)", text: $viewModel.tagline, systemImage: "text.alignleft")
+                        .accessibilityIdentifier("circle.description")
+                }
+                section("Interests (optional)") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.sm) {
                             ForEach(GoalCategory.interestOptions) { category in
                                 SelectableChip(
                                     category.displayName,
@@ -200,88 +231,154 @@ public struct CircleEditorView: View {
                                 }
                             }
                         }
+                        .padding(.horizontal, 1)
                     }
-                    section("Friendly leaderboard") {
-                        Toggle(isOn: Binding(
-                            get: { viewModel.leaderboardEnabled && viewModel.leaderboardAllowed },
-                            set: { viewModel.leaderboardEnabled = $0 }
-                        )) {
-                            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                                Text("Rank by consistency").font(Typography.bodyEmphasis)
-                                Text(viewModel
-                                    .leaderboardAllowed ? "Off by default. Ranks how consistently members hit their own targets." :
-                                    "Not available for circles about money, recovery, habits, wellness or sleep. Those stay supportive, never competitive.")
-                                    .font(Typography.caption).foregroundStyle(colors.textSecondary)
-                            }
+                }
+                section("Who can join") {
+                    VStack(spacing: Spacing.xs) {
+                        ForEach(CircleVisibility.allCases, id: \.self) { option in
+                            visibilityRow(option)
                         }
-                        .tint(colors.accentStrong)
-                        .disabled(!viewModel.leaderboardAllowed)
-                        .accessibilityIdentifier("circle.leaderboardToggle")
                     }
-                    section("Rules (optional)") {
-                        InItTextField("Be kind. Show up. No shaming.", text: $viewModel.rules, systemImage: "list.bullet")
+                }
+                DisclosureGroup(isExpanded: $showMore) {
+                    VStack(alignment: .leading, spacing: Spacing.xl) {
+                        section("About") {
+                            InItTextField("About (optional)", text: $viewModel.about, systemImage: "text.alignleft")
+                        }
+                        section("Member limit") {
+                            InItTextField("Member limit (optional)", text: $viewModel.limitText, systemImage: "person.2").numberPad()
+                        }
+                        section("Look") {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: Spacing.md) {
+                                    ForEach(Theme.builtIn) { theme in
+                                        ThemeSwatch(theme: theme, isSelected: viewModel.themeID == theme.id) { viewModel.themeID = theme.id
+                                        }
+                                    }
+                                }.padding(.horizontal, 1)
+                            }
+                            bannerPicker
+                        }
+                        section("Pod") { podPicker }
+                        section("Friendly leaderboard") { leaderboard }
+                        section("Rules (optional)") {
+                            InItTextField("Be kind. Show up. No shaming.", text: $viewModel.rules, systemImage: "list.bullet")
+                        }
                     }
-                    if let message = viewModel.errorMessage {
-                        NoticeBanner(message, kind: .error)
-                    }
-                    Button {
-                        Task {
-                            if let circle = await viewModel.save() {
-                                onSaved(circle)
+                    .padding(.top, Spacing.md)
+                } label: {
+                    Text("More options").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                }
+                .tint(colors.textSecondary)
+                .accessibilityIdentifier("circle.moreOptions")
+                if let message = viewModel.errorMessage {
+                    NoticeBanner(message, kind: .error)
+                }
+                Button {
+                    Task {
+                        if let circle = await viewModel.save() {
+                            onSaved(circle)
+                            if viewModel.isEditing {
                                 dismiss()
+                            } else {
+                                showCelebration = true
                             }
-                        }
-                    } label: {
-                        HStack {
-                            if viewModel.isSaving {
-                                ProgressView().tint(colors.textOnAccent)
-                            }
-                            Text(viewModel.isEditing ? "Save changes" : "Create circle")
                         }
                     }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("circle.save")
+                } label: {
+                    HStack {
+                        if viewModel.isSaving {
+                            ProgressView().tint(colors.textOnAccent)
+                        }
+                        Text(viewModel.isEditing ? "Save changes" : "Create circle")
+                    }
                 }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.tabBarClearance)
+                .buttonStyle(.inIt(.primary, fullWidth: true))
+                .accessibilityIdentifier("circle.save")
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(colors.background)
-            .navigationTitle(viewModel.isEditing ? "Edit circle" : "New circle")
-            .inlineTitle()
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, Spacing.tabBarClearance)
         }
-        .theme(Theme.builtIn(id: viewModel.themeID))
+        .scrollDismissesKeyboard(.interactively)
+        .background(colors.background)
+        .navigationTitle(viewModel.isEditing ? "Edit circle" : "New circle")
+        .inlineTitle()
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        .sheet(isPresented: $showIdentityEditor) {
+            CircleIdentityEditorView(viewModel: viewModel.makeIdentityEditor()) { viewModel.identity = $0 }
+        }
     }
 
-    private var preview: some View {
-        CircleHeader(
-            name: viewModel.name.isEmpty ? "Your circle" : viewModel.name,
-            tagline: viewModel.tagline,
-            emoji: viewModel.emoji,
-            avatarURL: viewModel.avatarURL,
-            bannerURL: viewModel.bannerURL,
-            seed: viewModel.name.hashValue
-        )
-    }
-
-    private var emojiPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.sm) {
-                ForEach(CircleEditorViewModel.emojiOptions, id: \.self) { e in
-                    Button { viewModel.emoji = e } label: {
-                        Text(e).font(.title2).frame(width: 44, height: 44)
-                            .background(viewModel.emoji == e ? colors.accentSoft : colors.surface, in: Circle())
-                            .overlay(Circle().strokeBorder(
-                                viewModel.emoji == e ? colors.accentStrong : colors.border,
-                                lineWidth: viewModel.emoji == e ? 2 : 1
-                            ))
+    /// The circle's picture, large, with the way to change it. Tapping opens the identity editor.
+    private var identityHeader: some View {
+        VStack(spacing: Spacing.sm) {
+            Button { showIdentityEditor = true } label: {
+                CircleAvatar(identity: viewModel.identity, name: viewModel.name, size: .hero)
+                    .overlay(alignment: .bottomTrailing) {
+                        if viewModel.canEditIdentity {
+                            Image(systemName: "pencil")
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(colors.textOnAccent)
+                                .frame(width: 30, height: 30)
+                                .background(colors.accentStrong, in: Circle())
+                                .overlay(Circle().strokeBorder(colors.background, lineWidth: 3))
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Emoji \(e)")
-                }
-            }.padding(.horizontal, 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(!viewModel.canEditIdentity)
+            .accessibilityLabel("Circle picture")
+            .accessibilityHint(viewModel.canEditIdentity ? "Opens the picture editor" : "Only owners and admins can change it")
+            .accessibilityIdentifier("circle.identity.open")
+            Text(viewModel.canEditIdentity ? "Change picture" : "Only owners and admins can change the picture")
+                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Spacing.sm)
+    }
+
+    private func visibilityRow(_ option: CircleVisibility) -> some View {
+        Button { viewModel.visibility = option } label: {
+            HStack(spacing: Spacing.md) {
+                Image(systemName: option.symbol).foregroundStyle(colors.accentStrong).frame(width: 24)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(option.displayName).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Text(option.detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
+                }
+                Spacer()
+                Image(systemName: viewModel.visibility == option ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(colors.accentStrong)
+            }
+            .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.sm)
+            .background(
+                viewModel.visibility == option ? colors.accentSoft : colors.surface,
+                in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+            )
+            .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(viewModel.visibility == option ? [.isSelected] : [])
+        .accessibilityIdentifier("circle.visibility.\(option.rawValue)")
+    }
+
+    private var leaderboard: some View {
+        Toggle(isOn: Binding(
+            get: { viewModel.leaderboardEnabled && viewModel.leaderboardAllowed },
+            set: { viewModel.leaderboardEnabled = $0 }
+        )) {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text("Rank by consistency").font(Typography.bodyEmphasis)
+                Text(viewModel.leaderboardAllowed
+                    ? "Off by default. Ranks how consistently members hit their own targets."
+                    :
+                    "Not available for circles about money, recovery, habits, wellness or sleep. Those stay supportive, never competitive.")
+                    .font(Typography.caption).foregroundStyle(colors.textSecondary)
+            }
+        }
+        .tint(colors.accentStrong)
+        .disabled(!viewModel.leaderboardAllowed)
+        .accessibilityIdentifier("circle.leaderboardToggle")
     }
 
     /// The pod's colour and seasonal decoration. Only the pod changes: every member keeps their own Milo.
@@ -359,7 +456,7 @@ public struct CircleEditorView: View {
                         from: data,
                         maxDimension: 1600
                     ) {
-                        await viewModel.setImage(data: jpeg, kind: .circleBanner)
+                        await viewModel.setBanner(data: jpeg)
                     }
                 }
             }
@@ -372,50 +469,6 @@ public struct CircleEditorView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
             content()
-        }
-    }
-}
-
-/// Banner + emoji/avatar + name block shared by the editor preview and the detail screen.
-struct CircleHeader: View {
-    let name: String
-    let tagline: String
-    let emoji: String?
-    let avatarURL: URL?
-    let bannerURL: URL?
-    let seed: Int
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                if let bannerURL {
-                    RemoteImage(url: bannerURL).frame(height: 140).clipped()
-                } else {
-                    Banner(seed: seed, height: 140)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            HStack(alignment: .bottom, spacing: Spacing.md) {
-                ZStack {
-                    if let avatarURL {
-                        RemoteImage(url: avatarURL).frame(width: 64, height: 64).clipShape(Circle())
-                    } else {
-                        Circle().fill(colors.surface).frame(width: 64, height: 64)
-                        Text(emoji ?? "🌱").font(.system(size: 30))
-                    }
-                }
-                .overlay(Circle().strokeBorder(colors.surface, lineWidth: 3))
-                .offset(y: -Spacing.lg)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(name).font(Typography.title2).foregroundStyle(colors.textPrimary)
-                    if !tagline.isEmpty {
-                        Text(tagline).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    }
-                }
-                .padding(.bottom, Spacing.xs)
-            }
-            .padding(.horizontal, Spacing.md)
         }
     }
 }

@@ -67,7 +67,7 @@ final class ChallengeUITests: XCTestCase {
         app.swipeUp()
         UITestSupport.tap("circle.save", in: app)
         XCTAssertTrue(app.staticTexts["Book Club"].waitForExistence(timeout: 5))
-        app.staticTexts["Book Club"].tap()
+        UITestSupport.tap("circle.celebration.enter", in: app)
         UITestSupport.tap("circle.menu", in: app)
         UITestSupport.tap("circle.manage.newChallenge", in: app)
         UITestSupport.type("Read 500 pages together", into: app.textFields["challenge.editor.title"])

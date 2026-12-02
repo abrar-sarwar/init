@@ -182,6 +182,17 @@
             return goal
         }
 
+        static func previewDependencies(user: UserID, circles: PreviewCircles) -> AppDependencies {
+            dependencies(
+                user: user,
+                interests: [],
+                goals: [],
+                entries: [],
+                tracking: TrackingServices(store: InMemoryTrackingStore()),
+                circles: circles
+            )
+        }
+
         private static func dependencies(
             user: UserID,
             interests: [GoalCategory],

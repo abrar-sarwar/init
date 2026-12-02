@@ -222,6 +222,15 @@ public struct CircleChatView: View {
         .background(colors.background)
         .navigationTitle(viewModel.circle.name)
         .inlineTitle()
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: Spacing.xs) {
+                    CircleAvatar(viewModel.circle, size: .small, showsRing: false)
+                    Text(viewModel.circle.name).font(Typography.headline).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
         .task { viewModel.start() }
         .onDisappear { viewModel.stop() }
         // The composer is this screen's bottom bar; the tab bar steps aside until you go back.

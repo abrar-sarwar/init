@@ -2,6 +2,7 @@ import Foundation
 import InItCore
 import InItDesignSystem
 import Observation
+import SwiftUI
 
 /// Builds the recap: who it is about, the real figures, and the card that shows them.
 @MainActor
@@ -96,6 +97,12 @@ public final class RecapViewModel {
             checkIns: checkIns,
             goalsDoneNow: done
         )
+    }
+
+    /// The circle's own picture for its share card. Nil for a personal recap.
+    public var circleBadge: AnyView? {
+        guard case let .circle(circle) = subject else { return nil }
+        return AnyView(CircleAvatar(circle, size: .small, showsRing: false))
     }
 
     /// The card for the current subject. A circle's card carries totals and the viewer's own Milo

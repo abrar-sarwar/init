@@ -17,6 +17,7 @@ public struct CirclesView: View {
     @State private var section: Section
     @State private var challengeReload = 0
     @State private var showCreate = false
+    @State private var path = NavigationPath()
     @State private var showJoin = false
     @State private var code = ""
     @Environment(\.colors) private var colors
@@ -29,7 +30,7 @@ public struct CirclesView: View {
     }
 
     public var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     HStack(alignment: .top) {
@@ -96,7 +97,18 @@ public struct CirclesView: View {
             }
         }
         .sheet(isPresented: $showCreate) {
-            CircleEditorView(viewModel: CircleEditorViewModel(dependencies: dependencies)) { _ in Task { await viewModel.load() } }
+            CircleEditorView(
+                viewModel: CircleEditorViewModel(dependencies: dependencies),
+                dependencies: dependencies,
+                onSaved: { _ in Task { await viewModel.load() } },
+                onEnter: { circle in
+                    showCreate = false
+                    Task {
+                        await viewModel.load()
+                        path.append(circle)
+                    }
+                }
+            )
         }
         .alert("Join with a code", isPresented: $showJoin) {
             TextField("Invite code", text: $code).plainTextField()
