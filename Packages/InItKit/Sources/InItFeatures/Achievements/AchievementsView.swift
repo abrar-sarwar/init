@@ -124,7 +124,7 @@ public struct AchievementsView: View {
                                 AchievementBadgeView(artworkID: row.definition.artworkID, rarity: row.definition.rarity.badge, size: 64)
                                 Text(row.definition.title).font(Typography.caption).foregroundStyle(colors.textPrimary).lineLimit(1)
                             }
-                            .frame(width: 84)
+                            .frame(width: Size.achievementTile)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(row.definition.title), \(row.definition.rarity.title), earned")

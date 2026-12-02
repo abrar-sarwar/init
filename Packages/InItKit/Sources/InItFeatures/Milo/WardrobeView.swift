@@ -100,7 +100,7 @@ public struct WardrobeView: View {
         .padding(.bottom, Spacing.sm)
         .frame(maxWidth: .infinity)
         .background(colors.surfaceTinted)
-        .animation(.easeOut(duration: 0.18), value: viewModel.comment)
+        .animation(Motion.snappy(reduceMotion: reduceMotion), value: viewModel.comment)
     }
 
     private var categoryBar: some View {
@@ -133,7 +133,7 @@ public struct WardrobeView: View {
     /// A small dot on a category that holds something not opened yet.
     @ViewBuilder private func newDot(_ show: Bool) -> some View {
         if show {
-            Circle().fill(colors.accent).frame(width: 9, height: 9).offset(x: -2, y: 2)
+            Circle().fill(colors.accent).frame(width: Size.newDot, height: Size.newDot).offset(x: -2, y: 2)
                 .accessibilityLabel("Has new items")
         }
     }
@@ -258,7 +258,7 @@ private struct WardrobeTile: View {
                 if entry.item.slot == .bodyColor {
                     // A swatch in Milo's own shape, flat like he is.
                     PeaBodyShape().fill(style.body.fill.color)
-                        .frame(width: 40, height: 37)
+                        .frame(width: Size.bodySwatchWidth, height: Size.bodySwatchHeight)
                 } else {
                     MiloAvatarView(
                         state: MiloAnimationState(rawValue: entry.item.slot == .expression ? entry.item.id : "happy") ?? .happy,
@@ -267,7 +267,7 @@ private struct WardrobeTile: View {
                         showsBackdrop: entry.item.slot == .background,
                         animated: false
                     )
-                    .frame(width: 66, height: 66)
+                    .frame(width: Size.itemPreview, height: Size.itemPreview)
                 }
             }
             .opacity(isLocked ? 0.45 : 1)
@@ -293,7 +293,7 @@ private struct WardrobeTile: View {
         )
         .overlay {
             RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(isSelected ? colors.accentStrong : colors.border, lineWidth: isSelected ? 2 : Size.hairline)
+                .strokeBorder(isSelected ? colors.accentStrong : colors.border, lineWidth: isSelected ? Size.selectionStroke : Size.hairline)
         }
         .contentShape(Rectangle())
     }
@@ -319,7 +319,7 @@ private struct NewBadge: View {
 
     var body: some View {
         Text("New").font(Typography.label).foregroundStyle(colors.textOnAccent)
-            .padding(.horizontal, Spacing.xs).padding(.vertical, 1)
+            .padding(.horizontal, Spacing.xs).padding(.vertical, Size.hairline)
             .background(colors.accent, in: Capsule())
             .accessibilityHidden(true)
     }
@@ -340,13 +340,14 @@ private struct ProfileRewardSwatch: View {
                         startPoint: .leading,
                         endPoint: .trailing
                     ))
-                    .frame(width: 56, height: 36)
+                    .frame(width: Size.swatchWidth, height: Size.bannerSwatchHeight)
             } else {
-                Circle().strokeBorder(colors.accent, lineWidth: reward.rarity >= .epic ? 5 : 3).frame(width: 44, height: 44)
+                Circle().strokeBorder(colors.accent, lineWidth: reward.rarity >= .epic ? Size.ringStrokeHeavy : Size.ringStroke)
+                    .frame(width: Size.iconBadge, height: Size.iconBadge)
                 Image(systemName: "person.fill").foregroundStyle(colors.textTertiary)
             }
         }
-        .frame(width: 56, height: 48)
+        .frame(width: Size.swatchWidth, height: Size.swatchHeight)
         .opacity(isOwned ? 1 : 0.45)
         .accessibilityHidden(true)
     }

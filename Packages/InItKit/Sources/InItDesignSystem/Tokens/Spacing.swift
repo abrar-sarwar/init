@@ -54,4 +54,22 @@ public enum Size {
     public static let podMinimum: CGFloat = 160
     /// The focus timer's ring, wide enough to hold Milo and the clock.
     public static let timerRing: CGFloat = 268
+    /// The "has something new" dot on a wardrobe category.
+    public static let newDot: CGFloat = 9
+    /// A selected tile's outline, and the two weights of a profile ring swatch.
+    public static let selectionStroke: CGFloat = 2
+    public static let ringStroke: CGFloat = 3
+    public static let ringStrokeHeavy: CGFloat = 5
+    /// A wardrobe swatch cell and the banner drawn inside it.
+    public static let swatchWidth: CGFloat = 56
+    public static let swatchHeight: CGFloat = 48
+    public static let bannerSwatchHeight: CGFloat = 36
+    /// A body-colour swatch (Milo's own shape) and the frame an item preview sits in.
+    public static let bodySwatchWidth: CGFloat = 40
+    public static let bodySwatchHeight: CGFloat = 37
+    public static let itemPreview: CGFloat = 66
+    /// A badge with its title underneath, in the achievements strip.
+    public static let achievementTile: CGFloat = 84
+    /// The stage a celebrating badge is drawn on.
+    public static let celebrationStage: CGFloat = 160
 }
