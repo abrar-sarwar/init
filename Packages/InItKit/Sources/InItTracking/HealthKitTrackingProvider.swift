@@ -264,6 +264,7 @@ import InItCore
                 guard let sum = statistics.sumQuantity() else { return }
                 let value = sum.doubleValue(for: unit) * scale
                 guard value > 0 else { return }
+                let calendar = self.calendar
                 let key = TrackingEvent.dayDedupKey(dayStart: statistics.startDate, calendar: calendar)
                 events.append(TrackingEvent(
                     id: StableID.uuid("\(source.rawValue)|\(key)"),
@@ -304,6 +305,7 @@ import InItCore
                 guard let average = statistics.averageQuantity() else { return }
                 let value = average.doubleValue(for: unit)
                 guard value > 0 else { return }
+                let calendar = self.calendar
                 let key = TrackingEvent.dayDedupKey(dayStart: statistics.startDate, calendar: calendar)
                 events.append(TrackingEvent(
                     id: StableID.uuid("\(source.rawValue)|\(key)"),
