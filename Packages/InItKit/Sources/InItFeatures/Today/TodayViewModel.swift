@@ -333,6 +333,9 @@ public final class TodayViewModel {
         groupSyncTask = nil
         if sent > 0 {
             groupSyncCount += 1
+            let viewer = dependencies.currentUserID
+            let dependencies = dependencies
+            Task { await CircleAchievementCenter.noteContribution(by: viewer, in: dependencies) }
         }
     }
 

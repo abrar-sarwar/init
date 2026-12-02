@@ -90,6 +90,8 @@ public struct AppDependencies: Sendable {
     /// Sends unlock ids (never events or health values) to the server and reads them back. `nil` without the backend.
     public var achievementSync: (any AchievementRemoteSyncing)?
     /// What circles have earned together (ADR 0023): decided on the server from the circle's own commitments, cached for offline.
+    /// When each circle was last asked about (memory only), so evaluations are spent where something happened.
+    public var circleEvaluations = CircleEvaluationLedger()
     public var circleAchievements: any CircleAchievementRepository = InMemoryCircleAchievementRepository()
     /// Which circle unlocks this person has been shown, so each is celebrated once.
     public var circleCelebrations: any CircleCelebrationStoring = InMemoryCircleCelebrationStore()

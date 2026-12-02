@@ -113,13 +113,14 @@ public final class AchievementCelebrationCoordinator {
     /// Looks at what the person's circles have earned and queues what this member has not been shown. Circle unlocks wait in
     /// the same line as personal ones: one at a time, never during a focus session or while editing.
     private func refreshCircleQueue() async {
-        let now = Date()
+        let now = dependencies.dateProvider.now()
         if let last = lastCircleCheck, now.timeIntervalSince(last) < circleCheckInterval {
             return
         }
         lastCircleCheck = now
-        let known = Set(circleQueue.map(\.id) + [currentCircle?.id].compactMap(\.self)).union(circleDismissing)
         let pending = await CircleAchievementCenter(dependencies: dependencies).pending()
+        // Worked out after the await: something may have been shown or dismissed while the server was asked.
+        let known = Set(circleQueue.map(\.id) + [currentCircle?.id].compactMap(\.self)).union(circleDismissing)
         circleQueue.append(contentsOf: pending.filter { !known.contains($0.id) })
         circleQueue.sort { ($0.unlock.unlockedAt, $0.id) < ($1.unlock.unlockedAt, $1.id) }
     }

@@ -284,6 +284,7 @@ public final class GroupCommitmentViewModel {
         )
         await perform("That check-in didn't save. Try again in a moment.") {
             try await dependencies.groupCommitments.contribute(contribution, viewer: viewer)
+            await CircleAchievementCenter.noteContribution(by: viewer, in: dependencies)
         }
     }
 

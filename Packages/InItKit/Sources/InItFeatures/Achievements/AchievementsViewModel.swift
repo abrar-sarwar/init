@@ -237,7 +237,7 @@ public final class AchievementsViewModel {
     public func loadCircles(evaluating: Bool = false) async {
         let center = CircleAchievementCenter(dependencies: dependencies)
         if evaluating {
-            await center.evaluateAll()
+            await center.evaluateAll(force: true)
         }
         let circles = await ((try? dependencies.circles.circles(containing: dependencies.currentUserID)) ?? [])
         circleSections = await CircleAchievementSection.make(circles: circles, states: center.states())

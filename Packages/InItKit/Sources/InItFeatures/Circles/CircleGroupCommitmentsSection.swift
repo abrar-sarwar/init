@@ -12,10 +12,21 @@ struct CircleGroupCommitmentsSection: View {
     @State private var commitments: [GroupCommitment] = []
     @State private var invitedIDs: Set<GroupCommitmentID> = []
     @State private var showCreate = false
+    /// Set when the list couldn't be read, so an empty list is never mistaken for "nothing here".
+    @State private var loadFailed = false
     @Environment(\.colors) private var colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
+            if loadFailed {
+                HStack(spacing: Spacing.md) {
+                    Text("Couldn't load this circle's commitments.").font(Typography.callout).foregroundStyle(colors.textSecondary)
+                    Spacer(minLength: 0)
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(.inIt(.secondary))
+                        .accessibilityIdentifier("circle.commitment.retry")
+                }
+            }
             if !commitments.isEmpty {
                 SectionHeader("Group commitments", subtitle: "Things this circle is doing together")
                 ForEach(commitments) { commitment in
@@ -79,7 +90,15 @@ struct CircleGroupCommitmentsSection: View {
     }
 
     private func load() async {
-        let all = await (try? dependencies.groupCommitments.overviews(viewer: dependencies.currentUserID, circleID: circleID)) ?? []
+        let all: [CommitmentOverview]
+        do {
+            all = try await dependencies.groupCommitments.overviews(viewer: dependencies.currentUserID, circleID: circleID)
+            loadFailed = false
+        } catch {
+            // Keep what was showing and say so: an empty section after a failure looks like "nothing to do".
+            loadFailed = true
+            return
+        }
         let now = dependencies.dateProvider.now()
         let open = all.filter { $0.commitment.isOpen(now: now) }
         commitments = open.map(\.commitment)

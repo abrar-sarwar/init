@@ -182,6 +182,29 @@ struct GroupCountingSourceTests {
         #expect(line.contains("7"))
     }
 
+    @Test("A commitment the viewer joined that hasn't started shows on Today as 'Starts <day>'")
+    func upcomingShows() async throws {
+        let deps = AppDependencies.preview
+        let start = DevelopmentFixtures.commitmentToday.adding(days: 3)
+        let upcoming = try GroupCommitment(
+            circleID: nil, creatorID: viewer, title: "Next week's walks", mode: .sideBySide,
+            metric: CommitmentMetric(source: nil, category: .fitness, unitLabel: "days"), sharedTarget: 0, targetPeriod: .overall,
+            dailyTarget: 1, restDaysPerWeek: 1, startDay: start, endDay: start.adding(days: 6),
+            createdAt: DevelopmentFixtures.referenceDate, screensKeywords: false
+        )
+        try await deps.groupCommitments.create(
+            upcoming,
+            settings: ParticipationSettings(timeZoneID: "UTC", sharing: .amount),
+            viewer: viewer
+        )
+        let today = GroupCommitmentsTodayViewModel(dependencies: deps, timeZoneID: "UTC")
+        await today.load()
+        let item = try #require(today.upcoming.first { $0.id == upcoming.id })
+        #expect(item.startsLine.hasPrefix("Starts ") && item.startsLine.contains("6"), "\(item.startsLine)")
+        #expect(!today.rows.contains { $0.id == upcoming.id }, "not a row with a ring before it starts")
+        #expect(today.isVisible)
+    }
+
     @Test("An invitation shows once: a legacy challenge row that is a commitment is dropped from 'With friends'")
     func invitationShowsOnce() async throws {
         let deps = AppDependencies.preview
