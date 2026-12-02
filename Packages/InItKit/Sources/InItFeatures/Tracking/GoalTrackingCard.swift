@@ -48,7 +48,10 @@ struct GoalTrackingCard: View {
         self.dependencies = dependencies
         self.onChanged = onChanged
         let goalID = goal.id
-        let suitable = GoalTrackingChange.suitableSources(for: goal)
+        let suitable = AutomaticTrackingCardModel.choices(
+            from: GoalTrackingChange.suitableSources(for: goal),
+            keeping: goal.trackingSource
+        )
         _model = State(initialValue: AutomaticTrackingCardModel(
             dependencies: dependencies,
             suitable: suitable,

@@ -341,7 +341,7 @@ public final class GoalEditorViewModel {
         }
         let model = AutomaticTrackingCardModel(
             dependencies: dependencies,
-            suitable: suitableSources,
+            suitable: AutomaticTrackingCardModel.choices(from: suitableSources, keeping: trackingSource),
             source: trackingSource,
             isTracking: tracking == .automaticWhenAuthorized && trackingSource != nil,
             onChange: { [weak self] isTracking, source in
@@ -354,7 +354,7 @@ public final class GoalEditorViewModel {
 
     /// Brings the card's choices in line with the goal's current shape.
     public func syncTrackingCard() {
-        cardModel?.suitable = suitableSources
+        cardModel?.suitable = AutomaticTrackingCardModel.choices(from: suitableSources, keeping: trackingSource)
     }
 
     private func applyCardChange(isTracking: Bool, source: TrackingSourceID?) async {

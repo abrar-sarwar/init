@@ -198,6 +198,37 @@ struct GoalTrackingSetupTests {
         #expect(!editing.countsGymVisits, "an existing goal is not opted in to visits by its name")
     }
 
+    @Test("Connecting Health from the card and then adding the gym leaves the goal tracked by Health, with visits counting too")
+    func connectThenAddTheGym() async {
+        let monitor = ScriptedGymMonitor()
+        let editor = gymEditor(dependencies(health: ScriptedAppleHealthProvider(), monitor: monitor))
+        await editor.loadTrackingContext()
+        await editor.trackingCardModel.turnOn()
+        #expect(editor.tracksWithHealth && editor.healthHeadline == "Tracking with Apple Health")
+        editor.gymQuery = "iron"
+        await editor.searchGyms()
+        await editor.addGym(editor.gymResults[0])
+        editor.syncTrackingCard()
+        #expect(editor.isCountingGymVisits)
+        #expect(editor.tracksWithHealth, "adding the gym must not move the goal off Apple Health")
+        #expect(editor.healthHeadline == "Tracking with Apple Health")
+        #expect(editor.trackingCardModel.isTracking)
+        #expect(
+            !editor.trackingCardModel.suitable.contains { $0.permission == .location },
+            "gym visits are an add-on to Health workouts, not a rival source on the card"
+        )
+        #expect(editor.trackingCardModel.source == editor.trackingSource)
+    }
+
+    @Test("A goal already tracked by gym visits keeps that choice on the card")
+    func gymOnlyGoalKeepsItsSource() {
+        let all = TrackingImporter.suitableSources(metric: .completion, category: .fitness).compactMap(TrackingSource.source)
+        #expect(!AutomaticTrackingCardModel.choices(from: all, keeping: nil).contains { $0.id == .gymAttendance })
+        #expect(AutomaticTrackingCardModel.choices(from: all, keeping: .gymAttendance).contains { $0.id == .gymAttendance })
+        let gymOnly = [TrackingSource.source(.gymAttendance)].compactMap { $0 }
+        #expect(AutomaticTrackingCardModel.choices(from: gymOnly, keeping: nil).count == 1, "nothing else to offer: keep it")
+    }
+
     @Test("Saving a gym on the goal keeps it on the device, asks for location once and counts visits for that goal")
     func savingAGym() async throws {
         let monitor = ScriptedGymMonitor()

@@ -157,6 +157,14 @@ public final class AutomaticTrackingCardModel {
         reconcile()
     }
 
+    /// What the card offers to switch between. A saved place (gym visits) is not an alternative to Health workouts:
+    /// the two count together, and the gym has its own section on the goal. So while a Health reading fits, a
+    /// location source is left out, unless it is what the goal is already tracked by.
+    public static func choices(from suitable: [TrackingSource], keeping current: TrackingSourceID?) -> [TrackingSource] {
+        guard suitable.contains(where: { $0.permission == .health }) else { return suitable }
+        return suitable.filter { $0.permission != .location || $0.id == current }
+    }
+
     private var coordinator: TrackingCoordinator {
         TrackingCoordinator(dependencies: dependencies)
     }
