@@ -18,7 +18,7 @@ struct AccountSeparationTests {
     }
 
     @Test("A second account does not inherit the first one's insight opt-ins, gyms or visits")
-    func trackingIsPerAccount() async throws {
+    func trackingIsPerAccount() async {
         let directory = folder()
         defer { try? FileManager.default.removeItem(at: directory) }
         let tracking = LocalTrackingStore(store: LocalStore(directory: directory))
@@ -50,7 +50,7 @@ struct AccountSeparationTests {
     }
 
     @Test("Unkeyed data from before accounts were kept apart goes to the first account that signs in, once")
-    func legacyMigration() async throws {
+    func legacyMigration() async {
         let directory = folder()
         defer { try? FileManager.default.removeItem(at: directory) }
         let raw = LocalStore(directory: directory)

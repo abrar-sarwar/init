@@ -164,6 +164,7 @@ public final class NutritionViewModel {
         default: false
         }
     }
+
     public static let healthUnavailableReason = "Apple Health nutrition isn't available in this build or on this device. "
         + "Meals you log here work the same without it."
 
@@ -244,7 +245,8 @@ public final class NutritionViewModel {
         let target = await dependencies.nutrition.target(for: user)
         var authorization = await dependencies.nutritionHealth?.authorization()
         var scope: Set<NutritionMeasure> = authorization.map(Self.access(from:)) == .connected ? Set(NutritionMeasure.allCases) : []
-        if let reader = dependencies.nutritionHealth, !Self.measures(for: target).isEmpty, authorization.map(Self.access(from:)) != .connected {
+        if let reader = dependencies.nutritionHealth, !Self.measures(for: target).isEmpty,
+           authorization.map(Self.access(from:)) != .connected {
             // Not everything was allowed, but the measures the targets need may have been.
             let narrower = Self.measures(for: target)
             let status = await reader.authorization(for: narrower)
@@ -267,11 +269,21 @@ public final class NutritionViewModel {
     static func measures(for target: NutritionTarget?) -> Set<NutritionMeasure> {
         guard let target else { return [] }
         var result: Set<NutritionMeasure> = []
-        if target.energyKilocalories != nil { result.insert(.energy) }
-        if target.proteinGrams != nil { result.insert(.protein) }
-        if target.carbohydrateGrams != nil { result.insert(.carbohydrate) }
-        if target.fatGrams != nil { result.insert(.fat) }
-        if target.waterMilliliters != nil { result.insert(.water) }
+        if target.energyKilocalories != nil {
+            result.insert(.energy)
+        }
+        if target.proteinGrams != nil {
+            result.insert(.protein)
+        }
+        if target.carbohydrateGrams != nil {
+            result.insert(.carbohydrate)
+        }
+        if target.fatGrams != nil {
+            result.insert(.fat)
+        }
+        if target.waterMilliliters != nil {
+            result.insert(.water)
+        }
         return result
     }
 
@@ -575,8 +587,8 @@ public final class NutritionViewModel {
     }
 
     private func connect(measures: Set<NutritionMeasure>) async {
-        guard let reader = dependencies.nutritionHealth, !isHealthBusy else { return }
-        guard healthAccess == .notConnected || (healthAccess == .connected && !measures.isSubset(of: connectedMeasures)) else { return }
+        guard let reader = dependencies.nutritionHealth, !isHealthBusy,
+              healthAccess == .notConnected || (healthAccess == .connected && !measures.isSubset(of: connectedMeasures)) else { return }
         isHealthBusy = true
         defer { isHealthBusy = false }
         let everything = measures == Set(NutritionMeasure.allCases)

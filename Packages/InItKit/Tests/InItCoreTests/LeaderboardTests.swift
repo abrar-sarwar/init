@@ -1,6 +1,6 @@
 import Foundation
-@testable import InItCore
 import Testing
+@testable import InItCore
 
 @Suite("Leaderboards")
 struct LeaderboardTests {

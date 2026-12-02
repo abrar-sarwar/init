@@ -42,7 +42,11 @@ struct GroupChallengeTests {
             entries: [study.id: [inside, inside, health, before, future], reading.id: [otherGoal]],
             now: start.addingTimeInterval(86_400)
         )
-        #expect(result == [GroupChallengeContribution(entryID: inside.id, amount: 1800, recordedAt: max(GroupChallengeRules.utc.startOfDay(for: inside.recordedAt), start))])
+        #expect(result == [GroupChallengeContribution(
+            entryID: inside.id,
+            amount: 1800,
+            recordedAt: max(GroupChallengeRules.utc.startOfDay(for: inside.recordedAt), start)
+        )])
         // Sessions count one per entry, whatever each measured.
         let sessions = GroupChallengeRules.contributions(
             to: challenge(.sessions(unitLabel: "sessions"), target: 10), goals: [study], entries: [study.id: [inside]],

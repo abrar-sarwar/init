@@ -31,7 +31,8 @@ public extension SensitiveMetricTag {
         if !words.isDisjoint(with: weightWords) {
             tags.insert(.weightLoss)
         }
-        if words.contains("lose") || words.contains("loss") || words.contains("losing"), !words.isDisjoint(with: weightWords.union(["fat"])) {
+        if words.contains("lose") || words.contains("loss") || words.contains("losing"),
+           !words.isDisjoint(with: weightWords.union(["fat"])) {
             tags.insert(.weightLoss)
         }
         if !words.isDisjoint(with: ["bmi", "waist", "inches", "inch", "measurements"]) || lowered.contains("body fat") {

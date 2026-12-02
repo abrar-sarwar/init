@@ -254,7 +254,8 @@ public struct NutritionView: View {
                 case let .unavailable(reason), let .declined(reason):
                     healthNote(reason)
                 case .notConnected:
-                    healthNote(viewModel.targetMeasures.isEmpty ? NutritionViewModel.healthEverythingExplanation : NutritionViewModel.healthExplanation)
+                    healthNote(viewModel.targetMeasures.isEmpty ? NutritionViewModel.healthEverythingExplanation : NutritionViewModel
+                        .healthExplanation)
                     Button(viewModel.targetMeasures.isEmpty ? "Import everything from Apple Health" : "Connect Apple Health") {
                         Task { await viewModel.connectHealth() }
                     }

@@ -51,7 +51,10 @@ struct PrivacyBatchTwoContractTests {
             case .collectiveOnly: "collective_only"
             case .competitiveEligible: "competitive_eligible"
             }
-            #expect(seeded[source.rawValue] == expected, "\(source.rawValue): server \(seeded[source.rawValue] ?? "missing"), app \(expected)")
+            #expect(
+                seeded[source.rawValue] == expected,
+                "\(source.rawValue): server \(seeded[source.rawValue] ?? "missing"), app \(expected)"
+            )
         }
     }
 

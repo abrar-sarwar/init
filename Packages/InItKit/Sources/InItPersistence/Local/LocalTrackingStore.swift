@@ -20,7 +20,10 @@ public actor LocalTrackingStore: TrackingStore, LocalDataWiping {
         init() {}
 
         private enum CodingKeys: String, CodingKey {
-            case schemaVersion, accounts, legacyClaimed, lastOwner
+            case schemaVersion
+            case accounts
+            case legacyClaimed
+            case lastOwner
         }
 
         init(from decoder: any Decoder) throws {

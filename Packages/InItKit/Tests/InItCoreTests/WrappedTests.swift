@@ -440,9 +440,13 @@ struct WrappedTests {
             for: week, input: CircleWrappedInput(circleName: "Four", members: (1 ... 4).map { member($0) } + [member(0), member(0)]),
             calendar: calendar, now: reportNow
         )
-        #expect(four.stat("circle.completions") == nil && four.contributors == nil, "members with nothing countable don't make up the number")
+        #expect(
+            four.stat("circle.completions") == nil && four.contributors == nil,
+            "members with nothing countable don't make up the number"
+        )
         let five = CircleWrappedBuilder.report(
-            for: week, input: CircleWrappedInput(circleName: "Five", members: (1 ... 5).map { member($0) }), calendar: calendar, now: reportNow
+            for: week, input: CircleWrappedInput(circleName: "Five", members: (1 ... 5).map { member($0) }), calendar: calendar,
+            now: reportNow
         )
         #expect(five.contributors == 5)
     }
