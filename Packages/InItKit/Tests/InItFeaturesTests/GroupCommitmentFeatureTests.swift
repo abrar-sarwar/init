@@ -94,6 +94,28 @@ struct GroupCommitmentFeatureTests {
         #expect(model.notice?.contains("Tomorrow") == true)
     }
 
+    @Test("A cheer the server accepted is reported once to the achievement engine; a refused one is not")
+    func encouragementReachesTheAchievementLedger() async {
+        let deps = dependencies()
+        let model = GroupCommitmentViewModel(commitmentID: DevelopmentFixtures.togetherStepsID, dependencies: deps, timeZoneID: "UTC")
+        await model.load()
+        let other = DevelopmentFixtures.sampleMemberIDs[0]
+        func cheers() async -> Int {
+            await deps.achievementLedger.ledger(for: deps.currentUserID).events.count {
+                if case .encouragementSent = $0.payload {
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        #expect(await cheers() == 0)
+        await model.encourage(other, preset: .keepGoing)
+        #expect(await cheers() == 1)
+        await model.encourage(other, preset: .proudOfYou) // refused: already cheered today
+        #expect(await cheers() == 1)
+    }
+
     @Test("A commitment the viewer can't see fails gently")
     func notAvailable() async {
         let model = GroupCommitmentViewModel(commitmentID: GroupCommitmentID(), dependencies: dependencies(), timeZoneID: "UTC")

@@ -205,6 +205,8 @@ public final class GroupCommitmentViewModel {
             try await dependencies.circleActivity.encourage(preset, to: member, in: circleID, commitmentID: commitmentID, viewer: viewer)
             encouraged.insert(member)
             notice = nil
+            // Only a send the server accepted counts toward "The Encourager"; the engine caps it per day.
+            await AchievementEventPublisher(dependencies: dependencies).encouragementSent(to: member)
         } catch let error as GroupCommitmentError {
             notice = error == .rateLimited ? "You've already cheered them on today. Tomorrow's another chance." : error.errorDescription
         } catch {

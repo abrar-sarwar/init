@@ -599,6 +599,7 @@ public struct CircleDetailView: View {
                 onNewChallenge: { showChallengeEditor = true }
             )
         case .activity:
+            CircleGroupCommitmentsSection(circleID: viewModel.circle.id, dependencies: dependencies)
             CircleOverviewActivitySection(viewModel: viewModel, onShow: { tab = $0 }) {
                 showRecap = true
             }
