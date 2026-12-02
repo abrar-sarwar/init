@@ -16,7 +16,7 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 - The service-role key is used only by server-side tooling and never by the app or by any
   committed file in this repository.
 - Local secrets belong in `supabase/.env` (gitignored). The local anon key printed by
-  `supabase start` goes into `Config/Secrets.xcconfig` (gitignored) if you want the app to talk
+  `supabase start` goes into `Config/Secrets.Development.xcconfig` (gitignored) if you want the app to talk
   to the local stack.
 
 ## Layout
@@ -136,7 +136,7 @@ supabase migration up
 
 `supabase start` prints a local API URL and a local anon key. They only work against the
 containers on your machine. If you want the app to use them, put them in the gitignored
-`Config/Secrets.xcconfig` (copy `Config/Secrets.example.xcconfig`). Never commit them.
+`Config/Secrets.Development.xcconfig` (copy `Config/Secrets.example.xcconfig`). Never commit them.
 
 Useful checks after applying:
 

@@ -74,6 +74,9 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSHealthShareUsageDescription: "InIt only reads Health: activity, workouts, sleep and mindful minutes for goals you connect, and, only if you turn them on, heart-rate trends, body measurements and nutrition. It never writes to Health or uses it for ads. A badge earned from it is shared only if you choose."
+        # Required: CircleCropView presents UIImagePickerController with sourceType .camera. Without this key iOS
+        # terminates the app the moment "Take a photo" is tapped on a device (the simulator has no camera).
+        NSCameraUsageDescription: "InIt uses the camera only when you choose to take a photo for a circle picture. Nothing is recorded or uploaded until you confirm the photo."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
         NSCameraUsageDescription: Take a picture for your circle. Photos are cropped, resized and stripped of location data before they are saved.
         NSContactsUsageDescription: "InIt checks the contacts you choose against people who have opted in to be found, so you can add friends. Your address book is never stored or uploaded, and contacts are never messaged without you."
