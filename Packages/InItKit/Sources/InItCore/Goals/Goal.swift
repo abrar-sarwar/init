@@ -32,6 +32,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
     /// The person's explicit consent to count this commitment's progress in groups (challenges,
     /// shared totals, boards) when it is filled in automatically. Off until they turn it on. See `SharingPolicy`.
     public var sharesProgress: Bool
+    /// Whether others may find this commitment through goal matching. Nothing is published until `.allowed`.
+    public var matchingConsent: MatchingConsent
 
     /// - Parameter visibility: pass `nil` to apply the product default for the category
     ///   (sensitive categories are always private by default).
@@ -52,7 +54,8 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         isArchived: Bool = false,
         sharedWith: [CircleID] = [],
         schedule: GoalSchedule? = nil,
-        sharesProgress: Bool = false
+        sharesProgress: Bool = false,
+        matchingConsent: MatchingConsent = .unset
     ) {
         self.id = id
         self.ownerID = ownerID
@@ -71,6 +74,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         self.sharedWith = sharedWith
         self.schedule = schedule
         self.sharesProgress = sharesProgress
+        self.matchingConsent = matchingConsent
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -92,6 +96,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         case isArchived
         case sharedWith
         case sharesProgress
+        case matchingConsent
     }
 
     public init(from decoder: any Decoder) throws {
@@ -115,5 +120,6 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         isArchived = try c.decode(Bool.self, forKey: .isArchived)
         sharedWith = try c.decodeIfPresent([CircleID].self, forKey: .sharedWith) ?? []
         sharesProgress = try c.decodeIfPresent(Bool.self, forKey: .sharesProgress) ?? false
+        matchingConsent = (try? c.decodeIfPresent(MatchingConsent.self, forKey: .matchingConsent)).flatMap { $0 } ?? .unset
     }
 }

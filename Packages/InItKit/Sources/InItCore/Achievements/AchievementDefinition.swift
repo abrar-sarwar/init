@@ -88,6 +88,14 @@ public enum AchievementCounter: String, Sendable, Codable, Hashable, CaseIterabl
     case challengeContributions
     case journeysShared
     case focusSessions
+    /// Distinct calendar days with a focus session.
+    case focusDays
+    /// Focus sessions of at least 90 minutes.
+    case deepFocusSessions
+    /// Focus sessions that had at least one other person in the room.
+    case sharedFocusSessions
+    /// Focus sessions with every other member of a circle who was taking part.
+    case wholeCircleFocusSessions
     /// Distinct calendar days with any recorded progress. Not consecutive.
     case activeDays
     /// Distinct calendar days with a verified workout (device-corroborated or attendance-detected).
@@ -100,6 +108,9 @@ public enum AchievementCounter: String, Sendable, Codable, Hashable, CaseIterabl
 
 public enum AchievementSum: String, Sendable, Codable, Hashable, CaseIterable {
     case focusMinutes
+    case studyFocusMinutes
+    case sharedFocusMinutes
+    case sharedStudyFocusMinutes
     case steps
     case distanceMeters
     case flightsClimbed
@@ -126,6 +137,8 @@ public enum AchievementRule: Sendable, Codable, Hashable {
     /// A completion of a daily commitment after at least `gapDays` days with none.
     case comeback(gapDays: Int)
     case milo(MiloMilestoneKind)
+    /// Sessions focused with the same person, counting the person with the most (Study Buddies).
+    case partnerSessions
 }
 
 /// A date range in which a rule's events count. Data, so a season or an annual achievement is a

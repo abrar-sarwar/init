@@ -83,6 +83,27 @@ public final class GoalEditorViewModel {
     public var durationUnit: TargetUnit = .minutes
     /// The person's explicit consent to count this commitment's progress in groups. Off until they turn it on.
     public var sharesProgress = false
+    /// Whether friends and circle-mates may find this commitment through matching. Starts on for ordinary goals and off for
+    /// anything sensitive, and is only a consent once the person saves.
+    public var allowsMatching: Bool {
+        get { matchingTouched ? matchingChoice : (MatchingConsent.suggestedDefault(for: category, title: title) == .allowed) }
+        set {
+            matchingChoice = newValue
+            matchingTouched = true
+        }
+    }
+
+    private var matchingChoice = true
+    private var matchingTouched = false
+    /// Sensitive goals are never offered for matching unless the person turns it on.
+    public var matchingIsSensitive: Bool {
+        MatchingConsent.suggestedDefault(for: category, title: title) == .unset
+    }
+
+    var matchingConsent: MatchingConsent {
+        allowsMatching ? .allowed : .declined
+    }
+
     public var deadline: Date?
     public var visibility: GoalVisibility = .private {
         didSet {
@@ -208,6 +229,10 @@ public final class GoalEditorViewModel {
             }
             bound = goal.target.bound
             sharesProgress = goal.sharesProgress
+            if goal.matchingConsent != .unset {
+                matchingChoice = goal.matchingConsent == .allowed
+                matchingTouched = true
+            }
             if goal.target.metric == .duration {
                 // Whole hours read better as hours; everything else stays in minutes.
                 durationUnit = goal.target.value >= 3600 && goal.target.value.truncatingRemainder(dividingBy: 3600) == 0 ? .hours : .minutes
@@ -863,6 +888,7 @@ public final class GoalEditorViewModel {
             goal.target = target
             goal.visibility = visibility
             goal.sharesProgress = sharesProgress
+            goal.matchingConsent = matchingConsent
             goal.tracking = tracking
             if goal.trackingSource != resolvedTrackingSource {
                 // A different source starts from now: what the old one already counted stays counted once.
@@ -902,7 +928,8 @@ public final class GoalEditorViewModel {
             startDate: startDate,
             // A new goal remembers the time zone it was made in, so its days stay its days.
             schedule: schedule,
-            sharesProgress: sharesProgress
+            sharesProgress: sharesProgress,
+            matchingConsent: matchingConsent
         )
     }
 
@@ -963,6 +990,8 @@ public final class GoalEditorViewModel {
                 await trackingStore.saveGymSettings(settings)
             }
             await GoalReminderService(dependencies: dependencies).refresh(goal)
+            // Publish (or withdraw) what this goal lets friends discover, now that it is saved.
+            await GoalMatchingService(dependencies: dependencies).sync(goal)
             return goal
         } catch {
             validationMessage = "Couldn't save the goal. Please try again."

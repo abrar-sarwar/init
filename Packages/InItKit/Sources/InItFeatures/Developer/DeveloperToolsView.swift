@@ -74,6 +74,10 @@
                         NavigationLink("Preview circle pictures and editing") { CircleIdentityPreviewLab() }
                             .accessibilityIdentifier("developer.circleIdentity")
                     }
+                    Section("Focus and matching") {
+                        NavigationLink("Preview Focus 2.0 and goal matching") { FocusMatchingPreviewLab() }
+                            .accessibilityIdentifier("developer.focuslab")
+                    }
                     Section("Goal periods") {
                         NavigationLink("Preview goal periods and locking") { CommitmentPreviewList() }
                             .accessibilityIdentifier("developer.commitments")

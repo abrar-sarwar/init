@@ -136,7 +136,7 @@ public struct MiloGrowth: Sendable, Hashable {
                 encouragedPerDay[day, default: 0] += 1
                 encouragementPoints += 1
                 increments.append(Increment(date: event.occurredAt, key: event.idempotencyKey, points: 1))
-            case .commitmentCreated, .challengeJoined, .challengeContributed, .journeyShared, .focusSessionCompleted,
+            case .commitmentCreated, .challengeJoined, .challengeContributed, .journeyShared, .focusSessionCompleted, .focusSessionDetail,
                  .consistencyMilestoneReached, .workoutCompleted, .healthDayTotal, .miloMilestone, .achievementUnlocked:
                 // Creating a goal, joining, or logging time is not a result. Focus minutes and health
                 // totals never count: growth rewards finished things, not hours spent.

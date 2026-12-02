@@ -27,3 +27,4 @@
 | [0023](0023-circle-achievements.md) | Circle achievements are decided on the server from a circle's own commitments, and are at least as hard to forge as personal ones |
 | [0024](0024-verifiable-profile-rewards.md) | Frames and banners other people see are backed by something the server verifies; growth ones stay private to the owner |
 | [0029](0029-shared-circles.md) | Circles are shared through the server, and the server, not the client, decides who is in one |
+| [0030](0030-goal-matching-and-focus.md) | Goal matching and Focus Mode 2.0 are built on group commitments, the achievement engine, shared rooms and a timestamp clock |

@@ -58,6 +58,8 @@ public enum AchievementEvaluator {
         private var encouraged: [String: Set<String>] = [:]
         private var completionDays: [Int] = []
         private var completionDaySet: Set<Int> = []
+        /// Sessions focused with each person, for the person met most.
+        private var partnerSessions: [String: Set<String>] = [:]
 
         init(rule: AchievementRule) {
             self.rule = rule
@@ -92,6 +94,13 @@ public enum AchievementEvaluator {
                     completionDays.append(ordinal)
                 }
                 return true
+            case .partnerSessions:
+                guard case let .focusSessionDetail(session, _, _, _, partners, _) = event.payload, !partners.isEmpty else { return false }
+                for partner in partners {
+                    partnerSessions[partner, default: []].insert(session)
+                }
+                value = partnerSessions.values.map(\.count).max() ?? 0
+                return true
             case let .milo(kind):
                 guard case let .miloMilestone(eventKind, count) = event.payload, eventKind == kind else { return false }
                 value = max(value, count)
@@ -116,6 +125,11 @@ public enum AchievementEvaluator {
             case let (.challengeContributions, .challengeContributed(challenge)): challenge
             case let (.journeysShared, .journeyShared(journey)): journey
             case let (.focusSessions, .focusSessionCompleted(session, _, _)): session
+            case let (.focusDays, .focusSessionDetail(_, _, day, _, _, _)): day
+            case let (.deepFocusSessions, .focusSessionDetail(session, minutes, _, _, _, _)) where minutes >= 90: session
+            case let (.sharedFocusSessions, .focusSessionDetail(session, _, _, _, partners, _)) where !partners.isEmpty: session
+            case let (.wholeCircleFocusSessions, .focusSessionDetail(session, _, _, _, partners, whole))
+                where whole && !partners.isEmpty: session
             case let (.activeDays, .commitmentProgressUpdated(_, day)): day
             case let (.activeDays, .commitmentCompleted(_, _, day, _, _, _)): day
             case let (.verifiedWorkoutDays, .workoutCompleted(day, verified)) where verified: day
@@ -136,6 +150,23 @@ public enum AchievementEvaluator {
         private mutating func consumeSum(_ sum: AchievementSum, _ event: AchievementEvent) -> Bool {
             switch (sum, event.payload) {
             case let (.focusMinutes, .focusSessionCompleted(session, minutes, _)):
+                if seen.insert(session).inserted {
+                    value += max(0, minutes)
+                }
+                return true
+            case let (.studyFocusMinutes, .focusSessionDetail(session, minutes, _, domain, _, _))
+                where domain == ActivityDomain.study.rawValue:
+                if seen.insert(session).inserted {
+                    value += max(0, minutes)
+                }
+                return true
+            case let (.sharedFocusMinutes, .focusSessionDetail(session, minutes, _, _, partners, _)) where !partners.isEmpty:
+                if seen.insert(session).inserted {
+                    value += max(0, minutes)
+                }
+                return true
+            case let (.sharedStudyFocusMinutes, .focusSessionDetail(session, minutes, _, domain, partners, _))
+                where !partners.isEmpty && domain == ActivityDomain.study.rawValue:
                 if seen.insert(session).inserted {
                     value += max(0, minutes)
                 }

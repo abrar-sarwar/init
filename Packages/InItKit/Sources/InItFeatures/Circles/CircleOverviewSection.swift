@@ -55,6 +55,7 @@ struct CircleOverviewSection: View {
                 messageOfTheDay(motd)
             }
             CircleOverviewPodCard(viewModel: viewModel, onSelectMember: onSelectMember) { onShow(.members) }
+            CircleCommonGroundSection(circle: viewModel.circle, dependencies: dependencies)
             if let state {
                 CircleOverviewGardenCard(growth: state.growth)
                 weekCard(state)

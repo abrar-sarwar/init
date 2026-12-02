@@ -141,6 +141,18 @@ public struct AppDependencies: Sendable {
     public var costumes: CostumeTrackCatalog = .standard
     /// Wrapped: device-local sharing preferences and the optional "your week is ready" notification (ADR 0019).
     public var wrapped = WrappedServices()
+    /// The focus session in progress on this device, saved so it survives a force quit.
+    public var focusSessionStore: any ActiveFocusSessionStoring = InMemoryActiveFocusSessionStore()
+    /// Finished focus sessions, per account, for stats, rewards and Wrapped.
+    public var focusHistory: any FocusHistoryStoring = InMemoryFocusHistory()
+    /// The steady-plus-wall clock focus timers read. Tests and previews swap it.
+    public var focusTime: any FocusTimeSource = SystemFocusTimeSource()
+    /// Break and session-end notifications for focus. `nil` where they can't be delivered.
+    public var focusNotifier: (any FocusNotifying)?
+    /// Goals people have chosen to make discoverable, as derived signals only. In memory unless a backend is wired.
+    public var goalDiscovery: any GoalDiscoveryRepository = EmptyGoalDiscovery()
+    /// Matches dismissed, and who the person has engaged with, for ranking.
+    public var matchDismissals: any MatchDismissalStore = EphemeralMatchDismissals()
 
     public init(
         currentUserID: UserID,

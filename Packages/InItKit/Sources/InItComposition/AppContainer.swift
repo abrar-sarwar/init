@@ -195,6 +195,7 @@ public struct AppContainer: Sendable {
         var groupChallenges: (any GroupChallengeRepository)?
         var directMessages: (any DirectMessageRepository)?
         var groupCommitments: (any GroupCommitmentRepository)?
+        var goalDiscovery: (any GoalDiscoveryRepository)?
         var circleActivity: (any CircleActivityRepository)?
         var circleRemote: SupabaseCircleRepository?
         let circleSnapshots = LocalCircleSnapshotStore(store: store)
@@ -219,6 +220,7 @@ public struct AppContainer: Sendable {
                 groupChallenges = SupabaseGroupChallengeRepository(client: client, configuration: supabase)
                 directMessages = SupabaseDirectMessageRepository(client: client, configuration: supabase)
                 groupCommitments = SupabaseGroupCommitmentRepository(client: client, configuration: supabase)
+                goalDiscovery = SupabaseGoalDiscoveryRepository(client: client, configuration: supabase)
                 circleActivity = SupabaseCircleActivityRepository(client: client, configuration: supabase)
                 // Needs migration 0029: circles, members, requests and invite codes live on the server so two accounts share
                 // one. Circles this person made on this device before are uploaded once (same ids). Offline copy per account.
@@ -315,6 +317,9 @@ public struct AppContainer: Sendable {
             save: { await store.save($0, key: "focus-rooms") }
         )
         wired.focusRooms = focusRooms ?? localFocus
+        // The session in progress and the finished ones are kept per account, so a force quit loses nothing.
+        wired.focusSessionStore = UserDefaultsActiveFocusSessionStore()
+        wired.focusHistory = UserDefaultsFocusHistory()
         let earnedStore = LocalAchievementRepository(store: store)
         wired.achievements = earnedStore
         wired.achievementLedger = ledgerStore
@@ -357,6 +362,7 @@ public struct AppContainer: Sendable {
             now: { Date() },
             circleMembers: { await circleSource.members(of: $0) }
         )
+        wired.goalDiscovery = goalDiscovery ?? EmptyGoalDiscovery()
         let localCommitments = InMemoryGroupCommitmentRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
             environment: commitmentWorld,
@@ -407,6 +413,7 @@ public struct AppContainer: Sendable {
         #if os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
+                wired.focusNotifier = LocalFocusNotifier()
             }
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)

@@ -53,6 +53,12 @@ struct AchievementEngineTests {
                 case .challengeContributions: return .challengeContributed(challengeID: "c\(i)", at: at(i))
                 case .journeysShared: return .journeyShared(journeyID: "j\(i)", at: at(i))
                 case .focusSessions: return .focusSessionCompleted(sessionID: "s\(i)", minutes: 5, at: at(i), dayKey: dayKey)
+                case .focusDays, .deepFocusSessions, .sharedFocusSessions, .wholeCircleFocusSessions:
+                    return .focusSessionDetail(
+                        sessionID: "s\(i)", minutes: 90, at: at(i), dayKey: dayKey, domain: .study,
+                        partners: counter == .focusDays || counter == .deepFocusSessions ? [] : [UserID(uuid(7))],
+                        wholeCircle: counter == .wholeCircleFocusSessions
+                    )
                 case .activeDays: return .progressUpdated(goalID: goal, at: at(i), dayKey: dayKey)
                 case .verifiedWorkoutDays: return .workoutCompleted(dayKey: dayKey, verified: true, at: at(i))
                 case .earlyMorningDays:
@@ -65,6 +71,11 @@ struct AchievementEngineTests {
             case let .sum(sum):
                 switch sum {
                 case .focusMinutes: return .focusSessionCompleted(sessionID: "s\(i)", minutes: 1, at: at(i), dayKey: dayKey)
+                case .studyFocusMinutes, .sharedFocusMinutes, .sharedStudyFocusMinutes:
+                    return .focusSessionDetail(
+                        sessionID: "s\(i)", minutes: 1, at: at(i), dayKey: dayKey, domain: .study, partners: [UserID(uuid(7))],
+                        wholeCircle: false
+                    )
                 case .steps: return .healthDayTotal(.steps, dayKey: dayKey, value: 1, at: at(i))
                 case .distanceMeters: return .healthDayTotal(.distanceMeters, dayKey: dayKey, value: 1, at: at(i))
                 case .flightsClimbed: return .healthDayTotal(.flightsClimbed, dayKey: dayKey, value: 1, at: at(i))
@@ -78,6 +89,11 @@ struct AchievementEngineTests {
                 return .commitmentCompleted(
                     goalID: goal, periodKey: "p\(i)", at: when, dayKey: Self.day(when), scheduledDaily: true, beforeNineAM: false
                 )
+            case .partnerSessions:
+                return .focusSessionDetail(
+                    sessionID: "s\(i)", minutes: 30, at: at(i), dayKey: dayKey, domain: .study, partners: [UserID(uuid(7))],
+                    wholeCircle: false
+                )
             case let .milo(kind):
                 return .miloMilestone(kind, value: i + 1, at: at(i))
             }
@@ -88,6 +104,11 @@ struct AchievementEngineTests {
     static func boundaryEvents(_ definition: AchievementDefinition, value: Int) -> [AchievementEvent] {
         guard value > 0 else { return [] }
         switch definition.rule {
+        case let .sum(sum) where [.studyFocusMinutes, .sharedFocusMinutes, .sharedStudyFocusMinutes].contains(sum):
+            return [.focusSessionDetail(
+                sessionID: "one", minutes: value, at: base, dayKey: day(base), domain: .study, partners: [UserID(uuid(7))],
+                wholeCircle: false
+            )]
         case let .sum(sum) where sum != .focusMinutes:
             let metric: HealthTotalMetric = switch sum {
             case .steps: .steps
