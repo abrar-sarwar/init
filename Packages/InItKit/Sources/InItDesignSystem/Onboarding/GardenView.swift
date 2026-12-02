@@ -29,6 +29,12 @@ public struct GardenView: View {
     /// Milo steps out in front, larger, even when his friends are together in the pod: the ending,
     /// where he turns to the person.
     private let featuresMilo: Bool
+    /// Moves Milo off his spot (design units) and sizes him, for an entrance that is not just a walk
+    /// to `miloX`: the welcome has him circle in toward the middle.
+    private let miloOffset: CGSize
+    private let miloScale: CGFloat
+    /// How much of the ground, plant and soil is shown: the welcome fades the garden in around him.
+    private let groundOpacity: Double
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     public static let designSize = CGSize(width: 360, height: 230)
@@ -45,7 +51,10 @@ public struct GardenView: View {
         isWide: Bool = false,
         zoom: CGFloat = 1,
         headroom: CGFloat = 8,
-        featuresMilo: Bool = false
+        featuresMilo: Bool = false,
+        miloOffset: CGSize = .zero,
+        miloScale: CGFloat = 1,
+        groundOpacity: Double = 1
     ) {
         self.state = state
         self.milo = milo
@@ -57,6 +66,9 @@ public struct GardenView: View {
         self.zoom = max(0.5, zoom)
         self.headroom = headroom
         self.featuresMilo = featuresMilo
+        self.miloOffset = miloOffset
+        self.miloScale = miloScale
+        self.groundOpacity = groundOpacity
     }
 
     /// The highest point anything in the garden reaches, in design units from the top.
@@ -97,7 +109,7 @@ public struct GardenView: View {
         GeometryReader { proxy in
             let k = proxy.size.width / visibleWidth
             ZStack(alignment: .topLeading) {
-                GardenGround(k: k)
+                GardenGround(k: k).opacity(groundOpacity)
                 if state.hasSupport {
                     GardenSupport(k: k)
                         .transition(.asymmetric(insertion: .scale(scale: 0.2, anchor: .bottom).combined(with: .opacity), removal: .opacity))
@@ -105,6 +117,7 @@ public struct GardenView: View {
                 // Friends stand behind the plant, so its leaves are never covered by them.
                 GardenGathering(gathering: state.gathering, k: k)
                 GardenPlant(state: state, k: k)
+                    .opacity(groundOpacity)
                     // The plant stirs and stretches a little while it is watered.
                     .scaleEffect(isWatering ? 1.025 : 1, anchor: UnitPoint(x: Self.root.x / Self.designSize.width, y: 0.86))
                     .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
@@ -121,7 +134,11 @@ public struct GardenView: View {
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
                     MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
-                        .position(x: miloX * Self.designSize.width * k, y: (Self.ground - size * 0.44) * k)
+                        .scaleEffect(miloScale, anchor: .bottom)
+                        .position(
+                            x: (miloX * Self.designSize.width + miloOffset.width) * k,
+                            y: (Self.ground - size * 0.44 + miloOffset.height) * k
+                        )
                         .transition(.opacity)
                         .accessibilityHidden(true)
                 }
