@@ -169,9 +169,9 @@ public struct ProfileView: View {
             FramedAvatar(
                 initials: content.profile.initials, url: content.profile.avatarURL, size: 84, frameID: content.profile.equippedFrameID
             )
-                .offset(y: -Spacing.xl)
-                .padding(.horizontal, Spacing.lg)
-                .padding(.bottom, -Spacing.lg)
+            .offset(y: -Spacing.xl)
+            .padding(.horizontal, Spacing.lg)
+            .padding(.bottom, -Spacing.lg)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(content.profile.displayName).font(Typography.title).foregroundStyle(colors.textPrimary)
                 Text("@\(content.profile.handle)").font(Typography.subheadline).foregroundStyle(colors.textSecondary)

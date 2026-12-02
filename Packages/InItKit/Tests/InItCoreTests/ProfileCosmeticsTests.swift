@@ -1,7 +1,7 @@
 import Foundation
-@testable import InItCore
 import InItFixtures
 import Testing
+@testable import InItCore
 
 private actor Box<T: Sendable> {
     var value: T

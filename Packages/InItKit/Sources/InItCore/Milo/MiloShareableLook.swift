@@ -97,7 +97,7 @@ public actor ShareableLookProfileRepository: ProfileRepository {
         // Frame and banner: only what the person owns, and nothing from a private Health-derived achievement leaves.
         var worn = profile.cosmetics
         if let ownedRewardIDs {
-            worn = rewards.sanitized(worn, owned: await ownedRewardIDs(profile.id))
+            worn = await rewards.sanitized(worn, owned: ownedRewardIDs(profile.id))
         }
         outgoing.cosmetics = rewards.shareable(worn, sharedAchievements: shared)
         await saveLocalCosmetics?(profile.id, worn)
@@ -111,8 +111,7 @@ public actor ShareableLookProfileRepository: ProfileRepository {
         let shared = await sharedAchievements(profile.id)
         if let local = await loadLocalLook(profile.id),
            catalog.shareable(local, sharedAchievements: shared) == profile.miloAppearance
-           || catalog.shareable(local, sharedAchievements: []) == profile.miloAppearance
-        {
+           || catalog.shareable(local, sharedAchievements: []) == profile.miloAppearance {
             restored.miloAppearance = local
         }
         restored.cosmetics = await restoredCosmetics(for: profile, shared: shared)
@@ -129,7 +128,7 @@ public actor ShareableLookProfileRepository: ProfileRepository {
             || rewards.shareable(local, sharedAchievements: shared) == published
             || rewards.shareable(local, sharedAchievements: []) == published else { return published }
         if let ownedRewardIDs {
-            return rewards.sanitized(local, owned: await ownedRewardIDs(profile.id))
+            return await rewards.sanitized(local, owned: ownedRewardIDs(profile.id))
         }
         return local
     }

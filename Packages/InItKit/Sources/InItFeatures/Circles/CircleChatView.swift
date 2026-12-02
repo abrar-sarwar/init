@@ -333,12 +333,20 @@ private struct MessageBubble: View {
                     Spacer(minLength: 48)
                 } else {
                     // Their own picture stays their picture; their Milo rides along as a small companion.
-                    FramedAvatar(initials: author?.initials ?? "?", url: author?.avatarURL, size: Spacing.xxl, frameID: author?.equippedFrameID)
-                        .overlay(alignment: .bottomTrailing) {
-                            if author?.sharesMilo ?? false {
-                                MemberMilo(profile: author, size: Size.miloInline - Spacing.sm, framed: false).offset(x: Spacing.sm, y: Spacing.xs)
-                            }
+                    FramedAvatar(
+                        initials: author?.initials ?? "?",
+                        url: author?.avatarURL,
+                        size: Spacing.xxl,
+                        frameID: author?.equippedFrameID
+                    )
+                    .overlay(alignment: .bottomTrailing) {
+                        if author?.sharesMilo ?? false {
+                            MemberMilo(profile: author, size: Size.miloInline - Spacing.sm, framed: false).offset(
+                                x: Spacing.sm,
+                                y: Spacing.xs
+                            )
                         }
+                    }
                 }
                 VStack(alignment: isMine ? .trailing : .leading, spacing: Spacing.xxs) {
                     if !isMine {

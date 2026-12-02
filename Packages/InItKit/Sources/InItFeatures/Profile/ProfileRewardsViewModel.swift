@@ -154,8 +154,12 @@ public final class ProfileRewardsViewModel {
     public func takeOff() async {
         guard let previewed, canTakeOff else { return }
         var proposed = worn
-        if proposed.frameID == previewed.id { proposed.frameID = nil }
-        if proposed.bannerID == previewed.id { proposed.bannerID = nil }
+        if proposed.frameID == previewed.id {
+            proposed.frameID = nil
+        }
+        if proposed.bannerID == previewed.id {
+            proposed.bannerID = nil
+        }
         if await store(proposed) {
             notice = "Took off \(previewed.name)."
         }

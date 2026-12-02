@@ -324,11 +324,11 @@ struct FriendAvatar: View {
             initials: letters.isEmpty ? "?" : letters, url: person.avatarURL, size: Size.minimumTouchTarget,
             frameID: person.equippedFrameID
         )
-            .overlay(alignment: .bottomTrailing) {
-                if let presence {
-                    PresenceDot(presence)
-                }
+        .overlay(alignment: .bottomTrailing) {
+            if let presence {
+                PresenceDot(presence)
             }
+        }
     }
 }
 

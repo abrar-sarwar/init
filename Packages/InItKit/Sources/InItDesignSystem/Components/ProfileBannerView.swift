@@ -45,10 +45,10 @@ public struct ProfileBannerView: View {
                     BannerArt(style: style).aspectRatio(aspectRatio, contentMode: .fit)
                 }
             }
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .ignoresSafeArea(edges: extendsIntoTopSafeArea ? .top : [])
-                .accessibilityHidden(true)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .ignoresSafeArea(edges: extendsIntoTopSafeArea ? .top : [])
+            .accessibilityHidden(true)
         }
     }
 }

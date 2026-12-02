@@ -31,7 +31,7 @@ struct FriendsRightNow: View {
                                     initials: initials(friend.profile.displayName), url: friend.profile.avatarURL, size: Size.miloRow,
                                     frameID: friend.profile.equippedFrameID
                                 )
-                                    .overlay(alignment: .bottomTrailing) { PresenceDot(friend.presence) }
+                                .overlay(alignment: .bottomTrailing) { PresenceDot(friend.presence) }
                                 Text(friend.profile.displayName.split(separator: " ").first.map(String.init) ?? friend.profile.handle)
                                     .font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(1)
                             }

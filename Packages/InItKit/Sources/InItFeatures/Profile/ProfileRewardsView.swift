@@ -136,9 +136,15 @@ public struct ProfileRewardsContent: View {
 
     private func label(_ entry: ProfileRewardsViewModel.Entry) -> String {
         var parts = [entry.reward.name]
-        if entry.isNew { parts.append("new") }
-        if entry.isWorn { parts.append("wearing") }
-        if !entry.isOwned { parts.append("locked. \(entry.reward.requirement)") }
+        if entry.isNew {
+            parts.append("new")
+        }
+        if entry.isWorn {
+            parts.append("wearing")
+        }
+        if !entry.isOwned {
+            parts.append("locked. \(entry.reward.requirement)")
+        }
         return parts.joined(separator: ", ")
     }
 }
