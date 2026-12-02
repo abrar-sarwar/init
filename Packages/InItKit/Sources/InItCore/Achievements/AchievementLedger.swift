@@ -70,6 +70,12 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         didSet { mutations.value &+= 1 }
     }
 
+    /// Achievements the server is known to hold (it accepted a submit, or returned them). Narrowing a
+    /// health-derived one to private has to reach the server only when it is in here.
+    public private(set) var serverHeld: Set<String> = [] {
+        didSet { mutations.value &+= 1 }
+    }
+
     /// Fingerprint of the definitions the stored unlocks were last evaluated against. While neither the
     /// events nor this change, re-evaluating can't produce anything new, so `apply` skips it.
     public private(set) var evaluatedDefinitions = "" {
@@ -98,6 +104,7 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         case pendingSync
         case showcase
         case sharedEventKeys
+        case serverHeld
         case evaluatedDefinitions
     }
 
@@ -111,6 +118,7 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         pendingSync = try c.decodeIfPresent([PendingUnlockSync].self, forKey: .pendingSync) ?? []
         showcase = try c.decodeIfPresent([String].self, forKey: .showcase) ?? []
         sharedEventKeys = try c.decodeIfPresent(Set<String>.self, forKey: .sharedEventKeys) ?? []
+        serverHeld = try c.decodeIfPresent(Set<String>.self, forKey: .serverHeld) ?? []
         evaluatedDefinitions = try c.decodeIfPresent(String.self, forKey: .evaluatedDefinitions) ?? ""
     }
 
@@ -270,8 +278,9 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
 
     // MARK: Visibility and showcase
 
-    /// Changes who sees an unlock. Widening a health-derived one queues it for sync; narrowing never
-    /// removes what the server already has (the server hides it by the new visibility on next sync).
+    /// Changes who sees an unlock. Widening a health-derived one queues it for sync. Narrowing one the
+    /// server may already hold queues a sync too, so the server row follows (the submit updates the
+    /// visibility of a row it has). An unlock the server never saw is simply dropped from the queue.
     public mutating func setVisibility(
         _ visibility: AchievementVisibility,
         for id: AchievementID,
@@ -279,10 +288,17 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         now: Date
     ) {
         guard var unlock = unlocks[id.rawValue], unlock.visibility != visibility else { return }
+        let previous = unlock.visibility
         unlock.visibility = visibility
         unlocks[id.rawValue] = unlock
-        if let definition, Self.syncs(definition, visibility: visibility), !pendingSync.contains(where: { $0.achievementID == id }) {
-            pendingSync.append(PendingUnlockSync(achievementID: id, idempotencyKey: unlock.idempotencyKey, nextAttemptAt: now))
+        let queued = pendingSync.contains { $0.achievementID == id }
+        let mayBeOnServer = serverHeld.contains(id.rawValue) || (previous != .privateOnly && !queued)
+        if let definition, Self.syncs(definition, visibility: visibility) || mayBeOnServer {
+            if !queued {
+                pendingSync.append(PendingUnlockSync(achievementID: id, idempotencyKey: unlock.idempotencyKey, nextAttemptAt: now))
+            }
+        } else if queued {
+            pendingSync.removeAll { $0.achievementID == id }
         }
     }
 
@@ -298,7 +314,16 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         pendingSync.filter { $0.nextAttemptAt <= now }.sorted { $0.idempotencyKey < $1.idempotencyKey }
     }
 
+    /// The server accepted the unlock (and holds it from now on).
     public mutating func markSynced(_ key: String) {
+        if let pending = pendingSync.first(where: { $0.idempotencyKey == key }) {
+            serverHeld.insert(pending.achievementID.rawValue)
+        }
+        pendingSync.removeAll { $0.idempotencyKey == key }
+    }
+
+    /// The server refused it: leave the queue without recording that the server holds it.
+    public mutating func dropPending(_ key: String) {
         pendingSync.removeAll { $0.idempotencyKey == key }
     }
 
@@ -328,7 +353,17 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
                 unlocks[key] = unlock
                 added.append(unlock)
             }
-            pendingSync.removeAll { $0.achievementID == unlock.achievementID }
+            serverHeld.insert(key)
+            // A local private choice that is narrower than what the server holds still has to reach it.
+            if let local = unlocks[key], local.visibility == .privateOnly, unlock.visibility != .privateOnly {
+                if !pendingSync.contains(where: { $0.achievementID == unlock.achievementID }) {
+                    pendingSync.append(PendingUnlockSync(
+                        achievementID: unlock.achievementID, idempotencyKey: local.idempotencyKey, nextAttemptAt: .distantPast
+                    ))
+                }
+            } else {
+                pendingSync.removeAll { $0.achievementID == unlock.achievementID }
+            }
         }
         return added
     }
