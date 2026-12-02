@@ -829,4 +829,29 @@ struct SupabaseSchemaContractTests {
             #expect(sql.contains("'\(finding) "), "the SQL test checks \(finding)")
         }
     }
+
+    // MARK: 0021 group commitment invitations
+
+    @Test("0021: creating is for circle members, ranking needs an admin, the circle is invited, and the functions are locked")
+    func invitationsMigration() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().appending(path: "0021_group_commitment_invitations.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        #expect(sql.contains("if not public.is_circle_member(commitment_circle) then return false; end if;"))
+        #expect(sql.contains("if mode_kind = 'competitive' and not public.is_circle_admin(commitment_circle) then return false; end if;"))
+        #expect(sql.contains("insert into public.challenge_invitations"))
+        #expect(sql.contains("not init_authorization.is_blocked_with(m.user_id)"))
+        #expect(sql.contains("ranking is refused for this metric"), "the ranking refusal is kept")
+        #expect(sql.contains("interval '1 day'") && sql.contains(">= 5"), "a per-day cap on starting commitments")
+        let starts = try sql.matches(of: Regex(#"(?m)^create (?:or replace )?function "#)).map(\.range.lowerBound)
+        #expect(starts.count == 2)
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : sql.endIndex
+            let block = String(sql[start ..< end])
+            #expect(block.contains("security definer") && block.contains("set search_path = ''"))
+        }
+        let grantsToOpenRoles = try Regex(#"grant\s[^;]*\sto\s+[^;]*\b(public|anon)\b"#).ignoresCase()
+        #expect(sql.firstMatch(of: grantsToOpenRoles) == nil)
+        #expect(sql.contains("revoke execute on function public.list_my_commitment_invitations() from public, anon, authenticated;"))
+        #expect(sql.contains("grant execute on function public.list_my_commitment_invitations() to authenticated;"))
+    }
 }

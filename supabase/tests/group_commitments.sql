@@ -47,9 +47,10 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', 'b6000000-0000-4000-8000-00000000000b', true);
 do $$
 begin
-  if public.create_group_commitment('c6a00000-0000-4000-8000-000000000099', 'Member made', '', 'together', 'healthkit.steps', '{}', '{fitness}',
-      'f6000000-0000-4000-8000-000000000001', 100, 'overall', 10, 1, current_date - 3, current_date + 10, 'UTC', 'amount', false, null) then
-    raise exception 'a plain member created a circle commitment';
+  -- 0021: a plain member may start the gentle modes (group_commitment_invitations.sql), never a ranking.
+  if public.create_group_commitment('c6a00000-0000-4000-8000-000000000098', 'Member ranked', '', 'competitive', 'healthkit.steps', '{}', '{fitness}',
+      'f6000000-0000-4000-8000-000000000001', 0, 'overall', 10, 1, current_date - 3, current_date + 10, 'UTC', 'amount', true, null) then
+    raise exception 'a plain member created a ranking';
   end if;
 end;
 $$;
@@ -327,8 +328,9 @@ begin
   if public.invite_to_commitment('c6a00000-0000-4000-8000-000000000003', array['d6000000-0000-4000-8000-00000000000d']::uuid[]) <> 0 then
     raise exception 'invited someone outside the circle';
   end if;
-  if public.invite_to_commitment('c6a00000-0000-4000-8000-000000000003', array['e6000000-0000-4000-8000-00000000000e']::uuid[]) <> 1 then
-    raise exception 'the owner could not invite a circle member';
+  if public.invite_to_commitment('c6a00000-0000-4000-8000-000000000003', array['e6000000-0000-4000-8000-00000000000e']::uuid[]) <> 0 then
+    -- 0021: everyone in the circle is invited when the commitment is created, so asking again changes nothing.
+    raise exception 'inviting a circle member who was already asked changed something';
   end if;
   if not public.remove_commitment_member('c6a00000-0000-4000-8000-000000000003', 'c6000000-0000-4000-8000-00000000000c') then raise exception 'owner could not remove'; end if;
   if public.remove_commitment_member('c6a00000-0000-4000-8000-000000000003', 'c6000000-0000-4000-8000-00000000000c') then raise exception 'removed twice'; end if;

@@ -20,6 +20,5 @@
 | [0018](0018-rewards-growth-and-milo-reactions.md) | Rewards come from one idempotent grant service; Milo's growth is derived and never decays; the server grants only what it can check |
 | [0019](0019-wrapped.md) | Wrapped is built on the device from local data; sensitivity classes and a preview gate decide what is shared |
 | [0020](0020-profile-cosmetics.md) | Profile frames and banners are drawn from tokens, equipped through one validated function, and shown only to people already allowed to see the profile |
-- [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server
-- [0014](0014-circle-identity.md) Circle identity (picture) is separate from the living pod
 | [0021](0021-automatic-group-contributions.md) | Automatic group contributions are derived on the device, one number per day, and sent only when they change |
+| [0022](0022-group-commitment-creation-and-tracking-link.md) | Members start gentle group commitments, the circle is invited, and each person's counting method stays on their device |

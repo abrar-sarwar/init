@@ -50,6 +50,7 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Group commitment backend: migration 0016, RLS, SQL tests, contract tests, Supabase repositories | VER migration + 10 SQL test files on a local Postgres 17; Supabase repositories IMPL (compiled, parameter contract tested, not exercised over HTTP); not applied to any hosted database |
 | Activity events, reactions, encouragement, preferences, unread counts (domain, stores, backend) | VER (package tests, SQL tests) |
 | Group commitment detail, circle activity feed, Today circle summary + relevance ranking (new views, not wired into Today / Circles tab) | IMPL (compiled for iOS, view-model tests; previews not rendered; entry points listed in ADR 0017) |
+| Group commitment creation flow, invitations (card on Today and the Circles tab), Today group section above circles, per-circle progress, manual check-in, participation controls; migration 0021; tracking-link seam (ADR 0022) | VER package tests, lint, SQL tests on a local Postgres 17, iOS compile; screens not run on a device or simulator; 0021 not applied to any hosted database |
 | Today circle section; Circles tab redesign; circle detail hierarchy | NS |
 
 ### Phase 3 Achievements (ADR 0016)
@@ -110,7 +111,7 @@ Still to do after review findings are fixed:
    Today circle section (CircleTodaySummaryCard, CircleRelevance.rank) and Circles tab / circle detail entry points
    (CircleActivityFeedView, GroupCommitmentDetailView) via CircleAvatarSlot. Note init-circles edits the same circle UI
    tests, so reconcile those test failures there.
-2. Group commitment creation + invite UI; Health-to-contribution bridge (derived daily summaries via SharingPolicy);
+2. Health-to-contribution bridge (reads `groupTrackingLinks`, ADR 0022; the creation + invite UI is done) (derived daily summaries via SharingPolicy);
    Encourager emitter; circle-challenge-completed Milo reaction emitter.
 3. Phase 1 follow-ups: fold the old Health block in the goal editor into the tracking card; surface
    SharingPolicy.explanation; profile frames/banners drawn on Profile; earned decorations in the circle editor.

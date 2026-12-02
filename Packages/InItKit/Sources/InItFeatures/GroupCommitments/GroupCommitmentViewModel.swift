@@ -54,6 +54,8 @@ public struct GroupCommitmentDetail: Sendable {
     public let canRemove: Bool
     public let canEnd: Bool
     public let now: Date
+    /// The viewer counts this by hand on this device (no automatic source linked).
+    public var countsByHand = true
 
     public var commitment: GroupCommitment {
         snapshot.commitment
@@ -67,6 +69,35 @@ public struct GroupCommitmentDetail: Sendable {
     public var canJoin: Bool {
         guard commitment.isOpen(now: now), viewerState != .removed, !viewerIsIn else { return false }
         return true
+    }
+
+    /// The viewer's own day, in their own time zone.
+    public var viewerToday: LocalDay {
+        MemberCalendar.localDay(of: now, timeZoneID: viewerParticipation?.timeZoneID ?? TimeZone.current.identifier)
+    }
+
+    /// The viewer's contribution for their today, if any.
+    public var viewerTodayContribution: CommitmentContribution? {
+        let day = viewerToday
+        guard let id = viewerParticipation?.userID else { return nil }
+        return snapshot.contributions.first { $0.userID == id && $0.day == day }
+    }
+
+    /// What counts as a kept day for the viewer: their own target when they set one.
+    public var viewerDailyTarget: Double {
+        viewerParticipation?.settings.individualDailyTarget ?? commitment.dailyTarget
+    }
+
+    public var keptToday: Bool {
+        guard let mine = viewerParticipation, let today = viewerTodayContribution else { return false }
+        return CommitmentEngine.isKept(today, participation: mine, commitment: commitment)
+    }
+
+    /// A hand check-in is always possible while the viewer is taking part (not paused) and it is open, even when
+    /// something also counts it automatically: sending a day twice never doubles it or lowers a bigger amount.
+    public var canCheckInByHand: Bool {
+        viewerState == .joined && commitment.isOpen(now: now) && commitment.completedAt == nil
+            && viewerToday >= commitment.startDay && viewerToday <= commitment.endDay
     }
 
     /// Whether a member may be encouraged: someone else, in, with today still open.
@@ -111,11 +142,14 @@ public final class GroupCommitmentViewModel {
             let snapshot = try await dependencies.groupCommitments.snapshot(commitmentID, viewer: viewer)
             let now = dependencies.dateProvider.now()
             let mine = snapshot.viewerParticipation(viewer)
-            state = .loaded(GroupCommitmentDetail(
+            let link = await dependencies.groupTrackingLinks.link(for: commitmentID, user: viewer)
+            var loaded = GroupCommitmentDetail(
                 snapshot: snapshot, progress: snapshot.progress(viewer: viewer, now: now), viewerParticipation: mine,
                 viewerState: mine?.state, canInvite: snapshot.canPerform(.invite, viewer: viewer),
                 canRemove: snapshot.canPerform(.remove, viewer: viewer), canEnd: snapshot.canPerform(.end, viewer: viewer), now: now
-            ))
+            )
+            loaded.countsByHand = link?.source == nil
+            state = .loaded(loaded)
         } catch {
             state = .failed(message: "This commitment couldn't be opened. It may have ended, or you may not be part of it.")
         }
@@ -146,11 +180,57 @@ public final class GroupCommitmentViewModel {
         await load()
     }
 
-    public func join(sharing: SharingDetail, competitiveConsent: Bool) async {
+    /// Accept (or come back). `automaticSource` is which of the person's own sources should feed it on this
+    /// device; `nil` means by hand. Only the choice is kept, on the device.
+    public func join(sharing: SharingDetail, competitiveConsent: Bool, automaticSource: TrackingSourceID? = nil) async {
         await perform("That didn't work. Check your connection and try again.") {
             try await dependencies.groupCommitments.join(
                 commitmentID, settings: settings(sharing: sharing, consent: competitiveConsent), viewer: viewer
             )
+            await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: automaticSource))
+        }
+    }
+
+    public func decline() async {
+        await perform("That didn't work. Check your connection and try again.") {
+            try await dependencies.groupCommitments.decline(commitmentID, viewer: viewer)
+        }
+    }
+
+    /// Your own daily target, where the commitment allows one.
+    public func setIndividualTarget(_ target: Double?) async {
+        await perform("That target didn't save.") {
+            var next = settings()
+            next.individualDailyTarget = target
+            try await dependencies.groupCommitments.updateSettings(next, in: commitmentID, viewer: viewer)
+        }
+    }
+
+    /// Counts today by hand. Without an amount it records the day's target (or a plain tick for personal metrics).
+    /// Sending it again for the same day replaces it, never doubles it, and never lowers a bigger amount.
+    public func checkIn(amount: Double? = nil) async {
+        guard let detail = state.value, detail.canCheckInByHand else { return }
+        let commitment = detail.commitment
+        let target = detail.viewerDailyTarget
+        var value = 0.0
+        var completed = true
+        if commitment.metric.sharing != .personalOnly {
+            value = amount ?? target
+            if let existing = detail.viewerTodayContribution?.value {
+                value = max(value, existing)
+            }
+            guard value.isFinite, value > 0 else {
+                notice = GroupCommitmentError.invalidValue.errorDescription
+                return
+            }
+            completed = value >= target
+        }
+        let contribution = CommitmentContribution(
+            commitmentID: commitmentID, userID: viewer, day: detail.viewerToday, value: min(value, CommitmentContribution.maxValue),
+            completed: completed, recordedAt: dependencies.dateProvider.now()
+        )
+        await perform("That check-in didn't save. Try again in a moment.") {
+            try await dependencies.groupCommitments.contribute(contribution, viewer: viewer)
         }
     }
 

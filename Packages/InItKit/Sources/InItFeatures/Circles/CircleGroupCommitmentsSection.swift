@@ -10,6 +10,8 @@ struct CircleGroupCommitmentsSection: View {
     let dependencies: AppDependencies
 
     @State private var commitments: [GroupCommitment] = []
+    @State private var invitedIDs: Set<GroupCommitmentID> = []
+    @State private var showCreate = false
     @Environment(\.colors) private var colors
 
     var body: some View {
@@ -26,6 +28,16 @@ struct CircleGroupCommitmentsSection: View {
                     .accessibilityIdentifier("circle.commitment.\(commitment.id.rawValue.uuidString)")
                 }
             }
+            Button { showCreate = true } label: {
+                HStack(spacing: Spacing.md) {
+                    Image(systemName: "plus.circle").foregroundStyle(colors.accentStrong).accessibilityHidden(true)
+                    Text("Start a group commitment").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: Size.minimumTouchTarget)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("circle.commitment.create")
             NavigationLink {
                 CircleActivityFeedView(circleID: circleID, dependencies: dependencies)
             } label: {
@@ -42,6 +54,9 @@ struct CircleGroupCommitmentsSection: View {
             .accessibilityIdentifier("circle.activity.open")
         }
         .task(id: circleID) { await load() }
+        .sheet(isPresented: $showCreate, onDismiss: { Task { await load() } }, content: {
+            CreateGroupCommitmentView(dependencies: dependencies, circleID: circleID)
+        })
     }
 
     private func row(_ commitment: GroupCommitment) -> some View {
@@ -54,6 +69,9 @@ struct CircleGroupCommitmentsSection: View {
                     Text(commitment.mode.title).font(Typography.caption).foregroundStyle(colors.textSecondary)
                 }
                 Spacer(minLength: 0)
+                if invitedIDs.contains(commitment.id) {
+                    Chip("Invited", tone: .accent)
+                }
                 Image(systemName: "chevron.right").font(Typography.caption).foregroundStyle(colors.textSecondary)
                     .accessibilityHidden(true)
             }
@@ -61,7 +79,10 @@ struct CircleGroupCommitmentsSection: View {
     }
 
     private func load() async {
-        let all = await (try? dependencies.groupCommitments.commitments(viewer: dependencies.currentUserID, circleID: circleID)) ?? []
-        commitments = all.filter { $0.isOpen(now: Date()) }
+        let all = await (try? dependencies.groupCommitments.overviews(viewer: dependencies.currentUserID, circleID: circleID)) ?? []
+        let now = dependencies.dateProvider.now()
+        let open = all.filter { $0.commitment.isOpen(now: now) }
+        commitments = open.map(\.commitment)
+        invitedIDs = Set(open.filter(\.isInvitation).map(\.id))
     }
 }

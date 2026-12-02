@@ -16,6 +16,7 @@ public struct CirclesView: View {
     @State private var discovery: ExploreViewModel
     @State private var section: Section
     @State private var challengeReload = 0
+    @State private var commitmentReload = 0
     @State private var showCreate = false
     @State private var path = NavigationPath()
     @State private var showJoin = false
@@ -135,6 +136,15 @@ public struct CirclesView: View {
     }
 
     private var myCircles: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            CirclesInvitationsStrip(
+                dependencies: dependencies, reloadToken: commitmentReload + challengeReload, onAnswered: { commitmentReload += 1 }
+            )
+            circleList
+        }
+    }
+
+    private var circleList: some View {
         LoadStateView(viewModel.circles, retry: viewModel.load) { circles in
             if circles.isEmpty {
                 EmptyState(
@@ -146,15 +156,23 @@ public struct CirclesView: View {
             } else {
                 LazyVStack(spacing: Spacing.md) {
                     ForEach(circles) { circle in
-                        NavigationLink(value: circle) {
-                            CirclePodCard(
-                                circle: circle,
-                                pod: viewModel.pods[circle.id],
-                                caption: viewModel.activeChallenges[circle.id].map { "Challenge: \($0.title)" } ?? circle.messageOfTheDay
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            NavigationLink(value: circle) {
+                                CirclePodCard(
+                                    circle: circle,
+                                    pod: viewModel.pods[circle.id],
+                                    caption: viewModel.activeChallenges[circle.id].map { "Challenge: \($0.title)" } ?? circle
+                                        .messageOfTheDay
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
+                            CircleCommitmentProgress(
+                                circleID: circle.id,
+                                dependencies: dependencies,
+                                reloadToken: commitmentReload + challengeReload
                             )
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
                     }
                 }
             }

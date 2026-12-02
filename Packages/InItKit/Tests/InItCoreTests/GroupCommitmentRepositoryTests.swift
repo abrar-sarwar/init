@@ -191,12 +191,12 @@ struct GroupCommitmentRepositoryTests {
         }
     }
 
-    @Test("Only owners and admins create circle commitments, invite, remove and end; members leave")
+    @Test("Only owners and admins start a friendly competition, invite, remove and end; members start the gentler modes and leave")
     func adminRules() async throws {
         let repo = InMemoryGroupCommitmentRepository(environment: Self.environment())
         let c = try K.commitment(mode: .sideBySide, metric: K.reading, target: 0, daily: 1)
         let asMember = try GroupCommitment(
-            circleID: K.circleID, creatorID: K.ana, title: "Mine", mode: .sideBySide, metric: K.reading, startDay: K.monday,
+            circleID: K.circleID, creatorID: K.ana, title: "Mine", mode: .competitive, metric: K.steps, startDay: K.monday,
             endDay: K.monday.adding(days: 3)
         )
         await #expect(throws: GroupCommitmentError.notAllowed) { try await repo.create(

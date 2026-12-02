@@ -27,19 +27,23 @@ public struct CommitmentEnvironment: Sendable {
     public var name: @Sendable (UserID) async -> String?
     public var areFriends: @Sendable (UserID, UserID) async -> Bool
     public var now: @Sendable () -> Date
+    /// Everyone in a circle, so creating a commitment can invite them. The server reads its own table.
+    public var circleMembers: @Sendable (CircleID) async -> [UserID]
 
     public init(
         role: @escaping @Sendable (UserID, CircleID) async -> CircleMembershipRole? = { _, _ in nil },
         hidden: @escaping @Sendable (UserID) async -> Set<UserID> = { _ in [] },
         name: @escaping @Sendable (UserID) async -> String? = { _ in nil },
         areFriends: @escaping @Sendable (UserID, UserID) async -> Bool = { _, _ in false },
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        circleMembers: @escaping @Sendable (CircleID) async -> [UserID] = { _ in [] }
     ) {
         self.role = role
         self.hidden = hidden
         self.name = name
         self.areFriends = areFriends
         self.now = now
+        self.circleMembers = circleMembers
     }
 }
 
@@ -175,9 +179,13 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
         guard commitment.creatorID == viewer else { throw GroupCommitmentError.notAllowed }
         var book = await current()
         guard !book.commitments.contains(where: { $0.id == commitment.id }) else { return }
+        var invitees: [UserID] = []
         if let circleID = commitment.circleID {
+            // Members start together and side by side; a ranking needs an owner or admin.
             let role = await environment.role(viewer, circleID)
-            guard role == .owner || role == .admin else { throw GroupCommitmentError.notAllowed }
+            guard CommitmentCreationPolicy.canCreate(commitment.mode, role: role) else { throw GroupCommitmentError.notAllowed }
+            let hidden = await environment.hidden(viewer)
+            invitees = await environment.circleMembers(circleID).filter { $0 != viewer && !hidden.contains($0) }
         }
         let now = environment.now()
         let starting = ParticipationSettings(
@@ -194,7 +202,35 @@ public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
         let joined = try CommitmentPolicy.join(invited, settings: starting, commitment: commitment, now: now)
         book.commitments.append(commitment)
         book.participations.append(joined)
+        // Everyone else in the circle who isn't blocked is asked, as the server does.
+        for person in Set(invitees) {
+            book.participations.append(CommitmentParticipation(
+                commitmentID: commitment.id, userID: person, state: .invited,
+                settings: ParticipationSettings(timeZoneID: "UTC"), joinedAt: now
+            ))
+        }
         await commit(book)
+    }
+
+    public func decline(_ id: GroupCommitmentID, viewer: UserID) async throws {
+        try await mutate(id, viewer: viewer) { p, _, now in
+            guard p.state == .invited else { throw GroupCommitmentError.invalidTransition }
+            return try CommitmentPolicy.leave(p, now: now)
+        }
+    }
+
+    public func overviews(viewer: UserID, circleID: CircleID?) async throws -> [CommitmentOverview] {
+        let book = await current()
+        var result: [CommitmentOverview] = []
+        for commitment in try await commitments(viewer: viewer, circleID: circleID) {
+            let state = participationIndex(commitment.id, viewer, in: book).map { book.participations[$0].state }
+            let name = state == .invited ? await environment.name(commitment.creatorID) : nil
+            result.append(CommitmentOverview(
+                commitment: commitment, viewerState: state,
+                invitedBy: state == .invited ? commitment.creatorID : nil, invitedByName: name
+            ))
+        }
+        return result
     }
 
     public func invite(_ people: [UserID], to id: GroupCommitmentID, viewer: UserID) async throws -> Int {
