@@ -82,6 +82,10 @@ public struct AppDependencies: Sendable {
     public var achievementLedger: any AchievementLedgerStore = InMemoryAchievementLedgerStore()
     /// Sends unlock ids (never events or health values) to the server and reads them back. `nil` without the backend.
     public var achievementSync: (any AchievementRemoteSyncing)?
+    /// What circles have earned together (ADR 0020): decided on the server from the circle's own commitments, cached for offline.
+    public var circleAchievements: any CircleAchievementRepository = InMemoryCircleAchievementRepository()
+    /// Which circle unlocks this person has been shown, so each is celebrated once.
+    public var circleCelebrations: any CircleCelebrationStoring = InMemoryCircleCelebrationStore()
     /// What the person owns from the reward system (achievements, consistency, growth, seasons). Local.
     public var rewardInventory: any RewardInventoryStore = InMemoryRewardInventoryStore()
     /// Confirms achievement-sourced rewards against the server's own records. `nil` without the backend.
@@ -192,6 +196,13 @@ public struct AppDependencies: Sendable {
         )
         deps.circleActivity = InMemoryCircleActivityRepository(
             seed: DevelopmentFixtures.sampleCircleActivityBook, environment: DevelopmentFixtures.activityEnvironment
+        )
+        deps.circleAchievements = InMemoryCircleAchievementRepository(
+            seed: [DevelopmentFixtures.sampleCircleAchievementState()],
+            environment: CircleAchievementEnvironment(
+                circles: { _ in DevelopmentFixtures.memberCircles.map(\.id) }, role: { _, _ in .owner },
+                now: { DevelopmentFixtures.referenceDate }
+            )
         )
         return deps
     }
