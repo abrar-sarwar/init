@@ -48,6 +48,26 @@ final class FocusMatchingUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["screen.lockIn"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 2)
         UITestSupport.snap("221-immersive-focus-place", in: self)
+        // Optionally stay here so someone can watch the simulator.
+        if let hold = ProcessInfo.processInfo.environment["INIT_HOLD_SECONDS"].flatMap(TimeInterval.init) {
+            Thread.sleep(forTimeInterval: hold)
+        }
+    }
+
+    /// The real Today tab: a Focus button at the top, one tap into the immersive place.
+    func testFocusButtonOnTodayOpensFocusPlace() {
+        tap("tab.today")
+        let button = app.staticTexts["Start a session. Friends can join you."]
+        XCTAssertTrue(button.waitForExistence(timeout: 40), "Focus button on Today")
+        Thread.sleep(forTimeInterval: 1)
+        UITestSupport.snap("230-today-with-focus-button", in: self)
+        button.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.lockIn"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 2)
+        UITestSupport.snap("231-focus-place-from-today", in: self)
+        if let hold = ProcessInfo.processInfo.environment["INIT_HOLD_SECONDS"].flatMap(TimeInterval.init) {
+            Thread.sleep(forTimeInterval: hold)
+        }
     }
 
     func testPreviewsOfEveryScreen() {

@@ -120,3 +120,45 @@ struct FocusPlaceCard: View {
         .background(colors.surface)
     }
 }
+
+/// The button on Today that opens Focus: a tiny picture of the room, who is in it, and one tap to go in.
+struct FocusEntryButton: View {
+    let friends: [FocusLobbyFriend]
+    let hasRoomToJoin: Bool
+    let isRunning: Bool
+    let environment: FocusEnvironment
+    let onOpen: () -> Void
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: Spacing.md) {
+                FocusLobbyScene(environment: environment, friends: friends, myState: isRunning ? .focused : .relaxed)
+                    .frame(width: 84, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    .allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    HStack(spacing: Spacing.xs) {
+                        Text("Focus").font(Typography.headline)
+                        if friends.focusingCount > 0 {
+                            Circle().fill(colors.accentStrong).frame(width: 8, height: 8)
+                        }
+                    }
+                    Text(isRunning ? "Your session is running" : (friends.focusingSentence ?? "Start a session. Friends can join you."))
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
+                }
+                .foregroundStyle(colors.textPrimary)
+                Spacer(minLength: 0)
+                Text(isRunning ? "Back" : (hasRoomToJoin ? "Join" : "Enter"))
+                    .font(Typography.bodyEmphasis).foregroundStyle(colors.textOnSelected)
+                    .padding(.horizontal, Spacing.md).frame(minHeight: Size.minimumTouchTarget)
+                    .background(colors.selected, in: Capsule())
+            }
+            .padding(Spacing.sm)
+            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.lockIn")
+    }
+}

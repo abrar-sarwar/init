@@ -431,7 +431,7 @@ private struct TodayFocusPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Today").font(Typography.hero).foregroundStyle(colors.textPrimary)
-            FocusPlaceCard(
+            FocusEntryButton(
                 friends: previewLobbyFriends, hasRoomToJoin: true, isRunning: false,
                 environment: .cozyStudy, onOpen: { open = true }
             )

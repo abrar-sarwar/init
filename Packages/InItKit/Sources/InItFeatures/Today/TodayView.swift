@@ -47,6 +47,13 @@ public struct TodayView: View {
     @ViewBuilder
     private func loadedContent(_ items: [GoalProgressItem]) -> some View {
         summaryCard
+        FocusEntryButton(
+            friends: lobbyFriends,
+            hasRoomToJoin: !viewModel.joinableFocus.isEmpty,
+            isRunning: viewModel.ongoingFocus != nil,
+            environment: .cozyStudy,
+            onOpen: { showLockIn = true }
+        )
         if !viewModel.week.isEmpty {
             WeekStrip(
                 days: viewModel.week,
@@ -99,13 +106,6 @@ public struct TodayView: View {
 
     @ViewBuilder
     private var lowerSections: some View {
-        FocusPlaceCard(
-            friends: lobbyFriends,
-            hasRoomToJoin: !viewModel.joinableFocus.isEmpty,
-            isRunning: viewModel.ongoingFocus != nil,
-            environment: .cozyStudy,
-            onOpen: { showLockIn = true }
-        )
         TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
         GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
         circles
