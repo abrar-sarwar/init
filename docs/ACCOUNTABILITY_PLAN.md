@@ -239,3 +239,17 @@ added. SQL checks ran on a throwaway `ghcr.io/supabase/postgres:17.12.0.002` con
 - **PrivacyInfo.xcprivacy: added** at `App/InIt/PrivacyInfo.xcprivacy`; XcodeGen puts it in the Resources phase without
   a `project.yml` change. See SECURITY.md for what is declared and what is unsure.
 
+
+## UI test baseline (coordinator, 2026-12-01)
+
+Pristine main (db74579), own simulator, 12 tests of the affected classes: 8 pass, 4 FAIL on main already:
+CirclesExploreUITests.testCreateCircleShowsInviteCodeAndAppearsInList, DashboardUITests (both tests),
+TrackingUITests.testAutomaticTrackingWithSampleData. These are not regressions from this branch.
+
+Regressions that were ours (passed on main, failed on the merged branch), now fixed:
+- The achievement celebration overlay covered the screen after creating/joining a circle or challenge, and the
+  gallery redesign changed the "Game on" test's premise. UI helpers now clear a celebration before acting; the circle-
+  created screen holds achievement celebrations; ChallengeUITests asserts the new gallery.
+- Review batch 1 turned off celebration for the history replay, which silenced the first goal made in onboarding
+  (it is celebrated only through that replay). Restored; the 2-day window keeps old facts quiet.
+Re-run of the affected UI classes on the fixed tip: see the next section when finished.
