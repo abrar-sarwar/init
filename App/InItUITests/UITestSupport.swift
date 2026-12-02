@@ -65,7 +65,22 @@ enum UITestSupport {
         }
     }
 
+    /// An unlock celebration covers everything until it is tapped. Tests that are not about achievements
+    /// clear one that is on screen before acting on whatever is underneath it.
+    static func clearAchievementCelebration(_ app: XCUIApplication) {
+        let dismiss = app.buttons["achievement.celebration.dismiss"]
+        var guardCount = 0
+        while dismiss.exists, guardCount < 6 {
+            dismiss.tap()
+            _ = dismiss.waitForNonExistence(timeout: 2)
+            guardCount += 1
+        }
+    }
+
     static func tap(_ id: String, in app: XCUIApplication, timeout: TimeInterval = 8) {
+        if id != "achievement.celebration.dismiss" {
+            clearAchievementCelebration(app)
+        }
         dismissKeyboard(app)
         let button = app.buttons[id]
         // Controls below the fold may not be in the hierarchy yet: scroll toward them like a person would.
@@ -269,7 +284,8 @@ enum UITestSupport {
     /// The bar is the app's own, so its buttons are addressed directly rather than through the
     /// system tab-bar query.
     static func tab(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        app.buttons["tab.\(title.lowercased())"]
+        clearAchievementCelebration(app)
+        return app.buttons["tab.\(title.lowercased())"]
     }
 
     static func scene(_ name: String, in app: XCUIApplication) -> XCUIElement {

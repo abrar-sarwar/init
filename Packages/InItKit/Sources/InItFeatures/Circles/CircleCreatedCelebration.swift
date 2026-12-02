@@ -78,6 +78,8 @@ public struct CircleCreatedCelebrationView: View {
         .navigationBarBackButtonHidden()
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", action: onClose) } }
         .task { await play() }
+        // The circle's own celebration comes first; an achievement it earned (First Pod) waits until it is closed.
+        .deferAchievementCelebrations(.editing)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.circleCreated")
     }

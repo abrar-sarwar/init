@@ -49,9 +49,14 @@ final class ChallengeUITests: XCTestCase {
         // Joining earned "Game on", which unlocks Cowboy Milo.
         UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.achievements", in: app)
-        XCTAssertTrue(app.staticTexts["Game on"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Unlocked: Cowboy Milo'")).firstMatch
-            .waitForExistence(timeout: 4))
+        let gameOn = app.buttons["achievement.first-challenge"]
+        XCTAssertTrue(gameOn.waitForExistence(timeout: 8), "Game on is in the gallery")
+        gameOn.tap()
+        XCTAssertTrue(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Unlocked for Milo: Cowboy Milo'")).firstMatch
+                .waitForExistence(timeout: 6),
+            "the detail says which Milo piece it unlocked"
+        )
         UITestSupport.snap("75-achievements", in: self)
     }
 
