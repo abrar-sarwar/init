@@ -16,6 +16,8 @@ public struct AchievementID: RawRepresentable, Hashable, Sendable, Codable, Cust
     }
 
     public static let firstGoal = AchievementID("first-goal")
+    /// Given when onboarding is finished, and claimed on the reveal that follows. See `FirstLeaf`.
+    public static let firstLeaf = AchievementID("first-leaf")
     public static let firstCommitment = AchievementID("first-commitment")
     public static let firstCircle = AchievementID("first-circle")
     public static let firstChallenge = AchievementID("first-challenge")
@@ -159,6 +161,11 @@ public struct EarnedAchievement: Sendable, Hashable, Codable, Identifiable {
 
 public enum AchievementCatalog {
     public static let all: [Achievement] = [
+        // Given by finishing onboarding, not by a count: nothing here ever measures it.
+        Achievement(
+            id: .firstLeaf, title: "The First Leaf", detail: "Every great journey starts with a little growth.",
+            symbolName: "leaf.fill", threshold: 1, measure: { _ in 0 }
+        ),
         Achievement(
             id: .firstGoal, title: "First step", detail: "Create your first goal.",
             symbolName: "flag.fill", threshold: 1, measure: \.goalsCreated

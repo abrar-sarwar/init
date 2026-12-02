@@ -48,6 +48,10 @@ struct OnboardingTests {
     /// Fills in a name and a username that passes the real availability check.
     private func identify(_ viewModel: OnboardingViewModel, name: String = "Alex Rivera", handle: String = "alex.r") async {
         viewModel.displayName = name
+        // The name and the username are separate screens: step from one to the other.
+        if viewModel.scene == .name {
+            await viewModel.advance()
+        }
         viewModel.handle = handle
         await viewModel.checkHandle()
     }
@@ -73,7 +77,176 @@ struct OnboardingTests {
             try viewModel.choose(#require(viewModel.suggestions.first { $0.category == category }))
         }
         #expect(viewModel.isChoosingCommitment, "the commitment is being configured")
+        await viewModel.advance() // "Sounds good": adds it and returns to the list
+        #expect(viewModel.goals.count == 1)
+        await viewModel.advance() // Continue
+    }
+
+    @Test("A leaf keeps its place while other interests come and go; a freed place is reused")
+    func leavesKeepTheirPlace() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        viewModel.toggleInterest(.fitness)
+        viewModel.toggleInterest(.reading)
+        viewModel.toggleInterest(.music)
+        let reading = try #require(viewModel.leafSlots[.reading])
+        let music = try #require(viewModel.leafSlots[.music])
+        #expect(Set(viewModel.leafSlots.values) == [0, 1, 2])
+
+        viewModel.toggleInterest(.fitness) // takes slot 0 away, and only that one
+        #expect(viewModel.leafSlots[.reading] == reading)
+        #expect(viewModel.leafSlots[.music] == music)
+        #expect(viewModel.leafSlots[.fitness] == nil)
+
+        viewModel.toggleInterest(.sleep) // the freed slot is reused, with no duplicate
+        #expect(viewModel.leafSlots[.sleep] == 0)
+        #expect(Set(viewModel.leafSlots.values).count == viewModel.interests.count)
+
+        viewModel.toggleInterest(.music)
+        viewModel.toggleInterest(.music) // deselect and reselect never duplicates
+        #expect(Set(viewModel.leafSlots.values).count == viewModel.interests.count)
+    }
+
+    @Test("Only the readings the chosen commitments use are requested, and nothing for manual ones")
+    func healthRequestIsScoped() async throws {
+        func run(_ ids: [String], sleep: Bool = false) async throws -> (requested: [[TrackingSourceID]], model: OnboardingViewModel) {
+            let health = ScriptedAppleHealthProvider()
+            let h = await harness(health: health)
+            let viewModel = await model(h)
+            await viewModel.advance()
+            await identify(viewModel)
+            await viewModel.advance()
+            viewModel.toggleInterest(.fitness)
+            viewModel.toggleInterest(.reading)
+            await viewModel.advance()
+            for id in ids {
+                try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == id }))
+                await viewModel.confirmGoal()
+            }
+            await viewModel.advance()
+            await viewModel.refreshHealthStatus()
+            viewModel.useHealthForGoal = true
+            viewModel.wantsSleep = sleep
+            await viewModel.connectAppleHealth()
+            return await (health.requestedSources, viewModel)
+        }
+        // Several tracked commitments: exactly their readings, once each.
+        let tracked = try await run(["gym", "move"])
+        #expect(tracked.requested == [[.healthWorkouts, .healthWorkoutMinutes]])
+        let asked = Set(tracked.requested.flatMap(\.self))
+        for unrelated in [TrackingSourceID.healthSteps, .healthDistance, .healthSleep] {
+            #expect(!asked.contains(unrelated), "\(unrelated) was not asked for")
+        }
+        // A commitment Health cannot count: nothing is requested, and onboarding moves on.
+        let manual = try await run(["read"])
+        #expect(manual.requested.isEmpty)
+        #expect(manual.model.scene == .circles)
+        #expect(manual.model.healthCategories.isEmpty)
+        #expect(manual.model.answeredAppleHealth)
+        // A mix: only the readings the tracked one needs.
+        let mixed = try await run(["read", "gym"])
+        #expect(mixed.requested == [[.healthWorkouts]])
+
+        // The rule, pinned: what is requested is the union of the chosen commitments' Health sources
+        // (TrackingRegistry.suitableSources per commitment), plus sleep only when opted in.
+        for ids in [["gym"], ["gym", "move"], ["read", "gym"], ["read"]] {
+            let result = try await run(ids)
+            let expected = TrackingRegistry.onboardingHealthRequest(
+                commitmentSources: result.model.goals.compactMap {
+                    TrackingRegistry.suitableSources(metric: $0.target.metric, category: $0.category)
+                        .first { TrackingSource.source($0)?.permission == .health }
+                },
+                includeSleep: false
+            )
+            #expect(result.requested == (expected.isEmpty ? [] : [expected]), "\(ids)")
+            #expect(!result.requested.flatMap(\.self).contains(.healthSleep), "sleep is never implied by other commitments")
+        }
+    }
+
+    @Test("Someone who picks nothing gets no Health prompt, and sleep is requested only when chosen or turned on")
+    func sleepIsOptionalAndExplained() async throws {
+        func run(_ ids: [String], sleep: Bool) async throws -> (requested: [[TrackingSourceID]], model: OnboardingViewModel) {
+            let health = ScriptedAppleHealthProvider()
+            let h = await harness(health: health)
+            let viewModel = await model(h)
+            await viewModel.advance()
+            await identify(viewModel)
+            await viewModel.advance()
+            viewModel.toggleInterest(.fitness)
+            await viewModel.advance()
+            for id in ids {
+                // The stock "Improve my sleep" starter is a yes/no check-in; a sleep commitment Health can
+                // count is one with a duration, so that is what this builds.
+                let suggestion = id == "sleep-hours"
+                    ? GoalSuggestion(
+                        id: id,
+                        title: "Sleep 8 hours",
+                        category: .sleep,
+                        metric: .duration,
+                        cadence: .daily,
+                        options: [8],
+                        suggested: 8
+                    )
+                    : try #require(GoalSuggestionCatalog.all.first { $0.id == id })
+                viewModel.choose(suggestion)
+                await viewModel.confirmGoal()
+            }
+            await viewModel.advance()
+            await viewModel.refreshHealthStatus()
+            viewModel.wantsSleep = sleep
+            await viewModel.connectAppleHealth()
+            return await (health.requestedSources, viewModel)
+        }
+        // Nothing picked, sleep off: nothing is asked, and the optional row is on offer, off.
+        let none = try await run([], sleep: false)
+        #expect(none.requested.isEmpty)
+        #expect(none.model.healthSourcesToRequest.isEmpty)
+        #expect(none.model.offersOptionalSleep)
+        #expect(!none.model.wantsSleep, "sleep is off unless the person turns it on")
+        #expect(none.model.scene == .circles)
+        // Nothing picked, sleep turned on: only sleep.
+        let sleepOnly = try await run([], sleep: true)
+        #expect(sleepOnly.requested == [[.healthSleep]])
+        // Tracked commitment plus the optional row: its reading, then sleep, nothing else.
+        let both = try await run(["gym"], sleep: true)
+        #expect(both.requested == [[.healthWorkouts, .healthSleep]])
+        // A sleep commitment asks for sleep by itself, and the optional row is not offered twice.
+        let sleeping = try await run(["sleep-hours"], sleep: false)
+        #expect(sleeping.requested == [[.healthSleep]])
+        #expect(!sleeping.model.offersOptionalSleep)
+    }
+
+    @Test("Apple Health is matched to every commitment it can count, and only those")
+    func healthMatchesEachCommitment() async throws {
+        let health = ScriptedAppleHealthProvider()
+        let h = await harness(health: health)
+        let viewModel = await model(h)
         await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.fitness)
+        viewModel.toggleInterest(.reading)
+        await viewModel.advance()
+        for id in ["gym", "move", "read"] {
+            try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == id }))
+            await viewModel.confirmGoal()
+        }
+        await viewModel.advance()
+        #expect(viewModel.scene == .appleHealth)
+        await viewModel.refreshHealthStatus()
+        #expect(viewModel.healthMatchCount >= 2, "the workout goals can be counted by Health")
+        #expect(viewModel.healthMatchCount < viewModel.goals.count, "reading cannot, and is not offered")
+        viewModel.useHealthForGoal = true
+        await viewModel.connectAppleHealth()
+        func source(_ title: String) -> TrackingSourceID? {
+            viewModel.goals.first { $0.title == title }?.trackingSource
+        }
+        #expect(source("Go to the gym consistently") != nil)
+        #expect(source("Move every day") != nil)
+        #expect(source("Read more") == nil, "a commitment Health can't count stays on manual check-ins")
+        // Saved for real, not only on screen.
+        let stored = try await h.dependencies.goals.goals(ownedBy: h.userID)
+        #expect(stored.filter { $0.trackingSource != nil }.count == viewModel.healthMatchCount)
     }
 
     @Test("Apple Health asks once across resume and attaches a private source only after opt-in")
@@ -87,6 +260,7 @@ struct OnboardingTests {
         viewModel.toggleInterest(.fitness)
         await viewModel.advance()
         try viewModel.choose(#require(viewModel.suggestions.first { $0.id == "gym" }))
+        await viewModel.advance()
         await viewModel.advance()
         #expect(viewModel.scene == .appleHealth)
         let source = try #require(viewModel.suggestedHealthSource)
@@ -115,7 +289,7 @@ struct OnboardingTests {
     nonisolated static let firstCommitments: [(GoalCategory, String?)] = [
         (.fitness, nil),
         (.education, nil), // studying
-        (.programming, nil),
+        (.wellness, nil),
         (.music, nil),
         (.hobby, "Build a miniature greenhouse"), // a custom goal in the person's own words
     ]
@@ -134,10 +308,12 @@ struct OnboardingTests {
         #expect(viewModel.canContinue, "the step never blocks")
         #expect(viewModel.canGoBack)
 
-        // The same five readings are listed for everyone, not only for goals that could use them.
-        #expect(viewModel.healthCategories.map(\.id) == [
-            .healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep,
-        ])
+        // Only the readings this commitment could use are listed, and would be asked for: none at all
+        // for something checked in by hand, and never the whole set.
+        let listed = viewModel.healthCategories.map(\.id)
+        #expect(listed == viewModel.healthSourcesToRequest)
+        #expect(listed.allSatisfy { TrackingSource.source($0)?.permission == .health })
+        #expect(listed.count < 5)
         await viewModel.refreshHealthStatus()
         #expect(viewModel.canConnectAppleHealth)
         #expect(viewModel.healthNotice == nil)
@@ -191,14 +367,20 @@ struct OnboardingTests {
         #expect(viewModel.scene == .appleHealth)
         await viewModel.refreshHealthStatus()
         #expect(viewModel.isHealthAuthorizationFixture, "package tests never touch the real Health store")
-        // One provider, hence one request, stands behind the five onboarding readings. The provider
-        // can serve more (mindful minutes, flights); those are asked for later, per commitment.
-        #expect(Set(viewModel.healthCategories.map(\.id)).isSubset(of: Set(health.sourceIDs)))
-        #expect(viewModel.healthCategories.count == 5)
+        let sources = viewModel.healthSourcesToRequest
+        #expect(Set(sources).isSubset(of: Set(health.sourceIDs)))
 
         await viewModel.connectAppleHealth()
-        #expect(await health.requestCount == 1)
-        #expect(viewModel.healthStatus == .requested)
+        if sources.isEmpty {
+            // Everything here is checked in by hand: Health is not asked about anything.
+            #expect(await health.requestCount == 0)
+            #expect(await health.requestedSources.isEmpty)
+        } else {
+            // One request, naming exactly the readings these commitments use.
+            #expect(await health.requestCount == 1)
+            #expect(await health.requestedSources == [sources])
+            #expect(viewModel.healthStatus == .requested)
+        }
         #expect(viewModel.scene == .circles)
         #expect(viewModel.answeredAppleHealth)
         #expect(viewModel.goal?.trackingSource == nil, "connecting alone changes no goal: that takes the separate opt-in")
@@ -210,7 +392,7 @@ struct OnboardingTests {
         await viewModel.refreshHealthStatus()
         await viewModel.connectAppleHealth()
         #expect(viewModel.scene == .circles)
-        #expect(await health.requestCount == 1)
+        #expect(await health.requestCount == (sources.isEmpty ? 0 : 1))
         viewModel.back()
         viewModel.back()
         #expect(viewModel.scene == .firstGoal, "and back again reaches the commitment")
@@ -225,13 +407,15 @@ struct OnboardingTests {
         #expect(viewModel.scene == .name)
         #expect(!viewModel.canGoBack, "there is no going back into sign-in")
         var visited: [OnboardingScene] = [viewModel.scene]
-        await identify(viewModel)
+        await identify(viewModel) // the name, then on to the username
+        visited.append(viewModel.scene)
         await viewModel.advance()
         visited.append(viewModel.scene)
         viewModel.toggleInterest(.programming)
         await viewModel.advance()
         visited.append(viewModel.scene)
         try viewModel.choose(#require(viewModel.suggestions.first { $0.category == .programming }))
+        await viewModel.advance()
         await viewModel.advance()
         visited.append(viewModel.scene)
         await viewModel.advance()
@@ -241,7 +425,9 @@ struct OnboardingTests {
         viewModel.choose(.independently)
         await viewModel.advance()
         visited.append(viewModel.scene)
-        #expect(visited == [.name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        await viewModel.advance()
+        visited.append(viewModel.scene)
+        #expect(visited == [.name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .habit, .ready])
     }
 
     @Test("Without Apple Health the step still appears, says so plainly, and lets onboarding continue")
@@ -251,7 +437,7 @@ struct OnboardingTests {
         for health in [nil, unsupported] as [ScriptedAppleHealthProvider?] {
             let h = await harness(health: health)
             let viewModel = await model(h)
-            try await reachAppleHealth(viewModel, category: .education)
+            try await reachAppleHealth(viewModel, category: .fitness)
             #expect(viewModel.scene == .appleHealth, "unsupported devices still show the step")
             await viewModel.refreshHealthStatus()
             #expect(viewModel.healthStatus == .unavailable(reason: "Apple Health isn't available on this device."))
@@ -261,7 +447,7 @@ struct OnboardingTests {
             #expect(notice.contains("Apple Health isn't available on this device."))
             #expect(notice.contains("manual check-ins"))
             #expect(viewModel.continueTitle == "Continue")
-            #expect(viewModel.healthCategories.count == 5, "what Health could offer is still described")
+            #expect(!viewModel.healthCategories.isEmpty, "what Health could offer for these commitments is still described")
 
             await viewModel.connectAppleHealth()
             #expect(viewModel.scene == .appleHealth, "Connect does nothing here")
@@ -319,7 +505,7 @@ struct OnboardingTests {
     }
 
     @Test("Apple Health failures and unsupported devices leave manual tracking available")
-    func appleHealthFailure() async {
+    func appleHealthFailure() async throws {
         let unavailable = TrackingAuthorization.unavailable(reason: "Health unavailable")
         for (initial, expectedCalls) in [(TrackingAuthorization.notDetermined, 1), (unavailable, 0)] {
             let health = ScriptedAppleHealthProvider(status: initial, result: unavailable)
@@ -330,6 +516,8 @@ struct OnboardingTests {
             await viewModel.advance()
             viewModel.toggleInterest(.fitness)
             await viewModel.advance()
+            try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == "gym" }))
+            await viewModel.confirmGoal()
             await viewModel.advance()
             await viewModel.refreshHealthStatus()
             await viewModel.connectAppleHealth()
@@ -368,14 +556,23 @@ struct OnboardingTests {
         await viewModel.advance()
         #expect(viewModel.scene == .name)
         #expect(viewModel.line == "What should I call you?")
-        #expect(viewModel.handle == "alex.rivera", "username suggested from the sign-up email")
-        #expect(!viewModel.canContinue, "a name is needed, and the username hasn't been checked yet")
+        #expect(!viewModel.canContinue, "a name is needed")
 
-        await identify(viewModel)
-        #expect(viewModel.handleStatus == .available)
-        #expect(viewModel.line == "@alex.r is all yours.")
+        // The name is its own screen.
+        viewModel.displayName = "Alex Rivera"
         viewModel.nameSettled()
         #expect(viewModel.line == "Nice to meet you, Alex!")
+        #expect(viewModel.canContinue)
+        await viewModel.advance()
+
+        // And so is the username, checked live.
+        #expect(viewModel.scene == .username)
+        #expect(viewModel.handle == "alex.rivera", "username suggested from the sign-up email")
+        #expect(!viewModel.canContinue, "the username hasn't been checked yet")
+        viewModel.handle = "alex.r"
+        await viewModel.checkHandle()
+        #expect(viewModel.handleStatus == .available)
+        #expect(viewModel.line == "@alex.r is all yours.")
         await viewModel.advance()
 
         #expect(viewModel.scene == .interests)
@@ -397,7 +594,10 @@ struct OnboardingTests {
         #expect(viewModel.commitmentSummary == "20 minutes a day")
         #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).isEmpty, "nothing is created until the person says yes")
         await viewModel.advance()
-        #expect(viewModel.scene == .appleHealth, "accepting the commitment opens Apple Health immediately")
+        #expect(viewModel.scene == .firstGoal, "accepting adds the commitment and returns to the list, so more can be added")
+        #expect(viewModel.continueTitle == "Continue")
+        await viewModel.advance()
+        #expect(viewModel.scene == .appleHealth, "Continue opens Apple Health")
         let goal = try #require(viewModel.goal)
         #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).map(\.id) == [goal.id], "the goal is in the real repository")
         #expect(goal.target == GoalTarget(metric: .duration, value: 20 * 60, cadence: .daily))
@@ -424,9 +624,16 @@ struct OnboardingTests {
         #expect(viewModel.canContinue)
         await viewModel.advance()
 
+        #expect(viewModel.scene == .habit)
+        #expect(viewModel.line == "Great things take time.")
+        #expect(viewModel.canContinue)
+        await viewModel.advance()
+
         #expect(viewModel.scene == .ready)
         #expect(viewModel.line == "Look what we've started.")
-        #expect(viewModel.continueTitle == "Let's get to it")
+        #expect(viewModel.continueTitle == "I'm InIt")
+        #expect(viewModel.endingHasBegun, "the ending clock starts when the scene does")
+        #expect(!viewModel.canGoBack, "the time-lapse cannot be backed out of")
         #expect(viewModel.garden.hasPod && viewModel.garden.growth == 1)
         await viewModel.advance()
 
@@ -457,7 +664,7 @@ struct OnboardingTests {
         #expect(!viewModel.canContinue)
         #expect(viewModel.line == MiloScript.usernameTaken)
         await viewModel.advance()
-        #expect(viewModel.scene == .name, "continuing is refused while the username is taken")
+        #expect(viewModel.scene == .username, "continuing is refused while the username is taken")
 
         await identify(viewModel, handle: "a")
         #expect(viewModel.handleStatus == .invalid)
@@ -496,12 +703,15 @@ struct OnboardingTests {
         let gym = try #require(first.suggestions.first { $0.id == "gym" })
         first.choose(gym)
         await first.advance()
+        await first.advance()
         #expect(first.scene == .appleHealth)
         await first.advance() // Maybe later
         #expect(first.scene == .circles)
         first.choose(.withFriends)
         await first.advance()
         #expect(first.scene == .friends)
+        await first.advance()
+        #expect(first.scene == .habit)
         await first.advance()
         #expect(first.scene == .ready)
 
@@ -557,16 +767,176 @@ struct OnboardingTests {
         viewModel.keepGoal()
         #expect(!viewModel.isChangingGoal && viewModel.goal == original)
 
+        // Adding another keeps the first: commitments accumulate, each its own real goal.
         viewModel.changeGoal()
         viewModel.customGoalTitle = "learn how to play guitar"
         await viewModel.proposeCustomGoal()
         #expect(viewModel.suggestion?.title == "learn how to play guitar", "their words are kept as the title")
         await viewModel.confirmGoal()
-        #expect(!viewModel.isChangingGoal, "confirming the replacement closes the picker")
+        #expect(!viewModel.isChangingGoal, "confirming closes the picker")
         let stored = try await h.dependencies.goals.goals(ownedBy: h.userID)
-        #expect(stored.count == 1)
-        #expect(stored.first?.id == original.id)
-        #expect(stored.first?.title == "learn how to play guitar")
+        #expect(stored.count == 2)
+        #expect(viewModel.goal?.id == original.id, "the first stays the first")
+        #expect(Set(stored.map(\.title)) == [original.title, "learn how to play guitar"])
+
+        // Editing an existing commitment changes that goal, never a copy.
+        viewModel.editCommitment(original.id)
+        #expect(viewModel.editingGoalID == original.id)
+        viewModel.stepCommitment(1)
+        await viewModel.confirmGoal()
+        let afterEdit = try await h.dependencies.goals.goals(ownedBy: h.userID)
+        #expect(afterEdit.count == 2, "editing did not add a goal")
+        #expect(afterEdit.first { $0.id == original.id }?.target.value != original.target.value)
+    }
+
+    @Test("Interests grow leaves left, right, left, right, each higher than the last; a freed slot is reused")
+    func leavesAlternate() async {
+        let h = await harness()
+        let viewModel = await model(h)
+        for category in [GoalCategory.music, .reading, .fitness, .sleep] {
+            viewModel.toggleInterest(category)
+        }
+        func leaves() -> [(GoalCategory, Double, Double)] {
+            viewModel.interests.map { category in
+                let slot = viewModel.leafSlots[category] ?? -1
+                return (category, GardenState.leafSide(slot: slot), GardenState.leafPosition(slot: slot))
+            }
+        }
+        let first = leaves()
+        #expect(first.map(\.1) == [-1, 1, -1, 1], "left, right, left, right")
+        for (low, high) in zip(first, first.dropFirst()) {
+            #expect(high.2 > low.2, "\(high.0) is higher than \(low.0)")
+        }
+        // Taking the second one back frees its slot and moves nothing else; the next pick takes it.
+        viewModel.toggleInterest(.reading)
+        let kept = leaves()
+        #expect(kept.map(\.0) == [.music, .fitness, .sleep])
+        #expect(kept[0].1 == first[0].1 && kept[0].2 == first[0].2)
+        #expect(kept[1].1 == first[2].1 && kept[1].2 == first[2].2, "fitness did not move")
+        viewModel.toggleInterest(.relationships)
+        #expect(viewModel.leafSlots[.relationships] == 1, "the freed slot is reused")
+        #expect(viewModel.leafSlots[.fitness] == 2 && viewModel.leafSlots[.sleep] == 3)
+    }
+
+    @Test("Several commitments: stable pea slots, no duplicates, removal leaves the others alone")
+    func multipleCommitments() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.reading)
+        viewModel.toggleInterest(.fitness)
+        await viewModel.advance()
+
+        func add(_ id: String) async throws {
+            try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == id }))
+            await viewModel.confirmGoal()
+        }
+        try await add("read")
+        try await add("gym")
+        try await add("move")
+        #expect(viewModel.goals.count == 3)
+        // A pea is identified by the leaf it hangs beside and its place there.
+        func places() -> [String: String] {
+            Dictionary(uniqueKeysWithValues: viewModel.garden.peas.map { ($0.id, "\($0.anchorSlot ?? -1)#\($0.index)") })
+        }
+        let before = places()
+        #expect(Set(before.values).count == 3, "no two peas share a place")
+        // Reading and fitness are different interests, so they hang beside different leaves; two
+        // fitness commitments hang beside the same one, at different places.
+        let readSlot = try #require(viewModel.leafSlots[.reading])
+        let fitSlot = try #require(viewModel.leafSlots[.fitness])
+        let peas = viewModel.garden.peas
+        let read = try #require(viewModel.goals.first { $0.title == "Read more" })
+        #expect(peas.first { $0.id == read.id.description }?.anchorSlot == readSlot)
+        #expect(peas.filter { $0.anchorSlot == fitSlot }.count == 2)
+        #expect(Set(peas.filter { $0.anchorSlot == fitSlot }.map(\.index)).count == 2)
+
+        // The same commitment twice is one goal.
+        try await add("gym")
+        #expect(viewModel.goals.count == 3, "adding the same commitment again edits it")
+        #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).count == 3)
+        #expect(places() == before, "nothing moved")
+
+        // Removing one takes away only its pea; the others stay exactly where they were.
+        let gym = try #require(viewModel.goals.first { $0.title == "Go to the gym consistently" })
+        await viewModel.removeCommitment(gym.id)
+        #expect(viewModel.goals.count == 2)
+        var after = places()
+        #expect(after[gym.id.description] == nil)
+        for (id, place) in after {
+            #expect(before[id] == place, "a remaining pea did not move")
+        }
+        // It is archived, not erased, and adding it again takes a free place at the same leaf.
+        let archived = try await h.dependencies.goals.goal(id: gym.id)
+        #expect(archived.isArchived)
+        try await add("gym")
+        #expect(viewModel.goals.count == 3)
+        after = places()
+        #expect(Set(after.values).count == 3)
+        #expect(after[gym.id.description]?.hasPrefix("\(fitSlot)#") == true)
+
+        // An interrupted onboarding comes back with the same goals, and a resume makes no copies.
+        let resumed = await model(h)
+        #expect(Set(resumed.goals.map(\.id)) == Set(viewModel.goals.map(\.id)))
+        let stored = try await h.dependencies.goals.goals(ownedBy: h.userID).filter { !$0.isArchived }
+        #expect(stored.count == 3)
+    }
+
+    @Test("Eight commitments on one interest hang on the same leaf without overlapping")
+    func eightPeasOnOneLeaf() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.fitness)
+        await viewModel.advance()
+        for index in 0 ..< OnboardingViewModel.maximumCommitments {
+            viewModel.customGoalTitle = "Fitness habit \(index)"
+            await viewModel.proposeCustomGoal()
+            await viewModel.confirmGoal()
+        }
+        let peas = viewModel.garden.peas
+        #expect(peas.count == 8)
+        let leaf = try #require(viewModel.leafSlots[.fitness])
+        #expect(peas.allSatisfy { $0.anchorSlot == leaf }, "all beside the one fitness leaf")
+        #expect(Set(peas.map(\.index)) == Set(0 ..< 8), "each at its own spot")
+        // Their positions are pairwise at least a pea apart.
+        let spots = peas.map { GardenState.peaOffset(index: $0.index) }
+        for (i, a) in spots.enumerated() {
+            for b in spots.dropFirst(i + 1) {
+                #expect(((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot() >= 9)
+            }
+        }
+        // Taking one away leaves the seven others exactly where they were.
+        let before = Dictionary(uniqueKeysWithValues: peas.map { ($0.id, $0.index) })
+        let gone = try #require(viewModel.goals.dropFirst(3).first)
+        await viewModel.removeCommitment(gone.id)
+        let after = Dictionary(uniqueKeysWithValues: viewModel.garden.peas.map { ($0.id, $0.index) })
+        #expect(after.count == 7 && after[gone.id.description] == nil)
+        for (id, index) in after {
+            #expect(before[id] == index)
+        }
+    }
+
+    @Test("Onboarding takes at most eight commitments")
+    func commitmentCap() async {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.reading)
+        await viewModel.advance()
+        for index in 0 ..< (OnboardingViewModel.maximumCommitments + 2) {
+            viewModel.customGoalTitle = "Habit number \(index)"
+            await viewModel.proposeCustomGoal()
+            await viewModel.confirmGoal()
+        }
+        #expect(viewModel.goals.count == OnboardingViewModel.maximumCommitments)
+        #expect(viewModel.errorMessage?.contains("plenty") == true)
     }
 
     @Test("Skipping the first goal is allowed; a failed save is reported and nothing is lost")
@@ -603,7 +973,18 @@ struct OnboardingTests {
 
     @Test("Onboarding doesn't stop to customize Milo: Apple Health leads to the shared pod, and Milo starts as himself")
     func noCustomizeStep() async throws {
-        #expect(OnboardingScene.flow == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        #expect(OnboardingScene.flow == [
+            .meetMilo,
+            .name,
+            .username,
+            .interests,
+            .firstGoal,
+            .appleHealth,
+            .circles,
+            .friends,
+            .habit,
+            .ready
+        ])
         let h = await harness()
         let viewModel = await model(h)
         try await reachAppleHealth(viewModel, category: .music)
@@ -613,8 +994,10 @@ struct OnboardingTests {
         #expect(viewModel.appearance == .default)
         await viewModel.advance()
         viewModel.choose(.independently)
-        await viewModel.advance()
-        await viewModel.advance()
+        await viewModel.advance() // friends
+        await viewModel.advance() // habit education
+        await viewModel.advance() // ready: the ending
+        await viewModel.advance() // finish
         let profile = try await h.dependencies.profiles.profile(for: h.userID)
         #expect(profile.hasCompletedOnboarding)
         #expect(profile.miloAppearance == .default, "the wardrobe, not onboarding, is where Milo's look changes")
@@ -634,8 +1017,10 @@ struct OnboardingTests {
             await viewModel.advance() // skip Apple Health
             await viewModel.advance() // circles
             viewModel.choose(preference)
-            await viewModel.advance()
-            await viewModel.advance()
+            await viewModel.advance() // friends
+            await viewModel.advance() // habit
+            await viewModel.advance() // ready
+            await viewModel.advance() // finish
             #expect(h.session.landingTab == .today, "\(preference) should still open Today")
         }
     }
@@ -650,9 +1035,13 @@ struct OnboardingTests {
         await viewModel.advance()
         viewModel.toggleInterest(.music)
         viewModel.back()
+        #expect(viewModel.scene == .username)
+        #expect(viewModel.handle == "alex.r")
+        viewModel.back()
         #expect(viewModel.scene == .name)
         #expect(viewModel.displayName == "Alex Rivera")
         #expect(viewModel.handleStatus == .available)
+        await viewModel.advance()
         await viewModel.advance()
         #expect(viewModel.interests == [.music])
     }

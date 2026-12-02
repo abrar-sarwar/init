@@ -124,16 +124,29 @@ extension View {
     func miloHaptic(_ haptic: MiloHaptic?, trigger: Int) -> some View {
         #if os(iOS)
             sensoryFeedback(trigger: trigger) { _, _ in
-                switch haptic {
-                case .selection: .selection
-                case .light: .impact(weight: .light)
-                case .success: .success
-                case .warning: .warning
-                case .none: nil
-                }
+                haptic.flatMap(OnboardingHaptics.feedback(for:))
             }
         #else
             self
         #endif
     }
+}
+
+/// The one place onboarding's haptics are decided. Views never pick a haptic: the view model
+/// publishes one pulse per action and a single `miloHaptic` modifier plays it, so an action can't
+/// stack two. Idle animations never publish pulses.
+enum OnboardingHaptics {
+    #if os(iOS)
+        static func feedback(for haptic: MiloHaptic) -> SensoryFeedback {
+            switch haptic {
+            case .selection: .selection
+            case .soft: .impact(flexibility: .soft)
+            case .light: .impact(weight: .light)
+            case .medium: .impact(weight: .medium)
+            case .heavy: .impact(weight: .heavy)
+            case .success: .success
+            case .warning: .warning
+            }
+        }
+    #endif
 }

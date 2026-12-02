@@ -16,6 +16,10 @@ public final class SessionController {
     }
 
     public private(set) var phase: Phase = .loading
+    /// The First Leaf has been earned and is waiting to be claimed on its reveal.
+    public private(set) var firstLeafPending = false
+    /// Counts claims, so screens showing Milo reload his look when the leaf goes on.
+    public private(set) var firstLeafRevision = 0
     public private(set) var profile: UserProfile?
     public private(set) var isBusy = false
     public private(set) var errorMessage: String?
@@ -62,6 +66,9 @@ public final class SessionController {
             await dependencies.tracking.store.bindAccount(session.userID)
             profile = try? await dependencies.profiles.profile(for: session.userID)
             phase = (profile?.hasCompletedOnboarding ?? false) ? .ready(session) : .onboarding(session)
+            if profile?.hasCompletedOnboarding == true {
+                await reconcileFirstLeaf(for: session)
+            }
         }
     }
 
@@ -102,6 +109,12 @@ public final class SessionController {
         } catch {
             errorMessage = "Couldn't sign in with \(provider.displayName). Please try again."
         }
+    }
+
+    /// A session obtained another way (a verified phone code) becomes the signed-in session, through
+    /// the same path as every other way in.
+    public func completeSignIn(with authSession: AuthSession) async {
+        await apply(.signedIn(authSession))
     }
 
     private func perform(_ action: @escaping () async throws -> AuthSession) async {
@@ -178,6 +191,7 @@ public final class SessionController {
         landingTab = .today
         if case let .onboarding(session) = phase {
             phase = .ready(session)
+            await reconcileFirstLeaf(for: session)
         }
     }
 
@@ -192,6 +206,53 @@ public final class SessionController {
         }
         try await dependencies.profiles.update(merged)
         self.profile = merged
+    }
+
+    // MARK: The First Leaf
+
+    /// Works out whether the reveal is waiting, and gives the leaf to anyone who had it before it
+    /// was a reward. Safe to run any number of times.
+    private func reconcileFirstLeaf(for session: AuthSession) async {
+        let repository = dependencies.achievements
+        let earned = await repository.earned(for: session.userID)
+        let owned = await repository.ownedCosmetics(for: session.userID)
+        if FirstLeaf.needsGrandfathering(earned: earned, owned: owned) {
+            await repository.record(
+                [EarnedAchievement(achievementID: .firstLeaf, earnedAt: dependencies.dateProvider.now())],
+                for: session.userID
+            )
+            await repository.grant([FirstLeaf.reward], to: session.userID)
+            if var current = profile, (current.miloAppearance ?? MiloAppearance()).headLeafID != FirstLeaf.reward.id {
+                // A profile that never chose a look is Milo as he always was, leaf included.
+                var look = current.miloAppearance ?? MiloAppearance()
+                look.headLeafID = FirstLeaf.reward.id
+                current.miloAppearance = look
+                try? await updateProfile(current, keepingStoredMilo: false)
+            }
+            firstLeafPending = false
+            return
+        }
+        firstLeafPending = FirstLeaf.isPending(earned: earned, owned: owned)
+    }
+
+    /// Claims the leaf: records the achievement, grants the cosmetic and puts it on Milo. Each step
+    /// is idempotent, so claiming twice, or replaying the reveal, changes nothing the second time.
+    public func claimFirstLeaf() async {
+        guard let session = phase.session else { return }
+        let repository = dependencies.achievements
+        await repository.record(
+            [EarnedAchievement(achievementID: .firstLeaf, earnedAt: dependencies.dateProvider.now())],
+            for: session.userID
+        )
+        await repository.grant([FirstLeaf.reward], to: session.userID)
+        if var current = profile {
+            var look = current.miloAppearance ?? MiloAppearance()
+            look.headLeafID = FirstLeaf.reward.id
+            current.miloAppearance = look
+            try? await updateProfile(current, keepingStoredMilo: false)
+        }
+        firstLeafPending = false
+        firstLeafRevision += 1
     }
 
     public func clearError() {

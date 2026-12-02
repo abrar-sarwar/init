@@ -1,0 +1,40 @@
+onboarding: stable leaf slots, time-lapse ending, centralized haptics
+
+ App/InItUITests/AuthOnboardingUITests.swift        |   6 +-
+ App/InItUITests/GoogleSignInUITests.swift          |  11 +-
+ App/InItUITests/OnboardingShowcaseUITests.swift    | 139 ++++
+ App/InItUITests/UITestSupport.swift                |  62 +-
+ .../Sources/InItCore/Milo/MiloInteraction.swift    | 120 ++-
+ .../InItDesignSystem/Milo/MiloAvatarView.swift     | 341 +--------
+ .../Sources/InItDesignSystem/Milo/MiloFigure.swift | 451 ++++++++++++
+ .../Sources/InItDesignSystem/Milo/MiloPose.swift   | 117 ++-
+ .../Sources/InItDesignSystem/Milo/MiloProps.swift  |  60 ++
+ .../Sources/InItDesignSystem/Milo/MiloShapes.swift | 120 ++-
+ .../InItDesignSystem/Onboarding/GardenState.swift  | 159 ++++
+ .../InItDesignSystem/Onboarding/GardenView.swift   | 535 ++++++++++++++
+ .../InItDesignSystem/Onboarding/InterestArt.swift  | 537 ++++++++++++++
+ .../Onboarding/LifetimeScene.swift                 | 809 +++++++++++++++++++++
+ .../Onboarding/LifetimeTimeline.swift              | 108 +++
+ .../Sources/InItFeatures/Auth/AuthFlowView.swift   | 168 +++--
+ .../Developer/DeveloperToolsView.swift             | 105 ++-
+ .../InItFeatures/Developer/GardenStory.swift       |  71 ++
+ .../InItFeatures/Developer/MiloPreviewLab.swift    |  26 +-
+ .../InItFeatures/Developer/OnboardingPreview.swift |  14 +-
+ .../InItFeatures/Onboarding/OnboardingArt.swift    |  64 ++
+ .../Onboarding/OnboardingCirclesScene.swift        | 190 +++--
+ .../InItFeatures/Onboarding/OnboardingEnding.swift | 172 +++++
+ .../Onboarding/OnboardingFlowView.swift            | 250 ++++---
+ .../InItFeatures/Onboarding/OnboardingScenes.swift | 655 ++++++++++-------
+ .../Onboarding/OnboardingViewModel.swift           | 160 +++-
+ .../InItFeatures/Onboarding/OnboardingVine.swift   |  72 --
+ .../Sources/InItFeatures/Shared/MiloFlourish.swift |  27 +-
+ .../Tests/InItCoreTests/MiloInteractionTests.swift |  69 +-
+ .../InItDesignSystemTests/GardenSlotTests.swift    |  56 ++
+ .../InItDesignSystemTests/MiloRenderTests.swift    |   2 +-
+ .../InItDesignSystemTests/RenderSheetTests.swift   | 153 ++++
+ .../TimelapseTimelineTests.swift                   |  61 ++
+ .../InItFeaturesTests/DeveloperToolsTests.swift    |   5 +-
+ .../Tests/InItFeaturesTests/OnboardingTests.swift  |  59 +-
+ .../0015-onboarding-garden-and-milo-character.md   |  97 +++
+ docs/adr/README.md                                 |   1 +
+ 37 files changed, 5004 insertions(+), 1048 deletions(-)

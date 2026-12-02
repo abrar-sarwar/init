@@ -12,6 +12,7 @@ import SwiftUI
 public struct AuthFlowView: View {
     @Bindable private var session: SessionController
     @State private var showEmail = false
+    @State private var showPhone = false
     @State private var emailSignsUp = true
     /// Which way in was asked for: `nil` until one of the two buttons is tapped.
     @State private var choosing: Bool?
@@ -28,6 +29,7 @@ public struct AuthFlowView: View {
         NavigationStack {
             welcome
                 .navigationDestination(isPresented: $showEmail) { EmailAuthView(session: session, startsWithSignUp: emailSignsUp) }
+                .navigationDestination(isPresented: $showPhone) { PhoneAuthView(session: session) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.auth")
@@ -115,6 +117,14 @@ public struct AuthFlowView: View {
                 }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .accessibilityIdentifier("auth.email.continue")
+                Button {
+                    session.clearError()
+                    showPhone = true
+                } label: {
+                    Label("Continue with phone", systemImage: "phone.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("auth.phone.continue")
                 Button(signsUp ? "I already have an account" : "I'm new here") { choosing = !signsUp }
                     .buttonStyle(.inItTertiary)
                     .accessibilityIdentifier(signsUp ? "auth.signIn" : "auth.start")

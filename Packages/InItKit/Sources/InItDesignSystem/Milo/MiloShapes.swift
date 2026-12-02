@@ -229,3 +229,20 @@ enum MiloInk {
     static let sparkDeep = ColorValue(hex: 0xE2B93B).color
     static let note = ColorValue(hex: 0x285C35).color
 }
+
+/// Milo's signature leaf on its own, for the moment it is handed to him. The same drawing as the one
+/// on his head, so it lands exactly where it belongs.
+public struct MiloHeadLeaf: View {
+    private let size: CGFloat
+
+    /// - Parameter size: the same value as the `size` of the `MiloAvatarView` it will sit on.
+    public init(size: CGFloat) {
+        self.size = size
+    }
+
+    public var body: some View {
+        MiloSprout(s: size, lean: 0, droops: false)
+            .frame(width: size * 0.4, height: size * 0.4)
+            .accessibilityHidden(true)
+    }
+}

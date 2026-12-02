@@ -19,6 +19,8 @@ public struct GardenView: View {
     private let miloX: CGFloat
     /// Fades Milo out, for the moment before he walks in.
     private let showsMilo: Bool
+    /// Milo is watering the plant: a stream falls from his can to the roots and the plant stirs.
+    private let isWatering: Bool
     /// A slow zoom out at the very end, so the whole garden is in view.
     private let isWide: Bool
     private let zoom: CGFloat
@@ -39,6 +41,7 @@ public struct GardenView: View {
         miloStyle: MiloStyle? = nil,
         miloX: CGFloat = 0.3,
         showsMilo: Bool = true,
+        isWatering: Bool = false,
         isWide: Bool = false,
         zoom: CGFloat = 1,
         headroom: CGFloat = 8,
@@ -49,6 +52,7 @@ public struct GardenView: View {
         self.miloStyle = miloStyle
         self.miloX = miloX
         self.showsMilo = showsMilo
+        self.isWatering = isWatering
         self.isWide = isWide
         self.zoom = max(0.5, zoom)
         self.headroom = headroom
@@ -99,6 +103,18 @@ public struct GardenView: View {
                         .transition(.asymmetric(insertion: .scale(scale: 0.2, anchor: .bottom).combined(with: .opacity), removal: .opacity))
                 }
                 GardenPlant(state: state, k: k)
+                    // The plant stirs and stretches a little while it is watered.
+                    .scaleEffect(isWatering ? 1.025 : 1, anchor: UnitPoint(x: Self.root.x / Self.designSize.width, y: 0.86))
+                    .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
+                if isWatering, showsMilo {
+                    GardenWaterStream(
+                        from: CGPoint(x: miloX * Self.designSize.width + 44, y: Self.ground - 50),
+                        k: k,
+                        reduceMotion: reduceMotion
+                    )
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+                }
                 companions(k: k)
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
@@ -175,6 +191,9 @@ public struct GardenView: View {
         }
         if state.hasSupport {
             parts.append("a cane to climb")
+        }
+        if !state.peas.isEmpty {
+            parts.append(state.peas.count == 1 ? "one pea for a commitment" : "\(state.peas.count) peas for commitments")
         }
         if state.hasPod {
             parts.append("and a pea pod")
@@ -299,17 +318,10 @@ struct GardenPlant: View {
             OnboardingStem(k: k)
                 .trim(from: 0, to: state.isPlanted ? state.growth : 0)
                 .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
-            ForEach(Array(state.leaves.enumerated()), id: \.element.id) { index, leaf in
-                let t = GardenState.leafPosition(index: index, count: state.leaves.count, growth: state.growth)
-                let side: Double = index.isMultiple(of: 2) ? 1 : -1
-                let base = Self.point(t)
-                // Many interests make many, smaller leaves, so the plant stays a plant.
-                GardenLeaf(leaf: leaf, k: k * (state.leaves.count > 6 ? max(0.62, 1 - Double(state.leaves.count - 6) * 0.04) : 1))
-                    .rotationEffect(.degrees(Self.heading(t) + side * 62 - 90), anchor: .leading)
-                    .scaleEffect(x: 1, y: side, anchor: .leading)
-                    .position(x: base.x * k + 15 * k, y: base.y * k)
-                    .offset(x: -15 * k)
-                    .transition(.scale(scale: 0.05, anchor: .leading).combined(with: .opacity))
+            ForEach(state.leaves) { leaf in
+                // One leaf per interest, alternating sides up the stem.
+                GardenLeaf(leaf: leaf, side: GardenState.leafSide(slot: leaf.slot), k: k, crowd: state.leaves.count)
+                    .transition(.opacity)
             }
             if state.growth > 0.35 {
                 // A tendril curling off the stem, as peas do.
@@ -319,7 +331,10 @@ struct GardenPlant: View {
                     .position(x: (Self.point(0.33).x + 10) * k, y: (Self.point(0.33).y - 10) * k)
                     .transition(.opacity)
             }
-            if state.hasPod {
+            ForEach(state.peas) { pea in
+                GardenPea(pea: pea, leafCount: state.leaves.count, k: k)
+            }
+            if state.peas.isEmpty, state.hasPod {
                 let attach = Self.point(0.62)
                 GardenPod(k: k)
                     .rotationEffect(.degrees(28), anchor: .topLeading)
@@ -351,23 +366,145 @@ private struct OnboardingStem: Shape {
     }
 }
 
-/// One leaf: a pointed oval in one of the garden greens, with a vein in its interest's accent.
+/// One leaf, attached to the stem by a short twig. Where it sits comes from its slot alone: the
+/// height along the stem, the side, the angle and the length are all fixed for that slot, so a leaf
+/// never moves when other leaves are added or removed. It is drawn directly at its place in the
+/// garden's space (no rotating or mirroring a pre-drawn leaf), so the side it is on is the side it
+/// is drawn on.
 private struct GardenLeaf: View {
     let leaf: GardenState.Leaf
+    let side: Double
     let k: CGFloat
+    /// How many leaves the plant has: many leaves are drawn a little smaller.
+    let crowd: Int
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    /// 0 = just budded, 1 = unfurled. Springs past 1 a touch, so a new leaf settles into place.
+    @State private var unfurl: Double = 0
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            LeafShape()
-                .fill(GardenPalette.leaves[abs(leaf.tone) % GardenPalette.leaves.count].color)
-                .overlay(LeafShape().stroke(GardenPalette.stem.color, lineWidth: 1.2 * k))
-            Path { path in
-                path.move(to: CGPoint(x: 2 * k, y: 15 * k))
-                path.addQuadCurve(to: CGPoint(x: 24 * k, y: 3 * k), control: CGPoint(x: 12 * k, y: 6 * k))
+        let geometry = LeafGeometry(leaf: leaf, side: side, crowd: crowd)
+        let tone = GardenPalette.leaves[(abs(leaf.tone) + (side > 0 ? 0 : 1)) % GardenPalette.leaves.count].color
+        GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
+            .fill(tone)
+            .overlay(
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
+                    .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.2 * k, lineCap: .round, lineJoin: .round))
+            )
+            .overlay(
+                GardenLeafVein(geometry: geometry, unfurl: unfurl, k: k)
+                    .stroke(leaf.accent.color.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
+            )
+            .allowsHitTesting(false)
+            .onAppear {
+                if reduceMotion {
+                    unfurl = 1
+                } else {
+                    // The right-hand leaf opens first and the left follows a beat later.
+                    withAnimation(.spring(response: 0.7, dampingFraction: 0.6).delay(side > 0 ? 0 : 0.14)) { unfurl = 1 }
+                }
             }
-            .stroke(leaf.accent.color.color, style: StrokeStyle(lineWidth: 1.8 * k, lineCap: .round))
+    }
+}
+
+/// Where a leaf attaches and where it points, in design units. Pure and deterministic.
+struct LeafGeometry: Equatable {
+    let base: CGPoint
+    /// Unit direction the leaf points in.
+    let direction: CGPoint
+    let twig: CGFloat
+    let length: CGFloat
+    let width: CGFloat
+
+    init(leaf: GardenState.Leaf, side: Double? = nil, crowd: Int) {
+        self.init(slot: leaf.slot, side: side ?? GardenState.leafSide(slot: leaf.slot), crowd: crowd)
+    }
+
+    init(slot: Int, side: Double, crowd: Int) {
+        let t = GardenState.leafPosition(slot: slot)
+        let variation = GardenState.leafVariation(slot: slot, side: side)
+        let scale = crowd > 5 ? max(0.68, 1 - Double(crowd - 5) * 0.03) : 1
+        // Degrees clockwise from straight up: the stem's heading, then out to the leaf's side.
+        let angle = (GardenPlant.heading(t) + side * (50 + variation.angle)) * .pi / 180
+        base = GardenPlant.point(t)
+        direction = CGPoint(x: sin(angle), y: -cos(angle))
+        twig = 11 * scale
+        length = 27 * scale * variation.length
+        width = 13 * scale
+    }
+
+    /// Where the branchlet ends and the leaf begins.
+    var attach: CGPoint {
+        CGPoint(x: base.x + direction.x * twig, y: base.y + direction.y * twig - 2)
+    }
+}
+
+/// The leaf's outline and its branchlet. `unfurl` first extends the branchlet (curving gently
+/// upward), then opens the blade from its end.
+private struct GardenLeafShape: Shape {
+    let geometry: LeafGeometry
+    var unfurl: Double
+    let k: CGFloat
+
+    var animatableData: Double {
+        get { unfurl }
+        set { unfurl = newValue }
+    }
+
+    func path(in _: CGRect) -> Path {
+        let g = geometry
+        let twigT = CGFloat(min(1, max(0, unfurl / 0.4)))
+        let blade = CGFloat(max(0, (unfurl - 0.3) / 0.7))
+        func scaled(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: p.x * k, y: p.y * k)
         }
-        .frame(width: 30 * k, height: 16 * k)
+        // Along the branchlet: a quad curve from the stem to `attach`, drawn as far as it has grown.
+        let end = CGPoint(x: g.base.x + (g.attach.x - g.base.x) * twigT, y: g.base.y + (g.attach.y - g.base.y) * twigT)
+        let control = CGPoint(
+            x: g.base.x + (g.attach.x - g.base.x) * 0.5 * twigT,
+            y: g.base.y + (g.attach.y - g.base.y) * 0.5 * twigT - 2.5 * twigT
+        )
+        var path = Path()
+        path.move(to: scaled(g.base))
+        path.addQuadCurve(to: scaled(end), control: scaled(control))
+        guard blade > 0.01 else { return path }
+        func pt(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
+            // `across` is to the left of the direction of travel.
+            scaled(CGPoint(
+                x: g.attach.x + g.direction.x * along + g.direction.y * across,
+                y: g.attach.y + g.direction.y * along - g.direction.x * across
+            ))
+        }
+        let l = g.length * blade, w = g.width * blade
+        path.move(to: scaled(g.attach))
+        path.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
+        path.addQuadCurve(to: scaled(g.attach), control: pt(l * 0.45, -w))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct GardenLeafVein: Shape {
+    let geometry: LeafGeometry
+    var unfurl: Double
+    let k: CGFloat
+
+    var animatableData: Double {
+        get { unfurl }
+        set { unfurl = newValue }
+    }
+
+    func path(in _: CGRect) -> Path {
+        let g = geometry
+        let blade = CGFloat(max(0, (unfurl - 0.5) / 0.5))
+        var path = Path()
+        guard blade > 0.01 else { return path }
+        let a = g.attach
+        path.move(to: CGPoint(x: (a.x + g.direction.x * 3) * k, y: (a.y + g.direction.y * 3) * k))
+        path.addLine(to: CGPoint(
+            x: (a.x + g.direction.x * g.length * 0.78 * blade) * k,
+            y: (a.y + g.direction.y * g.length * 0.78 * blade) * k
+        ))
+        return path
     }
 }
 
@@ -432,5 +569,95 @@ private struct PeaPodOutline: Shape {
         path.addCurve(to: p(0, 0.25), control1: p(0.85, 1.15), control2: p(0.2, 1.1))
         path.closeSubpath()
         return path
+    }
+}
+
+// MARK: - Peas
+
+/// One pea: it grows on a short stalk from the branchlet of the leaf its commitment belongs to (the
+/// interest it came from), at a fixed spot there. It bounces in once when it first appears, and
+/// nothing else moves when another pea is added or taken away. A pea with no leaf hangs from the
+/// stem.
+private struct GardenPea: View {
+    let pea: GardenState.Pea
+    let leafCount: Int
+    let k: CGFloat
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    /// 0 = a bud on the branchlet, 1 = full size; springs past 1 for the bounce.
+    @State private var grown: Double = 0
+
+    private var anchor: (point: CGPoint, side: Double) {
+        guard let slot = pea.anchorSlot else {
+            return (GardenPlant.point(0.45), 1)
+        }
+        let side = GardenState.leafSide(slot: slot)
+        return (LeafGeometry(slot: slot, side: side, crowd: leafCount).attach, side)
+    }
+
+    var body: some View {
+        let (from, side) = anchor
+        let offset = GardenState.peaOffset(index: pea.index)
+        let target = CGPoint(x: from.x + side * offset.x, y: from.y + offset.y)
+        let center = CGPoint(x: from.x + (target.x - from.x) * grown, y: from.y + (target.y - from.y) * grown)
+        ZStack {
+            Path { path in
+                path.move(to: CGPoint(x: from.x * k, y: from.y * k))
+                path.addLine(to: CGPoint(x: center.x * k, y: (center.y - 4) * k))
+            }
+            .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.3 * k, lineCap: .round))
+            Circle()
+                .fill(GardenPalette.leaves[2].color)
+                .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 1 * k))
+                .overlay(alignment: .topLeading) {
+                    Circle().fill(.white.opacity(0.5)).frame(width: 3 * k, height: 3 * k).offset(x: 2.5 * k, y: 2 * k)
+                }
+                .frame(width: 10 * k, height: 10 * k)
+                .scaleEffect(max(0.05, grown))
+                .position(x: center.x * k, y: center.y * k)
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            if reduceMotion {
+                grown = 1
+            } else {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.5)) { grown = 1 }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Watering
+
+/// Water falling from Milo's can to the roots: a short stream of drops, each on its own phase.
+/// Drawn on a 30 fps timeline, and still (a few drops hanging in the air) under Reduce Motion.
+private struct GardenWaterStream: View {
+    let from: CGPoint
+    let k: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate
+            Canvas { canvas, _ in
+                let fall = max(24, GardenView.ground - 4 - from.y)
+                for index in 0 ..< 7 {
+                    let phase = reduceMotion ? Double(index) / 7 : (t * 1.1 + Double(index) / 7).truncatingRemainder(dividingBy: 1)
+                    let y = from.y + fall * phase
+                    // The stream bends down and slightly toward the roots as it falls.
+                    let x = from.x + 6 * phase * phase + (index.isMultiple(of: 2) ? 1.5 : -1.5)
+                    let drop = CGRect(x: (x - 1.8) * k, y: y * k, width: 3.6 * k, height: 6 * k)
+                    canvas.fill(Path(ellipseIn: drop), with: .color(Color(red: 0.43, green: 0.65, blue: 0.79).opacity(0.9 - 0.4 * phase)))
+                }
+                // Where it lands: a small ring in the soil.
+                let ring = CGRect(x: (GardenView.root.x - 12) * k, y: (GardenView.ground - 3) * k, width: 24 * k, height: 5 * k)
+                canvas.stroke(
+                    Path(ellipseIn: ring),
+                    with: .color(Color(red: 0.43, green: 0.65, blue: 0.79).opacity(0.55)),
+                    lineWidth: 1.2 * k
+                )
+            }
+        }
+        .allowsHitTesting(false)
     }
 }

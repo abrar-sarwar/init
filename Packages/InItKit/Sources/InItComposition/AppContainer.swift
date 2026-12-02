@@ -158,10 +158,13 @@ public struct AppContainer: Sendable {
         var rewardRemote: (any RewardRemoteSyncing)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
+        var phoneAuth: (any PhoneAuthenticating)?
         let backendDescription: String
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
-            auth = SupabaseAuthRepository(client: client, configuration: supabase)
+            let supabaseAuth = SupabaseAuthRepository(client: client, configuration: supabase)
+            auth = supabaseAuth
+            phoneAuth = supabaseAuth
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
@@ -267,6 +270,7 @@ public struct AppContainer: Sendable {
         let onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.onboardingDrafts = onboardingDrafts
         wired.blocks = blocks
+        wired.phoneAuth = phoneAuth
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
         wired.directMessages = directMessages

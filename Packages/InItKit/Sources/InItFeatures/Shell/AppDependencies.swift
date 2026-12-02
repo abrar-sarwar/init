@@ -36,6 +36,8 @@ public struct AppDependencies: Sendable {
     public var circles: any CircleRepository
     public var profiles: any ProfileRepository
     public var auth: any AuthRepository
+    /// Sign-in by SMS code. `nil` where there is no sign-in service to send one (local development).
+    public var phoneAuth: (any PhoneAuthenticating)?
     public var milo: any MiloGuidanceProviding
     public var dateProvider: any DateProviding
     public var engine: ProgressionEngine

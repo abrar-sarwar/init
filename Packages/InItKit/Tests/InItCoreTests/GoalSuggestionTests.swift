@@ -143,8 +143,8 @@ struct GoalSuggestionTests {
     func draftResumesSafely() {
         #expect(OnboardingDraft(scene: .circles, displayName: "", handle: "").resumeScene == .name)
         #expect(
-            OnboardingDraft(scene: .circles, displayName: "Alex", handle: "x").resumeScene == .name,
-            "an invalid username is asked again"
+            OnboardingDraft(scene: .circles, displayName: "Alex", handle: "x").resumeScene == .username,
+            "an invalid username is asked again, on its own screen"
         )
         #expect(OnboardingDraft(scene: .ready, displayName: "Alex", handle: "alex", interests: []).resumeScene == .interests)
         #expect(OnboardingDraft(scene: .meetMilo).resumeScene == .meetMilo)

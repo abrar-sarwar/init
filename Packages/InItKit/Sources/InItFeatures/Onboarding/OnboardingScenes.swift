@@ -27,29 +27,14 @@ struct MeetMiloScene: View {
 
 struct NameScene: View {
     @Bindable var viewModel: OnboardingViewModel
-    #if canImport(PhotosUI) && os(iOS)
-        @State private var photoItem: PhotosPickerItem?
-    #endif
     @Environment(\.colors) private var colors
+    @FocusState private var focused: Bool
 
     var body: some View {
-        OnboardingPage("What should I call you?", subtitle: "Your name and username. You can change them later.") {
-            HStack(spacing: Spacing.lg) {
-                Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 68)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(viewModel.displayName.isEmpty ? "Your name" : viewModel.displayName)
-                        .font(Typography.headline)
-                        .foregroundStyle(viewModel.displayName.isEmpty ? colors.textTertiary : colors.textPrimary)
-                    Text(viewModel.handle.isEmpty ? "@username" : "@\(viewModel.handle)")
-                        .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    photoControls
-                }
-            }
-            InItTextField("Display name", text: $viewModel.displayName, systemImage: "person", identifier: "onboarding.displayName")
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                InItTextField("Username", text: $viewModel.handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
-                handleHint
-            }
+        OnboardingPage("What should I call you?", subtitle: "Just your first name is fine. You can change it later.") {
+            InItTextField("Your name", text: $viewModel.displayName, systemImage: "person", identifier: "onboarding.displayName")
+                .focused($focused)
+                .submitLabel(.continue)
             if let hint = viewModel.identityHint {
                 if hint.avatarURL != nil, viewModel.photoURL == nil {
                     Toggle("Use my \(hint.provider.displayName) photo", isOn: $viewModel.useProviderPhoto)
@@ -64,42 +49,42 @@ struct NameScene: View {
                 }
             }
         }
-        .task(id: viewModel.handle) { await viewModel.checkHandle() }
         .task(id: viewModel.displayName) {
             // React once typing pauses, not on every letter.
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
             viewModel.nameSettled()
         }
-        .onChange(of: viewModel.handle) { _, _ in viewModel.sanitizeHandle() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.scene.name")
     }
+}
 
-    @ViewBuilder private var photoControls: some View {
-        #if canImport(PhotosUI) && os(iOS)
+/// The username, on its own screen: checked as it is typed, so a taken or invalid one is caught
+/// before moving on. Nothing else is asked for here: no photo, no biography.
+struct UsernameScene: View {
+    @Bindable var viewModel: OnboardingViewModel
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        OnboardingPage("Pick a username", subtitle: "It's how friends find you. You can change it later.") {
             HStack(spacing: Spacing.md) {
-                PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                    Text(viewModel.photoURL == nil ? "Add a photo" : "Change photo").font(Typography.caption)
-                }
-                .accessibilityIdentifier("onboarding.photo.pick")
-                if viewModel.photoURL != nil {
-                    Button("Remove") { viewModel.removePhoto() }.font(Typography.caption)
-                }
-            }
-            .foregroundStyle(colors.accentStrong)
-            .padding(.top, Spacing.xxs)
-            .onChange(of: photoItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let jpeg = ImageDownscaler.jpegData(from: data, maxDimension: 512) {
-                        await viewModel.setPhoto(data: jpeg)
-                    }
-                    photoItem = nil
+                Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 56)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(viewModel.displayName).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    Text(viewModel.handle.isEmpty ? "@username" : "@\(viewModel.handle)")
+                        .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
                 }
             }
-        #endif
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                InItTextField("Username", text: $viewModel.handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
+                handleHint
+            }
+        }
+        .task(id: viewModel.handle) { await viewModel.checkHandle() }
+        .onChange(of: viewModel.handle) { _, _ in viewModel.sanitizeHandle() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.scene.username")
     }
 
     @ViewBuilder private var handleHint: some View {
@@ -148,7 +133,7 @@ struct InterestsScene: View {
     }
 
     var body: some View {
-        OnboardingPage("What do you want to grow?", subtitle: "Pick the things you want more of in your life.") {
+        OnboardingPage("What do you want to grow?", subtitle: "Pick the things you want to work on. Milo will grow alongside you.") {
             // The count and the rest of the collection sit above the tiles, so neither is ever
             // below the fold.
             HStack(alignment: .center) {
@@ -339,8 +324,6 @@ struct FirstGoalScene: View {
         Group {
             if let suggestion = viewModel.suggestion {
                 commitment(suggestion)
-            } else if let goal = viewModel.goal, !viewModel.isChangingGoal {
-                saved(goal)
             } else {
                 picker
             }
@@ -353,16 +336,13 @@ struct FirstGoalScene: View {
 
     /// A handful to start with, so typing your own is never a scroll away.
     private var shownSuggestions: [GoalSuggestion] {
-        showsAll ? viewModel.suggestions : Array(viewModel.suggestions.prefix(4))
+        showsAll ? viewModel.unaddedSuggestions : Array(viewModel.unaddedSuggestions.prefix(4))
     }
 
     private var picker: some View {
-        OnboardingPage("What's one thing you'd like to start?", subtitle: "Ideas from what you picked, or put it your own way.") {
-            if let goal = viewModel.goal {
-                // Picking again: the saved goal stays until a replacement is confirmed.
-                Button("Keep “\(goal.title)”") { viewModel.keepGoal() }
-                    .buttonStyle(.inItTertiary)
-                    .accessibilityIdentifier("onboarding.goal.keep")
+        OnboardingPage("What would you like to start?", subtitle: "Pick as many as you like. Each one grows a pea.") {
+            if !viewModel.goals.isEmpty {
+                added
             }
             VStack(spacing: 0) {
                 ForEach(shownSuggestions) { suggestion in
@@ -386,7 +366,7 @@ struct FirstGoalScene: View {
                     Rectangle().fill(colors.border).frame(height: Size.hairline).accessibilityHidden(true)
                 }
             }
-            if !showsAll, viewModel.suggestions.count > shownSuggestions.count {
+            if !showsAll, viewModel.unaddedSuggestions.count > shownSuggestions.count {
                 Button("More ideas") { showsAll = true }
                     .buttonStyle(.plain)
                     .font(Typography.footnote.weight(.semibold))
@@ -459,28 +439,43 @@ struct FirstGoalScene: View {
         }
     }
 
-    // MARK: Saved
+    // MARK: Added
 
-    private func saved(_ goal: Goal) -> some View {
-        OnboardingPage("Goal set.", subtitle: "Planted, with a cane to climb. It starts today.") {
-            HStack(spacing: Spacing.md) {
-                InterestArt(goal.category.rawValue, size: 46)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                    Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
-                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+    /// What has been added so far: each a real goal and a pea in the garden. Tap one to change it,
+    /// or take it back. Nothing here is a mock-up.
+    private var added: some View {
+        VStack(spacing: Spacing.xs) {
+            ForEach(Array(viewModel.goals.enumerated()), id: \.element.id) { index, goal in
+                HStack(spacing: Spacing.md) {
+                    InterestArt(goal.category.rawValue, size: 40)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
+                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button { viewModel.editCommitment(goal.id) } label: { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .accessibilityLabel("Change \(goal.title)")
+                        .accessibilityIdentifier("onboarding.goal.edit.\(index)")
+                    Button { Task { await viewModel.removeCommitment(goal.id) } } label: { Image(systemName: "xmark") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .disabled(viewModel.isWorking)
+                        .accessibilityLabel("Remove \(goal.title)")
+                        .accessibilityIdentifier("onboarding.goal.remove.\(index)")
                 }
-                Spacer(minLength: 0)
-                Button("Change") { viewModel.changeGoal() }
-                    .buttonStyle(.inItTertiary)
-                    .accessibilityIdentifier("onboarding.goal.change")
+                .padding(.vertical, Spacing.xs)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("onboarding.goal.row.\(index)")
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("onboarding.goal.saved")
             if let track = viewModel.costumeTrack {
                 CostumePreview(track: track)
             }
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: viewModel.goals.map(\.id))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.goal.saved")
     }
 }
 
@@ -619,20 +614,28 @@ struct ReadyScene: View {
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
     var body: some View {
-        OnboardingPage("We're in it together.") {
-            if let goal = viewModel.goal {
-                HStack(spacing: Spacing.md) {
-                    InterestArt(goal.category.rawValue, size: 46)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("Your first goal").font(Typography.label).tracking(Typography.eyebrowTracking)
-                            .foregroundStyle(colors.textTertiary)
-                        Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
-                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+        OnboardingPage("Look what we've grown.", subtitle: "Every big change starts with something small. Let's keep growing together.") {
+            if !viewModel.goals.isEmpty {
+                // The peas in the pod, named: every commitment, not only the first.
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(viewModel.goals.count == 1 ? "Your commitment" : "Your commitments")
+                        .font(Typography.label).tracking(Typography.eyebrowTracking)
+                        .foregroundStyle(colors.textTertiary)
+                    ForEach(viewModel.goals) { goal in
+                        HStack(spacing: Spacing.md) {
+                            InterestArt(goal.category.rawValue, size: 36)
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                                Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self)
+                                    .joined(separator: " · "))
+                                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
-                    Spacer(minLength: 0)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("onboarding.ready.goal")
             } else {
                 Text("No goal yet, and that's fine. Add one from Today whenever something comes to mind.")
@@ -693,5 +696,62 @@ extension GoalCategory {
         case .finance, .other: .green
         case .sleep, .wellness, .habitReduction, .recovery: .mint
         }
+    }
+}
+
+// MARK: - Habit education
+
+/// A short, honest note before the ending: habits take weeks, and friends can help. It makes no
+/// promise about how fast anyone will get there, and says plainly that accountability is a help,
+/// not a shortcut.
+struct HabitScene: View {
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        OnboardingPage(
+            "Great things take time.",
+            subtitle: "Building a habit often takes around two months. With friends by your side, staying consistent can feel a little easier."
+        ) {
+            HabitPath()
+            Text("One day at a time. One year of growth.")
+                .font(Typography.headline)
+                .foregroundStyle(colors.accentStrong)
+                .padding(.top, Spacing.xs)
+                .accessibilityIdentifier("onboarding.habit.line")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.scene.habit")
+    }
+}
+
+/// Day 1, about two months, one year: three stops on a line, drawn plainly.
+private struct HabitPath: View {
+    @Environment(\.colors) private var colors
+    private let stops: [(title: String, detail: String)] = [
+        ("Day 1", "You start"),
+        ("About 2 months", "It starts to feel natural"),
+        ("1 year", "Look how far you've come"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
+                HStack(alignment: .top, spacing: Spacing.md) {
+                    VStack(spacing: 0) {
+                        Circle().fill(colors.accentStrong).frame(width: 12, height: 12 + CGFloat(index) * 2)
+                        if index < stops.count - 1 {
+                            Rectangle().fill(colors.border).frame(width: 2, height: 30)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(stop.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text(stop.detail).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.top, Spacing.xs)
+        .accessibilityIdentifier("onboarding.habit.path")
     }
 }

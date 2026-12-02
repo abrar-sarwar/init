@@ -29,6 +29,8 @@ struct WardrobeTests {
             case .background: MiloStyle.Backdrop(rawValue: item.id) != nil
             case .decoration: MiloStyle.Decoration(rawValue: item.id) != nil
             case .expression: item.id == "auto" || MiloAnimationState(rawValue: item.id) != nil
+            // The leaf is drawn by the renderer when `headLeafID` is "firstLeaf", and omitted otherwise.
+            case .headLeaf: ["none", "firstLeaf"].contains(item.id)
             }
             #expect(known, "\(item.ref) has no drawing")
         }

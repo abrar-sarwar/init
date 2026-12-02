@@ -31,6 +31,7 @@
                             .accessibilityIdentifier("developer.onboarding.scenes")
                         Button("Reset preview onboarding") { open(.meetMilo) }
                         Button("Preview onboarding completion") { open(.ready) }
+                            .accessibilityIdentifier("developer.onboarding.completion")
                     }
                     Section {
                         Picker("Simulated state", selection: $health) {
@@ -85,13 +86,16 @@
                         Picker("Appearance", selection: $appearance) {
                             ForEach(PreviewAppearance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
+                        .accessibilityIdentifier("developer.appearance")
                         Picker("Text size", selection: $textSize) {
                             Text("Device setting").tag(nil as DynamicTypeSize?)
                             ForEach(DynamicTypeSize.allCases, id: \.self) { size in
                                 Text(size.previewName).tag(Optional(size))
                             }
                         }
+                        .accessibilityIdentifier("developer.textSize")
                         Toggle("Preview Reduce Motion", isOn: $reduceMotion)
+                            .accessibilityIdentifier("developer.reduceMotion")
                         Button("Reset visual options") {
                             appearance = .system
                             textSize = nil
@@ -268,8 +272,28 @@
         let launch: PreviewLaunch
         @State private var preview: OnboardingPreview?
         @State private var generation = UUID()
+        @State private var scrubbing = false
+        @State private var scrubSeconds: Double = 0
+        @Environment(\.reducedMotionEnabled) private var reduceMotion
         @Environment(\.dismiss) private var dismiss
         @Environment(\.colors) private var colors
+
+        /// Named moments of the ending, in seconds, for the Jump menu: each a little past the
+        /// moment it names, so the picture has settled. Follows Reduce Motion's shorter timeline.
+        private var endingStops: [(String, Double)] {
+            let timeline = TimelapseTimeline(reduceMotion: reduceMotion)
+            let flourish = OnboardingEndingOverlay.flourishDuration(reduceMotion: reduceMotion)
+            var stops: [(String, Double)] = [
+                ("Flourish", flourish * 0.7),
+                ("Day 1", flourish + timeline.arrival(of: 1) * 0.25),
+            ]
+            for (index, name) in ["Day 7", "Day 30", "Day 60", "Day 100", "Day 200", "Day 365"].enumerated() {
+                stops.append((name, flourish + timeline.arrival(of: index + 1) + 0.25))
+            }
+            stops.append(("Message 1", flourish + timeline.firstMessageAt + 1.4))
+            stops.append(("Final", flourish + timeline.buttonAt + 1.0))
+            return stops
+        }
 
         var body: some View {
             Group {
@@ -306,6 +330,42 @@
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .background(colors.background)
+            }
+            .safeAreaInset(edge: .top) {
+                // The ending's clock, for frame-by-frame review: hold it at any second of the
+                // flourish and time-lapse. Developer Tools only; release builds have no such control.
+                if launch.scene == .ready {
+                    HStack {
+                        Toggle("Scrub", isOn: $scrubbing)
+                            .labelsHidden()
+                            .accessibilityLabel("Scrub the ending")
+                            .accessibilityIdentifier("developer.ending.scrubToggle")
+                        Slider(value: $scrubSeconds, in: 0 ... 26)
+                            .disabled(!scrubbing)
+                            .accessibilityLabel("Ending time")
+                            .accessibilityIdentifier("developer.ending.scrub")
+                        Text("\(scrubSeconds, specifier: "%.1f")s").font(Typography.numeralSmall)
+                            .accessibilityIdentifier("developer.ending.scrubValue")
+                        Menu("Jump") {
+                            ForEach(endingStops, id: \.0) { stop in
+                                Button(stop.0) {
+                                    scrubbing = true
+                                    scrubSeconds = stop.1
+                                    preview?.model.debugEndingOverride = stop.1
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("developer.ending.jump")
+                    }
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .background(colors.background)
+                    .onChange(of: scrubbing) { _, on in preview?.model.debugEndingOverride = on ? scrubSeconds : nil }
+                    .onChange(of: scrubSeconds) {
+                        _, value in if scrubbing {
+                            preview?.model.debugEndingOverride = value
+                        }
+                    }
+                }
             }
             .task(id: generation) {
                 preview = nil
@@ -395,12 +455,14 @@
         var previewTitle: String {
             switch self {
             case .meetMilo: "Meet Milo"
-            case .name: "Personal introduction"
+            case .name: "Your name"
+            case .username: "Your username"
             case .interests: "Interests"
             case .firstGoal: "First goal"
             case .appleHealth: "Connect Apple Health"
             case .circles, .participation: "Shared pod and how to grow"
             case .friends: "Who are you growing with?"
+            case .habit: "Habit education"
             case .ready: "Final celebration"
             }
         }

@@ -18,9 +18,18 @@ struct RewardCatalogTests {
         }
     }
 
+    @Test("The First Leaf is a local-only reward: in the wardrobe catalog, not in the reward catalog or the server seed")
+    func firstLeafIsLocalOnly() {
+        #expect(RewardCatalog.localOnlySlots == [.headLeaf])
+        #expect(cosmetics.item(.headLeaf, "firstLeaf") != nil)
+        #expect(catalog.definition(for: FirstLeaf.reward) == nil)
+        #expect(!catalog.definitions.contains { $0.kind == .wardrobe(.headLeaf) })
+        #expect(AchievementCatalog.definition(.firstLeaf) == nil, "no rule evaluates it and the server has no row for it")
+    }
+
     @Test("Every earnable cosmetic has a reward, and every wardrobe reward is a real catalog item")
     func cosmeticsAndRewardsAgree() {
-        for item in cosmetics.items where !item.isDefault && item.unlock != .free {
+        for item in cosmetics.items where !item.isDefault && item.unlock != .free && !RewardCatalog.localOnlySlots.contains(item.slot) {
             #expect(catalog.definition(for: item.ref) != nil, "\(item.ref) has no reward definition")
         }
         for definition in catalog.definitions {

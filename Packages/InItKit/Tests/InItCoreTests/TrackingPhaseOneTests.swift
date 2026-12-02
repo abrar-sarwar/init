@@ -286,7 +286,7 @@ struct PersonalInsightTests {
             #expect(TrackingRegistry.isOptIn(source))
             #expect(!TrackingRegistry.isEnabledByDefault(source))
             #expect(TrackingRegistry.sharing(of: source) == .personalOnly)
-            #expect(!TrackingRegistry.onboardingHealthSources.contains(source))
+            #expect(TrackingRegistry.onboardingHealthRequest(commitmentSources: [source], includeSleep: true) == [.healthSleep])
             #expect(TrackingSource.source(source) != nil)
             for use in [ShareUse.sharedTotal, .individualRanking] {
                 #expect(!SharingPolicy.mayContribute(source: source, consent: true, to: use))
@@ -713,31 +713,22 @@ struct TargetBoundTests {
 
 @Suite("Registry regressions")
 struct RegistryRegressionTests {
-    @Test("Onboarding's single Health request covers exactly the registry's list: steps, workouts, workout time, distance and sleep")
-    func onboardingList() {
-        #expect(TrackingRegistry.onboardingHealthSources == [
-            .healthSteps,
-            .healthWorkouts,
-            .healthWorkoutMinutes,
-            .healthDistance,
-            .healthSleep
-        ])
-        for source in TrackingRegistry.onboardingHealthSources {
-            #expect(TrackingSource.source(source)?.permission == .health)
-        }
-        // Nothing new, optional or derived rides along with the up-front request.
-        let added: [TrackingSourceID] = [
-            .healthActiveEnergy,
-            .healthExerciseMinutes,
-            .healthStandHours,
-            .healthMindfulMinutes,
-            .healthRingMove,
-            .healthRingsClosed
-        ]
-            + TrackingRegistry.personalInsightSources
-        for source in added {
-            #expect(!TrackingRegistry.onboardingHealthSources.contains(source))
-        }
+    @Test("Onboarding's Health request is the chosen commitments' readings, plus sleep only when opted in, and never more")
+    func onboardingRequestRule() {
+        // Nothing chosen: no request at all.
+        #expect(TrackingRegistry.onboardingHealthRequest(commitmentSources: [], includeSleep: false).isEmpty)
+        // The commitments' readings, once each, in order.
+        #expect(TrackingRegistry.onboardingHealthRequest(
+            commitmentSources: [.healthWorkouts, .healthWorkoutMinutes, .healthWorkouts], includeSleep: false
+        ) == [.healthWorkouts, .healthWorkoutMinutes])
+        // Sleep only when turned on, and only once even if a commitment is also a sleep one.
+        #expect(TrackingRegistry.onboardingHealthRequest(commitmentSources: [.healthSteps], includeSleep: true)
+            == [.healthSteps, .healthSleep])
+        #expect(TrackingRegistry.onboardingHealthRequest(commitmentSources: [.healthSleep], includeSleep: true) == [.healthSleep])
+        #expect(TrackingRegistry.onboardingOptionalHealthSource == .healthSleep)
+        // Sources that are not Health readings, and the optional personal insights, never ride along.
+        let notAsked: [TrackingSourceID] = [.focusTimer] + TrackingRegistry.personalInsightSources
+        #expect(TrackingRegistry.onboardingHealthRequest(commitmentSources: notAsked, includeSleep: false).isEmpty)
     }
 
     @Test("Nothing in the Supabase layer carries tracking events or raw samples")

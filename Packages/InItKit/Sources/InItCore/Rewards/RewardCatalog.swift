@@ -290,10 +290,16 @@ public extension RewardCatalog {
         ),
     ]
 
+    /// Wardrobe slots whose items are free, local rewards that never reach the server: Milo's First Leaf
+    /// (given by finishing onboarding, see `FirstLeaf`) is granted and equipped on the device, so it has no
+    /// reward definition, no server seed row and no claim. It is still in `CosmeticCatalog`, so the wardrobe
+    /// lists it, `sanitized` keeps it only while owned, and a look wearing it is shareable (it is not health data).
+    static let localOnlySlots: Set<CosmeticSlot> = [.headLeaf]
+
     /// Every earnable cosmetic in `cosmetics`, plus the profile items.
     static func build(from cosmetics: CosmeticCatalog, tracks: CostumeTrackCatalog = .standard) -> RewardCatalog {
         var result: [RewardDefinition] = []
-        for item in cosmetics.items where !item.isDefault {
+        for item in cosmetics.items where !item.isDefault && !localOnlySlots.contains(item.slot) {
             let source: RewardSource
             let rarity: AchievementRarity
             switch item.unlock {

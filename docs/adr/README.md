@@ -14,6 +14,8 @@
 | [0010](0010-pods-from-real-membership.md) | Pods are members-only, block-aware and built from real membership |
 | [0011](0011-pea-pod-brand-layer.md) | The pea-pod brand layer is drawn in SwiftUI with system fonts and no new dependencies |
 | [0012](0012-collective-progress-and-dashboard.md) | Collective progress comes from opted-in commitments; Today is assembled from the same stores |
+| [0013](0013-friends-presence-shared-focus-group-challenges.md) | Friends, presence, shared focus and group challenges on the server |
+| [0014](0014-circle-identity.md) | Circle identity (picture) is separate from the living pod |
 | [0015](0015-onboarding-garden-and-milo-character.md) | Onboarding is one growing garden, and Milo is a drawn character system |
 | [0016](0016-achievement-engine.md) | Achievements are a pure fold over idempotent events; health is evaluated only on the device |
 | [0017](0017-group-commitments-and-circle-activity.md) | Group commitments run in three modes; a metric's sharing class decides what may be added or ranked |
@@ -24,5 +26,3 @@
 | [0022](0022-group-commitment-creation-and-tracking-link.md) | Members start gentle group commitments, the circle is invited, and each person's counting method stays on their device |
 | [0023](0023-circle-achievements.md) | Circle achievements are decided on the server from a circle's own commitments, and are at least as hard to forge as personal ones |
 | [0024](0024-verifiable-profile-rewards.md) | Frames and banners other people see are backed by something the server verifies; growth ones stay private to the owner |
-- [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server
-- [0014](0014-circle-identity.md) Circle identity (picture) is separate from the living pod

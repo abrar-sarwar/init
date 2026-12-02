@@ -19,10 +19,10 @@ public enum DevelopmentFixtures {
     /// Looks for the sample people, so a starter community's pod shows several different Milos.
     /// Free pieces only.
     static let sampleLooks: [MiloAppearance] = [
-        MiloAppearance(colorID: "peach", accessoryID: "headphones"),
-        MiloAppearance(colorID: "sky", accessoryID: "glasses"),
-        MiloAppearance(colorID: "lilac", hatID: "beanie"),
-        MiloAppearance(colorID: "butter", accessoryID: "bow"),
+        MiloAppearance(colorID: "peach", accessoryID: "headphones", headLeafID: "firstLeaf"),
+        MiloAppearance(colorID: "sky", accessoryID: "glasses", headLeafID: "firstLeaf"),
+        MiloAppearance(colorID: "lilac", hatID: "beanie", headLeafID: "firstLeaf"),
+        MiloAppearance(colorID: "butter", accessoryID: "bow", headLeafID: "firstLeaf"),
     ]
 
     /// Sample people who populate starter communities. Clearly fictional.

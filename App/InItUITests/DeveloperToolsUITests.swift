@@ -33,7 +33,7 @@ final class DeveloperToolsUITests: XCTestCase {
         UITestSupport.proceed(to: "name", in: app)
         UITestSupport.onboardToAppleHealth(
             app, test: self, goalTitle: "Ship a side project", displayName: "Replay Tester", handle: "replay.tester",
-            interests: ["programming"]
+            interests: ["fitness"]
         )
         XCTAssertTrue(app.staticTexts["Simulated Apple Health setup (development)"].exists, "replay simulates Apple Health")
         XCTAssertTrue(app.staticTexts["Simulated scenario: Not connected"].exists)

@@ -7,9 +7,9 @@ import InItDesignSystem
 enum OnboardingArt {
     /// The leaf an interest grows. Its tone and accent come from the interest itself, so the same
     /// interest is always the same leaf, whatever else is picked.
-    static func leaf(for category: GoalCategory) -> GardenState.Leaf {
+    static func leaf(for category: GoalCategory, slot: Int = -1) -> GardenState.Leaf {
         let index = GoalCategory.allCases.firstIndex(of: category) ?? 0
-        return GardenState.Leaf(id: category.rawValue, tone: index, accent: accent(for: category))
+        return GardenState.Leaf(id: category.rawValue, tone: index, accent: accent(for: category), slot: slot)
     }
 
     static func accent(for category: GoalCategory) -> GardenPalette.Accent {
@@ -25,17 +25,17 @@ enum OnboardingArt {
 
     /// The interests the screen leads with. The rest are a tap away under "More to grow".
     static let featured: [GoalCategory] = [
-        .fitness, .reading, .education, .programming, .music, .creative, .hobby, .personalProjects, .career,
+        .fitness, .reading, .education, .music, .creative, .hobby, .personalProjects, .wellness, .sleep,
     ]
 
     static var more: [GoalCategory] {
-        GoalCategory.interestOptions.filter { !featured.contains($0) }
+        GoalCategory.onboardingOptions.filter { !featured.contains($0) }
     }
 
     /// A short label for the tile. Most interests keep their own name; a few read better here.
     static func label(_ category: GoalCategory) -> String {
         switch category {
-        case .hobby: "Cooking & hobbies"
+        case .hobby: "Cooking"
         case .personalProjects: "Side projects"
         case .habitReduction: "Habits"
         case .education: "Studying"
@@ -54,10 +54,10 @@ enum OnboardingArt {
     /// Where Milo stands in the garden in each scene, as a fraction of its width.
     static func miloX(for scene: OnboardingScene) -> CGFloat {
         switch scene {
-        case .meetMilo, .name: 0.36
+        case .meetMilo, .name, .username: 0.36
         case .interests, .firstGoal: 0.4
-        case .appleHealth: 0.34
-        case .circles, .participation, .friends: 0.3
+        case .appleHealth: 0.46
+        case .circles, .participation, .friends, .habit: 0.3
         case .ready: 0.47
         }
     }

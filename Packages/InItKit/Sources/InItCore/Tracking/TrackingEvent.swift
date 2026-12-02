@@ -317,6 +317,17 @@ public enum TrackingError: Error, Sendable, Hashable, LocalizedError {
 public protocol AppleHealthAuthorizing: TrackingProvider {
     func healthAuthorizationStatus() async -> TrackingAuthorization
     func requestHealthAuthorization() async -> TrackingAuthorization
+    /// Asks for access to only the readings these sources need, and to nothing else. With no
+    /// sources there is nothing to ask for. HealthKit never says whether *reading* was refused, so
+    /// a result of `.requested` means the question was asked, not that data will flow.
+    func requestHealthAuthorization(for sources: [TrackingSourceID]) async -> TrackingAuthorization
+}
+
+public extension AppleHealthAuthorizing {
+    /// Providers that can't scope a request ask for everything they read, as before.
+    func requestHealthAuthorization(for _: [TrackingSourceID]) async -> TrackingAuthorization {
+        await requestHealthAuthorization()
+    }
 }
 
 public protocol TrackingProvider: Sendable {
