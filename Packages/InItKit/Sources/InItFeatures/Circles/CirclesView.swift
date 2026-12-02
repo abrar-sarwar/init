@@ -179,8 +179,14 @@ public struct CirclesView: View {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var actions: some View {
-        HStack(spacing: Spacing.sm) {
+        // At accessibility text sizes the two buttons stack, so neither label is broken across lines.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Spacing.sm))
+        return layout {
             Button { showCreate = true } label: { Label("Create", systemImage: "plus") }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .accessibilityIdentifier("circles.create")

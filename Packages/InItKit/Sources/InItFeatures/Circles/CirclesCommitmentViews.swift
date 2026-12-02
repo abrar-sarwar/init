@@ -55,6 +55,7 @@ struct CircleCommitmentProgress: View {
     @State private var model: GroupCommitmentsTodayViewModel
     private let reloadToken: Int
     @Environment(\.colors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(circleID: CircleID, dependencies: AppDependencies, reloadToken: Int) {
         _model = State(initialValue: GroupCommitmentsTodayViewModel(dependencies: dependencies, circleID: circleID))
@@ -67,7 +68,8 @@ struct CircleCommitmentProgress: View {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                     ProgressBar(progress: row.fraction).frame(width: 56)
                     // Two lines: the sentence after "this week" says whose part is done, and one line cut it off.
-                    Text("\(row.title): \(row.summary)").font(Typography.caption).foregroundStyle(colors.textSecondary).lineLimit(2)
+                    Text("\(row.title): \(row.summary)").font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
                 }
                 .accessibilityElement(children: .combine)
             }

@@ -889,10 +889,16 @@ final class AccountabilityFlowUITests: XCTestCase {
         UITestSupport.tap("achievements.done", in: app)
         UITestSupport.tap("profile.rewards", in: app)
         _ = el("screen.profileRewards", in: app).waitForExistence(timeout: 15)
+        Thread.sleep(forTimeInterval: 2) // let the sheet finish rising before the picture
         UITestSupport.snap("tour-\(tag)-frames-and-banners", in: self)
         app.swipeUp()
         UITestSupport.snap("tour-\(tag)-frames-and-banners-lower", in: self)
-        UITestSupport.tap("profile.rewards.close", in: app)
+        app.swipeDown() // back to the top, where the close button is
+        if el("profile.rewards.close", in: app).waitForExistence(timeout: 5) {
+            UITestSupport.tap("profile.rewards.close", in: app)
+        } else {
+            app.buttons["Done"].tap()
+        }
         UITestSupport.tap("profile.recap", in: app)
         Thread.sleep(forTimeInterval: 3)
         UITestSupport.snap("tour-\(tag)-wrapped", in: self)
@@ -935,7 +941,8 @@ final class AccountabilityFlowUITests: XCTestCase {
     /// A fresh account, onboarding with the tour switched ON: captures the Health step (Sleep row) and the tutorial
     /// overlay, which the other steps hide with `--ui-test-no-tour`. Run once per appearance or text size.
     func test18_NewAccountHealthStepAndTutorialOverlay() {
-        let app = launch(showsTour: true)
+        // A fresh local store: whether the walkthrough was already shown lives on the device, not in the account.
+        let app = launch(extra: ["--reset-local-store"], showsTour: true)
         createAccountInApp("dee", app: app, connectHealth: false)
         let overlay = el("tutorial.overlay", in: app)
         XCTAssertTrue(overlay.waitForExistence(timeout: 20), "the walkthrough starts by itself after onboarding")

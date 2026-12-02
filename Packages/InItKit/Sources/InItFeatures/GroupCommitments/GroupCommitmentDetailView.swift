@@ -85,7 +85,8 @@ public struct GroupCommitmentDetailView: View {
         let zone = detail.viewerParticipation?.timeZoneID ?? TimeZone.current.identifier
         return VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(commitment.title).font(Typography.title2).foregroundStyle(colors.textPrimary)
-            HStack(spacing: Spacing.sm) {
+            // Wraps instead of running off the screen at large text sizes (which pushed the whole page past its margins).
+            FlowLayout(spacing: Spacing.sm) {
                 Chip(commitment.mode.title, systemImage: commitment.mode.challengeKind.symbolName, tone: .accent)
                 Chip(GroupCommitmentFormatter.timeLine(commitment, now: detail.now, timeZoneID: zone), tone: .neutral)
             }

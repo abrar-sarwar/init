@@ -15,6 +15,7 @@ struct CircleGroupCommitmentsSection: View {
     /// Set when the list couldn't be read, so an empty list is never mistaken for "nothing here".
     @State private var loadFailed = false
     @Environment(\.colors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -76,7 +77,8 @@ struct CircleGroupCommitmentsSection: View {
                 Image(systemName: commitment.mode.challengeKind.symbolName).foregroundStyle(colors.accentStrong)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(commitment.title).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+                    Text(commitment.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     Text(commitment.mode.title).font(Typography.caption).foregroundStyle(colors.textSecondary)
                 }
                 Spacer(minLength: 0)
