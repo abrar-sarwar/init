@@ -21,7 +21,7 @@ declare
   invited integer;
 begin
   if not public.create_group_challenge('c1a00000-0000-4000-8000-000000000001', '14-day study sprint', 'Different subjects, same two weeks',
-      'collective', '{"duration":{}}'::jsonb, 72000, array['education'], null, now() - interval '1 hour', now() + interval '14 days') then
+      'collective', '{"duration":{}}'::jsonb, 72000, array['education'], null, now() - interval '4 minutes', now() + interval '14 days') then
     raise exception 'the creator could not make a challenge';
   end if;
   invited := public.invite_to_challenge('c1a00000-0000-4000-8000-000000000001',
@@ -61,9 +61,9 @@ begin
     raise exception 'an answered invitation could be answered again';
   end if;
   -- Contributions: one per entry. The same entry again replaces its amount.
-  perform public.record_challenge_contribution('c1a00000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 1800, now() - interval '10 minutes');
-  perform public.record_challenge_contribution('c1a00000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 1800, now() - interval '10 minutes');
-  perform public.record_challenge_contribution('c1a00000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 2400, now() - interval '10 minutes');
+  perform public.record_challenge_contribution('c1a00000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 1800, now() - interval '2 minutes');
+  perform public.record_challenge_contribution('c1a00000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 1800, now() - interval '2 minutes');
+  perform public.record_challenge_contribution('c1a00000-0000-4000-8000-000000000001', 'e3000000-0000-4000-8000-000000000001', 2400, now() - interval '2 minutes');
   if (select total from public.group_challenge_standings('c1a00000-0000-4000-8000-000000000001')
       where "userID" = 'b3000000-0000-4000-8000-00000000000b') <> 2400 then
     raise exception 'a re-sent entry was counted more than once';

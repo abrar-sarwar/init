@@ -32,8 +32,11 @@ insert into public.group_challenges (id, creator_id, title, kind, measure, targe
    '{"duration":{}}'::jsonb, 1000, now() - interval '3 days', now() + interval '11 days');
 insert into public.challenge_members (challenge_id, user_id) values
   ('c7a00000-0000-4000-8000-000000000001', 'a7000000-0000-4000-8000-00000000000a'),
-  ('c7a00000-0000-4000-8000-000000000002', 'a7000000-0000-4000-8000-00000000000a');
+  ('c7a00000-0000-4000-8000-000000000002', 'a7000000-0000-4000-8000-00000000000a'),
+  ('c7a00000-0000-4000-8000-000000000001', 'e7000000-0000-4000-8000-00000000000e');
 insert into public.challenge_contributions (challenge_id, user_id, entry_id, amount, recorded_at) values
+  -- 0019: pod-power and challenge-finisher need a second contributor.
+  ('c7a00000-0000-4000-8000-000000000001', 'e7000000-0000-4000-8000-00000000000e', gen_random_uuid(), 10, now() - interval '1 day'),
   ('c7a00000-0000-4000-8000-000000000001', 'a7000000-0000-4000-8000-00000000000a', gen_random_uuid(), 120, now() - interval '1 day'),
   ('c7a00000-0000-4000-8000-000000000002', 'a7000000-0000-4000-8000-00000000000a', gen_random_uuid(), 5, now() - interval '1 day');
 
