@@ -62,6 +62,9 @@ public struct AppDependencies: Sendable {
     public var directMessages: (any DirectMessageRepository)?
     /// Group commitments: together, side by side, competitive (ADR 0017). On the device alone when there is no backend.
     public var groupCommitments: any GroupCommitmentRepository = InMemoryGroupCommitmentRepository()
+    /// Which of the person's own tracking sources feeds each group commitment on this device (`nil`: by hand).
+    /// Device-local and never uploaded; the server only sees derived daily contributions.
+    public var groupTrackingLinks: any GroupCommitmentTrackingLinking = InMemoryGroupCommitmentTrackingLinks()
     /// Circle activity: events, reactions, encouragement, notification preferences, unread counts.
     public var circleActivity: any CircleActivityRepository = InMemoryCircleActivityRepository()
     /// The device's address book. `nil` where Contacts isn't available.

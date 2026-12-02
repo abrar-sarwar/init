@@ -268,13 +268,15 @@ public struct AppContainer: Sendable {
             }
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)
+        let trackingLinks = LocalGroupCommitmentTrackingLinks(store: store)
+        wired.groupTrackingLinks = trackingLinks
         let rewardStore = LocalRewardRepository(store: store)
         let wrappedStore = LocalWrappedPreferencesStore(store: store)
         wired.healthRecords = healthRecordsStore
         wired.rewards = rewardStore
         wired.wrapped = WrappedServices(preferences: wrappedStore)
         wired.dataWipers = LocalDataWipers(
-            health: [trackingStore, healthRecordsStore, nutritionStore, GoalHealthEntryWiper(goals: goals)],
+            health: [trackingStore, trackingLinks, healthRecordsStore, nutritionStore, GoalHealthEntryWiper(goals: goals)],
             account: [
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
                 ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
