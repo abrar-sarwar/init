@@ -9,6 +9,9 @@ import Foundation
         private var last: Date?
         private(set) var intervals: [Double] = []
 
+        static let fileURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ending-frame-stats.txt")
+
         func tick(_ date: Date) {
             defer { last = date }
             guard let last else { return }
@@ -16,6 +19,12 @@ import Foundation
             // A gap over half a second is the app being away or paused, not a slow frame.
             if gap > 0, gap < 0.5, intervals.count < 4000 {
                 intervals.append(gap)
+                // Also written to a file, so the numbers can be read without any UI test polling the
+                // app (which itself stalls an animating main thread).
+                if intervals.count % 30 == 0, let url = Self.fileURL {
+                    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? summary.write(to: url, atomically: true, encoding: .utf8)
+                }
             }
         }
 

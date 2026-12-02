@@ -71,6 +71,18 @@ struct TimelapseTimelineTests {
         }
     }
 
+    @Test("The camera only ever zooms out, which the cached back and front layers rely on")
+    func cameraNeverZoomsIn() {
+        for size in [CGSize(width: 375, height: 667), CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)] {
+            var last = LifetimeCamera(age: 0, size: size).scale
+            for step in stride(from: 0.0, through: 6.0, by: 0.01) {
+                let scale = LifetimeCamera(age: step, size: size).scale
+                #expect(scale <= last + 0.0001, "zoomed in at age \(step) on \(size)")
+                last = scale
+            }
+        }
+    }
+
     @Test("The crowd only grows, and the branches are stable")
     func stability() {
         var count = 0
