@@ -63,3 +63,10 @@ wiring and features are kept on top. Merge commit `5ba4011`.
 Follow-up edits that were not textual conflicts: the First Leaf is a local-only cosmetic (`RewardCatalog.localOnlySlots`), so reward tests and
 the "original nine achievements" test exclude it, and a test pins that rule; `project.yml` merged without a conflict (one Camera and one Health
 usage string, no duplicates). Anything committed on the onboarding branch after 7522ae5 is not included.
+
+
+## Branches seen after the RC was cut (2026-12-02)
+| Branch | Based on | Decision |
+|---|---|---|
+| feature/goal-matching-focus (~/dev/init-focus, migration 0030) | an older RC commit (ff3a410) | NOT merged into rc1: the owner asked this phase to avoid unrelated features, and it touches TodayView, the achievement engine/definitions, AppDependencies/AppContainer, Goal and the goal editor, which have all moved. Suggested: rebase onto the RC tip after the RC is reported and review it as its own change. It must keep FocusHomeView inside the Today `loadedContent`/`lowerSections` split (1 MB device main-thread stack). |
+| feature/onboarding-redesign after 7522ae5 | | a larger visual redesign is queued by its owner; rc1 stays on 7522ae5 (approved look, green theme, Chalkboard SE Bold Milo voice). |

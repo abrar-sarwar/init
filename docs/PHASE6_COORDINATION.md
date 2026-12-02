@@ -28,3 +28,14 @@ SQL: fresh chain 0001-0025 and upgrade from an older DB; all supabase/tests; two
 iOS: full UI suite on a quiet machine, then the end-to-end flow (account -> onboarding -> circle -> shared
 commitment -> automatic contribution -> shared achievement -> reward -> equip -> second account sees it).
 Do not claim the criterion unless that exact flow ran.
+
+
+## Update 2026-12-02 ~03:10 EST
+Merged into the RC (all verified with lint + package tests on the merged tree, 1,092 tests at ceefc33): W7 device docs/lint,
+W2 automatic contributions (+ wiring to the signed-in user), W5 account deletion, W4 profile cosmetics, W1 group commitment
+flow, W3 circle achievements, W6 DB chain verification (real Supabase stack: fresh + upgrade, 19/19 SQL files, 69 API checks),
+W8 verifiable profile rewards, onboarding 7522ae5. RC tip ceefc33.
+Running now: W9 (end-to-end flow on simulators against its own local Supabase stack, owns ONE simulator, no other heavy
+simulator work until it reports), R1 (read-only security/privacy review of the new code), R2 (read-only architecture/
+concurrency/UX review). Findings are batched and fixed after W9 (W9 touches product code too: merge its branch first).
+After that: full UI suite on the final tip, serially; final report.
