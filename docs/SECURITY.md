@@ -96,3 +96,34 @@ video) is enabled. Sponsored content is always disclosed.
 - No cloud infrastructure is deployed, purchased or published without explicit approval.
 - Logging uses `os.Logger`; personal data is marked `.private`.
 - Dependencies are limited to Apple frameworks and `supabase-swift`.
+
+## Privacy review batch 2 (migration 0020)
+
+Behaviour changes:
+
+- A Milo piece earned from a health-derived achievement (trail shoes, sweatband, summit backdrop) is not part of the
+  look published to the server or seen by others unless that achievement is shared. The owner still sees it.
+- Narrowing an unlock to private reaches the server (`set_achievement_visibility`); an `achievement_unlocked` feed
+  event needs a held, shared, non-health unlock.
+- Group challenge contributions obey `SharingPolicy` and carry the day, not the minute. Circle leaderboards and
+  shared goal lists leave Health-fed goals out. Wrapped sleep, meals and weight stats can never be shared. Circle
+  Wrapped totals need five contributors who showed up.
+- Tracking data (insight opt-ins, saved gyms, visits) is per account; signing out wipes Health and location data on
+  the device and a successful account deletion wipes the account's local data (`LocalDataWiping`).
+- HealthKit-sourced check-ins are in a file excluded from backups.
+- Ranking is refused for weight, food and sleep-deprivation wording (client; `create_group_commitment` in SQL).
+
+`App/InIt/PrivacyInfo.xcprivacy` declares: no tracking and no tracking domains; collected data types, all linked to
+the account, never for tracking, purpose app functionality: email address (sign-in), name (display name and
+handle), user id, other user content (bio, messages, challenge and commitment text), contacts (matching the people
+you choose against people who opted in to be found), and fitness (derived progress such as step amounts for a shared
+commitment you opted into, and an achievement badge you chose to share); required-reason API: UserDefaults, reason
+CA92.1 (the app reads and writes its own defaults). Not declared, because the code does not do it: precise or coarse
+location (gym visits stay on the device), health data (raw Health samples, sleep and body measurements never leave the
+phone), advertising or analytics data. Unsure: whether Apple treats the derived step amounts and badge as Fitness or
+Health, and whether a hashed contact value counts as Contacts (declared, the conservative choice); whether profile
+photos and clips are uploaded in a production build (media is stored locally in this build, so photos are not
+declared); third-party SDKs (Supabase, Google Sign-In) bring their own manifests. App Privacy labels in App Store
+Connect must match this file and still need to be filled in by hand, with a privacy policy URL and in-app account
+deletion against the server.
+

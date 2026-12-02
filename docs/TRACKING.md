@@ -61,11 +61,12 @@ table for them and nothing about them reaches circles, challenges, leaderboards 
   Health sample is used once (by its own identifier). Nutrients written by the same app at the same
   moment are put back together as one food item, and imported records are matched by a stable key, so
   importing a day again adds nothing; they are read-only here.
-- Permission is its own request and purpose-specific. The whole nutrition screen asks for all five
-  types, after it has said what will be read. Anything narrower asks per measure
-  (`NutritionHealthReading.requestAuthorization(for: Set<NutritionMeasure>)`): a water goal requests
-  `dietaryWater` and nothing else, a protein goal only `dietaryProtein`. Readers that only implement
-  the whole-screen request keep working (the per-measure calls forward to it).
+- Permission is its own request and purpose-specific. The nutrition screen asks Health per measure
+  (`NutritionHealthReading.requestAuthorization(for: Set<NutritionMeasure>)`): when targets are set it
+  asks only for what they use (a water target requests `dietaryWater` and nothing else, a protein target
+  only `dietaryProtein`), and imports read only the measures connected. All five types are requested only
+  from the explicit "Import everything" action, after the screen has said what they are. Readers that only
+  implement the whole-screen request keep working (the per-measure calls forward to it).
 - Nothing in nutrition is a calorie-restriction or weight-loss competition: there is no ranking, no
   shared total and no leaderboard that reads nutrition.
 
