@@ -52,6 +52,32 @@ private actor FakeNutritionHealth: NutritionHealthReading {
     }
 }
 
+/// Records which measures were asked for.
+private actor MeasureSpy: NutritionHealthReading {
+    private(set) var requested: [Set<NutritionMeasure>] = []
+    func authorization() async -> TrackingAuthorization {
+        .notDetermined
+    }
+
+    func authorization(for measures: Set<NutritionMeasure>) async -> TrackingAuthorization {
+        .notDetermined
+    }
+
+    func requestAuthorization() async -> TrackingAuthorization {
+        requested.append(Set(NutritionMeasure.allCases))
+        return .requested
+    }
+
+    func requestAuthorization(for measures: Set<NutritionMeasure>) async -> TrackingAuthorization {
+        requested.append(measures)
+        return .requested
+    }
+
+    func records(for user: UserID, in interval: DateInterval, now: Date) async throws -> [NutritionEntry] {
+        []
+    }
+}
+
 /// `InMemoryGoalRepository` can't delete an entry, so this hides the ones deleted through it.
 private actor DeletingGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsProviding {
     private let base: InMemoryGoalRepository
@@ -379,6 +405,22 @@ struct NutritionActivityTests {
         #expect(other.healthAccess == .unavailable(reason: "Health isn't available on this iPad."))
     }
 
+    @Test("A water target asks Health for water only; all five are asked only from the explicit action")
+    func perMeasureRequests() async {
+        let spy = MeasureSpy()
+        let w = world(health: spy)
+        let viewModel = await loaded(w)
+        #expect(await viewModel.saveTarget(NutritionTargetDraft(waterText: "2000")))
+        #expect(viewModel.targetMeasures == [.water])
+        await viewModel.connectHealth()
+        #expect(await spy.requested == [[.water]], "a water target requests dietaryWater and nothing else")
+        #expect(viewModel.connectedMeasures == [.water])
+        #expect(viewModel.canConnectEverything)
+        await viewModel.connectHealthEverything()
+        #expect(await spy.requested == [[.water], Set(NutritionMeasure.allCases)])
+        #expect(!viewModel.canConnectEverything)
+    }
+
     @Test("Apple Health is explained, asked only on a tap, and imports each record once")
     func healthExplainedRequestedImportedOnce() async throws {
         let health = FakeNutritionHealth(samples: [
@@ -392,7 +434,7 @@ struct NutritionActivityTests {
         // Loading the screen reads the status and asks for nothing.
         #expect(viewModel.healthAccess == .notConnected)
         #expect(await health.requests == 0)
-        for promise in ["read-only", "dietary energy, protein and water", "separate from activity", "never writes"] {
+        for promise in ["read-only", "only what your targets use", "separate from activity", "never writes"] {
             #expect(NutritionViewModel.healthExplanation.contains(promise))
         }
         await viewModel.importFromHealth()
