@@ -113,7 +113,7 @@ struct ReviewBatchAchievementTests {
         #expect(!ledger.unseen.contains(legacyID.rawValue))
     }
 
-    @Test("Replaying history dates old circle and challenge facts by their real dates and celebrates nothing")
+    @Test("Replaying history dates old circle and challenge facts by their real dates and celebrates none of the old ones")
     func historyIsNotNews() async {
         var deps = makeDependencies()
         let founded = now.addingTimeInterval(-120 * 86_400)
@@ -136,7 +136,14 @@ struct ReviewBatchAchievementTests {
             }
         }
         #expect(contributions.allSatisfy { $0.occurredAt < now })
-        #expect(ledger.unseen.isEmpty, "nothing is queued for celebration from history")
+        // Something that happened today may be celebrated; an old fact never is. (The publisher's window is two days.)
+        let twoDays: TimeInterval = 2 * 86_400
+        let staleButQueued = ledger.unlockList.filter {
+            now.timeIntervalSince($0.unlockedAt) > twoDays && ledger.unseen
+                .contains($0.achievementID.rawValue)
+        }
+        #expect(staleButQueued.isEmpty, "no old fact is queued for celebration from history")
+        #expect(joins.allSatisfy { now.timeIntervalSince($0.occurredAt) > twoDays })
     }
 
     @Test("A loud grant from publishing is never turned quiet by a refresh running at the same time")

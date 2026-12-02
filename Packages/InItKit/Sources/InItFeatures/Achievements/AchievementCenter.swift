@@ -97,8 +97,10 @@ public struct AchievementCenter: Sendable {
         let now = dependencies.dateProvider.now()
         let publisher = AchievementEventPublisher(dependencies: dependencies)
         let history = await AchievementHistory(dependencies: dependencies).events(now: now)
-        // History is never celebrated: it is old news on a fresh install. Live paths celebrate.
-        let published = await publisher.publish(history, celebrate: false)
+        // History is replayed with its real dates. The publisher only celebrates an unlock dated within its
+        // celebration window, so an old fact on a fresh install stays quiet while something that happened
+        // today (the first goal made during onboarding has no live publish of its own) is celebrated once.
+        let published = await publisher.publish(history)
 
         let stats = await stats()
         // The achievement repository (what the wardrobe and older screens read) and the ledger (what Milo's
