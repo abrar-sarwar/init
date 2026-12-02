@@ -230,7 +230,9 @@ public final class TodayViewModel {
             // Pull in anything automatic sources have seen since last time, including readings a
             // dashboard module shows without a goal behind it. Idempotent and quiet: sources that
             // aren't connected are simply skipped.
-            await TrackingCoordinator(dependencies: dependencies).sync(alsoReading: Set(chosen.compactMap(\.kind.healthSource)))
+            await TrackingCoordinator(dependencies: dependencies).sync(
+                alsoReading: Set(chosen.compactMap(\.kind.healthSource)), skipIfSyncedWithin: 120
+            )
             // Step goals made before a source could be chosen keep the original Health step sync.
             if let activity = dependencies.activity {
                 await StepSync(tracking: activity, goals: dependencies.goals).sync(userID: dependencies.currentUserID, now: now)

@@ -15,6 +15,12 @@ public actor InMemoryTrackingStore: TrackingStore {
         data.upsert(events)
     }
 
+    public func recordSync(
+        events: [TrackingEvent], anchor: TrackingAnchor?, anchorKey: TrackingSourceID, at date: Date, for source: TrackingSourceID
+    ) async -> [TrackingEvent] {
+        data.recordSync(events: events, anchor: anchor, anchorKey: anchorKey, at: date, for: source)
+    }
+
     public func anchor(for source: TrackingSourceID) async -> TrackingAnchor? {
         data.anchors[source.rawValue]
     }

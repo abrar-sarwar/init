@@ -264,7 +264,7 @@ import InItCore
                 guard let sum = statistics.sumQuantity() else { return }
                 let value = sum.doubleValue(for: unit) * scale
                 guard value > 0 else { return }
-                let key = "day-\(Int(statistics.startDate.timeIntervalSince1970))"
+                let key = TrackingEvent.dayDedupKey(dayStart: statistics.startDate, calendar: calendar)
                 events.append(TrackingEvent(
                     id: StableID.uuid("\(source.rawValue)|\(key)"),
                     sourceID: source,
@@ -304,7 +304,7 @@ import InItCore
                 guard let average = statistics.averageQuantity() else { return }
                 let value = average.doubleValue(for: unit)
                 guard value > 0 else { return }
-                let key = "day-\(Int(statistics.startDate.timeIntervalSince1970))"
+                let key = TrackingEvent.dayDedupKey(dayStart: statistics.startDate, calendar: calendar)
                 events.append(TrackingEvent(
                     id: StableID.uuid("\(source.rawValue)|\(key)"),
                     sourceID: source,
@@ -417,7 +417,7 @@ import InItCore
                 byDay[calendar.startOfDay(for: episode.end), default: []].append(episode)
             }
             let events = byDay.map { day, intervals -> TrackingEvent in
-                let key = "night-\(Int(day.timeIntervalSince1970))"
+                let key = TrackingEvent.dayDedupKey("night", dayStart: day, calendar: calendar)
                 return TrackingEvent(
                     id: StableID.uuid("\(TrackingSourceID.healthSleep.rawValue)|\(key)"),
                     sourceID: .healthSleep,
@@ -485,7 +485,7 @@ import InItCore
         }
 
         private func dayEvent(source: TrackingSourceID, day: Date, value: Double, unit: TrackingUnit, now: Date) -> TrackingEvent {
-            let key = "day-\(Int(day.timeIntervalSince1970))"
+            let key = TrackingEvent.dayDedupKey(dayStart: day, calendar: calendar)
             return TrackingEvent(
                 id: StableID.uuid("\(source.rawValue)|\(key)"),
                 sourceID: source,

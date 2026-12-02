@@ -36,6 +36,13 @@ public extension TrackingEvent {
         let noon = dayStart.addingTimeInterval(12 * 3600)
         return noon <= now ? noon : dayStart
     }
+
+    /// The dedup key of a whole-day observation: the calendar day it measures ("day-2026-12-01", or
+    /// "night-..." for sleep, named by the day the person woke), in the calendar used for the read. It is
+    /// not an instant, so reading the same day again after a time-zone change is the same observation.
+    static func dayDedupKey(_ prefix: String = "day", dayStart: Date, calendar: Calendar) -> String {
+        "\(prefix)-\(DayKey(dayStart, calendar: calendar).rawValue)"
+    }
 }
 
 /// Decides which sources suit a goal and converts their events into progress. Pure Foundation.
