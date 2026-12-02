@@ -292,3 +292,11 @@ Not built / known gaps:
 - Health: nothing here has run against real Health data on an iPhone (rings, insights, stand hours, mindful minutes,
   workout kinds, nutrition per measure, observer queries, delayed sync). Camera and photo picker (circle identity) also
   need a device.
+
+
+## Phase 6 (started 2026-12-02): complete the accountability experience
+
+Release-candidate branch `release/accountability-rc1` in `~/dev/init-rc`. See docs/INTEGRATION_MATRIX.md.
+Completion criterion (not yet met): create an account, onboard, join a circle with friends, create a shared commitment,
+contribute automatically, earn a shared achievement, unlock a reward, equip it, and see it across authorized accounts.
+Status of each item is tracked in the sections the workstreams append below.
