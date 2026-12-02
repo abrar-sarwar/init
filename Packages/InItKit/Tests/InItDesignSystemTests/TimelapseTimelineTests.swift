@@ -55,13 +55,15 @@ struct TimelapseTimelineTests {
         // Default: Day 365 by about 11 s and the button by about 15 s, including the garden flourish.
         #expect(abs(t.arrival(of: 6) - 11.0) < 0.6)
         #expect(t.buttonAt < 15)
-        // Every stage the brief names has a line, in order, and none is skipped over.
-        #expect(TimelapseTimeline.narration.map(\.milestone) == [0, 1, 2, 3, 5, 6])
-        #expect(t.narration(atAge: 0)?.line == "Every big change starts with a small decision.")
-        #expect(t.narration(atAge: 3.5)?.follow == "Small actions can become part of who you are.")
-        #expect(t.narration(atAge: 3.0)?.follow == nil, "the follow-up joins a moment after the stage arrives")
-        #expect(t.narration(atAge: 4.5)?.line == "Building a habit often takes around two months.", "Day 100 keeps the Day 66 line")
-        #expect(t.narration(atAge: 6)?.line == "Imagine where you could be one year from now.")
+        // A handful of short title cards, in order, none of them a fact or a claim.
+        #expect(TimelapseTimeline.narration.map(\.milestone) == [0, 2, 4, 6])
+        #expect(t.narration(atAge: 0) == "Every adventure begins with a seed.")
+        #expect(t.narration(atAge: 1.5) == "Every adventure begins with a seed.", "a card holds until the next one")
+        #expect(t.narration(atAge: 2) == "Keep showing up.")
+        #expect(t.narration(atAge: 4.5) == "Bring your people along.")
+        #expect(t.narration(atAge: 6) == "Look how far you could go.")
+        let all = TimelapseTimeline.narration.map(\.line).joined(separator: " ").lowercased()
+        #expect(!all.contains("two months") && !all.contains("habit"), "no unsupported claims about habits")
         // The counter advances continuously: never jumps and never goes back.
         var last = 0.0
         for step in stride(from: 0.0, through: 6.0, by: 0.05) {

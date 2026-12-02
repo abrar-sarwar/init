@@ -682,6 +682,10 @@ private struct GardenPea: View {
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     /// 0 = a bud on the branchlet, 1 = full size; springs past 1 for the bounce.
     @State private var grown: Double = 0
+    /// Degrees of swing about the branchlet: starts out to one side and settles at rest.
+    @State private var swing: Double = 0
+    /// 0 → 1 over the little sparkle that confirms the commitment.
+    @State private var sparkle: Double = 1
 
     private var anchor: (point: CGPoint, side: Double) {
         guard let slot = pea.anchorSlot else {
@@ -696,31 +700,83 @@ private struct GardenPea: View {
         let offset = GardenState.peaOffset(index: pea.index)
         let target = CGPoint(x: from.x + side * offset.x, y: from.y + offset.y)
         let center = CGPoint(x: from.x + (target.x - from.x) * grown, y: from.y + (target.y - from.y) * grown)
+        // The face appears once the pea is mostly grown, so it is a bud, then a pea, then a someone.
+        let face = min(1, max(0, (grown - 0.55) / 0.35))
         ZStack {
             Path { path in
                 path.move(to: CGPoint(x: from.x * k, y: from.y * k))
-                path.addLine(to: CGPoint(x: center.x * k, y: (center.y - 4) * k))
+                path.addLine(to: CGPoint(x: center.x * k, y: (center.y - 5) * k))
             }
             .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.3 * k, lineCap: .round))
-            Circle()
-                .fill(GardenPalette.leaves[2].color)
-                .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 1 * k))
-                .overlay(alignment: .topLeading) {
-                    Circle().fill(.white.opacity(0.5)).frame(width: 3 * k, height: 3 * k).offset(x: 2.5 * k, y: 2 * k)
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(
+                        colors: [GardenPalette.leaves[2].color, GardenPalette.pod.color],
+                        center: UnitPoint(x: 0.32, y: 0.28), startRadius: 0, endRadius: 8 * k
+                    ))
+                    .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 0.9 * k))
+                    .overlay(alignment: .topLeading) {
+                        Circle().fill(.white.opacity(0.5)).frame(width: 3 * k, height: 3 * k).offset(x: 2.6 * k, y: 2 * k)
+                    }
+                // A face that fades in: two eyes and a small smile.
+                HStack(spacing: 3.2 * k) {
+                    Circle().fill(GardenPalette.ink.color).frame(width: 1.5 * k, height: 1.5 * k)
+                    Circle().fill(GardenPalette.ink.color).frame(width: 1.5 * k, height: 1.5 * k)
                 }
-                .frame(width: 10 * k, height: 10 * k)
-                .scaleEffect(max(0.05, grown))
-                .position(x: center.x * k, y: center.y * k)
+                .offset(y: -0.6 * k)
+                .opacity(face)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: 0))
+                    p.addQuadCurve(to: CGPoint(x: 3.4 * k, y: 0), control: CGPoint(x: 1.7 * k, y: 1.8 * k))
+                }
+                .stroke(GardenPalette.ink.color, style: StrokeStyle(lineWidth: 0.8 * k, lineCap: .round))
+                .frame(width: 3.4 * k, height: 2 * k)
+                .offset(y: 2.4 * k)
+                .opacity(face)
+            }
+            .frame(width: 13 * k, height: 13 * k)
+            .scaleEffect(max(0.05, grown))
+            .position(x: center.x * k, y: center.y * k)
+            // A few specks of light as it arrives.
+            ForEach(0 ..< 5, id: \.self) { i in
+                Capsule().fill(Color(red: 1, green: 0.93, blue: 0.6))
+                    .frame(width: 1.4 * k, height: 3 * k)
+                    .offset(y: -(7 + 7 * sparkle) * k)
+                    .rotationEffect(.degrees(Double(i) * 72))
+                    .position(x: center.x * k, y: center.y * k)
+                    .opacity((1 - sparkle) * (grown > 0.8 ? 1 : 0))
+            }
         }
+        .modifier(SwingAnchor(point: CGPoint(x: from.x * k, y: from.y * k), degrees: swing * side))
         .allowsHitTesting(false)
         .onAppear {
             if reduceMotion {
                 grown = 1
+                sparkle = 1
             } else {
+                sparkle = 0
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.5)) { grown = 1 }
+                withAnimation(.easeOut(duration: 0.7).delay(0.35)) { sparkle = 1 }
+                swing = 16
+                withAnimation(.spring(response: 0.9, dampingFraction: 0.3).delay(0.45)) { swing = 0 }
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Rotates its content about a point, so a pea swings from the branchlet it hangs from.
+private struct SwingAnchor: ViewModifier {
+    let point: CGPoint
+    let degrees: Double
+
+    func body(content: Content) -> some View {
+        content.transformEffect(
+            CGAffineTransform(translationX: point.x, y: point.y)
+                .rotated(by: CGFloat(degrees) * .pi / 180)
+                .translatedBy(x: -point.x, y: -point.y)
+                .concatenating(.identity)
+        )
     }
 }
 

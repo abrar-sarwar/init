@@ -15,44 +15,34 @@ public struct TimelapseTimeline: Sendable, Equatable {
     }
 
     public static let milestones: [Milestone] = [
-        Milestone(day: 1, spoken: "Day 1. Your plant, with Milo beside it in the morning light."),
-        Milestone(day: 7, spoken: "Day 7. The plant grows and Milo waters it. Small flowers appear."),
+        Milestone(day: 1, spoken: "Day 1. Your plant, with Milo beside it in the early dark."),
+        Milestone(day: 7, spoken: "Day 7. The plant grows and the first light comes up."),
         Milestone(day: 30, spoken: "Day 30. Friends arrive with plants of their own."),
-        Milestone(day: 66, spoken: "Day 66. A healthy young tree. Building a habit often takes around two months."),
+        Milestone(day: 66, spoken: "Day 66. A healthy young tree."),
         Milestone(day: 100, spoken: "Day 100. Flowers and more plants nearby."),
-        Milestone(day: 180, spoken: "Day 180. The camera pulls back on a small community garden."),
-        Milestone(
-            day: 365,
-            spoken: "Day 365. A mature tree and a flourishing garden in golden light. An illustration of what is possible."
-        ),
+        Milestone(day: 180, spoken: "Day 180. The camera pulls back on a small garden community."),
+        Milestone(day: 365, spoken: "Day 365. A tall tree and a flourishing garden in golden light. An illustration of what could be."),
     ]
 
-    /// What Milo says as the story passes each stage. `milestone` is the stage that brings it in;
-    /// it stays until the next one replaces it. `follow` is a second line that joins it shortly after.
+    /// A title card: one short, inspiring line over the picture, like the opening of a film. These
+    /// are not facts or claims, only the feeling of setting out. `milestone` is the stage that brings
+    /// it in; it holds until the next card replaces it.
     public struct Narration: Sendable, Equatable {
         public let milestone: Int
         public let line: String
-        public let follow: String?
     }
 
     public static let narration: [Narration] = [
-        Narration(milestone: 0, line: "Every big change starts with a small decision.", follow: nil),
-        Narration(milestone: 1, line: "It's not about being perfect. It's about showing up.", follow: nil),
-        Narration(milestone: 2, line: "With your people beside you, staying consistent becomes easier.", follow: nil),
-        Narration(
-            milestone: 3, line: "Building a habit often takes around two months.",
-            follow: "Small actions can become part of who you are."
-        ),
-        Narration(milestone: 5, line: "Little by little, everything adds up.", follow: nil),
-        Narration(milestone: 6, line: "Imagine where you could be one year from now.", follow: nil),
+        Narration(milestone: 0, line: "Every adventure begins with a seed."),
+        Narration(milestone: 2, line: "Keep showing up."),
+        Narration(milestone: 4, line: "Bring your people along."),
+        Narration(milestone: 6, line: "Look how far you could go."),
     ]
 
-    /// The narration for `age`, and its follow-up line once the stage has been held for a moment.
-    public func narration(atAge age: Double) -> (line: String, follow: String?)? {
+    /// The title card for `age`.
+    public func narration(atAge age: Double) -> String? {
         let stage = Int((age + 0.0001).rounded(.down))
-        guard let current = Self.narration.last(where: { $0.milestone <= stage }) else { return nil }
-        let held = age - Double(current.milestone)
-        return (current.line, held >= 0.3 ? current.follow : nil)
+        return Self.narration.last(where: { $0.milestone <= stage })?.line
     }
 
     public let reduceMotion: Bool

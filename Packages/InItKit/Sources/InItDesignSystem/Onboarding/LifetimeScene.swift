@@ -47,19 +47,31 @@ public struct LifetimeScene: View {
             // drawn about eleven times a second, a hair ahead of the clock, and carried to the exact
             // camera of this frame by a transform the GPU applies for free. The tree is drawn every
             // frame, so its growth never steps; the zoom never steps either, because of the transform.
-            let step = LifetimeLayerCanvas.step
+            // Different, unrelated steps per layer, so their heavy frames rarely land together.
+            let step = 0.07
+            let frontStep = 0.09
             let ahead = min(6, (age / step).rounded(.up) * step)
             // The front layer redraws half a step out of phase with the back one, so the two never
             // land on the same frame.
-            let frontAhead = min(6, ((age - step / 2) / step).rounded(.up) * step + step / 2)
-            let slowTime = reducedClock ? 0 : (time / 0.12).rounded(.down) * 0.12
-            let frontTime = reducedClock ? 0 : ((time - 0.06) / 0.12).rounded(.down) * 0.12 + 0.06
+            let frontAhead = min(6, ((age - frontStep / 3) / frontStep).rounded(.up) * frontStep + frontStep / 3)
+            let treeStep = 0.04
+            let treeAhead = min(6, (age / treeStep).rounded(.up) * treeStep)
+            let slowTime = reducedClock ? 0 : (time / 0.14).rounded(.down) * 0.14
+            let frontTime = reducedClock ? 0 : ((time - 0.05) / 0.17).rounded(.down) * 0.17 + 0.05
             ZStack(alignment: .topLeading) {
                 LifetimeLayerCanvas(layer: .back, leaves: leaves, peas: peas, age: ahead, time: slowTime)
                     .equatable()
                     .carried(from: ahead, to: age, size: proxy.size)
-                LifetimeLayerCanvas(layer: .tree, leaves: leaves, peas: peas, age: age, time: time)
+                // The tree redraws in small growth steps, a hair ahead of the clock, and carries to the
+                // exact camera like the other layers; its sway is the whole tree rocking from its
+                // roots on the GPU, so it costs nothing per frame.
+                LifetimeLayerCanvas(layer: .tree, leaves: leaves, peas: peas, age: treeAhead, time: 0)
                     .equatable()
+                    .carried(from: treeAhead, to: age, size: proxy.size)
+                    .rotationEffect(
+                        .degrees(reducedClock ? 0 : 0.9 * sin(time * 1.1) * min(1, age / 1.5)),
+                        anchor: UnitPoint(x: 0.5, y: camera.groundY / max(1, proxy.size.height))
+                    )
                 LifetimeLayerCanvas(layer: .front, leaves: leaves, peas: peas, age: frontAhead, time: frontTime)
                     .equatable()
                     .carried(from: frontAhead, to: age, size: proxy.size)
@@ -1098,13 +1110,18 @@ struct TreeArtist {
         // The trunk only reaches as high as the highest branch that has started, so a young plant
         // never shows a bare pole above its leaves.
         let reach = min(1, max(0.34, (L.branches.filter { L.grow(age, from: $0.starts, over: 1.4) > 0 }.map(\.t).max() ?? 0) + 0.1))
-        var trunk = Path()
-        trunk.move(to: swayed(.zero))
-        for i in 1 ... 16 {
-            trunk.addLine(to: swayed(L.stemPoint(reach * Double(i) / 16)))
-        }
         let width = isHero ? 4 + 5.5 * L.clamp(age / 4) : 5
-        context.stroke(trunk, with: .color(bark), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        // Drawn in three bands that narrow toward the top, so the trunk tapers like a real one and
+        // never ends in a blunt pole.
+        let points = (0 ... 16).map { swayed(L.stemPoint(reach * Double($0) / 16)) }
+        for (range, scale) in [(0 ... 11, 1.0), (10 ... 14, 0.74), (13 ... 16, 0.5)] as [(ClosedRange<Int>, Double)] {
+            var band = Path()
+            band.move(to: points[range.lowerBound])
+            for i in range.dropFirst() {
+                band.addLine(to: points[i])
+            }
+            context.stroke(band, with: .color(bark), style: StrokeStyle(lineWidth: width * scale, lineCap: .round, lineJoin: .round))
+        }
 
         // The crown: dark leafy mass behind the branches, filling in with the years.
         let canopy = L.grow(age, from: 2, over: 2.8)
