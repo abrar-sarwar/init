@@ -108,7 +108,7 @@ public struct GardenView: View {
                     .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
                 if isWatering, showsMilo {
                     GardenWaterStream(
-                        from: CGPoint(x: miloX * Self.designSize.width + 44, y: Self.ground - 50),
+                        from: CGPoint(x: miloX * Self.designSize.width + 70, y: Self.ground - 22),
                         k: k,
                         reduceMotion: reduceMotion
                     )

@@ -476,6 +476,9 @@ public final class OnboardingViewModel {
         }
         dialogueIndex = 0
         errorMessage = nil
+        // Settle where Milo should be for this scene before his opening reaction starts, so the
+        // reaction settles into the new pose and not the previous scene's.
+        updateMiloResting()
         apply(engine.handle(.sceneAppeared(next)))
         if next == .appleHealth {
             healthStatus = nil
