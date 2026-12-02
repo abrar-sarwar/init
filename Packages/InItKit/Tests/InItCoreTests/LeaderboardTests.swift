@@ -1,5 +1,5 @@
 import Foundation
-import InItCore
+@testable import InItCore
 import Testing
 
 @Suite("Leaderboards")

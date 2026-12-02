@@ -29,7 +29,8 @@ public enum LeaderboardEngine {
     public struct Input: Sendable {
         public let userID: UserID
         public let goals: [(category: GoalCategory, snapshot: ProgressSnapshot)]
-        public init(userID: UserID, goals: [(category: GoalCategory, snapshot: ProgressSnapshot)]) {
+        /// Internal: callers outside the module go through `init(userID:ranked:)` so `SharingPolicy` is applied.
+        init(userID: UserID, goals: [(category: GoalCategory, snapshot: ProgressSnapshot)]) {
             self.userID = userID
             self.goals = goals
         }

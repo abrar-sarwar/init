@@ -219,7 +219,7 @@ public final class CircleDetailViewModel {
                 return id == circle.ownerID ? .owner : .member
             }()
             let goals = await ((try? dependencies.goals.goals(ownedBy: id)) ?? [])
-                .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) }
+                .filter { $0.visibility != .private && $0.sharedWith.contains(circle.id) && !CollectivePolicy.isHealthFed($0) }
             var items: [GoalProgressItem] = []
             for goal in goals {
                 let entries = await ((try? dependencies.goals.entries(for: goal.id)) ?? []).filter(\.isShareable)
@@ -233,7 +233,7 @@ public final class CircleDetailViewModel {
             .sorted { ($0.role == .owner ? 0 : 1, $0.profile.displayName) < ($1.role == .owner ? 0 : 1, $1.profile.displayName) }
         collective = dependencies.engine.collective(snapshots)
         leaderboard = LeaderboardEngine.isActive(for: circle)
-            ? LeaderboardEngine.rank(result.map { m in .init(userID: m.id, goals: m.sharedGoals.map { ($0.goal.category, $0.snapshot) }) })
+            ? LeaderboardEngine.rank(result.map { m in .init(userID: m.id, ranked: m.sharedGoals.map { ($0.goal, $0.snapshot) }) })
             : []
         var blocked: Set<UserID> = []
         for id in await manager.members(of: circle.id) {
