@@ -164,7 +164,7 @@ final class CircleIdentitySurfacesUITests: XCTestCase {
         UITestSupport.type("sessions", into: app.textFields["challenge.editor.unit"])
         endEditing()
         tap("challenge.editor.category.reading", in: app)
-        tap("challenge.editor.save", in: app)
+        UITestSupport.tap("challenge.editor.save", in: app)
         tap("circle.tab.overview", in: app)
         let row = app.buttons["challenge.row.Lift together"]
         XCTAssertTrue(row.waitForExistence(timeout: 30))
