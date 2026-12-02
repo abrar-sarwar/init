@@ -252,6 +252,9 @@ public struct CircleEditorView: View {
                         ForEach(CircleVisibility.allCases, id: \.self) { option in
                             visibilityRow(option)
                         }
+                        if viewModel.visibility == .private {
+                            privateHint
+                        }
                     }
                 }
                 DisclosureGroup(isExpanded: $showMore) {
@@ -349,6 +352,23 @@ public struct CircleEditorView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Spacing.sm)
+    }
+
+    /// A private circle has no invite code, and friends can't join it by themselves. Said once, plainly, with the one tap
+    /// that fixes it, so nobody finishes creating a circle and then looks for a code that doesn't exist.
+    private var privateHint: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text("A private circle has no invite code, so friends can't join it. Want to invite friends?")
+                .font(Typography.caption)
+                .foregroundStyle(colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { viewModel.visibility = .inviteOnly } label: { Label("Use an invite code", systemImage: "link") }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("circle.visibility.useInviteCode")
+        }
+        .padding(.top, Spacing.xs)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("circle.privateHint")
     }
 
     private func visibilityRow(_ option: CircleVisibility) -> some View {

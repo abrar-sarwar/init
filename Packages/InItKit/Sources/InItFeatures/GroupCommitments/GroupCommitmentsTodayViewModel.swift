@@ -139,6 +139,9 @@ public final class GroupCommitmentsTodayViewModel {
         await coordinator.connect(source)
         let state = await coordinator.groupSourceState(source)
         notice = state == .ready ? nil : GroupCountingCopy.notReadyLine(source: source, state: state)
+        if state == .ready {
+            AutomaticCountingSetup.syncSoon(dependencies: dependencies)
+        }
         await load()
     }
 
@@ -167,6 +170,9 @@ public final class GroupCommitmentsTodayViewModel {
             // Asks for that source's own access from this tap; by hand with a kind line when it isn't granted.
             let outcome = await AutomaticCountingSetup.resolve(requested: wanted, dependencies: dependencies)
             await dependencies.groupTrackingLinks.setLink(.init(commitmentID: overview.id, userID: viewer, source: outcome.source))
+            if outcome.source != nil {
+                AutomaticCountingSetup.syncSoon(dependencies: dependencies)
+            }
             notice = outcome.note
         } catch let error as GroupCommitmentError {
             notice = error.errorDescription

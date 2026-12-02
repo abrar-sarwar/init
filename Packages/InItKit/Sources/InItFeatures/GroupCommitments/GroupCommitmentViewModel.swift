@@ -217,6 +217,9 @@ public final class GroupCommitmentViewModel {
             let outcome = await AutomaticCountingSetup.resolve(requested: automaticSource, dependencies: dependencies)
             await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: outcome.source))
             pendingNote = outcome.note
+            if outcome.source != nil {
+                AutomaticCountingSetup.syncSoon(dependencies: dependencies)
+            }
         }
         if let note = pendingNote {
             notice = note
@@ -235,6 +238,9 @@ public final class GroupCommitmentViewModel {
         let now = await coordinator.groupSourceState(source)
         isWorking = false
         notice = now == .ready ? nil : GroupCountingCopy.notReadyLine(source: source, state: now)
+        if now == .ready {
+            AutomaticCountingSetup.syncSoon(dependencies: dependencies)
+        }
         await load()
     }
 
@@ -264,6 +270,7 @@ public final class GroupCommitmentViewModel {
     public func countAutomatically() async {
         guard let detail = state.value, let source = CommitmentKind.matching(detail.commitment)?.automaticSource else { return }
         await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: source))
+        AutomaticCountingSetup.syncSoon(dependencies: dependencies)
         await load()
     }
 

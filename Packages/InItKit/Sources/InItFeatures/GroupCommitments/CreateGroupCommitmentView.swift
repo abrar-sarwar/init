@@ -10,6 +10,7 @@ public struct CreateGroupCommitmentView: View {
     @State private var showMore = false
     @Environment(\.colors) private var colors
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let onCreated: (GroupCommitmentID) -> Void
 
     public init(
@@ -147,7 +148,11 @@ public struct CreateGroupCommitmentView: View {
     private var kindSection: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("What you're keeping").font(Typography.label).foregroundStyle(colors.textSecondary)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: Spacing.sm)], alignment: .leading, spacing: Spacing.sm) {
+            // One column at accessibility text sizes: two chips no longer fit side by side and ran off the screen.
+            let columns = typeSize.isAccessibilitySize
+                ? [GridItem(.flexible(), spacing: Spacing.sm, alignment: .leading)]
+                : [GridItem(.adaptive(minimum: 130), spacing: Spacing.sm)]
+            LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.sm) {
                 ForEach(model.kinds) { kind in
                     SelectableChip(kind.title, systemImage: kind.symbolName, isSelected: model.draft.kind == kind) {
                         model.select(kind: kind)

@@ -49,4 +49,20 @@ enum AutomaticCountingSetup {
         }
         return Outcome(source: nil, note: GroupCountingCopy.fellBackToHand(source: requested))
     }
+
+    /// Reads the person's own source and sends its days to their commitments right after they chose (or came back to)
+    /// automatic counting, so the first days arrive now and not at the next app open. Off the main path: the caller
+    /// never waits for it, and a slow or failing server only means the regular sync picks the days up later.
+    /// The returned task is for tests; production code ignores it.
+    @discardableResult
+    static func syncSoon(dependencies: AppDependencies) -> Task<Void, Never> {
+        let coordinator = TrackingCoordinator(dependencies: dependencies)
+        let viewer = dependencies.currentUserID
+        return Task.detached(priority: .utility) { [dependencies] in
+            let report = await coordinator.sync()
+            if report.groupDaysSent > 0 {
+                await CircleAchievementCenter.noteContribution(by: viewer, in: dependencies)
+            }
+        }
+    }
 }

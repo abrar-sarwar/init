@@ -184,13 +184,18 @@ struct CircleOverviewMembersSection: View {
             HStack(spacing: Spacing.md) {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text("Invite code").eyebrowStyle().foregroundStyle(colors.textTertiary)
-                    Text(code).font(Typography.numeral).foregroundStyle(colors.textPrimary).accessibilityIdentifier("circle.inviteCode")
+                    // The code is ten characters: one line that shrinks to fit (large text sizes too), never broken mid-code.
+                    Text(code).font(Typography.numeral).foregroundStyle(colors.textPrimary)
+                        .lineLimit(1).minimumScaleFactor(0.4)
+                        .accessibilityIdentifier("circle.inviteCode")
                 }
-                Spacer()
+                Spacer(minLength: Spacing.sm)
                 ShareLink(item: CircleOverviewInvite.message(circle: viewModel.circle, code: code)) {
-                    Label("Share", systemImage: "square.and.arrow.up")
+                    Label("Share", systemImage: "square.and.arrow.up").lineLimit(1)
                 }
                 .buttonStyle(.inItSecondary)
+                .fixedSize()
+                .layoutPriority(1)
             }
         }
     }

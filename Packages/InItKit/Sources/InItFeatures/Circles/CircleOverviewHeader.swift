@@ -32,19 +32,27 @@ struct CircleOverviewTabBar: View {
     @Namespace private var pill
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The coloured part of a segment. The touch target around it is `Size.minimumTouchTarget`.
     private static let segmentHeight = Size.minimumTouchTarget - Spacing.sm
 
     var body: some View {
-        HStack(spacing: 0) {
+        // At accessibility text sizes four segments cannot share one row without cutting their words: they stack.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
             ForEach(CircleOverviewTab.allCases) { tab in
                 segment(tab)
             }
         }
         .padding(.horizontal, Spacing.xxs)
         .background {
-            Capsule().fill(colors.surfaceTinted).padding(.vertical, Spacing.xxs)
+            if stacked {
+                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(colors.surfaceTinted).padding(.vertical, Spacing.xxs)
+            } else {
+                Capsule().fill(colors.surfaceTinted).padding(.vertical, Spacing.xxs)
+            }
         }
         .hapticOnChange(selection)
         .accessibilityElement(children: .contain)
@@ -59,7 +67,7 @@ struct CircleOverviewTabBar: View {
             HStack(spacing: Spacing.xs) {
                 Text(tab.title)
                     .font(Typography.footnote.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     .minimumScaleFactor(0.75)
                 if attention.contains(tab) {
                     Circle().fill(isSelected ? colors.textOnAccent : colors.coral).frame(width: Spacing.sm, height: Spacing.sm)
@@ -99,6 +107,7 @@ struct CircleOverviewHeader: View {
     let onMessageOfTheDay: () -> Void
     let onRequests: () -> Void
     @Environment(\.colors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let avatarSize = Size.iconBadge + Spacing.sm
     private static let bannerHeight = Spacing.xxxl + Spacing.xl
@@ -132,7 +141,10 @@ struct CircleOverviewHeader: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(alignment: .center, spacing: Spacing.sm) {
+            let factsRow = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.sm))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.sm))
+            factsRow {
                 facts.frame(maxWidth: .infinity, alignment: .leading)
                 if showsChat {
                     Button(action: onChat) { Image(systemName: "bubble.left.and.bubble.right.fill") }
