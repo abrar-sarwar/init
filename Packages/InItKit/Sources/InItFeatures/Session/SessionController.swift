@@ -135,19 +135,37 @@ public final class SessionController {
         await apply(.signedOut)
     }
 
-    public func deleteAccount() async {
+    /// Confirm (the sheet) -> server delete -> only on success, wipe this device -> welcome screen.
+    ///
+    /// The server is asked first and is the only step that can fail the operation. When it fails (offline,
+    /// refused, signed out) nothing local is touched: the account, the data on this device and the session are
+    /// exactly as they were, so there is never a half-deleted state and the person can try again. A second call
+    /// while one is running does nothing.
+    @discardableResult
+    public func deleteAccount() async -> AccountDeletionOutcome {
+        guard !isBusy else { return .ignored }
+        isBusy = true
+        defer { isBusy = false }
         let leaving = phase.session?.userID
         do {
             try await dependencies.auth.deleteAccount()
-            if let leaving {
-                await dependencies.dataWipers.wipeAfterDeletion(for: leaving)
-            }
-            await apply(.signedOut)
-        } catch let error as AuthError {
-            errorMessage = error.errorDescription
+        } catch let error as AccountDeletionError {
+            return .failed(error.errorDescription ?? AccountDeletionError.failed.errorDescription ?? "")
         } catch {
-            errorMessage = "Couldn't delete the account."
+            return .failed(AccountDeletionError.failed.errorDescription ?? "")
         }
+        // The server confirmed. From here on nothing can bring the account back, so remove what this device holds:
+        // goals, check-ins, achievements, rewards, Health and location data, onboarding draft, Wrapped choices,
+        // Milo's look, and (through `apply`) reminders and the tracking binding.
+        dependencies.identityProviders.forEach { $0.signOut() }
+        if let leaving {
+            await dependencies.dataWipers.wipeAfterDeletion(for: leaving)
+        }
+        identityHint = nil
+        errorMessage = nil
+        landingTab = nil
+        await apply(.signedOut)
+        return .deleted
     }
 
     /// Show the new commitment on Today immediately after onboarding.
@@ -179,6 +197,14 @@ public final class SessionController {
     public func clearError() {
         errorMessage = nil
     }
+}
+
+/// What happened to a request to delete the account. `failed` carries the final wording for the person.
+public enum AccountDeletionOutcome: Sendable, Equatable {
+    case deleted
+    case failed(String)
+    /// Another sign-in, sign-out or deletion was already running.
+    case ignored
 }
 
 public extension SessionController.Phase {

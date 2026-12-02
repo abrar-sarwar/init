@@ -120,7 +120,7 @@ public struct OfflineAuthRepository: AuthRepository {
 
     public func signOut() async throws {}
     public func deleteAccount() async throws {
-        throw AuthError.unavailable(reason: "No backend configured.")
+        throw AccountDeletionError.failed
     }
 }
 

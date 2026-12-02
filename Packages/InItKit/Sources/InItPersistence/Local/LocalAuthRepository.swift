@@ -101,7 +101,7 @@ public actor LocalAuthRepository: AuthRepository {
 
     public func deleteAccount() async throws {
         var data = await loaded()
-        guard let id = data.sessionUserID else { throw AuthError.notSignedIn }
+        guard let id = data.sessionUserID else { throw AccountDeletionError.notSignedIn }
         data.accounts = data.accounts.filter { $0.value.id != id }
         data.sessionUserID = nil
         await persist(data)

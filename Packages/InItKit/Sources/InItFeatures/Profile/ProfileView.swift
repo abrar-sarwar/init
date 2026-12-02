@@ -355,13 +355,11 @@ public struct ProfileView: View {
             Button("Delete account") { confirmDelete = true }
                 .buttonStyle(.inIt(.destructive, fullWidth: true))
                 .accessibilityIdentifier("profile.delete")
-                .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Delete everything", role: .destructive) { Task { await session?.deleteAccount() } }
-                } message: {
-                    Text(
-                        "This removes the account's goals, check-ins, achievements, rewards, Health and location data, and reminders "
-                            + "from this device. Anything already stored on InIt's servers is not removed by this. This can't be undone."
-                    )
+                .sheet(isPresented: $confirmDelete) {
+                    AccountDeletionSheet(viewModel: AccountDeletionViewModel(
+                        handle: viewModel.state.value?.profile.handle,
+                        perform: { await session?.deleteAccount() ?? .ignored }
+                    ))
                 }
         }
     }

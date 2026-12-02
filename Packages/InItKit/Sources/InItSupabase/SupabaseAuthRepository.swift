@@ -1,4 +1,5 @@
 import Foundation
+import InItConfiguration
 import InItCore
 import Supabase
 
@@ -6,9 +7,11 @@ import Supabase
 /// Tokens are never logged or surfaced.
 public struct SupabaseAuthRepository: AuthRepository {
     private let client: SupabaseClient
+    private let configuration: SupabaseConfiguration
 
-    public init(client: SupabaseClient) {
+    public init(client: SupabaseClient, configuration: SupabaseConfiguration) {
         self.client = client
+        self.configuration = configuration
     }
 
     public func currentState() async -> AuthState {
@@ -64,9 +67,40 @@ public struct SupabaseAuthRepository: AuthRepository {
         try await client.auth.signOut()
     }
 
+    /// Deletes the signed-in account on the server (`delete_my_account`, migration 0025), then ends every session.
+    /// The server call is the only step that can fail the operation; nothing local is touched here beyond the
+    /// SDK's own stored session, and only after the server has confirmed. The caller wipes the rest.
     public func deleteAccount() async throws {
-        // Deletion requires a privileged server-side function (Phase 01 task 01-17). Never attempted from the client.
-        throw InItCore.AuthError.unavailable(reason: "Account deletion is handled by the server and is not available yet.")
+        let userID: UserID
+        do {
+            userID = try await UserID(client.auth.session.user.id)
+        } catch {
+            throw Self.deletionError(error, signedOutIsKnown: true)
+        }
+        do {
+            // True when this call deleted the account, false when a retry found it already gone. Both are done.
+            _ = try await SupabaseRPC(client: client, configuration: configuration).flag("delete_my_account", [:], viewer: userID)
+        } catch {
+            throw Self.deletionError(error, signedOutIsKnown: false)
+        }
+        // Best effort: the account no longer exists, so its tokens are already dead. A global sign-out asks the
+        // server to end any other session too; the local one then clears the SDK's stored (Keychain) session even
+        // when that request cannot be made.
+        try? await client.auth.signOut(scope: .global)
+        try? await client.auth.signOut(scope: .local)
+    }
+
+    static func deletionError(_ error: any Error, signedOutIsKnown: Bool) -> AccountDeletionError {
+        if (error as NSError).domain == NSURLErrorDomain {
+            return .offline
+        }
+        if case RepositoryError.unauthorized = error {
+            return .notSignedIn
+        }
+        if signedOutIsKnown, String(describing: error).lowercased().contains("session") {
+            return .notSignedIn
+        }
+        return .failed
     }
 
     private static func map(_ session: Session) -> AuthSession {
