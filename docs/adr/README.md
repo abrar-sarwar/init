@@ -23,5 +23,6 @@
 | [0021](0021-automatic-group-contributions.md) | Automatic group contributions are derived on the device, one number per day, and sent only when they change |
 | [0022](0022-group-commitment-creation-and-tracking-link.md) | Members start gentle group commitments, the circle is invited, and each person's counting method stays on their device |
 | [0023](0023-circle-achievements.md) | Circle achievements are decided on the server from a circle's own commitments, and are at least as hard to forge as personal ones |
+| [0024](0024-verifiable-profile-rewards.md) | Frames and banners other people see are backed by something the server verifies; growth ones stay private to the owner |
 - [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server
 - [0014](0014-circle-identity.md) Circle identity (picture) is separate from the living pod
