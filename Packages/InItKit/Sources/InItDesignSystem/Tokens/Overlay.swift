@@ -10,11 +10,6 @@ public enum Overlay {
         Color.black.opacity(scrimOpacity)
     }
 
-    /// The dark pill behind the tour's pause, progress and Skip row, so it stays readable over any screen.
-    public static var controlsBand: Color {
-        Color.black.opacity(0.35)
-    }
-
     /// The ring around the control being explained, and the pause button's disc.
     public static var highlight: Color {
         Color.white.opacity(0.9)
