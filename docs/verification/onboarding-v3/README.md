@@ -1,7 +1,7 @@
 # Onboarding V3: what was built, what was checked, what was not
 
 Branch `feature/onboarding-redesign`, worktree `~/dev/init-onboarding`. Nothing pushed or merged in
-this round. Commits (oldest first): `adc98b3`, `c5cad25`, `ed795a6`, `97ba38c`, `f078c83`, `c11af7e`.
+this round. Commits (oldest first): `adc98b3`, `c5cad25`, `ed795a6`, `97ba38c`, `f078c83`, `c11af7e`, `b86df3a`.
 
 ## Done, with the evidence for each
 
@@ -11,10 +11,26 @@ this round. Commits (oldest first): `adc98b3`, `c5cad25`, `ed795a6`, `97ba38c`, 
 | 1 Name and username | Separate screens (`.name`, `.username`). Name: Milo greets by name. Username: live availability, invalid/taken/unverifiable handled. No photo or biography asked. Draft resume asks for whichever is missing | updated `OnboardingTests`, `GoalSuggestionTests` (resume), UI helpers; `c5cad25` |
 | 5 Habit education | New scene before the ending with the supplied copy, no promise of a shorter time | `OnboardingTests` (flow), UI helpers; `ed795a6` |
 | 5 365-day journey and performance | The time-lapse is Day 1, 7, 30, 60, 100, 200, 365. Crowd bounded to 60 (was 360); drawn at 30 fps. Per-frame cost at 3x, CPU path: **8.6 ms to 2.9 ms** at the last milestone; crowd placement 0.3 ms | `LifetimePerformanceTests` (prints with `INIT_PERF=1`), `TimelapseTimelineTests`; `ed795a6` |
-| 3 Commitments | Up to eight per onboarding. Ideas from the interests, custom words, adjustable amount and days, tap to change, button to take back. Every commitment is a real goal with a stable id (first keeps the old id); the same commitment twice is one goal; removal archives; the draft keeps `goalIDs`; resume finds the same goals. Peas sit in pods on the vine, one per commitment, each with a fixed slot, bouncing in once | `OnboardingTests.multipleCommitments`, `commitmentCap`, edit/changeGoal test, `render/garden-story.png`; `97ba38c` |
+| 3 Commitments | Up to eight per onboarding. Ideas from the interests, custom words, adjustable amount and days, tap to change, button to take back. Every commitment is a real goal with a stable id (first keeps the old id); the same commitment twice is one goal; removal archives; the draft keeps `goalIDs`; resume finds the same goals. Each commitment is one pea, hanging on a stalk beside the leaf of its own interest at a fixed spot (eight non-overlapping spots per leaf), bouncing in once | `OnboardingTests.multipleCommitments`, `commitmentCap`, edit/changeGoal test, `render/garden-story.png`; `97ba38c` |
 | 4 Apple Health | Milo rests in the watering pose beside the tree; a stream falls to the roots; the plant stirs; still under Reduce Motion. Health is matched to every commitment it can measure (private ones only); the rest stay manual | `OnboardingTests.healthMatchesEachCommitment`, `render/watering.png`; `c11af7e` |
 | 1 Phone sign-in | E.164 parsing with 47 countries, Supabase OTP implementation, resend countdown, local rate limits, invalid/expired/too-many handling, persistent session through the SDK, screen in the auth flow | `PhoneNumberTests`, `PhoneSignInTests`; `docs/PHONE_AUTH_SETUP.md`; `f078c83` |
+| Sequential growth | One leaf per interest, alternating: the first on the left, the second on the right and slightly higher, and so on up the stem. Each branchlet extends before its leaf unfurls; leaves always point up and out. A deselected interest frees its slot, which the next pick reuses, and no other leaf moves. Peas hang beside their own interest's leaf, never overlapping; removing a commitment removes only its pea; a commitment whose interest wasn't picked hangs by the first leaf | `GardenSlotTests` (alternation, rising height, orientation, pea spots at least 9 apart), `OnboardingTests.leavesAlternate` and `multipleCommitments`, `render/garden-story.png`, real-app frames `sim-light/48-*`, `51c-*`; `b86df3a` |
 | 6 Celebration | "Look what we've grown" is preserved; it lists every commitment and shows every leaf and the pea pod | `OnboardingScenes.ReadyScene`; garden renders |
+
+## Verification on the final commit
+
+- Package tests (all suites) and lint: clean.
+- **11 UI tests pass on `b86df3a`**: the full showcase walkthrough (welcome, name, username, interests,
+  two commitments, Apple Health, circles, friends, habit, ending, Today), sign-up and relaunch,
+  Apple Health "maybe later" and unsupported-device paths, Developer Tools replay, Google sign-in.
+- Reduce Motion: pea bounce, leaf unfurl and the water stream have still variants; the time-lapse
+  has its own shorter sequence (`TimelapseTimeline(reduceMotion:)`). Checked in code and in earlier
+  real-app captures of the time-lapse; I did not capture the new peas or the watering under Reduce
+  Motion in the simulator.
+- Maximum selection: commitments are capped at eight (`commitmentCap` test); interests are not capped
+  (seventeen leaves render without clipping, `render/garden-story.png`).
+- Backward navigation: interests, commitments and their pea places are held in the view model and the
+  draft; `multipleCommitments` and the resume checks cover going back and returning.
 
 ## Not done
 
