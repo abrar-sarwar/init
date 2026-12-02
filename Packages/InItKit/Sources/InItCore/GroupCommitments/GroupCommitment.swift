@@ -109,8 +109,21 @@ public struct GroupCommitment: Identifiable, Sendable, Codable, Hashable {
         endDay: LocalDay,
         completedAt: Date? = nil,
         endedAt: Date? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        screensKeywords: Bool = true
     ) throws {
+        var metric = metric
+        if screensKeywords {
+            // A title or unit that reads as weight, food, body measurements or sleep can't be ranked, and carries the
+            // matching tag (so its numbers stay personal) even when the creator did not choose one.
+            let detected = SensitiveMetricTag.detect(in: "\(title) \(metric.unitLabel)")
+            if mode == .competitive, !detected.isEmpty {
+                throw GroupCommitmentError.rankingRefused(
+                    "This looks like it is about weight, food, your body or sleep, so InIt never ranks it. Try together or side by side."
+                )
+            }
+            metric.tags.formUnion(detected)
+        }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= 60 else { throw GroupCommitmentError.invalidValue }
         guard endDay >= startDay, endDay.days(since: startDay) < Self.maxDays else { throw GroupCommitmentError.invalidDates }
@@ -177,7 +190,9 @@ public struct GroupCommitment: Identifiable, Sendable, Codable, Hashable {
             endDay: c.decode(LocalDay.self, forKey: .endDay),
             completedAt: c.decodeIfPresent(Date.self, forKey: .completedAt),
             endedAt: c.decodeIfPresent(Date.self, forKey: .endedAt),
-            createdAt: c.decode(Date.self, forKey: .createdAt)
+            createdAt: c.decode(Date.self, forKey: .createdAt),
+            // Stored and received commitments keep the rules they were made under; only new ones are screened by words.
+            screensKeywords: false
         )
     }
 

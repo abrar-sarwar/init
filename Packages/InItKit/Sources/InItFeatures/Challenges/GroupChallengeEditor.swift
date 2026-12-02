@@ -154,7 +154,7 @@ public struct GroupChallengeEditorView: View {
                     HStack(spacing: Spacing.xs) {
                         ForEach(ChallengeKind.allCases) { kind in
                             SelectableChip(kind.title, isSelected: viewModel.kind == kind) { viewModel.kind = kind }
-                                .disabled(kind == .competitive && viewModel.category.isSensitiveByDefault)
+                                .disabled(kind == .competitive && (viewModel.category.isSensitiveByDefault || SensitiveMetricTag.looksBodyRelated(title: viewModel.title + " " + viewModel.detail, unit: viewModel.unitWord)))
                                 .accessibilityIdentifier("groupChallenge.kind.\(kind.rawValue)")
                         }
                     }
