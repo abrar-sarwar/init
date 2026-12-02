@@ -8,6 +8,15 @@ public struct FocusSuggestion: Identifiable, Sendable, Hashable {
     public let actionTitle: String
     public let plan: FocusPlan
     public let roomTitle: String
+
+    public init(id: String, headline: String, detail: String, actionTitle: String, plan: FocusPlan, roomTitle: String) {
+        self.id = id
+        self.headline = headline
+        self.detail = detail
+        self.actionTitle = actionTitle
+        self.plan = plan
+        self.roomTitle = roomTitle
+    }
 }
 
 public enum FocusSuggestionBuilder {

@@ -104,7 +104,7 @@ public struct FocusHomeView: View {
                 }
             }
         }
-        .accessibilityIdentifier("screen.focusHome")
+        .accessibilityIdentifier("screen.lockIn")
     }
 
     // MARK: Hero
@@ -116,7 +116,7 @@ public struct FocusHomeView: View {
                     .foregroundStyle(colors.textPrimary)
                 Spacer()
                 Button { showEnvironments = true } label: {
-                    Label(controller.environment.title, systemImage: controller.environment.symbolName)
+                    Label("Scene", systemImage: controller.environment.symbolName)
                         .font(Typography.caption).padding(.horizontal, Spacing.md).frame(minHeight: Size.minimumTouchTarget)
                         .background(colors.surface, in: Capsule())
                         .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
@@ -319,7 +319,7 @@ public struct FocusHomeView: View {
                             }
                         }
                         .buttonStyle(.inIt(.secondary))
-                        .accessibilityIdentifier("lockin.join.\(summary.room.id.rawValue.uuidString)")
+                        .accessibilityIdentifier("lockin.join")
                     }
                     .padding(Spacing.md)
                     .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))

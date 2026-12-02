@@ -9,12 +9,12 @@ values
   ('focus-five-hours', 1, 'Five Hours In', 'Focus for 5 hours in total.', 'hourglass-pod', 'productivity', 'common', 300, 'friends', null, null, null, false, false),
   ('deep-work', 1, 'Deep Work', 'Finish one focus session of 90 minutes or more.', 'owl-book', 'productivity', 'uncommon', 1, 'friends', null, null, null, false, false),
   ('focus-days', 1, 'Showing Up to Focus', 'Focus on seven different days.', 'vine-ladder', 'productivity', 'uncommon', 7, 'friends', null, null, null, false, false),
-  ('academic-comeback', 1, 'Academic Comeback', 'Focus for 25 hours on study.', 'owl-book', 'productivity', 'rare', 1500, 'friends', null, null, null, false, false),
+  ('academic-comeback', 1, 'Academic Comeback', 'Focus for 25 hours on study.', 'owl-book', 'productivity', 'uncommon', 1500, 'friends', null, null, null, false, false),
   ('focus-together', 1, 'Focus Together', 'Finish your first focus session with a friend.', 'pod-row', 'social', 'common', 1, 'friends', null, null, null, false, false),
   ('study-buddies', 1, 'Study Buddies', 'Finish five focus sessions with the same friend.', 'pod-row', 'social', 'uncommon', 5, 'friends', null, null, null, false, false),
-  ('locked-in-together', 1, 'Locked In Together', 'Focus for 10 hours with friends.', 'hourglass-pod', 'social', 'rare', 600, 'friends', null, null, null, false, false),
+  ('locked-in-together', 1, 'Locked In Together', 'Focus for 10 hours with friends.', 'hourglass-pod', 'social', 'uncommon', 600, 'friends', null, null, null, false, false),
   ('whole-pod', 1, 'The Whole Pod', 'Finish a focus session with every circle member who joined it.', 'pod-row', 'circle', 'uncommon', 1, 'friends', null, null, null, false, false),
-  ('library-legends', 1, 'Library Legends', 'Study for 100 hours together with friends.', 'owl-book', 'social', 'epic', 6000, 'friends', null, null, null, false, false)
+  ('library-legends', 1, 'Library Legends', 'Study for 100 hours together with friends.', 'owl-book', 'social', 'uncommon', 6000, 'friends', null, null, null, false, false)
 on conflict (id) do update set version = excluded.version, title = excluded.title, detail = excluded.detail,
   artwork_id = excluded.artwork_id, category = excluded.category, rarity = excluded.rarity, target = excluded.target,
   default_sharing = excluded.default_sharing, reward_id = excluded.reward_id, window_start = excluded.window_start,
@@ -91,6 +91,38 @@ create policy "goal signals: people withdraw their own"
 
 revoke all on table public.goal_signals from public, anon, authenticated;
 grant select, insert, update, delete on table public.goal_signals to authenticated;
+
+-- The signals the caller may see, each with how close the owner is. Security invoker: row-level security above and on
+-- friendships and circle_members decides what comes back, so a blocked or unrelated person's signal is never returned.
+create function public.discoverable_goal_signals()
+returns table (
+  id uuid, owner_id uuid, goal_id uuid, domain text, concepts text[], measure text, weekly_amount numeric,
+  sessions_per_week numeric, is_sensitive boolean, published_at timestamptz, is_friend boolean, shared_circles uuid[]
+)
+language sql stable security invoker set search_path = ''
+as $$
+  select
+    s.id, s.owner_id, s.goal_id, s.domain, s.concepts, s.measure, s.weekly_amount, s.sessions_per_week, s.is_sensitive, s.published_at,
+    exists (
+      select 1 from public.friendships f
+      where f.accepted_at is not null
+        and ((f.requester_id = s.owner_id and f.recipient_id = (select auth.uid()))
+          or (f.recipient_id = s.owner_id and f.requester_id = (select auth.uid())))
+    ) as is_friend,
+    coalesce((
+      select array_agg(a.circle_id)
+      from public.circle_members a
+      join public.circle_members b on a.circle_id = b.circle_id
+      where a.user_id = s.owner_id and b.user_id = (select auth.uid())
+    ), '{}') as shared_circles
+  from public.goal_signals s
+  where s.owner_id <> (select auth.uid())
+  order by s.published_at desc
+  limit 500;
+$$;
+
+revoke execute on function public.discoverable_goal_signals() from public, anon;
+grant execute on function public.discoverable_goal_signals() to authenticated;
 
 -- 3. Dismissed matches, private to the person ----------------------------------------------------------
 create table public.match_dismissals (

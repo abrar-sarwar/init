@@ -64,7 +64,7 @@ struct FocusSessionView: View {
                 peopleStates: Dictionary(controller.roomPeople.map { ($0.userID, $0.state) }, uniquingKeysWith: { a, _ in a }),
                 myState: stateForMe
             )
-            .frame(maxHeight: 280)
+            .frame(maxHeight: 340)
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .padding(.horizontal, Spacing.screenMargin)
             Spacer(minLength: Spacing.md)
@@ -172,6 +172,7 @@ struct FocusSessionView: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(person.name), \(status(person))")
+                    .accessibilityIdentifier("lockin.person")
                 }
             }
             if let room = controller.room {
@@ -187,14 +188,11 @@ struct FocusSessionView: View {
 
     private func status(_ person: FocusSessionController.RoomPerson) -> String {
         switch person.state {
-        case .left: return "Finished"
-        case .paused: return "Away"
+        case .left: "Finished"
+        case .paused: "Away"
         case .focusing:
-            if let rhythm = controller.room?.room.pomodoro, let room = controller.room?.room, let now = Optional(Date()),
-               rhythm.isBreak(atElapsed: now.timeIntervalSince(room.startsAt)) {
-                return "On break"
-            }
-            return "Focusing"
+            // In a Pomodoro room everyone follows the room's rhythm, so the person's own phase is the room's.
+            controller.room?.room.pomodoro != nil && snapshot?.phase.isBreak == true ? "On break" : "Focusing"
         }
     }
 
@@ -207,17 +205,23 @@ struct FocusSessionView: View {
     }
 
     private var controls: some View {
+        VStack(spacing: Spacing.sm) {
+            if snapshot?.phase.isBreak == true {
+                Button { Task { await controller.skipBreak() } } label: { Label("Skip break", systemImage: "forward.end") }
+                    .buttonStyle(.inIt(.tertiary))
+                    .accessibilityIdentifier("focus.skipBreak")
+            }
+            controlRow
+        }
+    }
+
+    private var controlRow: some View {
         HStack(spacing: Spacing.lg) {
             Button { confirmEnd = true } label: {
                 Label("Finish", systemImage: "flag.checkered")
             }
             .buttonStyle(.inIt(.secondary))
             .accessibilityIdentifier("lockin.leave")
-            if snapshot?.phase.isBreak == true {
-                Button { Task { await controller.skipBreak() } } label: { Label("Skip break", systemImage: "forward.end") }
-                    .buttonStyle(.inIt(.tertiary))
-                    .accessibilityIdentifier("focus.skipBreak")
-            }
             Button {
                 Task {
                     if controller.isRunning {

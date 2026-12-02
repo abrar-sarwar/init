@@ -100,6 +100,12 @@ struct FocusCompletionView: View {
                         detail: "\(FocusStatsBuilder.duration(completion.roomSeconds ?? record.togetherSeconds)) focused together"
                     )
                 }
+                ForEach(completion.unlocked) { unlock in
+                    if let copy = AchievementCatalog.copy(for: unlock.achievementID) {
+                        row(symbol: "sparkles", title: "Unlocked: \(copy.title)", detail: copy.detail)
+                            .accessibilityIdentifier("focus.done.unlock")
+                    }
+                }
                 row(
                     symbol: record.environment.symbolName,
                     title: record.environment.title,

@@ -105,6 +105,7 @@ public struct AppContainer: Sendable {
         var groupChallenges: (any GroupChallengeRepository)?
         var directMessages: (any DirectMessageRepository)?
         var groupCommitments: (any GroupCommitmentRepository)?
+        var goalDiscovery: (any GoalDiscoveryRepository)?
         var circleActivity: (any CircleActivityRepository)?
         var achievementSync: (any AchievementRemoteSyncing)?
         var rewardRemote: (any RewardRemoteSyncing)?
@@ -123,6 +124,7 @@ public struct AppContainer: Sendable {
                 groupChallenges = SupabaseGroupChallengeRepository(client: client, configuration: supabase)
                 directMessages = SupabaseDirectMessageRepository(client: client, configuration: supabase)
                 groupCommitments = SupabaseGroupCommitmentRepository(client: client, configuration: supabase)
+                goalDiscovery = SupabaseGoalDiscoveryRepository(client: client, configuration: supabase)
                 circleActivity = SupabaseCircleActivityRepository(client: client, configuration: supabase)
                 // Needs migration 0017; gated with the other server-side social features.
                 achievementSync = SupabaseAchievementRepository(client: client, configuration: supabase)
@@ -233,6 +235,7 @@ public struct AppContainer: Sendable {
             areFriends: { _, _ in false },
             now: { Date() }
         )
+        wired.goalDiscovery = goalDiscovery ?? EmptyGoalDiscovery()
         wired.groupCommitments = groupCommitments ?? InMemoryGroupCommitmentRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
             environment: commitmentWorld,

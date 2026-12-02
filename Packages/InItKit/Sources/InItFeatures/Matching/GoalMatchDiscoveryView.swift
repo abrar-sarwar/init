@@ -247,7 +247,7 @@ struct SharedCommitmentEditorView: View {
                         ForEach(CommitmentMode.allCases) { mode in Text(mode.title).tag(mode) }
                     }
                     Text(model.draft.mode.detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                } header: { Text("Together, side by side or friendly competition") }
+                } header: { Text("How you keep it") }
                 Section("Targets") {
                     Stepper(
                         "Each day: \(Int(model.draft.dailyTarget)) \(model.draft.unitLabel)",

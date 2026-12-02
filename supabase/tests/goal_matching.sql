@@ -81,6 +81,28 @@ do $$ declare n int; begin
   raise notice 'pass: blocked people see nothing of the blocker';
 end $$;
 
+-- The RPC returns what the caller may see, with how close each person is.
+do $$ declare friend_flag boolean; mate_circles int; total int; begin
+  perform set_config('request.jwt.claim.sub', 'a1111111-0000-4000-8000-000000000001', true);
+  set local role authenticated;
+  select count(*) into total from public.discoverable_goal_signals();
+  select is_friend into friend_flag from public.discoverable_goal_signals() where owner_id = 'a2222222-0000-4000-8000-000000000002' limit 1;
+  select coalesce(max(cardinality(shared_circles)), 0) into mate_circles from public.discoverable_goal_signals() where owner_id = 'a3333333-0000-4000-8000-000000000003';
+  reset role;
+  if total <> 2 then raise exception 'FAIL the RPC returned % signals for alex, expected 2', total; end if;
+  if friend_flag is not true then raise exception 'FAIL sam is alex''s friend'; end if;
+  if mate_circles <> 1 then raise exception 'FAIL jo shares one circle with alex, got %', mate_circles; end if;
+  raise notice 'pass: the RPC returns friends and circle-mates with how close they are, and nobody else';
+end $$;
+do $$ declare n int; begin
+  perform set_config('request.jwt.claim.sub', 'a4444444-0000-4000-8000-000000000004', true);
+  set local role authenticated;
+  select count(*) into n from public.discoverable_goal_signals();
+  reset role;
+  if n <> 0 then raise exception 'FAIL a stranger got % signals from the RPC', n; end if;
+  raise notice 'pass: a stranger gets nothing from the RPC';
+end $$;
+
 select public._t('others cannot change a signal', 'a1111111-0000-4000-8000-000000000001',
   $q$update public.goal_signals set concepts = '{gym}' where owner_id = 'a2222222-0000-4000-8000-000000000002'$q$, 'denied');
 select public._t('others cannot withdraw a signal', 'a1111111-0000-4000-8000-000000000001',

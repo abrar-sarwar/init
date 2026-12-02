@@ -359,11 +359,15 @@ public struct FocusSceneView: View {
                 base * 0.72
             ) }
         default:
-            let back = count / 2, front = count - back
-            let row: (Int, CGFloat, CGFloat) -> [(CGPoint, CGFloat)] = { n, y, size in
-                (0 ..< n).map { (CGPoint(x: w * (0.14 + 0.72 * (n == 1 ? 0.5 : CGFloat($0) / CGFloat(n - 1))), y: h * y), size) }
-            }
-            return row(back, 0.5, base * 0.55) + row(front, 0.62, base * 0.62)
+            // Two staggered rows: the front row sits low, the back row stands between its Milos and a little higher.
+            let front = (count + 1) / 2, back = count - front
+            let frontX: [CGFloat] = front == 3 ? [0.2, 0.5, 0.8] : (front == 2 ? [0.33, 0.67] : [0.5])
+            let backX: [CGFloat] = back == 3 ? [0.1, 0.5, 0.9] : (back == 2 ? [0.35, 0.65] : [0.5])
+            let size = base * 0.56
+            return backX.prefix(back).map { (CGPoint(x: w * $0, y: h * 0.4), size) } + frontX.prefix(front).map { (
+                CGPoint(x: w * $0, y: h * 0.62),
+                size
+            ) }
         }
     }
 

@@ -69,7 +69,7 @@ struct AchievementSeedTests {
     )
     func writeSeed() throws {
         let path = try #require(ProcessInfo.processInfo.environment["INIT_WRITE_ACHIEVEMENT_SEED"])
-        try Self.seed.write(toFile: path, atomically: true, encoding: .utf8)
+        try Self.seed(for: AchievementCatalog.definitions).write(toFile: path, atomically: true, encoding: .utf8)
     }
 
     @Test("Migration 0018 seeds exactly the base catalog, row for row")

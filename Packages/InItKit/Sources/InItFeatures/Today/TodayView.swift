@@ -137,6 +137,7 @@ public struct TodayView: View {
             .hidingNavigationBar()
             .clearingFloatingTabBar()
             .reloadingWhenPeopleChange { await viewModel.load() }
+            .task { await GoalMatchingService(dependencies: dependencies).syncAll() }
             .navigationDestination(for: Goal.self) { goal in
                 GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.progressRecorded(on: goal) } }
             }

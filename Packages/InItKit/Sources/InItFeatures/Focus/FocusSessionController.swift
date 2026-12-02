@@ -102,7 +102,7 @@ public final class FocusSessionController {
     }
 
     private func loadRooms() async {
-        guard let rooms = try? await dependencies.focusRooms.rooms(visibleTo: me, now: dependencies.dateProvider.now()) else { return }
+        guard let rooms = try? await dependencies.focusRooms.rooms(visibleTo: me, now: sample.wall) else { return }
         joinable = rooms.filter { $0.isOpen && $0.participation(of: me) == nil && $0.room.hostID != me }
         if let id = active?.roomID, let mine = rooms.first(where: { $0.room.id == id }) {
             room = mine
@@ -297,7 +297,7 @@ public final class FocusSessionController {
             await reconnectRoom()
         }
         guard let id = active?.roomID else { return }
-        if let summary = try? await dependencies.focusRooms.room(id, viewer: me, now: dependencies.dateProvider.now()) {
+        if let summary = try? await dependencies.focusRooms.room(id, viewer: me, now: sample.wall) {
             room = summary
             await loadPeople(for: summary)
         }

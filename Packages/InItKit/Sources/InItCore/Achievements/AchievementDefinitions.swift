@@ -80,7 +80,7 @@ public extension AchievementCatalog {
         ),
         AchievementDefinition(
             id: .academicComeback, title: "Academic Comeback", detail: "Focus for 25 hours on study.",
-            artworkID: "owl-book", symbolName: "graduationcap.fill", category: .productivity, rarity: .rare,
+            artworkID: "owl-book", symbolName: "graduationcap.fill", category: .productivity, rarity: .uncommon,
             target: 1500, rule: .sum(.studyFocusMinutes), miloLine: "Twenty-five hours of studying. Look at you."
         ),
         AchievementDefinition(
@@ -95,7 +95,7 @@ public extension AchievementCatalog {
         ),
         AchievementDefinition(
             id: .lockedInTogether, title: "Locked In Together", detail: "Focus for 10 hours with friends.",
-            artworkID: "hourglass-pod", symbolName: "lock.fill", category: .social, rarity: .rare,
+            artworkID: "hourglass-pod", symbolName: "lock.fill", category: .social, rarity: .uncommon,
             target: 600, rule: .sum(.sharedFocusMinutes), miloLine: "Ten hours of quiet, together."
         ),
         AchievementDefinition(
@@ -105,7 +105,7 @@ public extension AchievementCatalog {
         ),
         AchievementDefinition(
             id: .libraryLegends, title: "Library Legends", detail: "Study for 100 hours together with friends.",
-            artworkID: "owl-book", symbolName: "building.columns.fill", category: .social, rarity: .epic,
+            artworkID: "owl-book", symbolName: "building.columns.fill", category: .social, rarity: .uncommon,
             target: 6000, rule: .sum(.sharedStudyFocusMinutes), miloLine: "A hundred hours of studying, together."
         ),
     ]

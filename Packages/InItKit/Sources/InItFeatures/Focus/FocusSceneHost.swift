@@ -43,14 +43,15 @@ struct FocusSceneHost: View {
         return roster.seats.map { seat in
             FocusSceneMilo(
                 id: seat.userID.description, name: seat.displayName, style: MiloStyle(seat.appearance),
-                state: seat.isViewer ? myState : Self.state(for: peopleStates[seat.userID]), isViewer: seat.isViewer
+                state: seat.isViewer ? myState : Self.state(for: peopleStates[seat.userID], onBreak: snapshot?.phase.isBreak == true),
+                isViewer: seat.isViewer
             )
         }
     }
 
-    static func state(for participation: FocusParticipation.State?) -> MiloAnimationState {
+    static func state(for participation: FocusParticipation.State?, onBreak: Bool = false) -> MiloAnimationState {
         switch participation {
-        case .focusing: .focused
+        case .focusing: onBreak ? .relaxed : .focused
         case .paused: .relaxed
         case .left: .proud
         case nil: .sleepy
