@@ -102,13 +102,34 @@ struct ConfigurationLoaderTests {
                 ConfigurationKey.supabaseAnonKey: "sb_publishable_local",
             ]).load()
         }
-        #expect(throws: ConfigurationError.invalidURL("http://192.168.1.20:54321")) {
+    }
+
+    @Test("In development the owner's own iPhone may reach the Mac's stack over the home network; nothing public and nothing in production")
+    func privateNetworkStackForTheOwnersPhone() throws {
+        func load(_ url: String, _ environment: String = "development") throws -> AppConfiguration {
             try loader([
-                ConfigurationKey.environment: "development",
-                ConfigurationKey.supabaseURL: "http://192.168.1.20:54321",
+                ConfigurationKey.environment: environment,
+                ConfigurationKey.supabaseURL: url,
                 ConfigurationKey.supabaseAnonKey: "sb_publishable_local",
             ]).load()
         }
+        for accepted in [
+            "http://192.168.1.20:54321", "http://10.0.0.5:54321", "http://172.16.4.2:54321", "http://172.31.255.1:54321",
+            "http://169.254.10.10:54321", "http://my-mac.local:54321", "http://localhost:54321", "http://127.0.0.1:54321",
+        ] {
+            #expect(try load(accepted).supabase?.url.absoluteString == accepted, "\(accepted) is the owner's local network")
+        }
+        for refused in [
+            "http://abc.supabase.co", "http://8.8.8.8:54321", "http://172.32.0.1:54321", "http://172.15.0.1:54321",
+            "http://192.169.1.1:54321", "http://11.0.0.1:54321", "http://192.168.1.20.evil.com:54321", "http://192.168.1:54321",
+            "http://192.168.1.999:54321", "http://notlocal.localhost.example.com:54321",
+        ] {
+            #expect(throws: ConfigurationError.invalidURL(refused), "\(refused) must not be accepted over plain HTTP") { try load(refused) }
+        }
+        // Production never accepts plain HTTP, whatever the address.
+        #expect(throws: ConfigurationError.invalidURL("http://192.168.1.20:54321")) { try load("http://192.168.1.20:54321", "production") }
+        // And HTTPS is always fine.
+        #expect(try load("https://192.168.1.20:54321").supabase != nil)
     }
 
     @Test("Half-configured Supabase surfaces the missing key")

@@ -106,7 +106,7 @@ public struct ConfigurationLoader: Sendable {
             throw ConfigurationError.missingKey(ConfigurationKey.supabaseAnonKey)
         case let (urlRaw?, keyRaw?):
             guard let url = URL(string: urlRaw), let scheme = url.scheme, url.host() != nil,
-                  scheme == "https" || (environment == .development && scheme == "http" && Self.isLoopback(url)) else {
+                  scheme == "https" || (environment == .development && scheme == "http" && Self.isLocalNetwork(url)) else {
                 throw ConfigurationError.invalidURL(urlRaw)
             }
             if KeyInspector.looksPrivileged(keyRaw) {
@@ -123,10 +123,22 @@ public struct ConfigurationLoader: Sendable {
         }
     }
 
-    /// A Supabase stack running on this Mac (`supabase start`), reachable from the simulator. The
-    /// only place plain HTTP is accepted, and only in development builds.
-    static func isLoopback(_ url: URL) -> Bool {
-        ["127.0.0.1", "localhost", "::1"].contains(url.host() ?? "")
+    /// A Supabase stack running on this Mac (`supabase start`): reachable from the simulator through the loopback
+    /// address, and from the owner's own iPhone on the same Wi-Fi through the Mac's private-network address or its
+    /// `.local` name. The only place plain HTTP is accepted, and only in development builds (iOS itself only allows
+    /// it for local networking: `NSAllowsLocalNetworking`). A public host is never accepted over HTTP.
+    static func isLocalNetwork(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        if ["127.0.0.1", "localhost", "::1"].contains(host) || host.hasSuffix(".local") {
+            return true
+        }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { Int($0) }
+        guard parts.count == 4, host.split(separator: ".").count == 4, parts.allSatisfy({ (0 ... 255).contains($0) }) else { return false }
+        switch (parts[0], parts[1]) {
+        case (10, _), (192, 168), (169, 254), (127, _): return true // private, link-local, loopback ranges
+        case (172, 16 ... 31): return true
+        default: return false
+        }
     }
 
     private func require(_ key: String) throws -> String {
