@@ -26,3 +26,4 @@
 | [0022](0022-group-commitment-creation-and-tracking-link.md) | Members start gentle group commitments, the circle is invited, and each person's counting method stays on their device |
 | [0023](0023-circle-achievements.md) | Circle achievements are decided on the server from a circle's own commitments, and are at least as hard to forge as personal ones |
 | [0024](0024-verifiable-profile-rewards.md) | Frames and banners other people see are backed by something the server verifies; growth ones stay private to the owner |
+| [0029](0029-shared-circles.md) | Circles are shared through the server, and the server, not the client, decides who is in one |

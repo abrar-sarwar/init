@@ -24,7 +24,15 @@ and sample readings are never sent to groups, so a DEBUG-only provider (`UITestD
 replaces ONLY the HealthKit read; the coordinator, store, link, outbox, planner, consent and `record_commitment_contribution`
 are production code. **Real HealthKit remains unverified** until `docs/DEVICE_TEST_CHECKLIST.md` is run on a device.
 
-**Verified only with a HARNESS step (HARNESS):** (1) `scripts/e2e-bridge-circle.sh` mirrors the device-local circle onto the
+> **Update 2026-12-02 (migration 0029, ADR 0029): the circle bridge is obsolete.** Circles are no longer device-local when the
+> backend is configured: the app creates the circle on the server (`SupabaseCircleRepository`), the owner's code comes from
+> `circle_invites`, and a second account redeems it through `redeem_circle_invite` and appears in the members list with her
+> profile. `scripts/e2e-bridge-circle.sh` was deleted; steps below that mention it describe the run as it was, before 0029. A
+> fresh app run needs no bridge, but choose **Invite only** (or Open) when creating the circle, because the default (private) accepts no code. The
+> two-account lifecycle is verified at the API level by `scripts/circles-api-check.sh` (docs/TWO_ACCOUNT_VERIFICATION.md);
+> the in-app two-phone run has NOT been repeated by this change (no simulators were used).
+
+**Verified only with a HARNESS step (HARNESS):** (1) (obsolete, see above) `scripts/e2e-bridge-circle.sh` mirrored the device-local circle onto the
 local server, because circles are device-local in the app (`LocalCircleRepository`; there is no Supabase circle repository, see
 `docs/CIRCLE_IDENTITY_INTEGRATION.md`). Without it a commitment cannot be created in a circle. This is a missing product
 integration, not a test convenience: **"joins a circle with a friend" is only verified on one device (same local store), not
@@ -103,5 +111,5 @@ were `test01`,`test02` (1 run), `test03`,`test03b`, `test04`, `test05`, `test06`
 `supabase init` in a scratch dir, `project_id` `w9flow`, ports 581xx, studio/mail/analytics/edge off, copy `supabase/migrations/*.sql`,
 `supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta`; write the gitignored
 `Config/Secrets.Development.xcconfig` (local URL and publishable key, `SUPABASE_PROFILE_SYNC = YES`, `SUPABASE_FRIENDS_SYNC = YES`);
-run the steps in order with `TEST_RUNNER_INIT_E2E_FLOW=1`, running `scripts/e2e-bridge-circle.sh` after `test03b` and
+run the steps in order with `TEST_RUNNER_INIT_E2E_FLOW=1` (no circle bridge since 0029) and running
 `scripts/e2e-time-travel.sh <dir> <commitment-id> 12` after `test05` (`TEST_RUNNER_INIT_E2E_DAYS=12`).

@@ -352,3 +352,19 @@ The integrated chain `0001`-`0025` was run on a real Supabase CLI stack with rea
   `tests/circle_identity.sql` on any database it ran on. Never run the SQL tests against a database that is not disposable.
 - Residual, unchanged: a request-only circle's row (name, picture) is readable by every signed-in user (documented
   discoverability); circle-achievement evaluation is caller-relative with respect to blocks.
+
+
+## Shared circles (migration 0029, ADR 0029)
+
+- **Membership and role are decided by the database.** Every `circle_members` insert passes one trigger that enforces the member
+  limit (circle row locked while counting) and refuses a block between the newcomer and the circle's owner or an admin; clients
+  never write a role. Only `redeem_circle_invite`, `join_public_circle`, `resolve_circle_request`, an owner insert or an approved
+  self-join can admit anyone.
+- **Invite codes** are 10 characters from a 32-letter alphabet, made in the database, readable only by members of circles that accept
+  codes, rotated by owners and admins, and never part of a circle card or a discovery listing. `redeem_circle_invite` has one failure
+  (`null`) for every reason, records failures and refuses a person after eight in ten minutes, so it cannot be used to learn whether a
+  code or a circle exists. A removed person can come back with a valid code: rotate it to stop that.
+- **Discovery and details** show public and request-only circles to everyone except people blocked with the owner; private and
+  invite-only circles do not exist for non-members. Member lists leave out anyone blocked with the viewer, both directions.
+- **On the device**, the offline copy of a person's circles (including codes they may read) is one file per account, excluded from backups
+  and removed with the account's other local data.

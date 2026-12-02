@@ -9,7 +9,7 @@ import Supabase
 /// who may read a code); this type only asks, maps the answer and keeps a read-through copy on the device so the lists
 /// still open offline (last known, never authoritative; writes need a connection).
 ///
-/// Known limits, by design (docs/CIRCLE_SYNC.md): a circle's photo stays on the device (the picture is sent as the default
+/// Known limits, by design (docs/adr/0029-shared-circles.md): a circle's photo stays on the device (the picture is sent as the default
 /// emblem), circle chat is still device-local, an admin may edit only name, description and picture (owner-only fields stay
 /// owner-only), and an admin removes plain members only.
 public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving {

@@ -132,3 +132,50 @@ Result: **69 checks, 69 passed, 0 failed.** (Ids in the Detail column are random
   `supabase/README.md`); members, roster, achievements and contributions are not.
 - **O2 (documented in SECURITY.md): evaluation is caller-relative** (blocked members are ignored for whoever evaluates), so
   the first evaluation to unlock wins and everyone then sees it.
+
+## Shared circles (migration 0029)
+
+Run 2026-12-02 on a real Supabase CLI 3.4.0 stack (project `w10circles`, ports 600xx; db, auth, storage, realtime, rest and kong
+only) freshly reset to `0001`-`0029`. `scripts/two-account-api-check.sh` still passes **69 of 69**. The new script,
+`scripts/circles-api-check.sh <project dir> [--markdown out.md]` (`scripts/circles-api-check.py`), uses real GoTrue sessions for
+Alex (owner), Bea (member), Cam (stranger), Dee (applicant) and Eve (rate limit), and makes the same table and RPC calls
+`SupabaseCircleRepository` makes. Two HARNESS steps (printed as such): reading the codes of a private and a request-only circle as the
+database owner to prove their refusal is the rule and not a typo, and backdating the rate-limit ledger 11 minutes.
+Void RPCs answer 204; a raised refusal answers 400 (message is the code the app maps) or 403 (`42501`).
+
+Result: **32 checks, 32 passed, 0 failed.**
+
+| # | Check | Result | HTTP | Detail |
+|---|---|---|---|---|
+| 1 | sign up / sign in Alex, Bea, Cam, Dee with profiles (real GoTrue) | PASS | 200/200/200/200 |  |
+| 2 | Alex creates an invite-only circle (the same table insert the app makes) | PASS | 201 |  |
+| 3 | the creator is the owner member, created atomically by the database | PASS | 200 | [{"user_id": "68945e57-f188-4208-9910-2ee80392a312", "role": "owner"}] |
+| 4 | Alex reads his invite code right after creating (10 characters, no 0/O/1/I) | PASS | 200 | code length 10 |
+| 5 | my_circles returns the circle with Alex as owner and no code field | PASS | 200 | ["about", "avatar_path", "background_color_id", "created_at", "emblem_id", "focus_categories", "foreground_color_id", "id", "identity_kind", "initials", "is_official", "leaderboard_enabled", "member_c... |
+| 6 | Cam cannot read the code, the members, the member list, the detail or the row of an invite-only circle | PASS | 200/200/200/200/200 |  |
+| 7 | Cam cannot add himself to the circle by inserting a membership row (403 RLS) | PASS | 403 | "new row violates row-level security policy for table \"circle_members\"" |
+| 8 | nobody can write a code through the table (403) | PASS | 403 |  |
+| 9 | an anonymous caller (publishable key, no sign-in) cannot redeem (401/403) | PASS | 401 | "permission denied for function redeem_circle_invite" |
+| 10 | Bea redeems the code (any case, spaces, hyphen) and gets the circle id | PASS | 200 | "0417e24e-ad33-4e35-89ed-3548cf750ef0" |
+| 11 | redeeming again succeeds and adds nobody (idempotent) | PASS | 200/200 |  |
+| 12 | Bea appears in Alex's member list WITH her public profile | PASS | 200 | {"user_id": "c382b28b-13c3-4edb-8c53-f613a42468d0", "member_role": "member", "joined_at": "2026-12-02T11:53:53.008663+00:00", "handle": "bea... |
+| 13 | Bea, a member, reads the code and the detail (role member, 2 members) | PASS | 200/200 |  |
+| 14 | an unknown code, a private circle's code, a request-only circle's code and an empty code all fail identically (200 null) | PASS | 200/200/200/200 | [null, null, null, null] |
+| 15 | HARNESS: those codes are real (the test knows them as the database owner), so the refusal is the rule, not a typo | PASS | - |  |
+| 16 | the member limit holds: the second seat is taken, the third redeem fails like a wrong code | PASS | 200/200 |  |
+| 17 | a limit below the current members is refused (400 limit_below_members) | PASS | 400 | "limit_below_members" |
+| 18 | joining an open circle works once; when full the next join is refused (400 circle_full) | PASS | 204/400 |  |
+| 19 | a person Alex blocked cannot redeem, see an open circle's detail or its discovery card, or join it | PASS | 200/200/200/403 |  |
+| 20 | Dee requests twice (idempotent); only Alex lists the request, with her profile; Dee cannot approve herself (403) | PASS | 204/204/200/200/403 |  |
+| 21 | Alex approves: Dee is a member; approving again says no_such_request (400) | PASS | 204/200/400 |  |
+| 22 | Bea (admin) cannot remove the owner (403 not_allowed) | PASS | 200/403 | "not_allowed" |
+| 23 | the owner cannot leave without transferring (400 owner_cannot_leave) | PASS | 400 |  |
+| 24 | a plain member cannot remove anyone (403); Alex removes Cam (204) and Cam is gone from the circle | PASS | 403/204/200 |  |
+| 25 | Bea leaves (204) and immediately loses the circle, its code and its members | PASS | 204/200/200 |  |
+| 26 | Alex transfers ownership to Bea (204) and can then leave (204) | PASS | 204/204/200 |  |
+| 27 | only an admin regenerates a code (403 for Cam); the old code stops working and the new one works | PASS | 403/200/200/200 |  |
+| 28 | discovery lists the open and request-only circles, never the private or invite-only ones, and no card carries a code | PASS | 200 | 5 cards |
+| 29 | a discoverable circle has a detail card for strangers; a private one has none | PASS | 200/200 |  |
+| 30 | adopting a device-local circle creates it under its own id with the caller as owner; again says exists; another account is refused (403) | PASS | 200/200/403/200 |  |
+| 31 | the ninth wrong guess in ten minutes is refused (400 rate_limited), even for a valid code | PASS | 200...400/400 |  |
+| 32 | HARNESS backdated the ledger 11 minutes: the limit lifts and the valid code works | PASS | 200 |  |
