@@ -1,5 +1,5 @@
 -- 0024_profile_cosmetics.sql
--- Profile frames and banners (ADR 0019). Additive; not applied to any hosted database.
+-- Profile frames and banners (ADR 0020). Additive; not applied to any hosted database.
 --
 -- * `profiles.equipped_frame_id` / `equipped_banner_id` hold what a person wears on their profile. They are written
 --   only by `set_profile_cosmetics`, which refuses anything not in the caller's `cosmetic_inventory` (0018). API roles

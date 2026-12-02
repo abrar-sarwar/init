@@ -77,8 +77,7 @@ already synced by the profile, so there is no separate equipped-look table.
 - A device-evaluated achievement's reward is as trustworthy as the unlock the client submitted: the server
   confirms the reward does not exceed what `user_achievements` holds, nothing more. Server-eligible ones are
   verified against circle and challenge data.
-- Profile frames and banners are owned and listed in the wardrobe, but the profile screen does not draw them
-  yet; the wardrobe says so. Applying them is a later phase.
+- Profile frames and banners are owned and listed in the wardrobe; ADR 0020 draws, equips and shares them.
 - Circle decorations: a `decoration` reward is a valid `Circle.podDecorationID` value; the circle editor does
   not offer the person's earned decorations yet (integration point: `PodAssembler` already draws any id).
 - "Upcoming commitment" has its moment and copy, tested, but no scheduler posts it yet (reminders are

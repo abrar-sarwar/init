@@ -34,6 +34,9 @@
 - A person's Milo is not part of their public profile. It reaches another person only through a
   circle they share, and never if its owner turned "Show my Milo to others" off (they are still
   counted as a member).
+- A profile frame or banner reaches another person only if they are the owner's accepted friend or share a circle
+  or group challenge with them, never across a block, never if no longer owned, and never one earned from a
+  health-derived achievement the owner keeps private (ADR 0020).
 - Blocking applies in both directions and everywhere another person is drawn or listed: pods,
   member lists, chat, clips, challenge participants and leaderboards. The blocked person is never
   told. A block can be undone by the person who made it.
