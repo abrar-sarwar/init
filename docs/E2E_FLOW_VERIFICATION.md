@@ -3,7 +3,7 @@
 Second run, 2026-12-02, branch `w11-e2e-shared-circles` (from the release candidate `f0c5f64`), in the real app on one iOS 27.2
 simulator ("InIt Flow", iPhone 17) against a REAL local Supabase CLI stack (project `w11flow`, CLI 3.4.0, API/Kong `61321`,
 migrations `0001`-`0029`, email confirmations off). Sign-up, sign-in, every RPC and every screen are the app's own. The whole flow is
-`App/InItUITests/AccountabilityFlowUITests.swift`. Screenshots are in `/Users/oninactive/dev/accountability-screenshots/rc-flow2/`
+`App/InItUITests/AccountabilityFlowUITests.swift`. Screenshots are in `~/dev/accountability-screenshots/rc-flow2/`
 (not in the repo): `seg1/` and `seg2/` hold the flow, `tour-light/`, `tour-dark/`, `tour-axxl/` the screen tours, `tutorial-axxl/`
 the tutorial overlay at the largest text size.
 

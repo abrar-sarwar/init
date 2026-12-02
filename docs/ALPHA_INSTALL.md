@@ -154,4 +154,4 @@ Consequences:
 - Not done on the hosted project: Apple token revocation, cleanup of deleted circles' image files (documented blockers), Realtime, Storage uploads, backups beyond Supabase's own.
 - NOT verified against the hosted project: sign-up and the real flows. No test account was created there (it would add a real user and may send mail). The hosted schema was verified
   by dump and by anonymous probes only; the full two-account checks ran against local stacks.
-- To go back to the Mac backend: `scripts/alpha-backend.sh start`, then `INIT_DEVELOPMENT_TEAM=FZ44V8RNMH scripts/alpha-backend.sh xcconfig --force`, `make generate`, redeploy.
+- To go back to the Mac backend: `scripts/alpha-backend.sh start`, then `INIT_DEVELOPMENT_TEAM=<your team id> scripts/alpha-backend.sh xcconfig --force`, `make generate`, redeploy.
