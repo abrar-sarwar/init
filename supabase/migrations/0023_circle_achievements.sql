@@ -115,6 +115,7 @@ grant select on table public.circle_achievement_definitions to authenticated;
 grant select on table public.circle_achievements to authenticated;
 grant select on table public.circle_achievement_progress to authenticated;
 grant select on table public.circle_cosmetics to authenticated;
+grant select on table public.circle_evaluation_runs to authenticated;
 
 create policy "circle achievement definitions: catalog is public to members"
   on public.circle_achievement_definitions for select to authenticated using (true);
@@ -125,6 +126,9 @@ create policy "circle achievement progress: circle members" on public.circle_ach
   using (public.is_circle_member(circle_id));
 create policy "circle cosmetics: circle members" on public.circle_cosmetics for select to authenticated
   using (public.is_circle_member(circle_id));
+-- Bookkeeping for the rate limit: a person sees only their own runs, and nothing is writable.
+create policy "circle evaluation runs: own rows" on public.circle_evaluation_runs for select to authenticated
+  using (user_id = (select auth.uid()));
 
 -- 3. The feed: a circle's own achievement is a circle-wide event, one per circle and achievement -----------------------
 
