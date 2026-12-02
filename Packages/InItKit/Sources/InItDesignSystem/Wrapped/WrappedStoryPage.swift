@@ -12,6 +12,10 @@ public struct WrappedStoryPageContent: Sendable, Hashable, Identifiable {
     public var badges: [WrappedCardContent.Badge]
     public var lines: [String]
     public var showsMilo: Bool
+    /// Milo speaks the title: it is his line, so it is set in his voice (`Typography.scriptLarge`).
+    public var titleIsMiloLine: Bool
+    /// A separate line of Milo's, shown under the detail in his voice.
+    public var miloLine: String?
 
     public init(
         id: String,
@@ -22,7 +26,9 @@ public struct WrappedStoryPageContent: Sendable, Hashable, Identifiable {
         symbolName: String,
         badges: [WrappedCardContent.Badge] = [],
         lines: [String] = [],
-        showsMilo: Bool = false
+        showsMilo: Bool = false,
+        titleIsMiloLine: Bool = false,
+        miloLine: String? = nil
     ) {
         self.id = id
         self.eyebrow = eyebrow
@@ -33,6 +39,8 @@ public struct WrappedStoryPageContent: Sendable, Hashable, Identifiable {
         self.badges = badges
         self.lines = lines
         self.showsMilo = showsMilo
+        self.titleIsMiloLine = titleIsMiloLine
+        self.miloLine = miloLine
     }
 }
 
@@ -81,13 +89,19 @@ public struct WrappedStoryPage: View {
                                 .opacity(appeared ? 1 : 0)
                         }
                         Text(content.title)
-                            .font(content.value == nil ? Typography.display : Typography.title2)
+                            .font(content.titleIsMiloLine ? Typography.scriptLarge : (content.value == nil ? Typography.display : Typography.title2))
                             .foregroundStyle(colors.navigationContent)
                             .fixedSize(horizontal: false, vertical: true)
                         if let detail = content.detail {
                             Text(detail)
                                 .font(Typography.callout)
                                 .foregroundStyle(colors.navigationContent.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let miloLine = content.miloLine {
+                            Text(miloLine)
+                                .font(Typography.script)
+                                .foregroundStyle(colors.navigationSelected)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         ForEach(content.lines, id: \.self) { line in
@@ -134,7 +148,7 @@ public struct WrappedStoryPage: View {
     }
 
     private var spoken: String {
-        [content.eyebrow, content.value, content.title, content.detail].compactMap(\.self).joined(separator: ". ")
+        [content.eyebrow, content.value, content.title, content.detail, content.miloLine].compactMap(\.self).joined(separator: ". ")
             + (content.lines.isEmpty ? "" : ". " + content.lines.joined(separator: ". "))
             + (content.badges.isEmpty ? "" : ". " + content.badges.map(\.title).joined(separator: ", "))
     }

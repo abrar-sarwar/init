@@ -8,8 +8,9 @@ enum WrappedPages {
     static func pages(for report: WrappedReport) -> [WrappedStoryPageContent] {
         var pages = [WrappedStoryPageContent(
             id: "intro", eyebrow: report.periodLabel, title: report.headline,
-            detail: report.isQuiet ? report.subhead + " " + report.miloLine : report.subhead,
-            symbolName: "leaf.fill", showsMilo: true
+            detail: report.subhead,
+            symbolName: "leaf.fill", showsMilo: true,
+            miloLine: report.isQuiet ? report.miloLine : nil
         )]
         guard !report.isQuiet else {
             return pages + privatePage(report)
@@ -74,7 +75,7 @@ enum WrappedPages {
         }
         pages += privatePage(report)
         pages.append(WrappedStoryPageContent(
-            id: "outro", eyebrow: "From Milo", title: report.miloLine, symbolName: "heart.fill", showsMilo: true
+            id: "outro", eyebrow: "From Milo", title: report.miloLine, symbolName: "heart.fill", showsMilo: true, titleIsMiloLine: true
         ))
         return pages
     }

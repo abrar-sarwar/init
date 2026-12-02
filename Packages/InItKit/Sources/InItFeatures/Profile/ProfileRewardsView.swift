@@ -116,8 +116,11 @@ public struct ProfileRewardsContent: View {
                         Chip("Wearing", systemImage: "checkmark")
                     }
                 }
+                // The preview line is Milo's, so it is in his voice; what it takes to earn it is plain text.
                 Text(entry.isOwned ? entry.reward.previewCopy : entry.reward.requirement)
-                    .font(Typography.caption).foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
+                    .font(entry.isOwned ? Typography.scriptSmall : Typography.caption)
+                    .foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Label(entry.audienceLabel, systemImage: entry.reward.isShownToOthers ? "person.2.fill" : "eye.slash")
                     .font(Typography.caption).foregroundStyle(colors.textTertiary)
                     .accessibilityIdentifier("\(identifierPrefix).audience.\(entry.reward.id)")
