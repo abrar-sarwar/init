@@ -222,7 +222,7 @@ enum UITestSupport {
     static func createAccount(_ app: XCUIApplication, test: XCTestCase, screenshots: Bool = false) -> Int {
         let stamp = Int(Date().timeIntervalSince1970) % 100_000
         openSignUp(app)
-        XCTAssertTrue(app.staticTexts["Hey, I'm Milo."].exists, "Milo introduces himself before sign-in")
+        XCTAssertTrue(app.descendants(matching: .any)["auth.milo.line"].exists, "Milo introduces himself before sign-in")
         if screenshots {
             snap("01-welcome", in: test)
         }

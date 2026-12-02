@@ -19,7 +19,7 @@ struct MiloInteractionTests {
         #expect(MiloScript.opening(.meetMilo).first?.cue == .waving)
         #expect(MiloScript.opening(.name).first?.line == "What should I call you?")
         #expect(MiloScript.opening(.interests).first?.line == "What should we grow?")
-        #expect(MiloScript.opening(.firstGoal).first?.line == "What's one thing you'd like to start?")
+        #expect(MiloScript.opening(.firstGoal).first?.line == "What would you like to start growing?")
         #expect(MiloScript.opening(.appleHealth).first?.line == "I can keep count while you get on with it.")
         #expect(MiloScript.opening(.circles).map(\.line) == [
             "Growing on your own is great...",

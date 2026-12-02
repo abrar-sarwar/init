@@ -340,7 +340,7 @@ struct FirstGoalScene: View {
     }
 
     private var picker: some View {
-        OnboardingPage("What would you like to start?", subtitle: "Pick as many as you like. Each one grows a pea.") {
+        OnboardingPage("Choose what to plant", subtitle: "Pick as many as you like. Each one grows a pea.") {
             if !viewModel.goals.isEmpty {
                 added
             }

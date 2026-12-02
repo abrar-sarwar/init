@@ -536,7 +536,8 @@ struct OnboardingTests {
 
         #expect(viewModel.line == "I can keep count while you get on with it.")
         #expect(viewModel.continueTitle == "Maybe later")
-        #expect(viewModel.garden.hasBud && viewModel.garden.hasSupport, "the saved goal is a bud, its rhythm a cane")
+        #expect(!viewModel.garden.hasBud && !viewModel.garden.hasSupport, "no bud or cane appears that nobody asked for")
+        #expect(viewModel.garden.peas.count == 1, "the saved goal is a pea on the plant")
         await viewModel.advance()
 
         #expect(viewModel.scene == .circles, "no stop to customize Milo: the shared pod comes next")
@@ -565,7 +566,7 @@ struct OnboardingTests {
         #expect(viewModel.continueTitle == "I'm InIt")
         #expect(viewModel.endingHasBegun, "the ending clock starts when the scene does")
         #expect(!viewModel.canGoBack, "the time-lapse cannot be backed out of")
-        #expect(viewModel.garden.hasPod && viewModel.garden.growth == 1)
+        #expect(viewModel.garden.hasPod)
         await viewModel.advance()
 
         guard case .ready = h.session.phase else {

@@ -329,18 +329,12 @@ public final class OnboardingViewModel {
                 accent: OnboardingArt.accent(for: goal.category)
             )
         }
-        if !goals.isEmpty {
-            state.hasBud = true
-            state.growth = max(state.growth, 0.8)
-            // A cane to climb: the commitment has a rhythm to it.
-            state.hasSupport = true
-        }
+        // A commitment is a pea on the plant, nothing else: the stem is exactly as tall as its
+        // leaves need, with no support stick or bud that nobody asked for.
         guard scene.index >= OnboardingScene.circles.index else { return state }
         state.companions = 3
         state.companionsTogether = scene.index > OnboardingScene.circles.index || hasSeenCircles
-        state.growth = max(state.growth, 0.86)
         if scene == .ready {
-            state.growth = 1
             state.hasPod = true
         }
         return state

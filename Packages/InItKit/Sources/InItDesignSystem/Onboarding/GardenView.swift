@@ -71,7 +71,7 @@ public struct GardenView: View {
             top = min(top, ground - 50)
         }
         if state.isPlanted {
-            let tip = GardenPlant.point(state.growth).y - (state.hasBud ? 26 : 10)
+            let tip = GardenPlant.point(state.growth).y - (state.hasBud ? 26 : 34)
             top = min(top, tip)
         }
         if state.hasSupport {
@@ -315,9 +315,10 @@ struct GardenPlant: View {
                 MiloSeed(s: 90 * k).position(x: Self.p0.x * k, y: (Self.p0.y - 3) * k)
                     .transition(.opacity)
             }
-            OnboardingStem(k: k)
-                .trim(from: 0, to: state.isPlanted ? state.growth : 0)
-                .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
+            OnboardingStem(k: k, growth: state.isPlanted ? state.growth : 0)
+                .fill(GardenPalette.stem.color)
+            OnboardingStem(k: k, growth: state.isPlanted ? state.growth : 0, highlight: true)
+                .fill(Color.white.opacity(0.16))
             ForEach(state.leaves) { leaf in
                 // One leaf per interest, alternating sides up the stem.
                 GardenLeaf(leaf: leaf, side: GardenState.leafSide(slot: leaf.slot), k: k, crowd: state.leaves.count)
@@ -352,16 +353,70 @@ struct GardenPlant: View {
     }
 }
 
+/// The stem as a filled shape that is thick at the soil and thin at the tip, following the same
+/// curve the leaves are placed on, so anything attached to the stem stays attached. `highlight`
+/// draws just the lit left edge for a little roundness.
 private struct OnboardingStem: Shape {
     let k: CGFloat
+    var growth: Double
+    var highlight = false
 
-    func path(in rect: CGRect) -> Path {
+    var animatableData: Double {
+        get { growth }
+        set { growth = newValue }
+    }
+
+    static func width(at t: Double) -> Double {
+        7.6 - 5.0 * min(1, t)
+    }
+
+    func path(in _: CGRect) -> Path {
         var path = Path()
-        func at(_ point: CGPoint) -> CGPoint {
-            CGPoint(x: point.x * k, y: point.y * k)
+        guard growth > 0.005 else { return path }
+        let steps = max(4, Int(growth * 40))
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        for i in 0 ... steps {
+            let t = growth * Double(i) / Double(steps)
+            let c = GardenPlant.point(t)
+            let h = GardenPlant.heading(t) * .pi / 180
+            let w = Self.width(at: t) / 2
+            // Perpendicular to the heading.
+            left.append(CGPoint(x: (c.x - cos(h) * w) * k, y: (c.y - sin(h) * w) * k))
+            right.append(CGPoint(x: (c.x + cos(h) * w) * k, y: (c.y + sin(h) * w) * k))
         }
-        path.move(to: at(GardenPlant.p0))
-        path.addCurve(to: at(GardenPlant.p3), control1: at(GardenPlant.p1), control2: at(GardenPlant.p2))
+        if highlight {
+            let inner = left.enumerated().map { i, p -> CGPoint in
+                let q = right[i]
+                return CGPoint(x: p.x + (q.x - p.x) * 0.38, y: p.y + (q.y - p.y) * 0.38)
+            }
+            path.move(to: left[0])
+            for p in left.dropFirst() {
+                path.addLine(to: p)
+            }
+            for p in inner.reversed() {
+                path.addLine(to: p)
+            }
+            path.closeSubpath()
+            return path
+        }
+        path.move(to: left[0])
+        for p in left.dropFirst() {
+            path.addLine(to: p)
+        }
+        // A rounded tip, then back down the other side.
+        if let last = right.last, let l = left.last {
+            path.addQuadCurve(
+                to: last,
+                control: CGPoint(
+                    x: (l.x + last.x) / 2 + (GardenPlant.point(growth + 0.01).x - GardenPlant.point(growth).x) * k * 4,
+                    y: (l.y + last.y) / 2 + (GardenPlant.point(growth + 0.01).y - GardenPlant.point(growth).y) * k * 4
+                )
+            )
+        }
+        for p in right.reversed().dropFirst() {
+            path.addLine(to: p)
+        }
+        path.closeSubpath()
         return path
     }
 }
@@ -391,8 +446,13 @@ private struct GardenLeaf: View {
                     .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.2 * k, lineCap: .round, lineJoin: .round))
             )
             .overlay(
+                // The lit half of the blade, for a little form.
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k, half: true)
+                    .fill(Color.white.opacity(0.14))
+            )
+            .overlay(
                 GardenLeafVein(geometry: geometry, unfurl: unfurl, k: k)
-                    .stroke(leaf.accent.color.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
+                    .stroke(GardenPalette.stem.color.opacity(0.75), style: StrokeStyle(lineWidth: 1.1 * k, lineCap: .round))
             )
             .allowsHitTesting(false)
             .onAppear {
@@ -427,9 +487,9 @@ struct LeafGeometry: Equatable {
         let angle = (GardenPlant.heading(t) + side * (50 + variation.angle)) * .pi / 180
         base = GardenPlant.point(t)
         direction = CGPoint(x: sin(angle), y: -cos(angle))
-        twig = 11 * scale
-        length = 27 * scale * variation.length
-        width = 13 * scale
+        twig = 13 * scale
+        length = 37 * scale * variation.length
+        width = 17 * scale
     }
 
     /// Where the branchlet ends and the leaf begins.
@@ -444,6 +504,8 @@ private struct GardenLeafShape: Shape {
     let geometry: LeafGeometry
     var unfurl: Double
     let k: CGFloat
+    /// Only the half of the blade on the left of its midrib.
+    var half = false
 
     var animatableData: Double {
         get { unfurl }
@@ -475,9 +537,17 @@ private struct GardenLeafShape: Shape {
             ))
         }
         let l = g.length * blade, w = g.width * blade
+        if half {
+            var lit = Path()
+            lit.move(to: scaled(g.attach))
+            lit.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
+            lit.closeSubpath()
+            return lit
+        }
+        // A pointed blade, fullest a little past the middle, with a tip drawn out slightly.
         path.move(to: scaled(g.attach))
-        path.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
-        path.addQuadCurve(to: scaled(g.attach), control: pt(l * 0.45, -w))
+        path.addCurve(to: pt(l, 0), control1: pt(l * 0.25, w * 1.1), control2: pt(l * 0.75, w * 0.8))
+        path.addCurve(to: scaled(g.attach), control1: pt(l * 0.75, -w * 0.8), control2: pt(l * 0.25, -w * 1.1))
         path.closeSubpath()
         return path
     }
@@ -499,11 +569,21 @@ private struct GardenLeafVein: Shape {
         var path = Path()
         guard blade > 0.01 else { return path }
         let a = g.attach
-        path.move(to: CGPoint(x: (a.x + g.direction.x * 3) * k, y: (a.y + g.direction.y * 3) * k))
-        path.addLine(to: CGPoint(
-            x: (a.x + g.direction.x * g.length * 0.78 * blade) * k,
-            y: (a.y + g.direction.y * g.length * 0.78 * blade) * k
-        ))
+        func point(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
+            CGPoint(
+                x: (a.x + g.direction.x * along + g.direction.y * across) * k,
+                y: (a.y + g.direction.y * along - g.direction.x * across) * k
+            )
+        }
+        let l = g.length * blade, w = g.width * blade
+        path.move(to: point(1.5, 0))
+        path.addLine(to: point(l * 0.88, 0))
+        for f in [0.34, 0.58] as [CGFloat] {
+            for sign in [1, -1] as [CGFloat] {
+                path.move(to: point(l * f, 0))
+                path.addLine(to: point(l * (f + 0.2), sign * w * 0.5))
+            }
+        }
         return path
     }
 }

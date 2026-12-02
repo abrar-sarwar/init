@@ -175,7 +175,7 @@ public enum MiloScript {
         case .interests:
             [MiloReaction(line: "What should we grow?", cue: .watching)]
         case .firstGoal:
-            [MiloReaction(line: "What's one thing you'd like to start?", cue: .curious)]
+            [MiloReaction(line: "What would you like to start growing?", cue: .curious)]
         case .appleHealth:
             [MiloReaction(line: "I can keep count while you get on with it.", cue: .watching)]
         case .circles, .participation:
