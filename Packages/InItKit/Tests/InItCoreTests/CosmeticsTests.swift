@@ -130,7 +130,9 @@ struct CosmeticsTests {
     func legacyDecoding() throws {
         let legacy = Data(#"{"colorID":"peach","outfitID":"explorer","accessoryID":"star"}"#.utf8)
         let look = try JSONDecoder().decode(MiloAppearance.self, from: legacy)
-        #expect(look == MiloAppearance(colorID: "peach", outfitID: "explorer", accessoryID: "star", headLeafID: "firstLeaf"))
+        #expect(look.colorID == "peach" && look.outfitID == "explorer" && look.accessoryID == "star")
+        #expect(look.version == 1, "it is still the version it was saved as")
+        #expect(look.headLeafID == "firstLeaf", "and it keeps the leaf Milo always had")
         let roundTrip = try JSONDecoder().decode(
             MiloAppearance.self,
             from: JSONEncoder().encode(MiloAppearance(hatID: "cap", shoesID: "boots"))

@@ -142,7 +142,8 @@ struct PodRosterTests {
     @Test("A missing look draws the default Milo; unknown or retired cosmetics fall back per slot")
     func appearanceFallback() {
         let catalog = CosmeticCatalog.standard
-        #expect(catalog.portable(nil) == MiloAppearance(headLeafID: "firstLeaf") // never chose a look: Milo as he always was)
+        // Someone who never chose a look is Milo as he always was, leaf included.
+        #expect(catalog.portable(nil) == MiloAppearance(headLeafID: "firstLeaf"))
         let fromNewerBuild = MiloAppearance(colorID: "peach", outfitID: "jetpack-2029", accessoryID: "glasses", hatID: "retired-hat")
         let safe = catalog.portable(fromNewerBuild)
         #expect(safe.colorID == "peach")
