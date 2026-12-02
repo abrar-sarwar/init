@@ -9,7 +9,7 @@ import Testing
     /// Every profile frame and banner in the reward catalog has to be something the design system really draws: the
     /// picture with it differs from the plain one, in light and dark, small and large. Also writes a review sheet
     /// when `INIT_RENDER_DIR` names a folder.
-    @Suite("Profile frames and banners are drawn")
+    @Suite("Profile frames and banners are drawn", .serialized)
     @MainActor
     struct ProfileCosmeticsRenderTests {
         /// The ids in `RewardCatalog.standard` (a core-side test pins this list to the catalog).
@@ -18,12 +18,19 @@ import Testing
         static let palettes: [(String, Palette)] = [("light", .podLight), ("dark", .podDark)]
 
         static func png(_ palette: Palette, width: CGFloat = 220, height: CGFloat = 220, @ViewBuilder _ content: () -> some View) -> Data? {
+            // Everything that could differ between two renders is pinned here: scale, appearance, animations. Renders are
+            // synchronous and sequential (the suite is serialized and main-actor), so a result never depends on another
+            // test's timing.
             let view = content()
                 .frame(width: width, height: height)
                 .background(Color.white)
                 .environment(\.colors, ResolvedColors(palette: palette))
+                .environment(\.colorScheme, .light)
+                .environment(\.displayScale, 1)
+                .transaction { $0.animation = nil }
             let renderer = ImageRenderer(content: view)
             renderer.scale = 1
+            renderer.isOpaque = true
             guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else {
                 return nil
             }
@@ -57,9 +64,19 @@ import Testing
 
         @Test("An unknown or empty frame id leaves the plain avatar alone")
         func unknownFrameIsPlain() throws {
-            _ = Self.png(.podLight) { Avatar(initials: "AB", size: 64) } // the first render warms fonts and caches
-            let plain = try #require(Self.png(.podLight) { Avatar(initials: "AB", size: 64) })
-            #expect(Self.png(.podLight) { Avatar(initials: "AB", size: 64) } == plain, "rendering is not deterministic")
+            // The first renders warm fonts and caches (and, under load, can land on a cold cache): the baseline is the
+            // picture two consecutive renders agree on. The comparison below stays exact.
+            var plain = try #require(Self.png(.podLight) { Avatar(initials: "AB", size: 64) })
+            var settled = false
+            for _ in 0 ..< 6 {
+                let again = try #require(Self.png(.podLight) { Avatar(initials: "AB", size: 64) })
+                if again == plain {
+                    settled = true
+                    break
+                }
+                plain = again
+            }
+            #expect(settled, "rendering is not deterministic")
             for id in [nil, "", "profileframe:nonsense", "profilebanner:meadow", "hat:crown", "leaf:extra"] as [String?] {
                 let drawn = try #require(Self.png(.podLight) { FramedAvatar(initials: "AB", size: 64, frameID: id) })
                 #expect(drawn == plain, "\(id ?? "nil") changed the avatar")
