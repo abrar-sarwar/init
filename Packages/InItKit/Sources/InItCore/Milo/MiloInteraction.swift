@@ -25,7 +25,8 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
     case circles
     /// "Who are you growing with?": optional, and never asks for contacts on its own.
     case friends
-    /// "Great things take time": a short, honest note about how long habits take, before the ending.
+    /// The standalone habit-education screen is gone: its story is told inside the ending now. Kept
+    /// so an onboarding saved by an earlier build still loads; it resumes at the ending.
     case habit
     case ready
     /// How someone wants to grow is now chosen inside `circles`. Kept so an onboarding saved by an
@@ -42,7 +43,6 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
         .appleHealth,
         .circles,
         .friends,
-        .habit,
         .ready
     ]
 
@@ -52,7 +52,7 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
 
     /// Where the scene stands in the flow. A retired scene stands where it now lives.
     public var index: Int {
-        Self.flow.firstIndex(of: self == .participation ? .circles : self) ?? 0
+        Self.flow.firstIndex(of: self == .participation ? .circles : self == .habit ? .ready : self) ?? 0
     }
 
     public var next: OnboardingScene? {
@@ -185,9 +185,7 @@ public enum MiloScript {
             ]
         case .friends:
             [MiloReaction(line: "Know someone you'd like to grow with?", cue: .curious)]
-        case .habit:
-            [MiloReaction(line: "Great things take time.", cue: .sitting)]
-        case .ready:
+        case .ready, .habit:
             [
                 MiloReaction(line: "Look what we've started.", cue: .watching),
                 MiloReaction(line: "We're in it together.", cue: .proud, haptic: .light),

@@ -184,7 +184,7 @@ public struct OnboardingFlowView: View {
         case .appleHealth: healthScene
         case .circles, .participation: CirclesScene(viewModel: viewModel)
         case .friends: FriendsScene(viewModel: viewModel)
-        case .habit: HabitScene()
+        case .habit: EmptyView()
         case .ready: ReadyScene(viewModel: viewModel)
         }
     }

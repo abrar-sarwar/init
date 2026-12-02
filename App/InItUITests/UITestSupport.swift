@@ -458,8 +458,6 @@ enum UITestSupport {
         shot("12b-onboarding-friends")
 
         // 8. Ready
-        proceed(to: "habit")
-        shot("12c-onboarding-habit")
         proceed(to: "ready")
         shot("13-onboarding-ready")
         UITestSupport.finishEnding(in: app)

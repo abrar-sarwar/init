@@ -40,13 +40,13 @@ struct MiloInteractionTests {
             .appleHealth,
             .circles,
             .friends,
-            .habit,
             .ready
         ])
         #expect(OnboardingScene.circles.next == .friends)
-        #expect(OnboardingScene.friends.next == .habit)
-        #expect(OnboardingScene.habit.next == .ready)
-        #expect(OnboardingScene.ready.previous == .habit)
+        #expect(OnboardingScene.friends.next == .ready)
+        #expect(OnboardingScene.ready.previous == .friends)
+        // A draft saved at the retired habit screen resumes at the ending.
+        #expect(OnboardingScene.habit.index == OnboardingScene.ready.index)
         // How to grow is now chosen inside the pod scene; an old draft saved there stands with it.
         #expect(!OnboardingScene.flow.contains(.participation))
         #expect(OnboardingScene.participation.index == OnboardingScene.circles.index)

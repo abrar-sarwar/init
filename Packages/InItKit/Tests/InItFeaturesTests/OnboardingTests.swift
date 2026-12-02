@@ -356,9 +356,7 @@ struct OnboardingTests {
         viewModel.choose(.independently)
         await viewModel.advance()
         visited.append(viewModel.scene)
-        await viewModel.advance()
-        visited.append(viewModel.scene)
-        #expect(visited == [.name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .habit, .ready])
+        #expect(visited == [.name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
     }
 
     @Test("Without Apple Health the step still appears, says so plainly, and lets onboarding continue")
@@ -556,11 +554,7 @@ struct OnboardingTests {
         #expect(viewModel.canContinue)
         await viewModel.advance()
 
-        #expect(viewModel.scene == .habit)
-        #expect(viewModel.line == "Great things take time.")
-        #expect(viewModel.canContinue)
-        await viewModel.advance()
-
+        // There is no separate habit-education page: the ending tells that story.
         #expect(viewModel.scene == .ready)
         #expect(viewModel.line == "Look what we've started.")
         #expect(viewModel.continueTitle == "I'm InIt")
@@ -642,8 +636,6 @@ struct OnboardingTests {
         first.choose(.withFriends)
         await first.advance()
         #expect(first.scene == .friends)
-        await first.advance()
-        #expect(first.scene == .habit)
         await first.advance()
         #expect(first.scene == .ready)
 
@@ -914,7 +906,6 @@ struct OnboardingTests {
             .appleHealth,
             .circles,
             .friends,
-            .habit,
             .ready
         ])
         let h = await harness()

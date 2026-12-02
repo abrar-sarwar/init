@@ -116,9 +116,6 @@ final class OnboardingShowcaseUITests: XCTestCase {
         UITestSupport.proceed(to: "friends", in: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "nothing asks for contacts on arrival")
         UITestSupport.snap("56-show-friends", in: self)
-        UITestSupport.proceed(to: "habit", in: app)
-        XCTAssertTrue(app.staticTexts["Great things take time."].exists)
-        UITestSupport.snap("56b-show-habit", in: self)
         UITestSupport.proceed(to: "ready", in: app)
         XCTAssertTrue(app.staticTexts["Look what we've grown."].waitForExistence(timeout: 4))
         XCTAssertTrue(garden.label.contains("a pea pod"), garden.label)
@@ -134,18 +131,18 @@ final class OnboardingShowcaseUITests: XCTestCase {
         // each just after the counter reaches a milestone (see TimelapseTimeline).
         let started = Date()
         for (name, at) in [
-            ("day-1", 0.2),
-            ("day-5", 1.8),
-            ("day-10", 2.9),
-            ("day-30", 4.1),
-            ("day-100", 5.6),
-            ("day-1000", 7.4),
-            ("day-1000000000", 10.3)
+            ("day-1", 0.3),
+            ("day-7", 2.4),
+            ("day-30", 4.4),
+            ("day-66", 6.4),
+            ("day-100", 7.8),
+            ("day-180", 9.4),
+            ("day-365", 11.4)
         ] {
             Thread.sleep(forTimeInterval: max(0, at - Date().timeIntervalSince(started)))
             UITestSupport.snap("57-\(name)", in: self)
         }
-        XCTAssertTrue(app.staticTexts["Big things grow from small beginnings."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Good things grow together."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Your journey starts today."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 8))
         UITestSupport.snap("57-final", in: self)

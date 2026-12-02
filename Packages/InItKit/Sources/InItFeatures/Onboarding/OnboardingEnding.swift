@@ -28,7 +28,7 @@ struct OnboardingEndingOverlay: View {
 
     /// How long the garden's own flourish plays before the time-lapse takes over.
     static func flourishDuration(reduceMotion: Bool) -> Double {
-        reduceMotion ? 1.6 : 3.4
+        reduceMotion ? 0.8 : 1.2
     }
 
     private var timeline: TimelapseTimeline {
@@ -81,31 +81,18 @@ struct OnboardingEndingOverlay: View {
                     milo: showSecond ? .waving : .happy
                 )
                 .ignoresSafeArea()
+                // Morning, then afternoon, then golden hour: a warm wash that deepens from Day 66 on.
+                LinearGradient(
+                    colors: [Color(red: 1, green: 0.78, blue: 0.4).opacity(0), Color(red: 1, green: 0.7, blue: 0.3)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .opacity(0.24 * TimelapseTimeline.smooth((age - 3) / 3))
+                .blendMode(.multiply)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
                 VStack(spacing: Spacing.md) {
                     dayCounter(age: age, milestone: milestone)
-                    VStack(spacing: Spacing.xs) {
-                        Text("Big things grow from small beginnings.")
-                            .font(Typography.title2)
-                            .foregroundStyle(GardenPalette.ink.color)
-                            .opacity(showFirst ? 1 : 0)
-                            .accessibilityHidden(!showFirst)
-                        Text("Your journey starts today.")
-                            .font(Typography.headline)
-                            .foregroundStyle(GardenPalette.ink.color.opacity(0.75))
-                            .opacity(showSecond ? 1 : 0)
-                            .accessibilityHidden(!showSecond)
-                    }
-                    .multilineTextAlignment(.center)
-                    // At accessibility sizes the lines are long enough to cross the picture, so they
-                    // sit on a soft panel and stay readable.
-                    .padding(typeSize.isAccessibilitySize ? Spacing.md : 0)
-                    .background(
-                        RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
-                            .fill(GardenPalette.paper.color.opacity(typeSize.isAccessibilitySize && showFirst ? 0.9 : 0))
-                    )
-                    .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: showFirst)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: showSecond)
-                    .accessibilityIdentifier("onboarding.ending.message")
+                    narrationView(age: age, showFirst: showFirst, showSecond: showSecond)
                     Spacer(minLength: 0)
                     if showButton {
                         Button {
@@ -151,6 +138,43 @@ struct OnboardingEndingOverlay: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("onboarding.ending")
         }
+    }
+
+    /// Milo's words for the stage the story is at, then the closing lines. Each swaps for the next
+    /// in place, so the text changes alongside the garden rather than stacking up.
+    private func narrationView(age: Double, showFirst: Bool, showSecond: Bool) -> some View {
+        let narration = timeline.narration(atAge: age)
+        return VStack(spacing: Spacing.sm) {
+            if showFirst {
+                Text("Good things grow together.")
+                    .font(Typography.title)
+                    .foregroundStyle(GardenPalette.ink.color)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+                Text("Your journey starts today.")
+                    .font(Typography.headline)
+                    .foregroundStyle(GardenPalette.ink.color.opacity(0.75))
+                    .opacity(showSecond ? 1 : 0)
+            } else if let narration {
+                VStack(spacing: Spacing.xs) {
+                    // The finale is a fixed, sunlit illustration, so its bubbles are light too.
+                    SpeechBubble(narration.line, tail: .bottom, onIllustration: true)
+                        .id(narration.line)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    if let follow = narration.follow {
+                        SpeechBubble(follow, tail: .bottom, onIllustration: true)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(typeSize.isAccessibilitySize ? Spacing.md : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: narration?.line)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: narration?.follow)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.8), value: showFirst)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.8), value: showSecond)
+        .accessibilityIdentifier("onboarding.ending.message")
     }
 
     private func dayCounter(age: Double, milestone: Int) -> some View {

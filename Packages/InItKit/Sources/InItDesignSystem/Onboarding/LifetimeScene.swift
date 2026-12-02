@@ -102,7 +102,7 @@ enum LifetimeLayout {
     static let treeShares: [Double] = [0.42, 0.43, 0.44, 0.45, 0.46, 0.46, 0.44]
     /// How many Milos have arrived at each milestone. Bounded: a year is a few dozen friends, and the
     /// drawing cost grows with this number every frame.
-    static let milosByAge: [Double] = [4, 6, 10, 18, 30, 44, 60]
+    static let milosByAge: [Double] = [3, 4, 6, 8, 10, 12, 14]
     static var stemHeight: Double {
         Double(GardenView.root.y - GardenPlant.p3.y)
     }
@@ -1015,14 +1015,16 @@ struct TreeArtist {
         }
 
         // Trunk: the original stem, thickening with age.
-        let q1 = CGPoint(x: GardenPlant.p1.x - GardenView.root.x, y: GardenPlant.p1.y - GardenView.root.y)
-        let q2 = CGPoint(x: GardenPlant.p2.x - GardenView.root.x, y: GardenPlant.p2.y - GardenView.root.y)
-        let top = L.stemPoint(1)
+        // The trunk only reaches as high as the highest branch that has started, so a young plant
+        // never shows a bare pole above its leaves.
+        let reach = min(1, max(0.34, (L.branches.filter { L.grow(age, from: $0.starts, over: 1.4) > 0 }.map(\.t).max() ?? 0) + 0.1))
         var trunk = Path()
         trunk.move(to: swayed(.zero))
-        trunk.addCurve(to: swayed(top), control1: swayed(q1), control2: swayed(q2))
+        for i in 1 ... 16 {
+            trunk.addLine(to: swayed(L.stemPoint(reach * Double(i) / 16)))
+        }
         let width = isHero ? 4 + 5.5 * L.clamp(age / 4) : 5
-        context.stroke(trunk, with: .color(bark), style: StrokeStyle(lineWidth: width, lineCap: .round))
+        context.stroke(trunk, with: .color(bark), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
 
         // The crown: dark leafy mass behind the branches, filling in with the years.
         let canopy = L.grow(age, from: 2, over: 2.8)
@@ -1126,7 +1128,11 @@ struct TreeArtist {
                 var vein = Path()
                 vein.move(to: pt(3, 0))
                 vein.addLine(to: pt(g.length * 0.78, 0))
-                context.stroke(vein, with: .color(leaf.accent.color.color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                context.stroke(
+                    vein,
+                    with: .color(GardenPalette.stem.color.opacity(0.7)),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round)
+                )
             }
         }
 
@@ -1180,7 +1186,8 @@ struct TreeArtist {
         }
 
         // Treehouses on branches, with the rope that holds them from Day 100.
-        for j in [4, 7, 10, 13] {
+        for j in [] as [Int] { // treehouses retired: the finale is about the tree, not decorations
+
             let b = L.branches[j]
             let appear = L.grow(age, from: 4.0 + 0.15 * Double(j / 4), over: 0.9)
             guard appear > 0 else { continue }
