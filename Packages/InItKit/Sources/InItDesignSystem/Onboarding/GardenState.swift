@@ -65,6 +65,17 @@ public struct GardenState: Sendable, Hashable {
     /// A pea pod on the vine: the very end.
     public var hasPod: Bool
 
+    /// Who else is in the garden, following how the person wants to grow: nobody yet, Milo tending
+    /// the plant on his own, two friends who walk in with plants of their own, or a small community.
+    public enum Gathering: Sendable, Hashable {
+        case none
+        case alone
+        case friends
+        case circle
+    }
+
+    public var gathering: Gathering
+
     public init(
         isPlanted: Bool = false,
         growth: Double = 0,
@@ -74,7 +85,8 @@ public struct GardenState: Sendable, Hashable {
         hasSupport: Bool = false,
         companions: Int = 0,
         companionsTogether: Bool = false,
-        hasPod: Bool = false
+        hasPod: Bool = false,
+        gathering: Gathering = .none
     ) {
         self.isPlanted = isPlanted
         self.growth = min(1, max(0, growth))
@@ -85,6 +97,7 @@ public struct GardenState: Sendable, Hashable {
         self.companions = min(3, max(0, companions))
         self.companionsTogether = companionsTogether
         self.hasPod = hasPod
+        self.gathering = gathering
     }
 
     /// Bare soil: before anything is planted.

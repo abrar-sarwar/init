@@ -296,7 +296,7 @@ public final class OnboardingViewModel {
         case .meetMilo: "Let's grow"
         case .firstGoal: isChoosingCommitment ? "Sounds good" : (goals.isEmpty ? "Skip for now" : "Continue")
         // "Later" only makes sense where there is something to connect to.
-        case .appleHealth: isAppleHealthUnavailable ? "Continue" : "Maybe later"
+        case .appleHealth: (isAppleHealthUnavailable || healthCategories.isEmpty) ? "Continue" : "Maybe later"
         case .friends: "Maybe later"
         case .ready: "I'm InIt"
         default: "Continue"
@@ -329,18 +329,17 @@ public final class OnboardingViewModel {
                 accent: OnboardingArt.accent(for: goal.category)
             )
         }
-        if !goals.isEmpty {
-            state.hasBud = true
-            state.growth = max(state.growth, 0.8)
-            // A cane to climb: the commitment has a rhythm to it.
-            state.hasSupport = true
-        }
+        // A commitment is a pea on the plant, nothing else: the stem is exactly as tall as its
+        // leaves need, with no support stick or bud that nobody asked for.
         guard scene.index >= OnboardingScene.circles.index else { return state }
-        state.companions = 3
-        state.companionsTogether = scene.index > OnboardingScene.circles.index || hasSeenCircles
-        state.growth = max(state.growth, 0.86)
+        // Who else is in the garden follows how the person wants to grow, and changes with it.
+        state.gathering = switch participation {
+        case nil: .none
+        case .independently: .alone
+        case .withFriends: .friends
+        case .findCommunity: .circle
+        }
         if scene == .ready {
-            state.growth = 1
             state.hasPod = true
         }
         return state
@@ -482,6 +481,9 @@ public final class OnboardingViewModel {
         }
         dialogueIndex = 0
         errorMessage = nil
+        // Settle where Milo should be for this scene before his opening reaction starts, so the
+        // reaction settles into the new pose and not the previous scene's.
+        updateMiloResting()
         apply(engine.handle(.sceneAppeared(next)))
         if next == .appleHealth {
             healthStatus = nil
@@ -816,7 +818,8 @@ public final class OnboardingViewModel {
     private func updateMiloResting() {
         let watching = !interests.isEmpty && (scene == .interests || scene == .firstGoal)
         // On the Apple Health step Milo waters the tree he has been growing with the person.
-        animator.rest(in: scene == .appleHealth ? .watering : (watching ? .watching : .happy))
+        let tending = scene == .appleHealth || (scene == .circles && participation == .independently)
+        animator.rest(in: tending ? .watering : (watching ? .watching : .happy))
     }
 
     // MARK: First goal
@@ -1009,6 +1012,7 @@ public final class OnboardingViewModel {
     public func choose(_ preference: ParticipationPreference) {
         guard participation != preference else { return }
         participation = preference
+        updateMiloResting()
         apply(engine.handle(.participationSelected(preference)))
     }
 

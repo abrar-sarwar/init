@@ -45,3 +45,13 @@ Chalkboard SE for Milo, and the Developer Tools scrubber. See `git log`.
 - **`Typography.script*`** now uses Chalkboard SE Bold; `SpeechBubble`, `ShareCard` and `MiloFigure`'s sign all read it.
 - **Developer Tools**: the ending scrubber (`Jump` menu and slider) and `debugEndingOverride` are inside `#if DEBUG`; confirm a Release build compiles them out.
 - **UI tests that finish onboarding** (`createAccountAndOnboard`) are now slower by the ending's length.
+
+## V3 additions to check when integrating (stable commit `7522ae5`)
+
+- **New shared-file touches**: `RootView`/`RootTabView` (tutorial layer, First Leaf reveal cover, replay), tags in `TodayView`, `CirclesView`, `FriendsView`, `ProfileView` (plus a "Replay the tour" row), `AuthFlowView` (phone button), `AppDependencies.phoneAuth`, `AppContainer` wiring.
+- **Cosmetics**: new `CosmeticSlot.headLeaf`; `MiloAppearance.headLeafID` and `currentVersion = 2` (older stored looks decode as leaf shown); `PodRosterTests`/`CosmeticsTests` slot counts changed. `PodRoster.portable(nil)` shows the leaf.
+- **Health**: `AppleHealthAuthorizing.requestHealthAuthorization(for:)` (scoped, with a default extension); `HealthKitTrackingProvider.readTypes(for:)`. Reconcile with any other scoping mechanism: there must be one.
+- **Onboarding order**: meetMilo, name, username, interests, firstGoal, appleHealth, circles, friends, habit, ready. UI helpers assume it.
+- **UI tests**: `UITestSupport.launchFresh` adds `--ui-test-no-tour` unless `showsTour`; the Health step helper accepts "nothing to count" or listed readings; `finishEnding` still required before `onboarding.continue`.
+- **Debug only**: `--ui-test-ending-demo`, `--ui-test-ending-time`, `--ui-test-no-tour`, frame probe, Jump menu. All `#if DEBUG`.
+- Typography.script* is Chalkboard SE Bold; default theme untouched in V3.

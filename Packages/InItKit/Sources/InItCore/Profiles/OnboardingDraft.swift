@@ -120,7 +120,8 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         if scene.index > OnboardingScene.appleHealth.index, !answeredAppleHealth {
             return .appleHealth
         }
-        return scene
+        // The habit-education screen no longer exists; the ending tells that story now.
+        return scene == .habit ? .ready : scene
     }
 
     static func hasIdentity(displayName: String, handle: String) -> Bool {

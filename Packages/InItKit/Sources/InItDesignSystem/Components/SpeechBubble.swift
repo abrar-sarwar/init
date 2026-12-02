@@ -7,10 +7,14 @@ public struct SpeechBubble: View {
     private let text: String
     private let tail: Tail
     private let emphasized: Bool
+    private let onIllustration: Bool
     @Environment(\.colors) private var colors
 
     /// - Parameter emphasized: a pea-green bubble for celebrations; white otherwise.
-    public init(_ text: String, tail: Tail = .leading, emphasized: Bool = false) {
+    /// - Parameter onIllustration: a paper-coloured bubble with ink text, for scenes that are a fixed
+    ///   sunlit illustration whatever the app's appearance is.
+    public init(_ text: String, tail: Tail = .leading, emphasized: Bool = false, onIllustration: Bool = false) {
+        self.onIllustration = onIllustration
         self.text = text
         self.tail = tail
         self.emphasized = emphasized
@@ -19,7 +23,7 @@ public struct SpeechBubble: View {
     public var body: some View {
         Text(text)
             .font(Typography.script)
-            .foregroundStyle(emphasized ? colors.textOnSelected : colors.textPrimary)
+            .foregroundStyle(onIllustration ? GardenPalette.ink.color : emphasized ? colors.textOnSelected : colors.textPrimary)
             .multilineTextAlignment(tail == .leading ? .leading : .center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Spacing.lg)
@@ -27,7 +31,10 @@ public struct SpeechBubble: View {
             .background(fill, in: BubbleShape(tail: tail))
             .overlay {
                 if !emphasized {
-                    BubbleShape(tail: tail).stroke(colors.border, lineWidth: Size.hairline)
+                    BubbleShape(tail: tail).stroke(
+                        onIllustration ? GardenPalette.ink.color.opacity(0.18) : colors.border,
+                        lineWidth: Size.hairline
+                    )
                 }
             }
             .padding(tailInsets)
@@ -36,7 +43,7 @@ public struct SpeechBubble: View {
     }
 
     private var fill: Color {
-        emphasized ? colors.selected : colors.surface
+        onIllustration ? GardenPalette.paper.color : emphasized ? colors.selected : colors.surface
     }
 
     /// Room for the tail, which is drawn outside the padded text box.

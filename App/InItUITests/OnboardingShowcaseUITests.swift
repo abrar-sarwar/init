@@ -15,8 +15,8 @@ final class OnboardingShowcaseUITests: XCTestCase {
         UITestSupport.snap("41-show-welcome-walking", in: self)
         Thread.sleep(forTimeInterval: 1.2)
         UITestSupport.snap("42-show-welcome-planting", in: self)
-        XCTAssertTrue(app.staticTexts["Hey, I'm Milo."].waitForExistence(timeout: 4), "Milo says hello once the seed is in")
-        XCTAssertTrue(app.staticTexts["Good things grow together."].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["auth.milo.line"].waitForExistence(timeout: 4), "Milo says hello once the seed is in")
+        XCTAssertTrue(app.staticTexts["Small steps. Big growth."].exists)
         XCTAssertTrue(app.buttons["auth.signIn"].exists, "an existing account has its own way in")
         XCTAssertFalse(app.buttons["auth.google"].exists, "the ways in wait until one of the two choices is made")
         UITestSupport.snap("43-show-welcome-hello", in: self)
@@ -28,7 +28,7 @@ final class OnboardingShowcaseUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["garden"].waitForExistence(timeout: 10))
         app.descendants(matching: .any)["garden"].tap()
-        XCTAssertTrue(app.staticTexts["Hey, I'm Milo."].waitForExistence(timeout: 2), "a tap skips the intro")
+        XCTAssertTrue(app.descendants(matching: .any)["auth.milo.line"].waitForExistence(timeout: 2), "a tap skips the intro")
     }
 
     @MainActor
@@ -96,14 +96,15 @@ final class OnboardingShowcaseUITests: XCTestCase {
         XCTAssertTrue(garden.label.contains("2 peas"), garden.label)
         UITestSupport.snap("51c-show-two-commitments", in: self)
         UITestSupport.proceed(to: "appleHealth", in: app)
-        XCTAssertTrue(garden.label.contains("a bud at the top"), "the saved goal is a bud: \(garden.label)")
+        XCTAssertFalse(garden.label.contains("a bud at the top"), "no bud appears that nobody asked for: \(garden.label)")
+        XCTAssertTrue(garden.label.contains("2 peas"), "each saved commitment is a pea: \(garden.label)")
         UITestSupport.snap("52-show-apple-health", in: self)
         UITestSupport.tap("onboarding.back", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 4),
             "going back shows the saved goal"
         )
-        XCTAssertTrue(garden.label.contains("a bud at the top"), "and the garden as it was")
+        XCTAssertTrue(garden.label.contains("2 peas"), "and the garden as it was")
         UITestSupport.snap("53-show-goal-saved", in: self)
         UITestSupport.proceed(to: "appleHealth", in: app)
 
@@ -116,9 +117,6 @@ final class OnboardingShowcaseUITests: XCTestCase {
         UITestSupport.proceed(to: "friends", in: app)
         XCTAssertFalse(app.alerts.firstMatch.exists, "nothing asks for contacts on arrival")
         UITestSupport.snap("56-show-friends", in: self)
-        UITestSupport.proceed(to: "habit", in: app)
-        XCTAssertTrue(app.staticTexts["Great things take time."].exists)
-        UITestSupport.snap("56b-show-habit", in: self)
         UITestSupport.proceed(to: "ready", in: app)
         XCTAssertTrue(app.staticTexts["Look what we've grown."].waitForExistence(timeout: 4))
         XCTAssertTrue(garden.label.contains("a pea pod"), garden.label)
@@ -134,18 +132,18 @@ final class OnboardingShowcaseUITests: XCTestCase {
         // each just after the counter reaches a milestone (see TimelapseTimeline).
         let started = Date()
         for (name, at) in [
-            ("day-1", 0.2),
-            ("day-5", 1.8),
-            ("day-10", 2.9),
-            ("day-30", 4.1),
-            ("day-100", 5.6),
-            ("day-1000", 7.4),
-            ("day-1000000000", 10.3)
+            ("day-1", 0.3),
+            ("day-7", 2.4),
+            ("day-30", 4.4),
+            ("day-66", 6.4),
+            ("day-100", 7.8),
+            ("day-180", 9.4),
+            ("day-365", 11.4)
         ] {
             Thread.sleep(forTimeInterval: max(0, at - Date().timeIntervalSince(started)))
             UITestSupport.snap("57-\(name)", in: self)
         }
-        XCTAssertTrue(app.staticTexts["Big things grow from small beginnings."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Good things grow together."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Your journey starts today."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 8))
         UITestSupport.snap("57-final", in: self)

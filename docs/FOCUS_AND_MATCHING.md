@@ -1,7 +1,7 @@
 # Goal matching and Focus Mode 2.0
 
 Branch `feature/goal-matching-focus` (worktree `~/dev/init-focus`), based on `release/accountability-rc1` at `ff3a410`.
-Decision record: `docs/adr/0021-goal-matching-and-focus-2.md`. Not pushed, not merged, no hosted migration applied.
+Decision record: `docs/adr/0030-goal-matching-and-focus-2.md`. Not pushed, not merged, no hosted migration applied.
 
 ## What exists
 

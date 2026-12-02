@@ -43,10 +43,26 @@ public struct LifetimeScene: View {
     public var body: some View {
         GeometryReader { proxy in
             let camera = LifetimeCamera(age: age, size: proxy.size)
+            // What stands behind and in front of the tree changes slowly, so those two layers are
+            // drawn about eleven times a second, a hair ahead of the clock, and carried to the exact
+            // camera of this frame by a transform the GPU applies for free. The tree is drawn every
+            // frame, so its growth never steps; the zoom never steps either, because of the transform.
+            let step = LifetimeLayerCanvas.step
+            let ahead = min(6, (age / step).rounded(.up) * step)
+            // The front layer redraws half a step out of phase with the back one, so the two never
+            // land on the same frame.
+            let frontAhead = min(6, ((age - step / 2) / step).rounded(.up) * step + step / 2)
+            let slowTime = reducedClock ? 0 : (time / 0.12).rounded(.down) * 0.12
+            let frontTime = reducedClock ? 0 : ((time - 0.06) / 0.12).rounded(.down) * 0.12 + 0.06
             ZStack(alignment: .topLeading) {
-                Canvas(rendersAsynchronously: false) { context, size in
-                    LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size).draw(into: &context)
-                }
+                LifetimeLayerCanvas(layer: .back, leaves: leaves, peas: peas, age: ahead, time: slowTime)
+                    .equatable()
+                    .carried(from: ahead, to: age, size: proxy.size)
+                LifetimeLayerCanvas(layer: .tree, leaves: leaves, peas: peas, age: age, time: time)
+                    .equatable()
+                LifetimeLayerCanvas(layer: .front, leaves: leaves, peas: peas, age: frontAhead, time: frontTime)
+                    .equatable()
+                    .carried(from: frontAhead, to: age, size: proxy.size)
                 // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
                 // the base of the tree, bigger than the rest.
                 let size = camera.userMiloSize
@@ -56,6 +72,40 @@ public struct LifetimeScene: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private var reducedClock: Bool {
+        time == 0
+    }
+}
+
+/// One layer of the scene as its own canvas. `Equatable`, so SwiftUI leaves it alone (and does not
+/// redraw it) while its inputs are unchanged.
+struct LifetimeLayerCanvas: View, Equatable {
+    static let step = 0.05
+
+    let layer: LifetimeLayer
+    let leaves: [GardenState.Leaf]
+    let peas: [GardenState.Pea]
+    let age: Double
+    let time: Double
+
+    var body: some View {
+        Canvas(rendersAsynchronously: true) { context, size in
+            LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size, layer: layer).draw(into: &context)
+        }
+    }
+}
+
+private extension View {
+    /// Carries a layer drawn for camera `from` to the camera of `to`. `from` is never behind `to`, so
+    /// the picture only ever grows to meet the screen and no edge is ever exposed.
+    func carried(from: Double, to: Double, size: CGSize) -> some View {
+        let a = LifetimeCamera(age: from, size: size)
+        let b = LifetimeCamera(age: to, size: size)
+        let k = a.scale > 0 ? b.scale / a.scale : 1
+        return scaleEffect(k, anchor: UnitPoint(x: 0.5, y: size.height > 0 ? a.groundY / size.height : 0.5))
+            .offset(y: b.groundY - a.groundY)
     }
 }
 
@@ -102,7 +152,7 @@ enum LifetimeLayout {
     static let treeShares: [Double] = [0.42, 0.43, 0.44, 0.45, 0.46, 0.46, 0.44]
     /// How many Milos have arrived at each milestone. Bounded: a year is a few dozen friends, and the
     /// drawing cost grows with this number every frame.
-    static let milosByAge: [Double] = [4, 6, 10, 18, 30, 44, 60]
+    static let milosByAge: [Double] = [3, 4, 6, 8, 10, 12, 14]
     static var stemHeight: Double {
         Double(GardenView.root.y - GardenPlant.p3.y)
     }
@@ -354,12 +404,21 @@ enum LifetimeLayout {
 
 // MARK: - Renderer
 
+/// The scene is drawn as three stacked layers, so each is rasterised on its own: what stands behind
+/// the tree, the tree, and what stands in front of it.
+enum LifetimeLayer: CaseIterable {
+    case back
+    case tree
+    case front
+}
+
 private struct LifetimeRenderer {
     let leaves: [GardenState.Leaf]
     let peas: [GardenState.Pea]
     let age: Double
     let time: Double
     let size: CGSize
+    var layer: LifetimeLayer?
 
     typealias L = LifetimeLayout
 
@@ -385,31 +444,52 @@ private struct LifetimeRenderer {
     func draw(into context: inout GraphicsContext) {
         let cam = camera
         let dawn = L.clamp(age / 6)
-        drawSky(into: &context, dawn: dawn)
-        drawClouds(into: &context)
-        drawHills(into: &context, cam: cam)
+        func timed(_ name: String, _ body: () -> Void) {
+            #if DEBUG
+                LifetimeProfile.measure(name, body)
+            #else
+                body()
+            #endif
+        }
+        func wants(_ l: LifetimeLayer) -> Bool {
+            layer == nil || layer == l
+        }
+        if wants(.back) {
+            timed("sky") { drawSky(into: &context, dawn: dawn) }
+            timed("clouds") { drawClouds(into: &context) }
+            timed("hills") { drawHills(into: &context, cam: cam) }
+        }
 
         var world = context
         world.translateBy(x: size.width / 2, y: cam.groundY)
         world.scaleBy(x: cam.scale, y: cam.scale)
 
-        drawGround(into: &world)
-        drawGenerations(into: &world, generations: [2])
-        drawVillage(into: &world)
-        drawGenerations(into: &world, generations: [1])
-        drawSmallPlants(into: &world)
-        drawGardenBeds(into: &world)
-        drawMilos(into: &world, cam: cam, behindTree: true)
+        if wants(.back) {
+            timed("ground") { drawGround(into: &world) }
+            timed("gen2") { drawGenerations(into: &world, generations: [2]) }
+            timed("village") { drawVillage(into: &world) }
+            timed("gen1") { drawGenerations(into: &world, generations: [1]) }
+            timed("smallPlants") { drawSmallPlants(into: &world) }
+            timed("beds") { drawGardenBeds(into: &world) }
+            timed("milosBehind") { drawMilos(into: &world, cam: cam, behindTree: true) }
+        }
 
         var tree = world
         let s = CGFloat(L.treeScale(age: age))
         tree.scaleBy(x: s, y: s)
-        TreeArtist(age: age, time: time, leaves: leaves, peas: peas).drawHero(into: &tree)
+        if wants(.tree) {
+            timed("TREE") { TreeArtist(age: age, time: time, leaves: leaves, peas: peas).drawHero(into: &tree) }
+        }
 
-        drawGenerations(into: &world, generations: [0])
-        drawMilos(into: &world, cam: cam, behindTree: false)
-        drawFloatingLeaves(into: &world, cam: cam)
-        drawForeground(into: &context, cam: cam)
+        if wants(.front) {
+            timed("gen0") { drawGenerations(into: &world, generations: [0]) }
+            timed("milosFront") { drawMilos(into: &world, cam: cam, behindTree: false) }
+            timed("floatingLeaves") { drawFloatingLeaves(into: &world, cam: cam) }
+            timed("foreground") { drawForeground(into: &context, cam: cam) }
+        }
+        #if DEBUG
+            LifetimeProfile.frameDone()
+        #endif
     }
 
     // MARK: Sky and land
@@ -1015,14 +1095,16 @@ struct TreeArtist {
         }
 
         // Trunk: the original stem, thickening with age.
-        let q1 = CGPoint(x: GardenPlant.p1.x - GardenView.root.x, y: GardenPlant.p1.y - GardenView.root.y)
-        let q2 = CGPoint(x: GardenPlant.p2.x - GardenView.root.x, y: GardenPlant.p2.y - GardenView.root.y)
-        let top = L.stemPoint(1)
+        // The trunk only reaches as high as the highest branch that has started, so a young plant
+        // never shows a bare pole above its leaves.
+        let reach = min(1, max(0.34, (L.branches.filter { L.grow(age, from: $0.starts, over: 1.4) > 0 }.map(\.t).max() ?? 0) + 0.1))
         var trunk = Path()
         trunk.move(to: swayed(.zero))
-        trunk.addCurve(to: swayed(top), control1: swayed(q1), control2: swayed(q2))
+        for i in 1 ... 16 {
+            trunk.addLine(to: swayed(L.stemPoint(reach * Double(i) / 16)))
+        }
         let width = isHero ? 4 + 5.5 * L.clamp(age / 4) : 5
-        context.stroke(trunk, with: .color(bark), style: StrokeStyle(lineWidth: width, lineCap: .round))
+        context.stroke(trunk, with: .color(bark), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
 
         // The crown: dark leafy mass behind the branches, filling in with the years.
         let canopy = L.grow(age, from: 2, over: 2.8)
@@ -1126,7 +1208,11 @@ struct TreeArtist {
                 var vein = Path()
                 vein.move(to: pt(3, 0))
                 vein.addLine(to: pt(g.length * 0.78, 0))
-                context.stroke(vein, with: .color(leaf.accent.color.color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                context.stroke(
+                    vein,
+                    with: .color(GardenPalette.stem.color.opacity(0.7)),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round)
+                )
             }
         }
 
@@ -1180,7 +1266,8 @@ struct TreeArtist {
         }
 
         // Treehouses on branches, with the rope that holds them from Day 100.
-        for j in [4, 7, 10, 13] {
+        for j in [] as [Int] { // treehouses retired: the finale is about the tree, not decorations
+
             let b = L.branches[j]
             let appear = L.grow(age, from: 4.0 + 0.15 * Double(j / 4), over: 0.9)
             guard appear > 0 else { continue }
@@ -1249,3 +1336,50 @@ struct TreeArtist {
         }
     }
 }
+
+#if DEBUG
+    /// Debug builds only: how long each part of the scene takes to draw, averaged over frames and
+    /// written to a file next to the frame-pacing numbers. This is a CPU timing of the drawing
+    /// calls, not a frame rate.
+    enum LifetimeProfile {
+        private nonisolated(unsafe) static var totals: [String: Double] = [:]
+        private nonisolated(unsafe) static var frames = 0
+        private static let lock = NSLock()
+
+        /// `--ui-test-scene-skip=TREE,gen0` leaves those parts out; `--ui-test-scene-only=TREE` draws only those.
+        private static let skip: Set<String> = names("--ui-test-scene-skip=")
+        private static let only: Set<String> = names("--ui-test-scene-only=")
+
+        private static func names(_ prefix: String) -> Set<String> {
+            ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }
+                .map { Set($0.dropFirst(prefix.count).split(separator: ",").map(String.init)) } ?? []
+        }
+
+        static func measure(_ name: String, _ body: () -> Void) {
+            if skip.contains(name) || (!only.isEmpty && !only.contains(name)) {
+                return
+            }
+            let start = DispatchTime.now().uptimeNanoseconds
+            body()
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+            lock.lock()
+            totals[name, default: 0] += ms
+            lock.unlock()
+        }
+
+        static func frameDone() {
+            lock.lock()
+            frames += 1
+            if frames % 60 == 0, let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("scene-cost.txt") {
+                let all = totals.values.reduce(0, +) / Double(frames)
+                let lines = totals.sorted { $0.value > $1.value }
+                    .map { "\($0.key): \(String(format: "%.2f", $0.value / Double(frames))) ms" }
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? (["frames drawn: \(frames)", "total per frame: \(String(format: "%.2f", all)) ms"] + lines)
+                    .joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            }
+            lock.unlock()
+        }
+    }
+#endif

@@ -68,14 +68,26 @@ struct UsernameScene: View {
 
     var body: some View {
         OnboardingPage("Pick a username", subtitle: "It's how friends find you. You can change it later.") {
+            // How friends will see you: updates as the username changes.
             HStack(spacing: Spacing.md) {
                 Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 56)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(viewModel.displayName).font(Typography.headline).foregroundStyle(colors.textPrimary)
                     Text(viewModel.handle.isEmpty ? "@username" : "@\(viewModel.handle)")
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                        .contentTransition(.interpolate)
                 }
+                Spacer(minLength: 0)
+                Image(systemName: "person.2.fill").foregroundStyle(colors.textTertiary).accessibilityHidden(true)
             }
+            .padding(Spacing.md)
+            .background(colors.surfaceElevated, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+            .animation(.snappy, value: viewModel.handle)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                "Your profile preview: \(viewModel.displayName), \(viewModel.handle.isEmpty ? "no username yet" : "username " + viewModel.handle)"
+            )
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 InItTextField("Username", text: $viewModel.handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
                 handleHint
@@ -340,7 +352,7 @@ struct FirstGoalScene: View {
     }
 
     private var picker: some View {
-        OnboardingPage("What would you like to start?", subtitle: "Pick as many as you like. Each one grows a pea.") {
+        OnboardingPage("Choose what to plant", subtitle: "Pick as many as you like. Each one grows a pea.") {
             if !viewModel.goals.isEmpty {
                 added
             }
@@ -576,7 +588,7 @@ struct FriendsScene: View {
             "Who are you growing with?",
             subtitle: viewModel.canFindFriends
                 ? "See which of your contacts are already on InIt. Only the ones you add are told."
-                : "Finding friends from your contacts needs your account on InIt's server, so it isn't available here."
+                : "Finding friends from your contacts isn't available right now. You can still add friends by username any time from Profile."
         ) {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 if viewModel.canFindFriends {
@@ -696,62 +708,5 @@ extension GoalCategory {
         case .finance, .other: .green
         case .sleep, .wellness, .habitReduction, .recovery: .mint
         }
-    }
-}
-
-// MARK: - Habit education
-
-/// A short, honest note before the ending: habits take weeks, and friends can help. It makes no
-/// promise about how fast anyone will get there, and says plainly that accountability is a help,
-/// not a shortcut.
-struct HabitScene: View {
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        OnboardingPage(
-            "Great things take time.",
-            subtitle: "Building a habit often takes around two months. With friends by your side, staying consistent can feel a little easier."
-        ) {
-            HabitPath()
-            Text("One day at a time. One year of growth.")
-                .font(Typography.headline)
-                .foregroundStyle(colors.accentStrong)
-                .padding(.top, Spacing.xs)
-                .accessibilityIdentifier("onboarding.habit.line")
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("onboarding.scene.habit")
-    }
-}
-
-/// Day 1, about two months, one year: three stops on a line, drawn plainly.
-private struct HabitPath: View {
-    @Environment(\.colors) private var colors
-    private let stops: [(title: String, detail: String)] = [
-        ("Day 1", "You start"),
-        ("About 2 months", "It starts to feel natural"),
-        ("1 year", "Look how far you've come"),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
-                HStack(alignment: .top, spacing: Spacing.md) {
-                    VStack(spacing: 0) {
-                        Circle().fill(colors.accentStrong).frame(width: 12, height: 12 + CGFloat(index) * 2)
-                        if index < stops.count - 1 {
-                            Rectangle().fill(colors.border).frame(width: 2, height: 30)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text(stop.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        Text(stop.detail).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(.top, Spacing.xs)
-        .accessibilityIdentifier("onboarding.habit.path")
     }
 }

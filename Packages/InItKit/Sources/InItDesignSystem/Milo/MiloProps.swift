@@ -30,7 +30,12 @@ public struct MiloSeed: View {
 
 /// A small tin watering can, tipped by `pour` degrees, with a few drops when it is tipped far enough.
 struct MiloWateringCan: View {
-    let s: CGFloat
+    let unit: CGFloat
+    /// The can is drawn a little over life size so it reads at a glance.
+    private var s: CGFloat {
+        unit * 1.7
+    }
+
     let pour: Double
 
     private static let tin = Color(red: 0.42, green: 0.58, blue: 0.66)
