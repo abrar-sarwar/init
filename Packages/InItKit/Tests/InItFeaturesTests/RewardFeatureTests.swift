@@ -269,7 +269,7 @@ struct RewardFeatureTests {
         let model = WardrobeViewModel(dependencies: deps, look: MiloLookModel(dependencies: deps))
         await model.load()
         let entries = model.profileEntries
-        #expect(entries.count == 4 && entries.allSatisfy { !$0.isOwned && !$0.reward.requirement.isEmpty })
+        #expect(entries.count == 8 && entries.allSatisfy { !$0.isOwned && !$0.reward.requirement.isEmpty })
         await completions(110, into: deps, from: now.addingTimeInterval(-110 * 86_400))
         await MiloGrowthCenter(dependencies: deps).refresh()
         await model.load()

@@ -51,6 +51,13 @@ struct CircleAchievementCelebrationCard: View {
             if let decorationID = celebration.rewardDecorationID, let name = celebration.rewardName {
                 decoration(id: decorationID, name: name)
             }
+            if !celebration.memberRewardNames.isEmpty {
+                Text(
+                    "You took part, so you earned \(celebration.memberRewardNames.joined(separator: " and ")). Wear it from your profile. Others can see it."
+                )
+                .font(Typography.caption).foregroundStyle(colors.textSecondary).multilineTextAlignment(.center)
+                .accessibilityIdentifier("circle.achievement.celebration.memberReward")
+            }
             VStack(spacing: Spacing.sm) {
                 Button("Nice") { dismiss() }
                     .buttonStyle(.inIt(.primary, fullWidth: true))
@@ -101,7 +108,8 @@ struct CircleAchievementCelebrationCard: View {
         )
         return CircleAchievementCelebrationCard(
             celebration: CircleAchievementCelebration(
-                circle: circle, unlock: unlock, definition: definition, rewardName: "Fireflies", rewardDecorationID: "fireflies"
+                circle: circle, unlock: unlock, definition: definition, rewardName: "Fireflies", rewardDecorationID: "fireflies",
+                memberRewardNames: ["Steady week banner"]
             ),
             remaining: 1,
             dismiss: {}

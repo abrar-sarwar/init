@@ -10,6 +10,8 @@ public struct CircleAchievementCelebration: Identifiable, Sendable, Hashable {
     public let rewardName: String?
     /// The pod decoration id ("fireflies") for a preview on the circle's picture.
     public let rewardDecorationID: String?
+    /// The frame or banner this member just earned for taking part ("Steady week banner"), confirmed by the server.
+    public var memberRewardNames: [String] = []
 
     public var id: String {
         unlock.id
@@ -56,6 +58,17 @@ public struct CircleAchievementCenter: Sendable {
         var quiet: [String] = []
         for state in await states() {
             guard let circle = circles[state.circleID] else { continue }
+            // The frame or banner for taking part, for every unlock the circle holds (so a claim that could not reach the
+            // server, or was refused before the days were in, is retried on the next refresh). Recent and unseen is
+            // announced; everything else is recorded quietly. The server decides; nothing is granted from this call alone.
+            var earnedNames: [String: [String]] = [:]
+            for unlock in state.unlocks {
+                let announce = !seen.contains(unlock.id) && now.timeIntervalSince(unlock.unlockedAt) <= Self.celebrationWindow
+                let granted = await dependencies.rewardGrants.grantCircleMemberRewards(
+                    achievement: unlock.achievementID, circleID: state.circleID, for: viewer, now: now, quiet: !announce
+                )
+                earnedNames[unlock.id] = granted.compactMap { dependencies.rewardCatalog.definition($0.rewardID)?.name }
+            }
             for unlock in state.unlocks where !seen.contains(unlock.id) {
                 guard let definition = CircleAchievementCatalog.definition(unlock.achievementID) else { continue }
                 await AchievementEventPublisher(dependencies: dependencies).circleAchievementUnlocked(unlock)
@@ -67,7 +80,8 @@ public struct CircleAchievementCenter: Sendable {
                 celebrate.append(CircleAchievementCelebration(
                     circle: circle, unlock: unlock, definition: definition,
                     rewardName: reward.flatMap { dependencies.rewardCatalog.definition($0)?.name },
-                    rewardDecorationID: reward.map { String($0.drop(while: { $0 != ":" }).dropFirst()) }
+                    rewardDecorationID: reward.map { String($0.drop(while: { $0 != ":" }).dropFirst()) },
+                    memberRewardNames: earnedNames[unlock.id] ?? []
                 ))
             }
         }
