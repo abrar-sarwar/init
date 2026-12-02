@@ -151,6 +151,12 @@ public struct AchievementCenter: Sendable {
                 growthStage: 1,
                 now: now
             )
+            // Only a reconcile that left nothing ungranted makes the inventory trustworthy for clearing worn items.
+            if await grants.isFullyGranted(
+                for: userID, unlocks: earnedNow.map(\.achievementID), tracks: rewardAccount.entitlements.map(\.track), growthStage: 1
+            ) {
+                dependencies.rewardInventoryTrust.markComplete(for: userID)
+            }
         }
         // Milo's growth: derived from the ledger, never counted from taps. Publishes the stages reached
         // (what "Milo's Best Friend" waits for) and grants the growth rewards.

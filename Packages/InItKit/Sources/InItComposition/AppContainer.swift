@@ -177,6 +177,8 @@ public struct AppContainer: Sendable {
         let profiles: any ProfileRepository
         let ledgerStore = LocalAchievementLedgerStore(store: store)
         let inventoryStore = LocalRewardInventoryStore(store: store)
+        // Shared with the dependencies below: whether this device's reward inventory is known to be complete this session.
+        let inventoryTrust = RewardInventoryTrust()
         let goals = LocalGoalRepository(
             store: store,
             seed: isDevelopment ? (
@@ -237,7 +239,8 @@ public struct AppContainer: Sendable {
                     // and the owner's full choice stays on this device.
                     ownedRewardIDs: { await inventoryStore.inventory(for: $0).ownedRewardIDs },
                     loadLocalCosmetics: { await store.load(ProfileCosmetics.self, key: "profile-cosmetics-\($0.description)") },
-                    saveLocalCosmetics: { await store.save($1, key: "profile-cosmetics-\($0.description)", excludedFromBackup: true) }
+                    saveLocalCosmetics: { await store.save($1, key: "profile-cosmetics-\($0.description)", excludedFromBackup: true) },
+                    inventoryIsComplete: { inventoryTrust.isComplete(for: $0) }
                 )
                 backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
             } else {
@@ -289,6 +292,7 @@ public struct AppContainer: Sendable {
             goalMaintenance: goals,
             messages: localMessages
         )
+        wired.rewardInventoryTrust = inventoryTrust
         wired.friends = friends
         // Without the backend, focus rooms live on this device and are solo: nobody else can be
         // shown as present, because nobody else's activity is known here.

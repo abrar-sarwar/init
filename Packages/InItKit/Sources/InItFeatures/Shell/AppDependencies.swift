@@ -32,6 +32,8 @@ public struct BuildInfo: Sendable, Hashable {
 /// Everything the presentation layer needs, behind protocols. Assembled by `InItComposition`.
 public struct AppDependencies: Sendable {
     public var currentUserID: UserID
+    /// Whether this device's reward inventory is known to be complete for a person this session (see `RewardInventoryTrust`).
+    public var rewardInventoryTrust = RewardInventoryTrust()
     public var goals: any GoalRepository
     public var circles: any CircleRepository
     public var profiles: any ProfileRepository

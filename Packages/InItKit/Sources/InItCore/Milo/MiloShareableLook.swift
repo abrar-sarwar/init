@@ -44,11 +44,16 @@ public actor ShareableLookProfileRepository: ProfileRepository {
     private let ownedRewardIDs: (@Sendable (UserID) async -> Set<String>)?
     private let loadLocalCosmetics: (@Sendable (UserID) async -> ProfileCosmetics?)?
     private let saveLocalCosmetics: (@Sendable (UserID, ProfileCosmetics) async -> Void)?
+    private let inventoryIsComplete: (@Sendable (UserID) -> Bool)?
 
     /// - Parameters:
     ///   - ownedRewardIDs: the reward ids the person owns. When given, a frame or banner that is not owned is never
     ///     sent (the server checks again) and one no longer owned is cleared when read back.
     ///   - loadLocalCosmetics/saveLocalCosmetics: the owner's full frame and banner, kept on the device like the look.
+    ///   - inventoryIsComplete: whether this device's inventory is known to be complete for the person (a reward reconcile
+    ///     succeeded this session). While it is not, the inventory proves nothing about what is owned, so a profile
+    ///     update never erases the worn frame or banner on its account (the server still checks ownership). `nil`: always
+    ///     treated as complete.
     public init(
         wrapping inner: any ProfileRepository,
         catalog: CosmeticCatalog = .standard,
@@ -58,8 +63,10 @@ public actor ShareableLookProfileRepository: ProfileRepository {
         saveLocalLook: @escaping @Sendable (UserID, MiloAppearance) async -> Void,
         ownedRewardIDs: (@Sendable (UserID) async -> Set<String>)? = nil,
         loadLocalCosmetics: (@Sendable (UserID) async -> ProfileCosmetics?)? = nil,
-        saveLocalCosmetics: (@Sendable (UserID, ProfileCosmetics) async -> Void)? = nil
+        saveLocalCosmetics: (@Sendable (UserID, ProfileCosmetics) async -> Void)? = nil,
+        inventoryIsComplete: (@Sendable (UserID) -> Bool)? = nil
     ) {
+        self.inventoryIsComplete = inventoryIsComplete
         self.inner = inner
         self.catalog = catalog
         self.rewards = rewards
@@ -96,7 +103,7 @@ public actor ShareableLookProfileRepository: ProfileRepository {
         }
         // Frame and banner: only what the person owns, and nothing from a private Health-derived achievement leaves.
         var worn = profile.cosmetics
-        if let ownedRewardIDs {
+        if let ownedRewardIDs, inventoryIsComplete?(profile.id) ?? true {
             worn = await rewards.sanitized(worn, owned: ownedRewardIDs(profile.id))
         }
         outgoing.cosmetics = rewards.shareable(worn, sharedAchievements: shared)

@@ -62,10 +62,24 @@ public final class ProfileRewardsViewModel {
         worn = valid
         isLoaded = true
         if var stored, stored.cosmetics != valid {
-            // Ownership went away since it was worn: store the clear so nobody keeps seeing it.
+            // What is shown is always checked against what this device holds. What is stored for everyone else to see is
+            // only cleared when that inventory is KNOWN complete: on a new device, or after an outage, it is empty and
+            // would erase items the person really owns. A circle reward is verified by the server and never cleared here.
+            let cleared = [stored.cosmetics.frameID, stored.cosmetics.bannerID].compactMap { $0 }
+                .filter { $0 != valid.frameID && $0 != valid.bannerID }
+            let circleSourced = cleared.contains { id in
+                guard let reward = catalog.profileRewards.first(where: { $0.id == id }) else { return false }
+                if case .circleAchievement = reward.source {
+                    return true
+                }
+                return false
+            }
+            let trusted = dependencies.rewardInventoryTrust.isComplete(for: user) && !circleSourced
             stored.cosmetics = valid
             profile = stored
-            try? await dependencies.profiles.update(stored)
+            if trusted {
+                try? await dependencies.profiles.update(stored)
+            }
         }
     }
 
