@@ -32,6 +32,11 @@ public extension Motion {
         reduceMotion ? nil : .easeInOut(duration: 0.45)
     }
 
+    /// The guided tour moving from one stop to the next: a slower spring so Milo and the spotlight glide.
+    static func tour(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.82)
+    }
+
     /// How long a one-shot reaction (a hop, a nod) is held before Milo settles. Zero under Reduce Motion.
     static func reactionHold(reduceMotion: Bool) -> Duration {
         reduceMotion ? .zero : .milliseconds(1400)

@@ -130,7 +130,7 @@ public struct PodView: View {
         .overlay(alignment: .top) {
             if showsViewerTag, member.isViewer {
                 Text("you")
-                    .font(Typography.scriptSmall)
+                    .font(Typography.label)
                     .foregroundStyle(colors.textSecondary)
                     .fixedSize()
                     .offset(y: -slot.size * 0.34)
