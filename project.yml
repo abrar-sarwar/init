@@ -75,6 +75,7 @@ targets:
           NSAllowsLocalNetworking: true
         NSHealthShareUsageDescription: "InIt reads the Health data you choose for connected goals and private tracking. InIt never writes to Health, uses this data for ads, or shares it with circles or sponsors."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
+        NSCameraUsageDescription: Take a picture for your circle. Photos are cropped, resized and stripped of location data before they are saved.
         NSContactsUsageDescription: "InIt checks the contacts you choose against people who have opted in to be found, so you can add friends. Your address book is never stored or uploaded, and contacts are never messaged without you."
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.

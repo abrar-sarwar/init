@@ -140,6 +140,7 @@ struct ContributionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                CircleAvatar(contribution.circle, size: .tiny)
                 Text(contribution.circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
                 Spacer(minLength: 0)
                 Chip(contribution.stage.title, systemImage: "leaf", tone: .accent)

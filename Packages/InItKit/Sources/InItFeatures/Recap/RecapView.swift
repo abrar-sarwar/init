@@ -53,7 +53,7 @@ public struct RecapView: View {
     /// The card always uses the light brand palette: a shared image shouldn't depend on whether
     /// the sharer happened to be in dark mode.
     private var preview: some View {
-        ShareCard(content: viewModel.content, shape: viewModel.shape, palette: theme.light)
+        ShareCard(content: viewModel.content, shape: viewModel.shape, palette: theme.light, badge: viewModel.circleBadge)
             .aspectRatio(viewModel.shape.aspectRatio, contentMode: .fit)
             .frame(maxWidth: viewModel.shape == .story ? 250 : .infinity)
             .frame(maxWidth: .infinity)
@@ -82,7 +82,12 @@ public struct RecapView: View {
                 MiloSays("There's nothing to recap yet. Log a first check-in and this fills in by itself.", state: .encouraging)
             } else {
                 #if canImport(UIKit)
-                    if let image = ShareCard.render(content: content, shape: viewModel.shape, palette: theme.light) {
+                    if let image = ShareCard.render(
+                        content: content,
+                        shape: viewModel.shape,
+                        palette: theme.light,
+                        badge: viewModel.circleBadge
+                    ) {
                         ShareLink(
                             item: Image(uiImage: image),
                             preview: SharePreview(content.headline, image: Image(uiImage: image))

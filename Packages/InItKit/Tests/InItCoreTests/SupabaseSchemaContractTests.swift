@@ -50,8 +50,9 @@ struct SupabaseSchemaContractTests {
         ))
     }
 
+    /// Policies on Supabase's own `storage.objects` are not on a table these migrations create.
     private static func policyTables(in sql: String) throws -> [String] {
-        try captures(#"create\s+policy\s+"[^"]*"\s+on\s+(?:public\.)?([a-z_]+)"#, in: sql)
+        try captures(#"create\s+policy\s+"[^"]*"\s+on\s+(?:public\.)?(?!storage\.)([a-z_]+)"#, in: sql)
     }
 
     /// `habitReduction` → `habit_reduction`, matching the SQL CHECK constraints.
@@ -85,6 +86,43 @@ struct SupabaseSchemaContractTests {
         let secured = try Self.rlsEnabledTables(in: sql)
         #expect(!tables.isEmpty)
         #expect(tables == secured, "Without RLS: \(tables.subtracting(secured)); RLS without table: \(secured.subtracting(tables))")
+    }
+
+    /// Policies on Supabase's own `storage.objects` are validated here instead of by the table
+    /// checks above: each must be scoped to one bucket, and every bucket the migrations create
+    /// must be private.
+    @Test("Storage policies are scoped to a bucket and buckets are private")
+    func storagePolicies() throws {
+        let sql = try Self.loadSQL()
+        let statements = try sql.split(separator: ";").map(String.init).filter {
+            $0.lowercased().contains("on storage.objects")
+        }
+        let policies = statements.filter { $0.lowercased().contains("create policy") }
+        #expect(!policies.isEmpty)
+        for policy in policies {
+            #expect(policy.contains("bucket_id ="), "Unscoped storage policy: \(policy.prefix(120))")
+        }
+        let buckets = try Self.captures(#"insert\s+into\s+storage\.buckets[^;]*?values\s*\(\s*'([a-z0-9-]+)'[^;]*?(true|false)"#, in: sql)
+        #expect(!buckets.isEmpty)
+        let bucketSQL = sql.lowercased().components(separatedBy: "insert into storage.buckets").dropFirst()
+        for statement in bucketSQL {
+            let head = statement.prefix(while: { $0 != ";" })
+            #expect(head.contains(", false,"), "Every bucket must be created with public = false")
+        }
+    }
+
+    @Test("Circle admins are limited to a whitelist of columns that excludes ownership")
+    func adminGuardWhitelist() throws {
+        let sql = try Self.loadSQL()
+        let guardBody = try #require(sql.components(separatedBy: "function public.guard_circle_admin_updates()").dropFirst().first)
+        let list = try #require(guardBody.components(separatedBy: "delegated constant text[] := array[").last?.components(separatedBy: "];")
+            .first)
+        for forbidden in ["owner_id", "visibility", "focus_categories", "created_at", "id"] {
+            #expect(!list.contains("'\(forbidden)'"), "\(forbidden) must stay owner-only")
+        }
+        for allowed in ["name", "tagline", "identity_kind", "avatar_path"] {
+            #expect(list.contains("'\(allowed)'"))
+        }
     }
 
     @Test("Every table has at least one policy")

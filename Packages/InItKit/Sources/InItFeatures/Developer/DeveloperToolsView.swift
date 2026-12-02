@@ -65,6 +65,10 @@
                                 .accessibilityIdentifier("developer.circle.\(scenario)")
                         }
                     }
+                    Section("Circle identity") {
+                        NavigationLink("Preview circle pictures and editing") { CircleIdentityPreviewLab() }
+                            .accessibilityIdentifier("developer.circleIdentity")
+                    }
                     Section("Goal periods") {
                         NavigationLink("Preview goal periods and locking") { CommitmentPreviewList() }
                             .accessibilityIdentifier("developer.commitments")

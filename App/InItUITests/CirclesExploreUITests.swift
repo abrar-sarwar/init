@@ -20,8 +20,9 @@ final class CirclesExploreUITests: XCTestCase {
         app.swipeUp()
         UITestSupport.tap("circle.save", in: app)
         XCTAssertTrue(app.staticTexts["Sunday Long Runs"].waitForExistence(timeout: 5))
-        UITestSupport.snap("22-circles-list", in: self)
-        app.staticTexts["Sunday Long Runs"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["circle.celebration.line"].waitForExistence(timeout: 5))
+        UITestSupport.snap("22-circle-created", in: self)
+        UITestSupport.tap("circle.celebration.enter", in: app)
         UITestSupport.tap("circle.tab.members", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["circle.inviteCode"].waitForExistence(timeout: 5),

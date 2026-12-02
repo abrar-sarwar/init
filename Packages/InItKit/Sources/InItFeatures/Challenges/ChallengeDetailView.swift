@@ -274,7 +274,13 @@ public struct ChallengeDetailView: View {
                 Chip(challenge.kind.title, systemImage: challenge.kind.symbolName, tone: .accent)
                 Chip(ChallengeFormatter.timeLine(challenge, now: viewModel.now, calendar: viewModel.calendar), systemImage: "calendar")
                 if let circle = detail.circle {
-                    Chip(circle.name, systemImage: "person.3")
+                    HStack(spacing: Spacing.xs) {
+                        CircleAvatar(circle, size: .tiny, showsRing: false)
+                        Text(circle.name).font(Typography.caption.weight(.semibold)).foregroundStyle(colors.textPrimary)
+                    }
+                    .padding(.leading, Spacing.xs).padding(.trailing, Spacing.sm).padding(.vertical, Spacing.xxs)
+                    .background(colors.surfaceTinted, in: Capsule())
+                    .accessibilityElement(children: .combine)
                 }
                 if challenge.campaignID != nil {
                     Chip("Sponsored", systemImage: "megaphone", tone: .info)

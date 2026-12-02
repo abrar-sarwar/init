@@ -179,7 +179,10 @@ private struct TrendingTile: View {
             )
             .frame(maxWidth: .infinity)
             .padding(.top, Spacing.sm)
-            Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+            HStack(spacing: Spacing.xs) {
+                CircleAvatar(circle, size: .small)
+                Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+            }
             Text("\(circle.memberCount.formatted()) members" + (isMember ? " · joined" : "")).font(Typography.caption)
                 .foregroundStyle(colors.textSecondary)
         }

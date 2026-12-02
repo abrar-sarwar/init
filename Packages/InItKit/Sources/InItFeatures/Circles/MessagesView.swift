@@ -258,11 +258,7 @@ struct MessagesView: View {
     private func row(_ conversation: MessagesViewModel.Conversation) -> some View {
         Card(padding: Spacing.md) {
             HStack(spacing: Spacing.md) {
-                Avatar(
-                    initials: String(conversation.circle.name.prefix(2)).uppercased(),
-                    url: conversation.circle.avatarURL,
-                    size: Size.miloRow
-                )
+                CircleAvatar(conversation.circle, size: .row)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(conversation.circle.name).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                     Text(conversation.latest?.text ?? "Start a conversation")

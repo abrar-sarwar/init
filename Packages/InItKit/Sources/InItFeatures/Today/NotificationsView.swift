@@ -179,7 +179,11 @@ public struct NotificationsView: View {
 
     private func row(_ item: NotificationsViewModel.Item, opens: Bool) -> some View {
         HStack(alignment: .center, spacing: Spacing.md) {
-            IconBadge(systemImage: item.symbolName, tint: .mint, size: Size.iconBadge - Spacing.sm)
+            if let circle = item.circle {
+                CircleAvatar(circle, size: .row)
+            } else {
+                IconBadge(systemImage: item.symbolName, tint: .mint, size: Size.iconBadge - Spacing.sm)
+            }
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(item.title).font(Typography.subheadline.weight(.semibold)).foregroundStyle(colors.textPrimary)
                     .multilineTextAlignment(.leading)

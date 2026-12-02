@@ -236,9 +236,7 @@ public struct CirclePodCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             HStack(alignment: .top, spacing: Spacing.md) {
-                if let photo = circle.avatarURL {
-                    Avatar(initials: String(circle.name.prefix(2)).uppercased(), url: photo, size: Size.miloRow)
-                }
+                CircleAvatar(circle, size: .row)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(circle.name).font(Typography.title3).foregroundStyle(colors.textPrimary)
                         .multilineTextAlignment(.leading)
@@ -307,20 +305,8 @@ public struct CircleRow: View {
 
     public var body: some View {
         HStack(spacing: Spacing.md) {
-            // The circle's own picture if it has one; otherwise its pod, shut.
-            if let url = circle.avatarURL {
-                RemoteImage(url: url).frame(width: 56, height: 56).clipShape(Circle())
-            } else {
-                PodView(
-                    members: [],
-                    style: PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID),
-                    isClosed: true,
-                    animated: false,
-                    width: 64
-                )
-                .frame(width: 64, height: 56)
-                .accessibilityHidden(true)
-            }
+            // The community's picture. Its pod (the members) lives inside the circle.
+            CircleAvatar(circle, size: .medium)
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
                     .multilineTextAlignment(.leading)

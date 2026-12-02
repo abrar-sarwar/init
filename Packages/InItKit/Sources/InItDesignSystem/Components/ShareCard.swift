@@ -104,11 +104,14 @@ public struct ShareCard: View {
     private let content: ShareCardContent
     private let shape: ShareCardShape
     private let palette: Palette
+    private let badge: AnyView?
 
-    public init(content: ShareCardContent, shape: ShareCardShape, palette: Palette = .podLight) {
+    /// `badge` is a small picture drawn beside the eyebrow, e.g. a circle's own picture.
+    public init(content: ShareCardContent, shape: ShareCardShape, palette: Palette = .podLight, badge: AnyView? = nil) {
         self.content = content
         self.shape = shape
         self.palette = palette
+        self.badge = badge
     }
 
     private var ink: Color {
@@ -128,6 +131,9 @@ public struct ShareCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Wordmark(size: 26 * unit, onDark: true)
                     Spacer()
+                    if let badge {
+                        badge.frame(width: 24 * unit, height: 24 * unit)
+                    }
                     Text(content.eyebrow.uppercased())
                         .font(.system(size: 10 * unit, weight: .bold, design: .rounded))
                         .tracking(1.1 * unit)
@@ -216,10 +222,18 @@ public struct ShareCard: View {
     #if canImport(UIKit)
         /// Draws the card at its export size. Returns `nil` if the system can't produce an image.
         @MainActor
-        public static func render(content: ShareCardContent, shape: ShareCardShape, palette: Palette = .podLight) -> UIImage? {
+        public static func render(
+            content: ShareCardContent,
+            shape: ShareCardShape,
+            palette: Palette = .podLight,
+            badge: AnyView? = nil
+        ) -> UIImage? {
             let points = CGSize(width: 360, height: 360 / shape.aspectRatio)
             let renderer = ImageRenderer(
-                content: ShareCard(content: content, shape: shape, palette: palette).frame(width: points.width, height: points.height)
+                content: ShareCard(content: content, shape: shape, palette: palette, badge: badge).frame(
+                    width: points.width,
+                    height: points.height
+                )
             )
             renderer.scale = shape.pixelSize.width / points.width
             return renderer.uiImage

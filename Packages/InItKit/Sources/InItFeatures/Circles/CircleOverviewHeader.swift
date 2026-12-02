@@ -149,16 +149,7 @@ struct CircleOverviewHeader: View {
     }
 
     private var avatar: some View {
-        ZStack {
-            if let url = circle.avatarURL {
-                RemoteImage(url: url).frame(width: Self.avatarSize, height: Self.avatarSize).clipShape(Circle())
-            } else {
-                Circle().fill(colors.surfaceTinted).frame(width: Self.avatarSize, height: Self.avatarSize)
-                Text(circle.emoji ?? "🌱").font(Typography.title)
-            }
-        }
-        .overlay(Circle().strokeBorder(colors.border, lineWidth: Size.hairline))
-        .accessibilityHidden(true)
+        CircleAvatar(identity: circle.resolvedIdentity, name: circle.name, side: Self.avatarSize)
     }
 
     private var facts: some View {
