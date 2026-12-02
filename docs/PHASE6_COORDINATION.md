@@ -39,3 +39,21 @@ Running now: W9 (end-to-end flow on simulators against its own local Supabase st
 simulator work until it reports), R1 (read-only security/privacy review of the new code), R2 (read-only architecture/
 concurrency/UX review). Findings are batched and fixed after W9 (W9 touches product code too: merge its branch first).
 After that: full UI suite on the final tip, serially; final report.
+
+## R1 security/privacy review findings (2026-12-02, none critical/high) to fix in the review batch
+- F1 MEDIUM: 0027 `profilebanner:podpower` / `profileframe:finisher` are earnable by two accounts of one person in minutes via the legacy
+  challenge path (`create_group_challenge`/`record_challenge_contribution` -> `challenge_finished_with_others` has no day/lead rules).
+  Fix: strengthen `challenge_finished_with_others` (>= 2 contributors with >= 3 distinct contribution days each, >= 24 h lead) or source those
+  rewards from the commitment rules; update tests and docs honestly.
+- F2 MEDIUM: account deletion does not wipe many local stores (completions, circles, messages, blocks, challenges, collective, focus-rooms,
+  group-commitments, circle-activity, sponsored-challenges, videos, media, local profiles, `profile-cosmetics-<uid>`, circle-achievement cache,
+  circle celebration store, tutorial progress, focus timers, presence device id) while the sheet says everything is removed. Fix: wipers for all
+  + a test that fails when any LocalStore key written in Sources has no wiper.
+- F3 MEDIUM(docs): SECURITY.md/ADR 0023 overstate circle-achievement forgery cost (completed=true,value=0 counts as kept: calendar time + 2-3 accounts);
+  no 0027 section. Reword honestly, document 0027.
+- F4 LOW: server-side deletion succeeded but reported as signed-out leaves local data: add a 'deletion pending for <uid>' marker + wipe on next launch.
+- F5 LOW: planner sends real value even for 'completion only' in non-together modes: send 0/completed instead.
+- F6 LOW: ceiling guard (>= 10x target on >= 3 days) disqualifies honest over-achievers (evidence must never discount progress): clamp just under the ceiling.
+- F7 LOW: `can_see_cosmetics` challenge_members branch lacks state filter (left/removed still see each other's cosmetics).
+- F8 LOW: `claim_circle_member_reward` unthrottled; `circle_evaluation_runs` pruning only for callers of evaluate.
+- F9 LOW: archive scheme of InIt-Development ships environment=development (fixtures, Developer Tools): forbid or assert.
