@@ -102,6 +102,12 @@ public struct CommitmentKind: Identifiable, Sendable, Hashable {
         unitLabel: "days", defaultDailyTarget: 1, step: 1
     )
 
+    /// The kind a stored commitment's metric corresponds to, to explain how it can be counted for a person.
+    public static func matching(_ commitment: GroupCommitment) -> CommitmentKind? {
+        guard let source = commitment.metric.source else { return nil }
+        return all.first { $0.source == source }
+    }
+
     /// Everything offered, the most common first.
     public static let all: [CommitmentKind] = [steps, workouts, distance, exerciseMinutes, focus, mindful, sleep, reading, byHand]
 
@@ -177,7 +183,13 @@ public struct CommitmentDraft: Sendable, Hashable {
     public var sharing: SharingDetail
     public var competitiveConsent: Bool
 
-    public init(circleID: CircleID?, today: LocalDay, memberCount: Int = 2, mode: CommitmentMode = .together, kind: CommitmentKind = .steps) {
+    public init(
+        circleID: CircleID?,
+        today: LocalDay,
+        memberCount: Int = 2,
+        mode: CommitmentMode = .together,
+        kind: CommitmentKind = .steps
+    ) {
         self.circleID = circleID
         self.mode = mode
         self.kind = kind
@@ -289,11 +301,11 @@ public struct CommitmentOverview: Identifiable, Sendable, Hashable {
 /// The words on an invitation: what is being asked, and what sharing it involves.
 public enum CommitmentInvitationCopy {
     private static func number(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0 ... 1)))
+        CommitmentText.number(value)
     }
 
     private static func amount(_ value: Double, unit: String) -> String {
-        unit.isEmpty ? number(value) : "\(number(value)) \(unit)"
+        CommitmentText.amount(value, unit: unit)
     }
 
     public static func ask(_ c: GroupCommitment) -> String {
@@ -342,12 +354,18 @@ public enum CommitmentTodayOrdering {
     /// then the ones already kept, then the rest. Ties break by title and id so the order never flickers.
     public static func order(_ rows: [CommitmentTodayRow]) -> [CommitmentTodayRow] {
         func rank(_ row: CommitmentTodayRow) -> Int {
-            if row.isInvitation { return 0 }
+            if row.isInvitation {
+                return 0
+            }
             return row.viewerKeptToday == true ? 2 : 1
         }
         return rows.sorted {
-            if rank($0) != rank($1) { return rank($0) < rank($1) }
-            if $0.title != $1.title { return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            if rank($0) != rank($1) {
+                return rank($0) < rank($1)
+            }
+            if $0.title != $1.title {
+                return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+            }
             return $0.id.description < $1.id.description
         }
     }
@@ -372,11 +390,13 @@ public struct CommitmentTodayRow: Identifiable, Sendable, Hashable {
     public let viewerKeptToday: Bool?
     /// A manual check-in is possible right here: the viewer is in, today isn't kept, and it's counted by hand.
     public let canCheckInByHand: Bool
+    public let circleID: CircleID?
 
     public init(
         id: GroupCommitmentID, title: String, mode: CommitmentMode, isInvitation: Bool, fraction: Double, summary: String,
-        viewerKeptToday: Bool?, canCheckInByHand: Bool
+        viewerKeptToday: Bool?, canCheckInByHand: Bool, circleID: CircleID? = nil
     ) {
+        self.circleID = circleID
         self.id = id
         self.title = title
         self.mode = mode

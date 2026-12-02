@@ -51,6 +51,12 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
         let recordedAt: Date
     }
 
+    struct InvitationRow: Decodable {
+        let id: UUID
+        let invitedByID: UUID?
+        let invitedByName: String?
+    }
+
     private struct RoleRow: Decodable {
         let role: String
     }
@@ -138,6 +144,30 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
             "list_group_commitments", ["for_circle": .uuid(circleID?.rawValue)], viewer: viewer
         )
         return rows.compactMap(Self.commitment(from:))
+    }
+
+    public func overviews(viewer: UserID, circleID: CircleID?) async throws -> [CommitmentOverview] {
+        let rows: [CommitmentRow] = try await rpc.rows(
+            "list_group_commitments", ["for_circle": .uuid(circleID?.rawValue)], viewer: viewer
+        )
+        // Who asked comes from a second read; without it the card still shows, just without a name.
+        let invitations: [InvitationRow] = await (try? rpc.rows("list_my_commitment_invitations", [:], viewer: viewer)) ?? []
+        let askers = Dictionary(invitations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return rows.compactMap { row in
+            guard let commitment = Self.commitment(from: row) else { return nil }
+            let state = row.myState.flatMap(ParticipationState.init(rawValue:))
+            let asker = askers[row.id]
+            return CommitmentOverview(
+                commitment: commitment, viewerState: state,
+                invitedBy: asker?.invitedByID.map(UserID.init), invitedByName: asker?.invitedByName
+            )
+        }
+    }
+
+    public func decline(_ id: GroupCommitmentID, viewer: UserID) async throws {
+        try await require(rpc.flag("respond_to_challenge", [
+            "challenge_ref": .string(id.rawValue.uuidString), "accept": .bool(false),
+        ], viewer: viewer), .invalidTransition)
     }
 
     public func snapshot(_ id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentSnapshot {

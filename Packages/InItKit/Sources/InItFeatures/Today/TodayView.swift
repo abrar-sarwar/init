@@ -94,6 +94,7 @@ public struct TodayView: View {
             onLockIn: { showLockIn = true }
         )
         GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
+        GroupCommitmentsTodaySection(dependencies: dependencies, reloadToken: viewModel.loadCount + challengeReload)
         circles
         recentActivity
         if !viewModel.items.isEmpty {

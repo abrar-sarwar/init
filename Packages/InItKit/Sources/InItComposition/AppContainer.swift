@@ -228,7 +228,8 @@ public struct AppContainer: Sendable {
             hidden: { await blockStore.hidden(from: $0) },
             name: { try? await profileStore.profile(for: $0).displayName },
             areFriends: { _, _ in false },
-            now: { Date() }
+            now: { Date() },
+            circleMembers: { await circles.members(of: $0) }
         )
         wired.groupCommitments = groupCommitments ?? InMemoryGroupCommitmentRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),

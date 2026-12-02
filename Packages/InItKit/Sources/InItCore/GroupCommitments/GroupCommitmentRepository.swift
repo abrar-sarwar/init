@@ -64,13 +64,18 @@ public struct CommitmentSnapshot: Sendable, Hashable {
 public protocol GroupCommitmentRepository: Sendable {
     /// Commitments the viewer is in or invited to, optionally those of one circle.
     func commitments(viewer: UserID, circleID: CircleID?) async throws -> [GroupCommitment]
+    /// The same commitments, each with where the viewer stands in it (invited, in, left) and who asked.
+    func overviews(viewer: UserID, circleID: CircleID?) async throws -> [CommitmentOverview]
     func snapshot(_ id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentSnapshot
-    /// Creates it with the viewer as its first member. Circle commitments: owner or admin only.
+    /// Creates it with the viewer as its first member and asks the rest of the circle. Circle members start together and
+    /// side by side; a friendly competition needs an owner or admin.
     func create(_ commitment: GroupCommitment, settings: ParticipationSettings, viewer: UserID) async throws
     /// Owner/admin only. Returns how many were invited (people who can't be are skipped).
     func invite(_ people: [UserID], to id: GroupCommitmentID, viewer: UserID) async throws -> Int
     /// Accept an invitation, or come back after leaving.
     func join(_ id: GroupCommitmentID, settings: ParticipationSettings, viewer: UserID) async throws
+    /// Say no to an invitation. An admin can ask again later.
+    func decline(_ id: GroupCommitmentID, viewer: UserID) async throws
     func updateSettings(_ settings: ParticipationSettings, in id: GroupCommitmentID, viewer: UserID) async throws
     func setPaused(_ paused: Bool, in id: GroupCommitmentID, viewer: UserID) async throws
     func leave(_ id: GroupCommitmentID, viewer: UserID) async throws
