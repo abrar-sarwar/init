@@ -373,3 +373,10 @@ conflicted files and the decision for each is in `docs/INTEGRATION_MATRIX.md` ("
   card sign-off and the owned reward preview line now use it, as the bubbles already did.
 - **Not verified here:** no simulator or UI test was run (machine constraints). The onboarding branch's UI tests were merged
   unrun against the RC; `UITestSupport` keeps both sets of helpers. Run the full UI suite on a quiet machine before shipping.
+
+## Phase 6 final state (internal alpha, 2026-12-02)
+All workstreams are merged into `release/accountability-rc1`; see docs/INTEGRATION_MATRIX.md (final status, unverified tests, existing failures),
+docs/ALPHA_INSTALL.md (exact install steps), docs/E2E_FLOW_VERIFICATION.md (the end-to-end run and its one failure) and docs/SECURITY.md.
+The completion criterion was verified in the real app on the SIMULATOR against a real local backend with three accounts, using a debug-only stand-in
+for the HealthKit read and a labelled time-travel harness for the multi-day circle achievement. It is NOT verified on a physical phone, with real
+HealthKit, or against a hosted project. Alpha readiness is not production readiness.
