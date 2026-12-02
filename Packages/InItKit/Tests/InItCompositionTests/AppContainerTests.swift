@@ -162,3 +162,46 @@ struct CapabilityWiringTests {
         #expect(error.description.contains("InIt-Production"))
     }
 }
+
+@Suite("Where circles live")
+struct CircleWiringTests {
+    private func container(_ extra: [String: String]) throws -> AppContainer {
+        var values = [ConfigurationKey.environment: "development"]
+        values.merge(extra) { _, new in new }
+        guard case let .ready(container) = AppContainer.bootstrap(values: values, storeDirectory: tempStore()) else {
+            throw ConfigurationError.missingKey("expected ready")
+        }
+        return container
+    }
+
+    private let backend = [
+        ConfigurationKey.supabaseURL: "https://abc.supabase.co",
+        ConfigurationKey.supabaseAnonKey: "sb_publishable_ok",
+    ]
+
+    @Test("No backend: circles stay on this device (the local repository, with its development seeds)")
+    func noBackend() async throws {
+        let container = try container([:])
+        #expect(container.dependencies.circlesSyncedWithServer == false)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(try await container.dependencies.circles.discoverableCircles().count >= 3)
+    }
+
+    @Test("A backend without the social migrations keeps circles local")
+    func backendWithoutSocialSync() throws {
+        #expect(try container(backend).dependencies.circlesSyncedWithServer == false)
+        #expect(try container(backend.merging([ConfigurationKey.supabaseProfileSync: "YES"]) { $1 }).dependencies.circlesSyncedWithServer == false)
+    }
+
+    @Test("Backend with friends sync on: circles are the server-backed repository, and every consumer reads that one source")
+    func backendWithSocialSync() async throws {
+        let synced = try container(backend.merging([
+            ConfigurationKey.supabaseProfileSync: "YES",
+            ConfigurationKey.supabaseFriendsSync: "YES",
+        ]) { $1 })
+        #expect(synced.dependencies.circlesSyncedWithServer)
+        #expect(synced.dependencies.circleManager != nil)
+        // Signed out there is no viewer, so the server-backed repository refuses; the local seeds are not shown instead.
+        await #expect(throws: RepositoryError.unauthorized) { _ = try await synced.dependencies.circles.discoverableCircles() }
+    }
+}

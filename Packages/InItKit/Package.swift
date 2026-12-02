@@ -123,7 +123,11 @@ let package = Package(
         .testTarget(name: "InItConfigurationTests", dependencies: ["InItConfiguration"], swiftSettings: strictSettings),
         .testTarget(name: "InItDesignSystemTests", dependencies: ["InItDesignSystem"], swiftSettings: strictSettings),
         .testTarget(name: "InItPersistenceTests", dependencies: ["InItPersistence", "InItFixtures"], swiftSettings: strictSettings),
-        .testTarget(name: "InItSupabaseTests", dependencies: ["InItSupabase"], swiftSettings: strictSettings),
+        .testTarget(
+            name: "InItSupabaseTests",
+            dependencies: ["InItSupabase", "InItPersistence", "InItFixtures"],
+            swiftSettings: strictSettings
+        ),
         .testTarget(
             name: "InItFeaturesTests",
             dependencies: ["InItFeatures", "InItFixtures", "InItPersistence"],

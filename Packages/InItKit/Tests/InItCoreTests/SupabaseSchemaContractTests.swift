@@ -854,4 +854,56 @@ struct SupabaseSchemaContractTests {
         #expect(sql.contains("revoke execute on function public.list_my_commitment_invitations() from public, anon, authenticated;"))
         #expect(sql.contains("grant execute on function public.list_my_commitment_invitations() to authenticated;"))
     }
+
+    // MARK: 0029 shared circles
+
+    @Test("0029: codes are unambiguous and server-made, redeem is uniform and rate limited, nothing is open to public or anon")
+    func sharedCircles() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().appending(path: "0029_shared_circles.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        let lower = sql.lowercased()
+        // The alphabet the schema accepts and the one the app uses for its own codes have no 0, O, 1 or I.
+        #expect(sql.contains("[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}"))
+        #expect(sql.contains("'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'"))
+        #expect(Circle.makeInviteCode().allSatisfy { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) })
+        #expect(lower.contains("raise exception 'rate_limited'") && lower.contains(">= 8"))
+        // Every function is a pinned definer; grants never name public or anon.
+        let starts = try sql.matches(of: Regex(#"(?m)^create (?:or replace )?function "#)).map(\.range.lowerBound)
+        #expect(starts.count >= 20)
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : sql.endIndex
+            let block = String(sql[start ..< end])
+            let header = String(block.prefix(600))
+            let isGuardTrigger = header.contains("guard_circle_shared_fields")
+            #expect(block.contains("set search_path = ''"), "pinned search_path: \(header.prefix(80))")
+            #expect(block.contains("security definer") || isGuardTrigger, "definer: \(header.prefix(80))")
+        }
+        let grantsToOpenRoles = try Regex(#"grant\s[^;]*\sto\s+[^;]*\b(public|anon)\b"#).ignoresCase()
+        #expect(sql.firstMatch(of: grantsToOpenRoles) == nil)
+        // The card type that discovery and detail return has no code column, and the code table has no write grant.
+        let card = try #require(lower.range(of: "create type public.circle_card as ("))
+        let cardBody = String(lower[card.upperBound...].prefix(while: { $0 != ";" }))
+        #expect(!cardBody.contains("code") && !cardBody.contains("invite"))
+        #expect(lower.contains("grant select on table public.circle_invites to authenticated;"))
+        #expect(!lower.contains("on table public.circle_invites to authenticated;\ngrant insert"))
+        // Admission goes through one trigger, and no new write policy was added to circle_members.
+        #expect(lower.contains("create trigger circle_members_enforce_admission"))
+        #expect(!lower.contains("create policy \"circle_members"))
+    }
+
+    @Test("0029: a SQL test covers each rule")
+    func sharedCirclesHaveSQLTest() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().deletingLastPathComponent().appending(path: "tests/shared_circles.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        for needle in [
+            "creating a circle makes the creator its owner member", "a stranger cannot read the code", "redeeming again is a no-op",
+            "an unknown code fails with null", "the code of a request-only circle fails exactly like an unknown one", "the limit held",
+            "someone who blocked the owner cannot redeem", "approving admits the person", "the owner cannot leave without a transfer",
+            "an admin cannot remove the owner", "the old code no longer works", "the ninth failed guess in ten minutes is refused",
+            "a local circle is adopted under its own id", "deleting an owner hands the circle over", "discovery lists public and request-only circles only",
+            "a person owns at most 50 circles", "SECURITY DEFINER with an empty search_path",
+        ] {
+            #expect(sql.contains(needle), "the SQL test should check: \(needle)")
+        }
+    }
 }
