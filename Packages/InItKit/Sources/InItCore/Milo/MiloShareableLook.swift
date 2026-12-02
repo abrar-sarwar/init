@@ -40,19 +40,35 @@ public actor ShareableLookProfileRepository: ProfileRepository {
     private let sharedAchievements: @Sendable (UserID) async -> Set<AchievementID>
     private let loadLocalLook: @Sendable (UserID) async -> MiloAppearance?
     private let saveLocalLook: @Sendable (UserID, MiloAppearance) async -> Void
+    private let rewards: RewardCatalog
+    private let ownedRewardIDs: (@Sendable (UserID) async -> Set<String>)?
+    private let loadLocalCosmetics: (@Sendable (UserID) async -> ProfileCosmetics?)?
+    private let saveLocalCosmetics: (@Sendable (UserID, ProfileCosmetics) async -> Void)?
 
+    /// - Parameters:
+    ///   - ownedRewardIDs: the reward ids the person owns. When given, a frame or banner that is not owned is never
+    ///     sent (the server checks again) and one no longer owned is cleared when read back.
+    ///   - loadLocalCosmetics/saveLocalCosmetics: the owner's full frame and banner, kept on the device like the look.
     public init(
         wrapping inner: any ProfileRepository,
         catalog: CosmeticCatalog = .standard,
+        rewards: RewardCatalog = .standard,
         sharedAchievements: @escaping @Sendable (UserID) async -> Set<AchievementID>,
         loadLocalLook: @escaping @Sendable (UserID) async -> MiloAppearance?,
-        saveLocalLook: @escaping @Sendable (UserID, MiloAppearance) async -> Void
+        saveLocalLook: @escaping @Sendable (UserID, MiloAppearance) async -> Void,
+        ownedRewardIDs: (@Sendable (UserID) async -> Set<String>)? = nil,
+        loadLocalCosmetics: (@Sendable (UserID) async -> ProfileCosmetics?)? = nil,
+        saveLocalCosmetics: (@Sendable (UserID, ProfileCosmetics) async -> Void)? = nil
     ) {
         self.inner = inner
         self.catalog = catalog
+        self.rewards = rewards
         self.sharedAchievements = sharedAchievements
         self.loadLocalLook = loadLocalLook
         self.saveLocalLook = saveLocalLook
+        self.ownedRewardIDs = ownedRewardIDs
+        self.loadLocalCosmetics = loadLocalCosmetics
+        self.saveLocalCosmetics = saveLocalCosmetics
     }
 
     public func profile(for userID: UserID) async throws -> UserProfile {
@@ -73,23 +89,48 @@ public actor ShareableLookProfileRepository: ProfileRepository {
 
     public func update(_ profile: UserProfile) async throws {
         var outgoing = profile
+        let shared = await sharedAchievements(profile.id)
         if let appearance = profile.miloAppearance {
-            let shared = await sharedAchievements(profile.id)
             outgoing.miloAppearance = catalog.shareable(appearance, sharedAchievements: shared)
             await saveLocalLook(profile.id, appearance)
         }
+        // Frame and banner: only what the person owns, and nothing from a private Health-derived achievement leaves.
+        var worn = profile.cosmetics
+        if let ownedRewardIDs {
+            worn = rewards.sanitized(worn, owned: await ownedRewardIDs(profile.id))
+        }
+        outgoing.cosmetics = rewards.shareable(worn, sharedAchievements: shared)
+        await saveLocalCosmetics?(profile.id, worn)
         try await inner.update(outgoing)
     }
 
     /// The owner's full look, but only while the server's copy is what that look publishes (so a change
     /// made on another device still wins).
     private func restoringLocalLook(_ profile: UserProfile) async -> UserProfile {
-        guard let local = await loadLocalLook(profile.id) else { return profile }
-        let shared = await sharedAchievements(profile.id)
-        guard catalog.shareable(local, sharedAchievements: shared) == profile.miloAppearance
-            || catalog.shareable(local, sharedAchievements: []) == profile.miloAppearance else { return profile }
         var restored = profile
-        restored.miloAppearance = local
+        let shared = await sharedAchievements(profile.id)
+        if let local = await loadLocalLook(profile.id),
+           catalog.shareable(local, sharedAchievements: shared) == profile.miloAppearance
+           || catalog.shareable(local, sharedAchievements: []) == profile.miloAppearance
+        {
+            restored.miloAppearance = local
+        }
+        restored.cosmetics = await restoredCosmetics(for: profile, shared: shared)
         return restored
+    }
+
+    /// The owner's own frame and banner. The device copy wins while the server's copy is what it would publish, or
+    /// is empty (the server only holds what it can confirm is owned); a change made on another device still wins.
+    /// Anything no longer owned is cleared. Another person's profile is returned as the server sent it.
+    private func restoredCosmetics(for profile: UserProfile, shared: Set<AchievementID>) async -> ProfileCosmetics {
+        guard let loadLocalCosmetics, let local = await loadLocalCosmetics(profile.id) else { return profile.cosmetics }
+        let published = profile.cosmetics
+        guard published.isEmpty
+            || rewards.shareable(local, sharedAchievements: shared) == published
+            || rewards.shareable(local, sharedAchievements: []) == published else { return published }
+        if let ownedRewardIDs {
+            return rewards.sanitized(local, owned: await ownedRewardIDs(profile.id))
+        }
+        return local
     }
 }

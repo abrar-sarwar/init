@@ -12,9 +12,31 @@ public actor SupabaseProfileRepository: ProfileRepository {
         let bio: String?
         let avatarURL: URL?
         let bannerURL: URL?
+        /// Present only when the server judged this viewer authorised (friend, circle or challenge mate, not blocked).
+        let equippedFrameID: String?
+        let equippedBannerID: String?
 
         var profile: UserProfile {
-            UserProfile(id: id, handle: handle, displayName: displayName, bio: bio, avatarURL: avatarURL, bannerURL: bannerURL)
+            var profile = UserProfile(
+                id: id, handle: handle, displayName: displayName, bio: bio, avatarURL: avatarURL, bannerURL: bannerURL
+            )
+            profile.equippedFrameID = equippedFrameID
+            profile.equippedBannerID = equippedBannerID
+            return profile
+        }
+    }
+
+    /// Both ids are always sent (null clears), because the server function takes the whole pair.
+    private struct CosmeticsParameters: Encodable {
+        let frameID: String?
+        let bannerID: String?
+
+        enum CodingKeys: String, CodingKey { case frame_id, banner_id }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(frameID, forKey: .frame_id)
+            try container.encode(bannerID, forKey: .banner_id)
         }
     }
 
@@ -47,7 +69,10 @@ public actor SupabaseProfileRepository: ProfileRepository {
         let peers = Set(userIDs).subtracting([viewer])
         if !peers.isEmpty {
             let rows: [PublicProfile] = try await api.from("public_profiles")
-                .select("id,handle,displayName:display_name,bio,avatarURL:avatar_url,bannerURL:banner_url")
+                .select(
+                    "id,handle,displayName:display_name,bio,avatarURL:avatar_url,bannerURL:banner_url," +
+                        "equippedFrameID:equipped_frame_id,equippedBannerID:equipped_banner_id"
+                )
                 .in("id", values: peers.map(\.description))
                 .execute().value
             profiles = rows.map(\.profile)
@@ -58,7 +83,8 @@ public actor SupabaseProfileRepository: ProfileRepository {
                     .select(
                         "id,handle,displayName:display_name,bio,avatarURL:avatar_url,bannerURL:banner_url," +
                             "themeID:theme_id,interests,participation,onboardingCompletedAt:onboarding_completed_at," +
-                            "miloAppearance:milo_appearance,showsMiloToOthers:shows_milo_to_others,joinedAt:joined_at"
+                            "miloAppearance:milo_appearance,showsMiloToOthers:shows_milo_to_others," +
+                            "equippedFrameID:equipped_frame_id,equippedBannerID:equipped_banner_id,joinedAt:joined_at"
                     )
                     .eq("id", value: viewer.description)
                     .execute().value
@@ -83,6 +109,16 @@ public actor SupabaseProfileRepository: ProfileRepository {
         let saved: Bool = try await database(for: session)
             .rpc("save_own_profile", params: SaveParameters(descriptor: profile)).execute().value
         guard saved else { throw RepositoryError.notFound }
+        // The frame and banner go through their own function, which checks ownership against the server's inventory.
+        // `false` means it holds no confirmed ownership of that item; the wrapper keeps the owner's choice on this
+        // device, so the owner still sees it and nobody else does.
+        let accepted: Bool = try await database(for: session)
+            .rpc("set_profile_cosmetics", params: CosmeticsParameters(frameID: profile.equippedFrameID, bannerID: profile.equippedBannerID))
+            .execute().value
+        if !accepted, profile.cosmetics.isEmpty == false {
+            _ = try? await database(for: session)
+                .rpc("set_profile_cosmetics", params: CosmeticsParameters(frameID: nil, bannerID: nil)).execute()
+        }
         try verifyViewer(profile.id)
         ownProfile = profile
     }
