@@ -77,7 +77,7 @@ final class GymGoalSetupUITests: XCTestCase {
         UITestSupport.dismissAchievementCelebrations(app, timeout: 3)
         saved.tap()
         XCTAssertTrue(everything["screen.goalDetail"].waitForExistence(timeout: 6))
-        let tracked = app.staticTexts["Tracked with Apple Health"]
+        let tracked = app.staticTexts["Automatically tracked"]
         if !tracked.exists {
             UITestSupport.nudge(app, towardsEnd: true)
         }

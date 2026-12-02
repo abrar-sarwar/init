@@ -14,7 +14,12 @@ final class RewardsUITests: XCTestCase {
         // "First step" (no reward) first, then check in for "Showed up", which hands out the crown.
         UITestSupport.dismissAchievementCelebrations(app)
         UITestSupport.tap("today.quick.checkIn", in: app)
-        UITestSupport.snap("69-after-quick-check-in", in: self)
+        // "Read 20 pages" is an amount, so Check in opens the sheet: log the whole 20 to finish the day.
+        let quantity = app.textFields["checkin.quantity"]
+        XCTAssertTrue(quantity.waitForExistence(timeout: 8), "an amount goal asks how much")
+        UITestSupport.type("20", into: quantity)
+        UITestSupport.dismissKeyboard(app)
+        UITestSupport.tap("checkin.save", in: app)
 
         let open = app.buttons["achievement.celebration.wardrobe"]
         XCTAssertTrue(open.waitForExistence(timeout: 10), "an unlock with a reward offers the wardrobe")
