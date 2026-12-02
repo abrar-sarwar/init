@@ -32,6 +32,7 @@ struct NameScene: View {
 
     var body: some View {
         OnboardingPage("What should I call you?", subtitle: "Just your first name is fine. You can change it later.", bottomAligned: true) {
+            NameTag(name: viewModel.displayName)
             InItTextField("Your name", text: $viewModel.displayName, systemImage: "person", identifier: "onboarding.displayName")
                 .focused($focused)
                 .submitLabel(.continue)
@@ -49,6 +50,13 @@ struct NameScene: View {
                 }
             }
         }
+        .task {
+            // The keyboard comes up by itself once the page has arrived, so the question is ready to answer.
+            try? await Task.sleep(for: .milliseconds(900))
+            if viewModel.displayName.isEmpty {
+                focused = true
+            }
+        }
         .task(id: viewModel.displayName) {
             // React once typing pauses, not on every letter.
             try? await Task.sleep(for: .milliseconds(650))
@@ -57,6 +65,49 @@ struct NameScene: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.scene.name")
+    }
+}
+
+/// A "HELLO my name is" sticker that fills in as the name is typed, written in Milo's hand.
+struct NameTag: View {
+    let name: String
+    @Environment(\.colors) private var colors
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+
+    private var shown: String {
+        let first = name.trimmingCharacters(in: .whitespaces).split(separator: " ").first.map(String.init) ?? ""
+        return first.isEmpty ? "…" : first
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Text("HELLO").font(Typography.title3.weight(.black)).tracking(3)
+                Text("my name is").font(Typography.caption.weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Spacing.xs)
+            .background(Color(red: 0.84, green: 0.33, blue: 0.27))
+            Text(shown)
+                .font(Typography.scriptDisplay)
+                .foregroundStyle(Color(red: 0.16, green: 0.2, blue: 0.15))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity, minHeight: 62)
+                .contentTransition(.interpolate)
+                .background(Color(red: 0.99, green: 0.98, blue: 0.95))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .frame(maxWidth: 240)
+        .rotationEffect(.degrees(-3))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.sm)
+        .animation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.7), value: shown)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Name tag: \(shown == "…" ? "empty" : shown)")
+        .accessibilityIdentifier("onboarding.nameTag")
     }
 }
 
@@ -461,7 +512,7 @@ struct FirstGoalScene: View {
     private func streakExplainer(_ intro: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(intro).font(Typography.headline).foregroundStyle(colors.textPrimary)
-            Label("Check in each day you stay nicotine-free, and your streak grows.", systemImage: "flame.fill")
+            Label("Check in each day you keep it going, and your streak grows.", systemImage: "flame.fill")
             Label("If a day isn't logged, the streak starts over. You can begin again right away.", systemImage: "arrow.counterclockwise")
             Label("Milo and your people will cheer every day you keep it going.", systemImage: "hands.clap.fill")
         }

@@ -45,6 +45,8 @@ public enum Typography {
     /// Celebration lines and share-card accents.
     public static let scriptLarge = Font.custom(scriptFace, size: 22, relativeTo: .title2)
     /// Small notes beside illustrations.
+    /// Big handwriting, for a name written on a name tag.
+    public static let scriptDisplay = Font.custom(scriptFace, size: 34, relativeTo: .largeTitle)
     public static let scriptSmall = Font.custom(scriptFace, size: 13, relativeTo: .footnote)
 
     /// Milo's voice at an exact size, for drawings that scale with their canvas (share cards, signs he holds).

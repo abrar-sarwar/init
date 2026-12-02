@@ -167,7 +167,8 @@ public struct OnboardingFlowView: View {
                 let frame = proxy.frame(in: .global)
                 return (frame.minY + frame.height * 0.86).rounded()
             } action: { groundY = $0 }
-            if !viewModel.line.isEmpty {
+            // At the ending the year takes over; his last line would only ghost through the dissolve.
+            if !viewModel.line.isEmpty, viewModel.scene != .ready {
                 SpeechBubble(viewModel.line, tail: .bottom)
                     .frame(maxWidth: 290, alignment: .leading)
                     .id(viewModel.line)

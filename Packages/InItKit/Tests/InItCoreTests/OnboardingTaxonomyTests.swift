@@ -93,4 +93,17 @@ struct OnboardingTaxonomyTests {
         #expect(phone.matches(goalTitle: "Keep screen time under 4 hours"), "changing the limit edits the same goal")
         #expect(phone.target(for: 3).metric == .completion, "checked in each day: the model counts what is reached, not a ceiling")
     }
+
+    @Test("Every 'stop doing something' commitment is a streak, explained, with no 'once a day'")
+    func abstainingIsAStreak() {
+        for id in ["nicotine-free", "alcohol-break", "recovery"] {
+            guard let suggestion = GoalSuggestionCatalog.all.first(where: { $0.id == id }), case .streak = suggestion.style else {
+                Issue.record("\(id) should be a streak")
+                continue
+            }
+            #expect(suggestion.summary(for: 1) == "Every day, as a streak")
+        }
+        // Cutting back (alcohol-free days a week) stays a count: it is not all-or-nothing.
+        #expect(GoalSuggestionCatalog.all.first { $0.id == "alcohol-less" }?.style == .standard)
+    }
 }

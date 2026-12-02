@@ -253,12 +253,15 @@ public enum GoalSuggestionCatalog {
         daily("sleep", "Improve my sleep", .sleep),
         minutes("meditate", "Take a quiet moment", .wellness, 10),
         screenTime("screens", "Spend less time on my phone", .habitReduction),
-        daily("recovery", "Take it one day at a time", .recovery),
+        streak(daily("recovery", "Take it one day at a time", .recovery), intro: "One day at a time. We're right here with you."),
         // Wellness commitments to stop or cut back. The goal model measures what you reach, not a
         // ceiling, so each is a daily check-in ("did today go the way I wanted"): the person decides
         // what that means for them. Plain wording, no promises and no shame.
         streak(daily("nicotine-free", "Go nicotine-free", .wellness), intro: "We'll get you on the right track to quit nicotine!"),
-        daily("alcohol-break", "Take a break from alcohol", .wellness),
+        streak(
+            daily("alcohol-break", "Take a break from alcohol", .wellness),
+            intro: "We'll help you take a real break from alcohol, one day at a time!"
+        ),
         // Counted in the direction the goal model measures: alcohol-free days reached each week.
         weekly("alcohol-less", "Drink less alcohol", .wellness, unit: "alcohol-free days", 3),
         screenTime("screen-time", "Cut back on screen time", .wellness),

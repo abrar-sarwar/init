@@ -1374,7 +1374,21 @@ struct TreeArtist {
             )
         }
 
-        // (No pods: the tree carries only what the person grew, their leaves and their peas.)
+        // A handful of pea pods, the tree's Circles: peas growing together. Never more than six, spread
+        // over different branches, arriving one by one from about Day 100.
+        var podIndex = 0
+        for sub in L.subBranches where L.rnd(sub.parent * 3 + sub.m, 61) > 0.55 {
+            guard podIndex < 6 else { break }
+            podIndex += 1
+            let grown = L.grow(age, from: 2.0 + 0.3 * Double(podIndex), over: 1.2)
+            guard grown > 0, !look.hasFallen(podIndex &* 97) else { continue }
+            let parentBranch = L.branches[sub.parent]
+            let parent = L.branchCurve(parentBranch, growth: L.grow(age, from: parentBranch.starts, over: 1.4))
+            let sc = swayedCurve(L.subCurve(sub, parent: parent, growth: L.grow(age, from: sub.starts, over: 1.1)))
+            let at = L.quad(sc, 0.7)
+            let swing = time == 0 ? 0 : sin(time * 1.4 + Double(podIndex)) * 0.1
+            drawPod(&context, from: at, size: 11 * grown, swing: swing)
+        }
 
         // Treehouses on branches, with the rope that holds them from Day 100.
         for j in [] as [Int] { // treehouses retired: the finale is about the tree, not decorations

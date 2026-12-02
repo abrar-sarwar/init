@@ -127,7 +127,7 @@ public struct GardenView: View {
                     .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
                 if isWatering, showsMilo {
                     GardenWaterStream(
-                        from: CGPoint(x: miloX * Self.designSize.width + 70, y: Self.ground - 36),
+                        from: CGPoint(x: miloX * Self.designSize.width + 72, y: Self.ground - 54),
                         k: k,
                         reduceMotion: reduceMotion
                     )
@@ -967,7 +967,7 @@ private struct GardenGathering: View {
                 Visitor(id: "c0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
                 Visitor(id: "c1", x: 32, state: .waving, plotX: nil, delay: 0.4, size: 46, lift: 0),
                 // The third stands just behind Milo, toward his right, so the group reads as gathered round him.
-                Visitor(id: "c2", x: 140, state: .happy, plotX: nil, delay: 0.7, size: 38, lift: 18),
+                Visitor(id: "c2", x: 172, state: .waving, plotX: nil, delay: 0.7, size: 40, lift: 20),
             ]
         }
     }

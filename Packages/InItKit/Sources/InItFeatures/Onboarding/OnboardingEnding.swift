@@ -117,7 +117,7 @@ struct OnboardingEndingOverlay: View {
                 #endif
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(colors.background.ignoresSafeArea())
+            // No dark backing: while the year dissolves in, the garden it grows from shows through.
             .opacity(cover)
             // While it is covering the screen, nothing underneath is reachable.
             .contentShape(Rectangle())
@@ -303,9 +303,8 @@ struct FinaleLight: View {
     }
 }
 
-/// The look of a film: a soft vignette, a gentle scrim behind the title cards, and thin bars at the
-/// top and bottom that slide in as the story begins. All plain gradients and rectangles, composited
-/// on the GPU, so they cost nothing per frame.
+/// The look of a film: a soft vignette and a gentle scrim behind the words. Nothing black: the
+/// garden flows straight into the year. Plain gradients, composited on the GPU.
 struct CinematicFrame: View {
     let cover: Double
 
@@ -323,11 +322,6 @@ struct CinematicFrame: View {
                     LinearGradient(colors: [.black.opacity(0.32), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))
                 }
                 .drawingGroup()
-                VStack(spacing: 0) {
-                    Color.black.frame(height: proxy.size.height * 0.055 * cover)
-                    Spacer(minLength: 0)
-                    Color.black.frame(height: proxy.size.height * 0.055 * cover)
-                }
             }
         }
         .ignoresSafeArea()

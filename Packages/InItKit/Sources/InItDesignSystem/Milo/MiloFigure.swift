@@ -195,7 +195,8 @@ struct MiloFigure: View, Equatable {
             all = [-1, 1].map { arm($0, hand: point($0 * 0.07, 0.24), bend: point($0 * 0.44, 0.34), front: true) }
         case .water:
             // The right arm holds the can out and tips it on the beat; the left hangs.
-            all = [restingArm(-1), arm(1, hand: point(0.56, 0.02 + g * 0.02), bend: point(0.56, 0.2), front: true)]
+            // Raised to shoulder height, so the can is over the plant and he pours down onto it.
+            all = [restingArm(-1), arm(1, hand: point(0.6, -0.2 + g * 0.02), bend: point(0.66, 0.06), front: true)]
         case .plant:
             all = [-1, 1].map { arm($0, hand: point($0 * 0.12, 0.42 + g * 0.03), bend: point($0 * 0.44, 0.34), front: true) }
         case .flex:
@@ -265,7 +266,7 @@ struct MiloFigure: View, Equatable {
         case .wateringCan:
             // Big enough to read at a glance, held at the end of his arm, tipped over the plant.
             MiloWateringCan(unit: s, pour: 30 + gesture * 8)
-                .offset(x: s * 0.56, y: s * 0.0)
+                .offset(x: s * 0.58, y: s * -0.22)
         }
     }
 
