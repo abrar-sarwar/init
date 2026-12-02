@@ -129,7 +129,12 @@ public extension CircleAchievementInput {
                 ))
             }
         }
-        return CircleAchievementInput(circleID: circleID, commitments: commitments, members: members, closedThrough: closedThrough(now: now))
+        return CircleAchievementInput(
+            circleID: circleID,
+            commitments: commitments,
+            members: members,
+            closedThrough: closedThrough(now: now)
+        )
     }
 
     /// The server refuses a day above ten times the larger of the commitment's and the member's target.
@@ -184,7 +189,7 @@ public struct CircleAchievementResult: Sendable, Hashable, Identifiable {
 ///   rule reads). Each definition needs `minimumMembers` of them.
 /// - **Steady**: kept * 5 >= expected * 3, over the people expected (kept or missed), when at least 2 were expected.
 public enum CircleAchievementEvaluator {
-    private struct DayKey: Hashable {
+    private struct PersonDay: Hashable {
         let user: UserID
         let day: LocalDay
     }
@@ -192,6 +197,14 @@ public enum CircleAchievementEvaluator {
     private struct CommitmentDay {
         let kept: Bool
         let expected: Bool
+    }
+
+    /// Where and when a rule was first satisfied, with the counts the evidence keeps.
+    private struct Unlocked {
+        let day: LocalDay
+        let commitmentID: GroupCommitmentID?
+        let members: Int
+        let span: Int
     }
 
     private struct Prepared {
@@ -232,8 +245,8 @@ public enum CircleAchievementEvaluator {
     private static func result(
         _ definition: CircleAchievementDefinition,
         dailyMembers: Set<UserID>,
-        first: (day: LocalDay, id: GroupCommitmentID, members: Int, span: Int)?,
-        everyone: (day: LocalDay, members: Int, span: Int)?,
+        first: Unlocked?,
+        everyone: Unlocked?,
         steady: (best: Int, reached: [Int: LocalDay]),
         cumulative: [Int: LocalDay],
         rhythm: LocalDay?,
@@ -249,7 +262,7 @@ public enum CircleAchievementEvaluator {
         case .firstCommitmentCompleted:
             if let first {
                 day = first.day
-                commitmentID = first.id
+                commitmentID = first.commitmentID
                 members = first.members
                 span = first.span
             }
@@ -329,8 +342,8 @@ public enum CircleAchievementEvaluator {
     private static func firstCommitment(
         _ commitments: [Prepared],
         closedThrough: LocalDay
-    ) -> (day: LocalDay, id: GroupCommitmentID, members: Int, span: Int)? {
-        var best: (day: LocalDay, id: GroupCommitmentID, members: Int, span: Int)?
+    ) -> Unlocked? {
+        var best: Unlocked?
         for item in commitments {
             let commitment = item.commitment
             let done: LocalDay?
@@ -351,11 +364,16 @@ public enum CircleAchievementEvaluator {
                 done = CircleAchievementThresholds.isSteady(kept: kept, expected: participating) ? commitment.endDay : nil
             }
             guard let done else { continue }
-            let candidate = (day: done, id: commitment.id, members: item.qualifyingMembers.count,
-                             span: max(done.days(since: commitment.startDay) + 1, 1))
-            if best == nil || (candidate.day, candidate.id.description) < (best!.day, best!.id.description) {
-                best = candidate
+            let candidate = Unlocked(
+                day: done,
+                commitmentID: commitment.id,
+                members: item.qualifyingMembers.count,
+                span: max(done.days(since: commitment.startDay) + 1, 1)
+            )
+            if let current = best, (candidate.day, commitment.id.description) >= (current.day, current.commitmentID?.description ?? "") {
+                continue
             }
+            best = candidate
         }
         return best
     }
@@ -363,8 +381,8 @@ public enum CircleAchievementEvaluator {
     // MARK: (b) Everyone completes their daily goal
 
     /// A day on which every member expected in a commitment kept it, with at least three expected. The earliest wins.
-    private static func everyoneDay(_ commitments: [Prepared]) -> (day: LocalDay, members: Int, span: Int)? {
-        var best: (day: LocalDay, members: Int, span: Int)?
+    private static func everyoneDay(_ commitments: [Prepared]) -> Unlocked? {
+        var best: Unlocked?
         for item in commitments {
             var byDay: [LocalDay: (expected: Int, kept: Int)] = [:]
             for states in item.days.values {
@@ -378,7 +396,12 @@ public enum CircleAchievementEvaluator {
             for (day, tally) in byDay
                 where tally.expected >= CircleAchievementThresholds.minimumMembersForBigRules && tally.kept == tally.expected {
                 if best == nil || day < best!.day {
-                    best = (day, tally.expected, max(day.days(since: item.commitment.startDay) + 1, 1))
+                    best = Unlocked(
+                        day: day,
+                        commitmentID: nil,
+                        members: tally.expected,
+                        span: max(day.days(since: item.commitment.startDay) + 1, 1)
+                    )
                 }
             }
         }
@@ -398,11 +421,11 @@ public enum CircleAchievementEvaluator {
     /// One tally per circle day, merging a person's commitments (kept in any is kept; a day off in one and expected in
     /// another is expected).
     private static func circleGrid(_ commitments: [Prepared]) -> [LocalDay: DayTally] {
-        var perPerson: [DayKey: (kept: Bool, expected: Bool)] = [:]
+        var perPerson: [PersonDay: (kept: Bool, expected: Bool)] = [:]
         for item in commitments {
             for (user, states) in item.days {
                 for (day, state) in states {
-                    let key = DayKey(user: user, day: day)
+                    let key = PersonDay(user: user, day: day)
                     let old = perPerson[key] ?? (false, false)
                     perPerson[key] = (old.kept || state.kept, old.expected || state.expected || state.kept)
                 }

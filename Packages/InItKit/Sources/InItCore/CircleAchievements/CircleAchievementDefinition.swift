@@ -179,6 +179,11 @@ public enum CircleAchievementCatalog {
         ),
     ]
 
+    /// Pod decorations (`"fireflies"`) only a circle that earned them can wear: the editor offers the rest freely.
+    public static var earnedDecorationIDs: Set<String> {
+        Set(definitions.compactMap { $0.rewardID.map { String($0.drop(while: { $0 != ":" }).dropFirst()) } })
+    }
+
     public static func definition(_ id: AchievementID) -> CircleAchievementDefinition? {
         definitions.first { $0.id == id }
     }

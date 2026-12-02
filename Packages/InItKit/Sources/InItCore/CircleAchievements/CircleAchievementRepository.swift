@@ -88,7 +88,14 @@ public struct CircleAchievementState: Sendable, Codable, Hashable {
     public var next: (definition: CircleAchievementDefinition, progress: CircleAchievementProgress)? {
         let locked = CircleAchievementCatalog.definitions.filter { !unlockedIDs.contains($0.id) }
         let scored = locked.map { definition in
-            (definition, progress(for: definition.id) ?? CircleAchievementProgress(achievementID: definition.id, progress: 0, target: definition.target))
+            (
+                definition,
+                progress(for: definition.id) ?? CircleAchievementProgress(
+                    achievementID: definition.id,
+                    progress: 0,
+                    target: definition.target
+                )
+            )
         }
         let best = scored.max { lhs, rhs in lhs.1.fraction < rhs.1.fraction }
         return best.map { (definition: $0.0, progress: $0.1) }
