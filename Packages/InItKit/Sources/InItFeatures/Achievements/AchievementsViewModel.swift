@@ -208,6 +208,11 @@ public final class AchievementsViewModel {
         }
         await reload()
         await AchievementEventPublisher(dependencies: dependencies).syncPending()
+        // A piece of Milo earned from this achievement is shown to others only while it is shared: saving the
+        // profile again publishes or withdraws it.
+        if let profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID), profile.miloAppearance != nil {
+            try? await dependencies.profiles.update(profile)
+        }
     }
 
     public func toggleFeatured(_ row: Row) async {

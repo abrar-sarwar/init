@@ -86,23 +86,26 @@ public struct CircleWrappedReport: Sendable, Hashable {
 public enum CircleWrappedBuilder {
     /// Totals that add up members' own numbers are only shown when at least this many members are
     /// in them. With fewer, subtracting your own number from the total would reveal someone else's.
-    public static let minimumContributors = 3
+    public static let minimumContributors = 5
 
     public static func report(for period: WrappedPeriod, input: CircleWrappedInput, calendar: Calendar, now: Date) -> CircleWrappedReport {
         let counted = input.members.filter(\.counts)
         let allowed = Set(counted.map(\.userID))
-        let enough = counted.count >= minimumContributors
+        // Only members with something countable are "in" the totals; a member who counts but did nothing adds
+        // nothing, and must not make a small group look big enough to hide behind.
+        let showedUp = counted.filter { $0.completions > 0 }
+        let enough = showedUp.count >= minimumContributors
         var stats: [WrappedStat] = []
 
         if enough {
-            let completions = counted.reduce(0) { $0 + $1.completions }
+            let completions = showedUp.reduce(0) { $0 + $1.completions }
             if completions > 0 {
                 stats.append(WrappedStat(
                     id: "circle.completions", category: .commitments, sensitivity: .publicSafe,
                     value: "\(completions)", label: "commitments met together", symbolName: "checkmark.seal.fill"
                 ))
             }
-            let minutes = counted.reduce(0) { $0 + $1.focusMinutes }
+            let minutes = showedUp.reduce(0) { $0 + $1.focusMinutes }
             if minutes > 0 {
                 stats.append(WrappedStat(
                     id: "circle.focus", category: .focus, sensitivity: .publicSafe,
@@ -147,7 +150,7 @@ public enum CircleWrappedBuilder {
         if enough, !stats.isEmpty {
             stats.append(WrappedStat(
                 id: "circle.contributors", category: .circles, sensitivity: .publicSafe,
-                value: "\(counted.count)", label: "members showed up", symbolName: "person.2.fill"
+                value: "\(showedUp.count)", label: "members showed up", symbolName: "person.2.fill"
             ))
         }
 
@@ -161,7 +164,7 @@ public enum CircleWrappedBuilder {
                 ? "Nothing to add up this \(period.kind.rawValue), and that's fine. The pod is still here."
                 : "What the circle grew, added up. No one's own numbers are shown.",
             stats: stats,
-            contributors: enough ? counted.count : nil,
+            contributors: enough ? showedUp.count : nil,
             isQuiet: quiet
         )
     }

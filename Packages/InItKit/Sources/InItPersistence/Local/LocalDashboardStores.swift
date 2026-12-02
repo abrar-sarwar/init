@@ -94,7 +94,7 @@ public actor LocalCollectiveRepository: CollectiveRepository {
 
 /// Meal records and nutrition targets. They stay on this device: there is no server table for them,
 /// and the file is left out of backups like the rest of the health-adjacent data.
-public actor LocalNutritionRepository: NutritionRepository {
+public actor LocalNutritionRepository: NutritionRepository, LocalDataWiping {
     private static let key = "nutrition"
     private let store: LocalStore
     private var book: NutritionBook?
@@ -118,6 +118,14 @@ public actor LocalNutritionRepository: NutritionRepository {
     private func persist(_ value: NutritionBook) async {
         book = value
         await store.save(value, key: Self.key, excludedFromBackup: true)
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        let before = value
+        value.removeAll(for: userID)
+        guard value != before else { return }
+        await persist(value)
     }
 
     public func entries(for user: UserID, in interval: DateInterval) async -> [NutritionEntry] {
@@ -188,7 +196,7 @@ public actor LocalNutritionRepository: NutritionRepository {
 }
 
 /// Each account's Today dashboard arrangement.
-public actor LocalDashboardStore: DashboardStoring {
+public actor LocalDashboardStore: DashboardStoring, LocalDataWiping {
     private static let key = "dashboards"
     private let store: LocalStore
     private var configurations: [String: DashboardConfiguration]?
@@ -207,6 +215,14 @@ public actor LocalDashboardStore: DashboardStoring {
         }
         configurations = value
         return value
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        guard value[userID.description] != nil else { return }
+        value[userID.description] = nil
+        configurations = value
+        await store.save(value, key: Self.key)
     }
 
     public func configuration(for user: UserID) async -> DashboardConfiguration? {

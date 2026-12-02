@@ -3,7 +3,7 @@ import InItCore
 
 /// Wrapped preferences kept on this device, one entry per account. Device-local by design: they are
 /// a convenience, and the preview before every share is what decides what leaves the app.
-public actor LocalWrappedPreferencesStore: WrappedPreferencesStoring {
+public actor LocalWrappedPreferencesStore: WrappedPreferencesStoring, LocalDataWiping {
     private static let key = "wrapped-preferences"
     private let store: LocalStore
     private var all: [String: WrappedPreferences]?
@@ -22,6 +22,14 @@ public actor LocalWrappedPreferencesStore: WrappedPreferencesStoring {
         }
         all = value
         return value
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        guard value[userID.description] != nil else { return }
+        value[userID.description] = nil
+        all = value
+        await store.save(value, key: Self.key)
     }
 
     public func preferences(for user: UserID) async -> WrappedPreferences {

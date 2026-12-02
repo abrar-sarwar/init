@@ -254,11 +254,21 @@ public struct NutritionView: View {
                 case let .unavailable(reason), let .declined(reason):
                     healthNote(reason)
                 case .notConnected:
-                    healthNote(NutritionViewModel.healthExplanation)
-                    Button("Connect Apple Health") { Task { await viewModel.connectHealth() } }
-                        .buttonStyle(.inItSecondary)
-                        .disabled(viewModel.isHealthBusy)
-                        .accessibilityIdentifier("nutrition.health.connect")
+                    healthNote(viewModel.targetMeasures.isEmpty ? NutritionViewModel.healthEverythingExplanation : NutritionViewModel
+                        .healthExplanation)
+                    Button(viewModel.targetMeasures.isEmpty ? "Import everything from Apple Health" : "Connect Apple Health") {
+                        Task { await viewModel.connectHealth() }
+                    }
+                    .buttonStyle(.inItSecondary)
+                    .disabled(viewModel.isHealthBusy)
+                    .accessibilityIdentifier("nutrition.health.connect")
+                    if !viewModel.targetMeasures.isEmpty {
+                        healthNote(NutritionViewModel.healthEverythingExplanation)
+                        Button("Import everything from Apple Health") { Task { await viewModel.connectHealthEverything() } }
+                            .buttonStyle(.inItSecondary)
+                            .disabled(viewModel.isHealthBusy)
+                            .accessibilityIdentifier("nutrition.health.connectAll")
+                    }
                 case .connected:
                     healthNote(
                         "Read-only. Health doesn't tell InIt whether you allowed it, so an import that finds nothing can mean nothing was "
@@ -268,6 +278,12 @@ public struct NutritionView: View {
                         .buttonStyle(.inItSecondary)
                         .disabled(viewModel.isHealthBusy)
                         .accessibilityIdentifier("nutrition.health.import")
+                    if viewModel.canConnectEverything {
+                        Button("Also import everything") { Task { await viewModel.connectHealthEverything() } }
+                            .buttonStyle(.inItSecondary)
+                            .disabled(viewModel.isHealthBusy)
+                            .accessibilityIdentifier("nutrition.health.connectAll")
+                    }
                     if let message = viewModel.healthMessage {
                         NoticeBanner(message, kind: .info)
                     }

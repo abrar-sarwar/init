@@ -93,19 +93,32 @@ public protocol GroupChallengeRepository: Sendable {
 }
 
 public enum GroupChallengeRules {
+    public static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return calendar
+    }()
+
     /// The contributions a member's goals make to a challenge: entries on the goals they brought,
     /// inside the challenge's dates and not in the future, counted in the challenge's measure.
-    /// Apple Health readings stay private (`ProgressEntry.isShareable`) and never contribute.
+    /// Apple Health readings stay private (`ProgressEntry.isShareable`) and never contribute, and a goal
+    /// `SharingPolicy` keeps out of this kind of group (an automatic one whose progress was not shared, a
+    /// personal-only source, a source that can't be ranked) contributes nothing. The time sent is the start
+    /// of the entry's day in the goal's own time zone, never the minute (a visit's end time included).
     public static func contributions(
         to challenge: Challenge,
         goals: [Goal],
         entries: [GoalID: [ProgressEntry]],
-        now: Date
+        now: Date,
+        calendar: Calendar = GroupChallengeRules.utc
     ) -> [GroupChallengeContribution] {
         var seen = Set<ProgressEntryID>()
         var result: [GroupChallengeContribution] = []
+        let use: ShareUse = challenge.kind == .competitive ? .individualRanking : .sharedTotal
         let eligible = ChallengePolicy.eligibleGoals(goals, for: challenge, circle: nil)
+            .filter { SharingPolicy.mayContribute($0, to: use) }
         for goal in eligible {
+            let own = CommitmentCalendar(calendar: calendar).ownCalendar(for: goal)
             for entry in entries[goal.id] ?? [] where entry.isShareable && entry.value > 0 && entry.recordedAt >= challenge.startDate
                 && entry.recordedAt < challenge.endDate && entry.recordedAt <= now && challenge.evidenceRule.accepts(entry) {
                 guard seen.insert(entry.id).inserted else { continue }
@@ -115,7 +128,8 @@ public enum GroupChallengeRules {
                 // Keeping one's own commitment is worked out per person; a day kept counts as one.
                 case .commitment: 1
                 }
-                result.append(GroupChallengeContribution(entryID: entry.id, amount: amount, recordedAt: entry.recordedAt))
+                let day = max(own.startOfDay(for: entry.recordedAt), challenge.startDate)
+                result.append(GroupChallengeContribution(entryID: entry.id, amount: amount, recordedAt: day))
             }
         }
         return result.sorted { ($0.recordedAt, $0.entryID.description) < ($1.recordedAt, $1.entryID.description) }

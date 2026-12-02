@@ -267,6 +267,8 @@ public struct TrackingSettingsView: View {
                 Button("Manage Health Access") { showHealthInstructions = true }
                     .buttonStyle(.inItSecondary)
             } else if viewModel.healthStatuses.contains(where: { $0.availability.isAvailable && !$0.usingSampleData }) {
+                Text("This asks for steps, workouts, walking distance and sleep. Each source above can also be connected on its own.")
+                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                 Button("Connect Apple Health") { Task { await viewModel.connectAppleHealth() } }
                     .buttonStyle(.inIt(.primary, fullWidth: true))
                     .disabled(viewModel.isConnectingHealth)

@@ -88,6 +88,7 @@ public struct AppContainer: Sendable {
         // Circle creation and joining publish achievement events through this wrapper (set up at the end).
         let achievementHook = AchievementPublishingHook()
         let profiles: any ProfileRepository
+        let ledgerStore = LocalAchievementLedgerStore(store: store)
         let goals = LocalGoalRepository(
             store: store,
             seed: isDevelopment ? (
@@ -129,7 +130,16 @@ public struct AppContainer: Sendable {
                 rewardRemote = SupabaseRewardRepository(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
-                profiles = SupabaseProfileRepository(client: client, configuration: supabase)
+                // A look worn on the server never shows a private, Health-derived piece; this device keeps the full one.
+                profiles = ShareableLookProfileRepository(
+                    wrapping: SupabaseProfileRepository(client: client, configuration: supabase),
+                    sharedAchievements: { userID in
+                        let ledger = await ledgerStore.ledger(for: userID)
+                        return Set(ledger.unlocks.values.filter { $0.visibility != .privateOnly }.map(\.achievementID))
+                    },
+                    loadLocalLook: { await store.load(MiloAppearance.self, key: "milo-look-\($0.description)") },
+                    saveLocalLook: { await store.save($1, key: "milo-look-\($0.description)", excludedFromBackup: true) }
+                )
                 backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
             } else {
                 // The project has not been given the profile-sync migration: signing in works, but
@@ -181,10 +191,12 @@ public struct AppContainer: Sendable {
             load: { await store.load(FocusBook.self, key: "focus-rooms") },
             save: { await store.save($0, key: "focus-rooms") }
         )
-        wired.achievements = LocalAchievementRepository(store: store)
-        wired.achievementLedger = LocalAchievementLedgerStore(store: store)
+        let earnedStore = LocalAchievementRepository(store: store)
+        wired.achievements = earnedStore
+        wired.achievementLedger = ledgerStore
         wired.achievementSync = achievementSync
-        wired.rewardInventory = LocalRewardInventoryStore(store: store)
+        let inventoryStore = LocalRewardInventoryStore(store: store)
+        wired.rewardInventory = inventoryStore
         wired.rewardRemote = rewardRemote
         wired.challenges = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
@@ -196,7 +208,8 @@ public struct AppContainer: Sendable {
             },
             save: { await store.save($0, key: "challenges") }
         )
-        wired.tracking = makeTracking(store: LocalTrackingStore(store: store), isDevelopment: isDevelopment)
+        let trackingStore = LocalTrackingStore(store: store)
+        wired.tracking = makeTracking(store: trackingStore, isDevelopment: isDevelopment)
         wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.blocks = blocks
         wired.contactMatcher = contactMatcher
@@ -244,17 +257,29 @@ public struct AppContainer: Sendable {
             store: store,
             seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil
         )
-        wired.nutrition = LocalNutritionRepository(store: store)
-        wired.dashboards = LocalDashboardStore(store: store)
+        let nutritionStore = LocalNutritionRepository(store: store)
+        let dashboardStore = LocalDashboardStore(store: store)
+        wired.nutrition = nutritionStore
+        wired.dashboards = dashboardStore
         wired.completions = LocalCompletionRepository(store: store)
         #if os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
             }
         #endif
-        wired.healthRecords = LocalHealthRecordsRepository(store: store)
-        wired.rewards = LocalRewardRepository(store: store)
-        wired.wrapped = WrappedServices(preferences: LocalWrappedPreferencesStore(store: store))
+        let healthRecordsStore = LocalHealthRecordsRepository(store: store)
+        let rewardStore = LocalRewardRepository(store: store)
+        let wrappedStore = LocalWrappedPreferencesStore(store: store)
+        wired.healthRecords = healthRecordsStore
+        wired.rewards = rewardStore
+        wired.wrapped = WrappedServices(preferences: wrappedStore)
+        wired.dataWipers = LocalDataWipers(
+            health: [trackingStore, healthRecordsStore, nutritionStore, GoalHealthEntryWiper(goals: goals)],
+            account: [
+                ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
+                ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
+            ]
+        )
         #if os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.wrapped.readyScheduler = LocalWrappedReadyScheduler()

@@ -20,6 +20,42 @@ public enum SensitiveMetricTag: String, Sendable, Codable, CaseIterable, Hashabl
     }
 }
 
+public extension SensitiveMetricTag {
+    /// The tags a title or unit label suggests, from whole words only ("breakfast" is not "fast"). A client-side
+    /// screen: it can be wrong in both directions, so it only ever makes things stricter (no ranking, personal numbers).
+    static func detect(in text: String) -> Set<SensitiveMetricTag> {
+        let lowered = text.lowercased()
+        let words = Set(lowered.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        var tags: Set<SensitiveMetricTag> = []
+        let weightWords: Set<String> = ["weight", "weights", "lbs", "lb", "kg", "kgs", "pounds", "pound", "weigh", "weighing", "scale"]
+        if !words.isDisjoint(with: weightWords) {
+            tags.insert(.weightLoss)
+        }
+        if words.contains("lose") || words.contains("loss") || words.contains("losing"),
+           !words.isDisjoint(with: weightWords.union(["fat"])) {
+            tags.insert(.weightLoss)
+        }
+        if !words.isDisjoint(with: ["bmi", "waist", "inches", "inch", "measurements"]) || lowered.contains("body fat") {
+            tags.insert(.bodyComposition)
+        }
+        if !words.isDisjoint(with: ["calorie", "calories", "kcal", "kcals", "diet", "dieting", "macros"]) {
+            tags.insert(.calorieRestriction)
+        }
+        if !words.isDisjoint(with: ["fast", "fasting", "fasted"]) {
+            tags.insert(.fasting)
+        }
+        if lowered.contains("sleep deprivation") || lowered.contains("less sleep") || lowered.contains("no sleep") {
+            tags.insert(.sleep)
+        }
+        return tags
+    }
+
+    /// Whether a commitment named like this looks like it is about the body, food or sleep.
+    static func looksBodyRelated(title: String, unit: String = "") -> Bool {
+        !detect(in: "\(title) \(unit)").isEmpty
+    }
+}
+
 /// What a group commitment measures, and therefore how far its numbers may travel. The class comes from
 /// `TrackingRegistry.sharing(of:)`; a sensitive tag or category can only make it stricter.
 public struct CommitmentMetric: Sendable, Codable, Hashable {

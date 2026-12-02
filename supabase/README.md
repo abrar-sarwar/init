@@ -35,6 +35,7 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | `migrations/0013_contact_discovery.sql` | Opt-in discovery by verified email or phone; transient, rate-limited matching that stores nothing. |
 | `migrations/0017_achievements.sql`, `0018_rewards.sql` | Achievement catalog, unlocks and Milo's reward inventory (`claim_reward`). |
 | `migrations/0019_authorization_hardening.sql` | Fixes from the authorization review: random hidden-name aliases, no direct reads of `challenge_members`, verified circle-wide feed events, achievement windows, rank-aware member removal, caps under concurrency. `tests/authorization_hardening.sql` reproduces each finding. |
+| `migrations/0020_achievement_visibility.sql` | Privacy review batch 2: `set_achievement_visibility` (narrow or widen a held unlock whatever its window), `tracking_source_classes` for rings, insights and per-kind workouts, a body-wording refusal of ranking in `create_group_commitment`, achievement feed events only for a held, shared, non-health unlock. `tests/privacy_review_batch2.sql` reproduces each. **Not applied to any hosted database.** |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
 asserts that every table enables RLS and has policies, that table grants are explicit and match

@@ -42,13 +42,42 @@ struct GroupChallengeTests {
             entries: [study.id: [inside, inside, health, before, future], reading.id: [otherGoal]],
             now: start.addingTimeInterval(86_400)
         )
-        #expect(result == [GroupChallengeContribution(entryID: inside.id, amount: 1800, recordedAt: inside.recordedAt)])
+        #expect(result == [GroupChallengeContribution(
+            entryID: inside.id,
+            amount: 1800,
+            recordedAt: max(GroupChallengeRules.utc.startOfDay(for: inside.recordedAt), start)
+        )])
         // Sessions count one per entry, whatever each measured.
         let sessions = GroupChallengeRules.contributions(
             to: challenge(.sessions(unitLabel: "sessions"), target: 10), goals: [study], entries: [study.id: [inside]],
             now: start.addingTimeInterval(86_400)
         )
         #expect(sessions.map(\.amount) == [1])
+    }
+
+    @Test("An automatic goal that is not shared, or a personal-only source, contributes nothing; times are rounded to the day")
+    func policyAndRounding() {
+        var gym = goal(.fitness, .count(unitLabel: "visits"))
+        gym.tracking = .automaticWhenAuthorized
+        gym.trackingSource = .gymAttendance
+        let visit = ProgressEntry(goalID: gym.id, value: 1, recordedAt: start.addingTimeInterval(3 * 3600 + 17 * 60), source: .location)
+        let sessions = challenge(.sessions(unitLabel: "visits"), target: 10)
+        let unshared = GroupChallengeRules.contributions(
+            to: sessions.withCategories([]), goals: [gym], entries: [gym.id: [visit]], now: start.addingTimeInterval(86_400)
+        )
+        #expect(unshared.isEmpty, "no consent, no upload")
+        gym.sharesProgress = true
+        let shared = GroupChallengeRules.contributions(
+            to: sessions.withCategories([]), goals: [gym], entries: [gym.id: [visit]], now: start.addingTimeInterval(86_400)
+        )
+        #expect(shared.count == 1)
+        #expect(shared[0].recordedAt != visit.recordedAt, "the visit's end time is not sent")
+        #expect(shared[0].recordedAt == max(GroupChallengeRules.utc.startOfDay(for: visit.recordedAt), start))
+        var sleep = gym
+        sleep.trackingSource = .healthSleep
+        #expect(GroupChallengeRules.contributions(
+            to: sessions.withCategories([]), goals: [sleep], entries: [sleep.id: [visit]], now: start.addingTimeInterval(86_400)
+        ).isEmpty)
     }
 
     @Test("Collective progress and milestones come only from real totals")
@@ -98,5 +127,13 @@ struct GroupChallengeTests {
         let history = [MiloChatMessage(role: .milo, text: first.text, challengeProposal: idea)]
         let second = try await milo.reply(to: "Suggest another challenge for me and my friends", history: history, context: context)
         #expect(try #require(second.challengeProposal).id != idea.id)
+    }
+}
+
+private extension Challenge {
+    func withCategories(_ categories: [GoalCategory]) -> Challenge {
+        var copy = self
+        copy.categories = categories
+        return copy
     }
 }

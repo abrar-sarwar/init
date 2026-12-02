@@ -3,7 +3,7 @@ import InItCore
 
 /// Body measurements, the optional health profile and weight plans. They stay on this device: the
 /// file is left out of backups like the rest of the health data, and nothing here is uploaded.
-public actor LocalHealthRecordsRepository: HealthRecordsRepository {
+public actor LocalHealthRecordsRepository: HealthRecordsRepository, LocalDataWiping {
     private static let key = "health-records"
     private let store: LocalStore
     private var book: HealthRecordsBook?
@@ -27,6 +27,14 @@ public actor LocalHealthRecordsRepository: HealthRecordsRepository {
     private func persist(_ value: HealthRecordsBook) async {
         book = value
         await store.save(value, key: Self.key, excludedFromBackup: true)
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        let before = value
+        value.removeAll(for: userID)
+        guard value != before else { return }
+        await persist(value)
     }
 
     public func measurements(for user: UserID) async -> [WeightMeasurement] {
@@ -85,7 +93,7 @@ public actor LocalHealthRecordsRepository: HealthRecordsRepository {
 /// Credited consistency days and earned outfits in the local development store, one account per
 /// signed-in user.
 /// ⚠️ Development only: with a backend the server credits days and issues outfits; the client reads.
-public actor LocalRewardRepository: RewardRepository {
+public actor LocalRewardRepository: RewardRepository, LocalDataWiping {
     private static let key = "rewards"
     private let store: LocalStore
     private var book: RewardBook?
@@ -116,6 +124,14 @@ public actor LocalRewardRepository: RewardRepository {
             await store.save(value, key: Self.key)
         }
         return result
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        guard value.accounts[userID.description] != nil else { return }
+        value.accounts[userID.description] = nil
+        book = value
+        await store.save(value, key: Self.key)
     }
 
     public func account(for user: UserID) async -> RewardAccount {

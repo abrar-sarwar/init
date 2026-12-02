@@ -521,6 +521,36 @@ struct AchievementLedgerTests {
         #expect(ledger.pendingSync.map(\.achievementID) == [.atPeace])
     }
 
+    @Test("Narrowing a synced health-derived unlock to private queues a sync; an unsynced one just leaves the queue")
+    func narrowingHealthUnlockReachesServer() throws {
+        let definition = try #require(AchievementCatalog.definition(.atPeace))
+        var ledger = AchievementLedger()
+        ledger.apply(
+            [.healthDayTotal(.mindfulMinutes, dayKey: AchievementEngineTests.day(base), value: 120, at: base)],
+            definitions: [definition], now: base
+        )
+        // friends -> synced -> private
+        ledger.setVisibility(.friends, for: .atPeace, definition: definition, now: base)
+        ledger.markSynced("unlock:at-peace")
+        #expect(ledger.pendingSync.isEmpty)
+        ledger.setVisibility(.privateOnly, for: .atPeace, definition: definition, now: base)
+        #expect(ledger.pendingSync.map(\.achievementID) == [.atPeace])
+        #expect(ledger.unlock(.atPeace)?.visibility == .privateOnly)
+        // A reconcile that finds the server still on friends keeps the queued narrowing.
+        ledger.merge(remote: [AchievementUnlock(achievementID: .atPeace, unlockedAt: base, definitionVersion: 1, visibility: .friends)])
+        #expect(ledger.pendingSync.map(\.achievementID) == [.atPeace])
+
+        // friends then private before anything was sent: nothing reaches the server.
+        var fresh = AchievementLedger()
+        fresh.apply(
+            [.healthDayTotal(.mindfulMinutes, dayKey: AchievementEngineTests.day(base), value: 120, at: base)],
+            definitions: [definition], now: base
+        )
+        fresh.setVisibility(.friends, for: .atPeace, definition: definition, now: base)
+        fresh.setVisibility(.privateOnly, for: .atPeace, definition: definition, now: base)
+        #expect(fresh.pendingSync.isEmpty)
+    }
+
     @Test("Reconcile takes the union and the earliest unlock time, and does not celebrate again")
     func crossDeviceReconcile() {
         var phone = AchievementLedger()

@@ -3,7 +3,7 @@ import InItCore
 
 /// Development/offline data repositories persisted through `LocalStore`. Same contracts as the
 /// Supabase implementations, so every screen works identically with or without a backend.
-public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsProviding {
+public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsProviding, LocalDataWiping {
     struct Persisted: Codable, Sendable {
         var goals: [Goal] = []
         var entries: [ProgressEntry] = []
@@ -23,20 +23,56 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
             return data
         }
         var value = await store.load(Persisted.self, key: "goals") ?? Persisted()
+        let health = await store.load([ProgressEntry].self, key: Self.healthKey) ?? []
         if let data {
             return data
         }
+        // Entries a HealthKit read wrote live in their own file, kept out of device backups. An older "goals" file
+        // may still hold some: they are moved over here, and the next write drops them from it.
+        let migrating = value.entries.contains { !$0.isShareable }
+        value.entries += health.filter { stored in !value.entries.contains { $0.id == stored.id } }
+        var seeded = false
         if value.goals.isEmpty, let seed {
             value = Persisted(goals: seed.goals, entries: seed.entries)
-            await store.save(value, key: "goals")
+            seeded = true
         }
         data = value
+        if migrating || seeded {
+            await persist(value)
+        }
         return value
     }
 
+    public static let healthKey = "goal-health-entries"
+
+    /// Goals and hand-made entries go to "goals" (backed up with the device); HealthKit readings go to their
+    /// own file, excluded from backups, so Health data never leaves the phone inside one.
     private func persist(_ value: Persisted) async {
         data = value
-        await store.save(value, key: "goals")
+        var visible = value
+        visible.entries = value.entries.filter(\.isShareable)
+        await store.save(visible, key: "goals")
+        await store.save(value.entries.filter { !$0.isShareable }, key: Self.healthKey, excludedFromBackup: true)
+    }
+
+    /// Removes the account's goals (archived ones too) and every check-in on them, HealthKit readings included.
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        let owned = Set(value.goals.filter { $0.ownerID == userID }.map(\.id))
+        guard !owned.isEmpty else { return }
+        value.goals.removeAll { owned.contains($0.id) }
+        value.entries.removeAll { owned.contains($0.goalID) }
+        await persist(value)
+    }
+
+    /// Removes only the check-ins a HealthKit read wrote on the account's goals; goals and hand-made check-ins stay.
+    public func wipeHealthEntries(for userID: UserID) async {
+        var value = await loaded()
+        let owned = Set(value.goals.filter { $0.ownerID == userID }.map(\.id))
+        let before = value.entries.count
+        value.entries.removeAll { owned.contains($0.goalID) && !$0.isShareable }
+        guard value.entries.count != before else { return }
+        await persist(value)
     }
 
     public func seedIfEmpty(goals: [Goal], entries: [ProgressEntry]) async {
@@ -100,6 +136,19 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
         var value = await loaded()
         value.entries.removeAll { $0.id == id }
         await persist(value)
+    }
+}
+
+/// Signing out clears the Health readings on an account's goals but keeps the goals themselves.
+public struct GoalHealthEntryWiper: LocalDataWiping {
+    private let goals: LocalGoalRepository
+
+    public init(goals: LocalGoalRepository) {
+        self.goals = goals
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        await goals.wipeHealthEntries(for: userID)
     }
 }
 

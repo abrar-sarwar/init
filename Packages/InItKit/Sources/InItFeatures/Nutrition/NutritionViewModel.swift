@@ -152,8 +152,19 @@ public final class NutritionViewModel {
     }
 
     public static let privacyNote = "Stays on this device. Never shared with circles, challenges or sponsors."
-    public static let healthExplanation = "Connecting asks Apple Health for read-only access to dietary energy, protein and water. "
-        + "It is a new permission, separate from activity, and InIt never writes anything to Health."
+    public static let healthExplanation = "Connecting asks Apple Health for read-only access to only what your targets use "
+        + "(a water target asks for water, nothing else). It is a new permission, separate from activity, and InIt never writes anything to Health."
+    public static let healthEverythingExplanation = "Or import everything: this asks for all five dietary records "
+        + "(energy, protein, carbohydrate, fat and water), read-only."
+    /// Whether the "import everything" action still has something to ask for.
+    public var canConnectEverything: Bool {
+        switch healthAccess {
+        case .notConnected: true
+        case .connected: connectedMeasures != Set(NutritionMeasure.allCases)
+        default: false
+        }
+    }
+
     public static let healthUnavailableReason = "Apple Health nutrition isn't available in this build or on this device. "
         + "Meals you log here work the same without it."
 
@@ -169,6 +180,10 @@ public final class NutritionViewModel {
     public private(set) var healthMessage: String?
     public private(set) var isSaving = false
     public private(set) var isHealthBusy = false
+    /// What Health access covers: everything after "import everything", otherwise just what the targets need.
+    public private(set) var connectedMeasures: Set<NutritionMeasure> = []
+    /// The measures the saved targets read, and so what a narrow connection asks for. Empty with no targets.
+    public private(set) var targetMeasures: Set<NutritionMeasure> = []
 
     private let dependencies: AppDependencies
 
@@ -228,13 +243,48 @@ public final class NutritionViewModel {
         let interval = NutritionLedger.day(containing: shown, entries: [], target: nil, calendar: calendar).day
         let entries = await dependencies.nutrition.entries(for: user, in: interval)
         let target = await dependencies.nutrition.target(for: user)
-        let authorization = await dependencies.nutritionHealth?.authorization()
+        var authorization = await dependencies.nutritionHealth?.authorization()
+        var scope: Set<NutritionMeasure> = authorization.map(Self.access(from:)) == .connected ? Set(NutritionMeasure.allCases) : []
+        if let reader = dependencies.nutritionHealth, !Self.measures(for: target).isEmpty,
+           authorization.map(Self.access(from:)) != .connected {
+            // Not everything was allowed, but the measures the targets need may have been.
+            let narrower = Self.measures(for: target)
+            let status = await reader.authorization(for: narrower)
+            if Self.access(from: status) == .connected {
+                authorization = status
+                scope = narrower
+            }
+        }
         // The day may have been switched while this was reading; the later load owns the screen.
         guard shown == selectedDay else { return }
         if let authorization {
             healthAccess = Self.access(from: authorization)
+            connectedMeasures = scope
         }
+        targetMeasures = Self.measures(for: target)
         state = .loaded(NutritionLedger.day(containing: shown, entries: entries, target: target, calendar: calendar))
+    }
+
+    /// The Health measures a target reads: calories, protein and water. A water target needs `dietaryWater` and nothing else.
+    static func measures(for target: NutritionTarget?) -> Set<NutritionMeasure> {
+        guard let target else { return [] }
+        var result: Set<NutritionMeasure> = []
+        if target.energyKilocalories != nil {
+            result.insert(.energy)
+        }
+        if target.proteinGrams != nil {
+            result.insert(.protein)
+        }
+        if target.carbohydrateGrams != nil {
+            result.insert(.carbohydrate)
+        }
+        if target.fatGrams != nil {
+            result.insert(.fat)
+        }
+        if target.waterMilliliters != nil {
+            result.insert(.water)
+        }
+        return result
     }
 
     public func showPreviousDay() async {
@@ -523,12 +573,28 @@ public final class NutritionViewModel {
 
     // MARK: Apple Health
 
-    /// Asks Apple Health for read access to dietary records. Only ever called from the person's own tap.
+    /// Asks Apple Health for read access to just the measures the person's targets use (a water target asks for
+    /// water only). With no target there is nothing narrow to ask for, so this falls back to `connectHealthEverything`.
+    /// Only ever called from the person's own tap.
     public func connectHealth() async {
-        guard let reader = dependencies.nutritionHealth, healthAccess == .notConnected, !isHealthBusy else { return }
+        guard !targetMeasures.isEmpty else { return await connectHealthEverything() }
+        await connect(measures: targetMeasures)
+    }
+
+    /// The explicit "import everything" action: all five dietary types, after the screen has said what they are.
+    public func connectHealthEverything() async {
+        await connect(measures: Set(NutritionMeasure.allCases))
+    }
+
+    private func connect(measures: Set<NutritionMeasure>) async {
+        guard let reader = dependencies.nutritionHealth, !isHealthBusy,
+              healthAccess == .notConnected || (healthAccess == .connected && !measures.isSubset(of: connectedMeasures)) else { return }
         isHealthBusy = true
         defer { isHealthBusy = false }
-        healthAccess = await Self.access(from: reader.requestAuthorization())
+        let everything = measures == Set(NutritionMeasure.allCases)
+        let result = await Self.access(from: everything ? reader.requestAuthorization() : reader.requestAuthorization(for: measures))
+        healthAccess = result
+        connectedMeasures = result == .connected ? connectedMeasures.union(measures) : measures
     }
 
     /// Reads the shown day from Apple Health and keeps whatever isn't already here.
@@ -539,7 +605,7 @@ public final class NutritionViewModel {
         errorMessage = nil
         healthMessage = nil
         do {
-            let records = try await reader.records(for: user, in: day.day, now: now)
+            let records = try await reader.records(for: user, measures: connectedMeasures, in: day.day, now: now)
                 .filter { $0.consumedAt >= day.day.start && $0.consumedAt < day.day.end }
             let added = await dependencies.nutrition.importHealthRecords(records, for: user)
             healthMessage = Self.importSummary(added)

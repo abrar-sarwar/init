@@ -118,6 +118,8 @@ public struct AppDependencies: Sendable {
     public var bodyMeasurements: (any BodyMeasurementReading)?
     /// Consistency days credited toward Milo's outfits, and the outfits earned.
     public var rewards: any RewardRepository = InMemoryRewardRepository()
+    /// The device-local stores to clear on sign-out (Health and location data) and on account deletion (everything).
+    public var dataWipers = LocalDataWipers()
     /// Which outfit each kind of goal counts toward.
     public var costumes: CostumeTrackCatalog = .standard
     /// Wrapped: device-local sharing preferences and the optional "your week is ready" notification (ADR 0019).

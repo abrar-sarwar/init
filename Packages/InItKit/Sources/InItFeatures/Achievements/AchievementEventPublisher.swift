@@ -133,7 +133,7 @@ public struct AchievementEventPublisher: Sendable {
                     return []
                 }
             } catch AchievementSyncError.rejected {
-                await dependencies.achievementLedger.update(for: userID) { $0.markSynced(key)
+                await dependencies.achievementLedger.update(for: userID) { $0.dropPending(key)
                     return []
                 }
             } catch {

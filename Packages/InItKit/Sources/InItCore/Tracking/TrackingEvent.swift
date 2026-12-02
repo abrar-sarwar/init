@@ -379,6 +379,8 @@ public struct FocusSession: Identifiable, Sendable, Codable, Hashable {
 /// Device-local tracking state. Raw location visits live here and nowhere else: they are never
 /// synced, shared with circles, or shown to sponsors.
 public protocol TrackingStore: Sendable {
+    /// Whose data this store reads and writes. Source switches, saved gyms and the visit log are per account.
+    func bindAccount(_ userID: UserID?) async
     func events(source: TrackingSourceID) async -> [TrackingEvent]
     /// Inserts new events and updates changed ones, matched by source, observation identity and scope. Returns what changed.
     @discardableResult
@@ -412,6 +414,10 @@ public protocol TrackingStore: Sendable {
 }
 
 public extension TrackingStore {
+    /// Tells the store whose data to read and write from now on (`nil` when nobody is signed in). Stores that
+    /// keep one account's data per file ignore it; the device-local store keeps every account separate.
+    func bindAccount(_ userID: UserID?) async {}
+
     @discardableResult
     func recordSync(
         events: [TrackingEvent], anchor: TrackingAnchor?, anchorKey: TrackingSourceID, at date: Date, for source: TrackingSourceID

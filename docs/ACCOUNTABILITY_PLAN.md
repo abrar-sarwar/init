@@ -169,3 +169,73 @@ Outcome of the first code-review batch (all confirmed against the code before ch
 11. Duplicate Health block: fixed. The card now carries `goal.health.status`, `goal.health.toggle` and `goal.health.connect` on the goal tracking page; the old block is gone and the gym section is intact. UI tests not run.
 12. Tokens: fixed (new `Size` tokens; the wardrobe comment animation uses `Motion.snappy(reduceMotion:)`).
 13. Observers: fixed. `changes()` follows the goals (re-read every 30 s) and coalesces ticks within 1.5 s.
+
+## Review batch 2
+
+Privacy review findings, each confirmed against the code before changing it. "Fixed" means a regression test was
+added. SQL checks ran on a throwaway `ghcr.io/supabase/postgres:17.12.0.002` container with migrations 0001-0020 applied.
+
+- **H1 narrowing a health-derived achievement to private: fixed.** The ledger now remembers which unlocks the server
+  holds (`serverHeld`, set on a successful submit or when the server returns one). Narrowing queues a sync when the
+  server may hold the row; an unlock that never reached the server just leaves the queue; a reconcile that finds the
+  server wider than a local private choice queues the narrowing. A refused submit no longer counts as "held".
+  Server: `submit_achievement_unlock` already updated the visibility of an existing row, but refuses a seasonal unlock
+  once its grace week has passed, so 0020 adds `set_achievement_visibility` (own rows, updates only, never creates a
+  row) and the client calls it first for a private unlock. SQL test: friends -> private -> the row reads private and a
+  friend no longer sees it. Residual: a legacy health unlock widened before this change has no held marker, so
+  narrowing it is assumed to need a sync (harmless: the update touches only an existing row).
+- **M1 circle leaderboard: fixed.** `CircleDetailView` uses `LeaderboardEngine.Input(userID:ranked:)` (the policy
+  initialiser) over (goal, snapshot) pairs; the raw initialiser is internal (tests use `@testable`). Health-fed goals
+  (`CollectivePolicy.isHealthFed`) are left out of the member's shared goals and the board instead of reading 0%.
+- **M2 group challenge contributions: fixed.** `GroupChallengeRules.contributions` filters goals through
+  `SharingPolicy.mayContribute` (shared total for collective/parallel, individual ranking for competitive) and sends
+  the start of the entry's day in the goal's time zone (clamped to the challenge start), not the visit's end time. The
+  location usage string now says that only the day and a count are shared for a shared gym goal.
+- **M3 Milo cosmetics from health achievements: fixed.** `ShareableLookProfileRepository` wraps the Supabase profile
+  repository: the server copy of `miloAppearance` drops pieces whose source achievement is health-derived unless that
+  achievement is shared; the owner's full look is kept in a local file (excluded from backups) and still shown.
+  Changing an achievement's visibility re-saves the profile, so a narrowing withdraws the piece, and the wardrobe
+  re-saves once on load to clean a look saved before this. Residual: other clients' older rows stay until their owner
+  opens the app.
+- **M4 Wrapped sleep, meals, weight: fixed.** All three are `.privateOnly`; a test forces them on and checks none is
+  included.
+- **M5 local stores: fixed, with limits.** Tracking data (source switches including insight opt-ins, saved gyms, visits,
+  anchors) is per user id; a pre-existing flat file goes to the first account that signs in, once. `LocalDataWiping`
+  (InItCore) is implemented by the goals, ledger, earned achievements, reward, Wrapped, dashboard, nutrition, health
+  records and tracking stores. Sign-out wipes Health and location data (tracking, health records, nutrition, HealthKit
+  check-ins on goals); a successful account deletion wipes everything above plus the Milo look copy; reminders are
+  cleared by the existing `activate(for: nil)`. The delete copy lists what is removed from this device and says server
+  data is not. Limits: with Supabase, `deleteAccount` still throws (server deletion is an App Store blocker, not done
+  here), so nothing is wiped there; period completions are keyed by goal id only and are left as orphans; the local
+  dev profile store is not wiped.
+- **M6 HealthKit entries in backups: fixed.** HealthKit-sourced entries live in `goal-health-entries.json`
+  (`excludedFromBackup`); the `goals` file holds none. An older file is migrated on first read.
+- **M7 nutrition permission: fixed.** The screen asks per measure for what the saved targets use (a water target asks
+  for `dietaryWater` only); all five are requested only from the explicit "Import everything" action, and imports read
+  only the connected measures. `docs/TRACKING.md` updated. No goal in this build needs a nutrition measure, so the
+  per-goal path is the target path.
+- **M8 body wording: fixed on the client, and in 0020 for commitments.** `SensitiveMetricTag.detect` (whole words:
+  weight/lbs/kg/pounds, calorie/kcal/diet, fast/fasting, body fat/BMI/waist/inches, sleep deprivation) refuses
+  `competitive` for new group commitments and challenges and tags any new commitment so its numbers stay personal. The
+  challenge editor disables the competitive choice. Stored commitments are not re-screened when decoded. A word screen
+  can be wrong both ways: it only makes things stricter. `create_group_commitment` refuses ranking on the same words in
+  the title and detail (SQL test); `create_group_challenge` has no such check (client-only).
+- **M9 achievement feed events: fixed in 0020.** `publish_circle_activity` accepted any achievement id and title.
+  `achievement_unlocked` now needs an unlock the caller holds that is not health-derived and not private, and the
+  stored title is the catalog's.
+- **L1 Health usage string: fixed.** Lists the categories read, read-only, no ads, and that a derived badge is shared
+  only by choice.
+- **L2 step flow: fixed for the step goal.** `HealthKitStepProvider.requestAccess` asks for steps only. Tracking
+  Settings' "Connect Apple Health" still makes the same request as onboarding (steps, workouts, distance, sleep): it is
+  the explicit "connect the basics" action and each source has its own switch below it; the screen now says exactly
+  what it asks. Sleep stays in the onboarding list, which a regression test and `docs/TRACKING.md` pin; changing it is
+  a product decision, deferred.
+- **L3 weight copy: fixed** ("That target is lower than we can support here. A doctor or dietitian can help you choose
+  one.").
+- **L5 source classes: fixed in 0020**, with a contract test against `TrackingRegistry` for every source, rings,
+  insights and per-kind workouts included.
+- **L6 circle Wrapped: fixed.** Five contributors, and only members with at least one countable completion count as
+  having shown up (and only their numbers are summed).
+- **PrivacyInfo.xcprivacy: added** at `App/InIt/PrivacyInfo.xcprivacy`; XcodeGen puts it in the Resources phase without
+  a `project.yml` change. See SECURITY.md for what is declared and what is unsure.
+

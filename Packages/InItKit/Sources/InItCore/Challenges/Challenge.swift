@@ -346,8 +346,13 @@ public enum ChallengePolicy {
         !categories.contains(where: \.isSensitiveByDefault) && !(circle?.focusCategories.contains(where: \.isSensitiveByDefault) ?? false)
     }
 
+    /// Whether the name, description or unit reads as weight, food, body measurements or sleep (a client-side word screen).
+    public static func looksBodyRelated(_ challenge: Challenge) -> Bool {
+        SensitiveMetricTag.looksBodyRelated(title: "\(challenge.title) \(challenge.detail)", unit: challenge.measure.unitLabel)
+    }
+
     public static func showsLeaderboard(_ challenge: Challenge, circle: Circle?) -> Bool {
-        guard allowsRanking(categories: challenge.categories, circle: circle) else { return false }
+        guard allowsRanking(categories: challenge.categories, circle: circle), !looksBodyRelated(challenge) else { return false }
         switch challenge.kind {
         case .competitive: return true
         case .collective: return challenge.leaderboardEnabled
@@ -360,7 +365,8 @@ public enum ChallengePolicy {
         guard !title.isEmpty, title.count <= 60 else { throw ChallengeError.invalidTitle }
         let length = challenge.endDate.timeIntervalSince(challenge.startDate)
         guard length >= 3600, length <= 366 * 86_400 else { throw ChallengeError.invalidDates }
-        if challenge.kind == .competitive, !allowsRanking(categories: challenge.categories, circle: circle) {
+        if challenge.kind == .competitive,
+           !allowsRanking(categories: challenge.categories, circle: circle) || looksBodyRelated(challenge) {
             throw ChallengeError.sensitiveCompetition
         }
         if !challenge.measure.isCommitment, challenge.kind != .parallel, challenge.target <= 0 {

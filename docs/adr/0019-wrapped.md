@@ -34,8 +34,9 @@ scans all generated copy for a banned-word list (`WrappedCopy.bannedWords`).
 ### Circle Wrapped is collective-only
 `CircleWrappedReport` holds totals and no member identity. Blocked, deleted and non-sharing members
 add nothing; members who hide their name still count, anonymously. Totals that add up members' own
-numbers need at least three contributors (`minimumContributors`): with two, subtracting your own
-figure would reveal the other person's. Group-commitment completions are circle-level and always count.
+numbers need at least five contributors (`minimumContributors`, raised from three), and only members
+with at least one countable completion are contributors: with a few, subtracting your own figure would
+reveal another person's. Group-commitment completions are circle-level and always count.
 
 ### Sharing starts with a preview
 `ShareGate` is closed until the preview screen has appeared. `WrappedViewModel.exportImage` returns
