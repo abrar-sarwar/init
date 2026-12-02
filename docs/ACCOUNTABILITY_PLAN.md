@@ -121,3 +121,33 @@ Still to do after review findings are fixed:
 Decisions: Milo speaks in the rounded system font (owner confirmed; the Chalkboard line in the brief is stale).
 Achievement default visibility: friends for non-health, private for health-derived. Day One / seasonal dates are
 provisional. Nothing deployed; no migration applied to any hosted database.
+
+## Review findings queue (from independent read-only reviewers, 2026-12-01; none yet fixed on this branch)
+
+Batch 1 (code review; worker a70684b, resumed after an API outage): health day dating, double celebration, social events
+re-sent, two achievement stores, history replay celebrating old facts, reward quiet/loud race, time-zone dedup keys,
+ledger/tracking-store growth, backfill vs live focus, dead Today celebration card, duplicate Health block, magic sizes,
+observer set. Status: IP.
+
+Batch 2 (privacy review, client Swift; to start after batch 1 merges because it touches AchievementLedger):
+- H1 ledger.setVisibility never syncs narrowing a health-derived achievement to private (server keeps `friends`).
+- M1 CircleDetailView leaderboard uses the raw LeaderboardEngine.Input init (bypasses SharingPolicy; health-fed goals
+  rank at 0%); make the raw init internal.
+- M2 GroupChallengeSync sends gym-visit entries (location) with no consent; round recordedAt to the day.
+- M3 equipping a health-unlocked cosmetic leaks a private achievement through synced milo_appearance.
+- M4 WrappedBuilder health.sleep / health.weight / health.meals must be privateOnly.
+- M5 local stores never wiped on sign-out/delete; sourceSwitches, gym locations and visits not per account; delete copy
+  is false. (Account deletion on Supabase is unimplemented: pre-existing release blocker.)
+- M6 HealthKit-sourced ProgressEntries live in the iCloud-backup "goals" file; exclude from backup or split.
+- M7 Nutrition screen requests all five types; wire the per-measure request or correct docs/TRACKING.md.
+- M8 keyword screen for weight-loss / calorie / fasting / body-composition competition (client and server).
+- M9 publish_circle_activity must validate achievement visibility (when a publisher is wired).
+- L1 usage string wording, L2 legacy step flow requests sleep, L3 WeightPlan "healthy range" copy, L5 server
+  tracking_source_classes missing rings/insights/workout kinds, L6 circle Wrapped minimum 3 -> 5.
+- App Store: privacy policy URL, in-app account deletion (5.1.1(v)), PrivacyInfo.xcprivacy, App Privacy labels:
+  all missing; documented as release blockers.
+
+Batch 3 (database security; worker a4acc32, resumed; migration 0019_authorization_hardening.sql): hide-name alias
+reversible, standings and challenge_members read paths ignore hides_name, reward/achievement forgery via self-made
+challenges and unenforced windows, can_see_challenge widening and ex-member visibility, forgeable activity feed,
+deletion de-anonymisation, sensitive-metric classification trust, plus L1-L9. Status: IP.
