@@ -5,7 +5,7 @@ not a production or App Store build. Everything runs on your Mac and your phone;
 migration is applied anywhere hosted.** (`docs/DEVICE_INSTALL.md` is the long reference: signing details, hosted Supabase,
 Google Sign-In. It predates the final build in places; this file wins where they differ.)
 
-- Branch: `release/accountability-rc1`, worktree `~/dev/init-rc`.
+- Branch: `main` (the integrated baseline: accountability, onboarding, circle identity, Goal Matching, Focus Mode 2.0), worktree `~/dev/init`. It was `release/accountability-rc1` in `~/dev/init-rc` before 2026-12-02; that worktree still works but is behind.
 - The build installed is **Release-Development**: a development-environment app (sample data labelled as development data,
   no Developer Tools), bundle id `com.initapp.ios.dev`, display name "InIt Dev".
 - Data lives in a database on **your Mac** (Docker). The Mac must be on, awake, on the same Wi-Fi as the phone, with the
@@ -26,9 +26,9 @@ Your phone appeared as `unavailable` when this was prepared (not plugged in / no
 ## Steps
 
 ```bash
-cd ~/dev/init-rc
+cd ~/dev/init
 
-# 1. Start the backend on your Mac (first run pulls images and applies the 29 migrations: a few minutes).
+# 1. Start the backend on your Mac (first run pulls images and applies the 30 migrations: a few minutes).
 scripts/alpha-backend.sh start
 
 # 2. Write the app's (gitignored) config: the Wi-Fi URL of your Mac and the local publishable key.

@@ -1,3 +1,26 @@
+# Development baseline: `main` (2026-12-02)
+
+**`main` is the integrated development baseline.** New feature branches start from `main`. It contains, in order:
+the accountability release candidate (`release/accountability-rc1`, tip `02078bd`), the onboarding redesign
+(`feature/onboarding-v4`, tip `e94e61b`, which includes `feature/onboarding-redesign`), circle identity, Goal Matching and
+Focus Mode 2.0 (`feature/goal-matching-focus`), and the Focus button at the top of Today. Migrations run `0001` to `0030`
+(`0030_goal_matching_focus.sql`). ADR numbers: `0030-goal-matching-and-focus-2` (the candidate already had a `0021`).
+
+| Check on the integrated tree | Result |
+|---|---|
+| `make lint` | clean |
+| `make package-test` | all package suites pass (core 683, features 386 and the rest) |
+| Migrations `0001` to `0030` on a disposable local Postgres, then 24 of the 25 SQL suites (incl. `goal_matching`, 27 checks) | pass |
+| `supabase/tests/integration_chain.sql` | **fails on the bare local Postgres image: "FK scan looked at only 49 columns" (needs 50). It fails identically on `release/accountability-rc1` alone, before this merge; the candidate's notes record it passing on a real Supabase stack. Not re-run on a real stack here** |
+| App build, `InIt-Development` Debug, for the simulator and for a generic iOS device (code signing off) | both build. **Not run on a physical iPhone.** Install the **Release-Development** configuration on a phone (Debug overflowed the 1 MB main-thread stack there; see `docs/ALPHA_INSTALL.md`) |
+| Hosted Supabase | **no migration applied**; hosted projects are still at their previous state |
+
+**Existing branches and worktrees are untouched.** Reconcile each one with `main` on purpose (merge `main` into the branch, or
+rebase onto it) and expect conflicts in `AppContainer.swift`, `TodayView.swift`, `ProfileView.swift` and the ADR index. Do not
+delete or force-push over them.
+
+---
+
 # Integration matrix (release candidate `release/accountability-rc1`)
 
 Inspected 2026-12-02 01:10 EST with `git worktree list`, `git log`, `git merge-tree` (no other worktree was modified).
