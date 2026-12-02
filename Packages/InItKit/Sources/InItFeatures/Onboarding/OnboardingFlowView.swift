@@ -57,7 +57,18 @@ public struct OnboardingFlowView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(colors.background.ignoresSafeArea())
+        .background {
+            ZStack {
+                colors.background
+                // The world behind the questions: one scene for the whole of onboarding, its light
+                // warming as the person gets further in.
+                OnboardingGardenScene(
+                    mood: Double(viewModel.scene.index) / Double(max(1, OnboardingScene.allCases.count - 1)),
+                    horizon: 0.335
+                )
+            }
+            .ignoresSafeArea()
+        }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.scene)
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
