@@ -19,6 +19,8 @@ private actor ScriptedRepository: GroupCommitmentRepository {
     var behaviour: Behaviour = .works
     private(set) var contributeCalls = 0
     private(set) var listCalls = 0
+    private(set) var snapshotCalls = 0
+    private(set) var participationCalls = 0
     private(set) var sent: [CommitmentContribution] = []
 
     init(_ inner: InMemoryGroupCommitmentRepository) {
@@ -38,7 +40,13 @@ private actor ScriptedRepository: GroupCommitmentRepository {
     }
 
     func snapshot(_ id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentSnapshot {
-        try await inner.snapshot(id, viewer: viewer)
+        snapshotCalls += 1
+        return try await inner.snapshot(id, viewer: viewer)
+    }
+
+    func participation(in id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentParticipation? {
+        participationCalls += 1
+        return try await inner.participation(in: id, viewer: viewer)
     }
 
     func contribute(_ contribution: CommitmentContribution, viewer: UserID) async throws {
@@ -388,6 +396,92 @@ struct GroupContributionSyncTests {
         await w.outbox.wipeLocalData(for: alice)
         #expect(await w.outbox.outbox(for: alice).commitments.isEmpty)
         #expect(await w.outbox.outbox(for: bao).entry(w.commitment.id).acknowledged.count == 1)
+    }
+
+    @Test("Only commitments fed automatically are read from the server, with the narrow participation call, never a snapshot")
+    func onlyAutomaticOnesAreFetched() async throws {
+        let linked = try K.commitment(mode: .together, daily: 5000)
+        let others = try (0 ..< 3).map { _ in try K.commitment(mode: .sideBySide, daily: 5000) }
+        let all = [linked] + others
+        let clock = Clock(K.now)
+        let repo = ScriptedRepository(InMemoryGroupCommitmentRepository(
+            seed: GroupCommitmentBook(commitments: all, participations: all.map { K.participation($0, user: alice) }),
+            environment: CommitmentEnvironment(now: { clock.now() })
+        ))
+        let links = FakeLinks()
+        await links.setLink(GroupCommitmentTrackingLink(commitmentID: linked.id, userID: alice, source: .healthSteps))
+        let tracking = InMemoryTrackingStore()
+        var event = K.dayEvent("2026-12-01", 4000)
+        event.healthOwnerID = alice
+        await tracking.upsert([event])
+        let service = GroupContributionSyncService(
+            userID: alice, repository: repo, links: links, tracking: tracking, outbox: InMemoryGroupContributionOutboxStore(),
+            now: { clock.now() }, deviceTimeZoneID: { "UTC" }
+        )
+        let report = await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 120)
+        #expect(report.sent == 1)
+        let (lists, participations, snapshots) = await (repo.listCalls, repo.participationCalls, repo.snapshotCalls)
+        #expect(lists == 1 && participations == 1 && snapshots == 0)
+    }
+
+    @Test("A failed fetch records a retry-after: automatic runs wait, a person pressing Sync now retries, and it doubles")
+    func fetchBackoff() async throws {
+        let w = try await world(linked: [alice])
+        await w.addSteps(alice, ["2026-12-01": 4000])
+        let service = w.service(alice)
+        await w.repo.set(.offline)
+        for _ in 0 ..< 5 {
+            let report = await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0)
+            #expect(report.offline)
+        }
+        #expect(await w.repo.listCalls == 1, "no retry storm: only the first run asked the server")
+        _ = await service.sync(sourceState: Self.ready, ignoringBackoff: true, recentWindow: 0)
+        #expect(await w.repo.listCalls == 2)
+        // Still inside the doubled delay.
+        w.clock.advance(90)
+        _ = await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0)
+        #expect(await w.repo.listCalls == 2)
+        await w.repo.set(.works)
+        w.clock.advance(3600)
+        #expect(await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0).sent == 1)
+    }
+
+    @Test("A single refused day (the server's false) is skipped and retried later; it does not suspend the feed")
+    func invalidValueIsNotTerminal() async throws {
+        let w = try await world(linked: [alice])
+        await w.addSteps(alice, ["2026-12-01": 4000, "2026-12-02": 6000])
+        let service = w.service(alice)
+        await w.repo.set(.refuses(.invalidValue))
+        _ = await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0)
+        #expect(await w.repo.contributeCalls == 2, "each day was tried once; none blocks the others")
+        let entry = await w.outbox.outbox(for: alice).entry(w.commitment.id)
+        #expect(entry.suspendedFingerprint == nil && entry.failureCount == 1 && entry.retryAfter != nil)
+        // Backoff: no storm.
+        _ = await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0)
+        #expect(await w.repo.contributeCalls == 2)
+        // Later the server accepts (the day has begun everywhere): both arrive.
+        await w.repo.set(.works)
+        w.clock.advance(3600)
+        #expect(await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0).sent == 2)
+    }
+
+    @Test("Only standing problems suspend: not a participant, removed, ended, no consent, not allowed")
+    func standingRefusalsSuspend() async throws {
+        for error in [GroupCommitmentError.notParticipant, .removed, .ended, .notConsenting, .notAllowed] {
+            let w = try await world(linked: [alice])
+            await w.addSteps(alice, ["2026-12-01": 4000])
+            await w.repo.set(.refuses(error))
+            let service = w.service(alice)
+            _ = await service.sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0)
+            #expect(await w.outbox.outbox(for: alice).entry(w.commitment.id).suspendedFingerprint != nil, "\(error)")
+        }
+        for error in [GroupCommitmentError.rateLimited, .invalidValue] {
+            let w = try await world(linked: [alice])
+            await w.addSteps(alice, ["2026-12-01": 4000])
+            await w.repo.set(.refuses(error))
+            _ = await w.service(alice).sync(sourceState: Self.ready, ignoringBackoff: false, recentWindow: 0)
+            #expect(await w.outbox.outbox(for: alice).entry(w.commitment.id).suspendedFingerprint == nil, "\(error)")
+        }
     }
 
     @Test("Sample readings are never sent")

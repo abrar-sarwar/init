@@ -229,6 +229,53 @@ struct GroupContributionPlannerTests {
         #expect(GroupContributionPlanner.plan(K.input(c, p, events: [K.dayEvent("2026-12-01", 5000)])).days.first?.value == 5000)
     }
 
+    @Test("Completion-only outside a shared total sends a kept day with no amount; together still sends it")
+    func completionOnlyHidesTheAmountOutsideTogether() throws {
+        for mode in [CommitmentMode.sideBySide, .competitive] {
+            let c = try K.commitment(mode: mode)
+            let p = K.participation(c, sharing: .completionOnly, consent: true)
+            let plan = GroupContributionPlanner.plan(K.input(
+                c, p, events: [K.dayEvent("2026-12-01", 9000), K.dayEvent("2026-12-02", 3000)]
+            ))
+            #expect(plan.days == [PlannedContributionDay(day: K.day(2026, 12, 1), value: 0, completed: true)])
+        }
+        let together = try K.commitment()
+        let plan = GroupContributionPlanner.plan(K.input(
+            together, K.participation(together, sharing: .completionOnly), events: [K.dayEvent("2026-12-01", 9000)]
+        ))
+        #expect(plan.days.first?.value == 9000)
+    }
+
+    @Test("A 12 km day against a 1 km target keeps the member's progress and is stored at the cap, never refused")
+    func overAchieverIsNotSuspicious() throws {
+        let c = try K.commitment(source: .healthDistance, unit: "km", daily: 1)
+        let km = TrackingEvent(
+            sourceID: .healthDistance, dedupKey: "day-2026-12-01", measurement: 12_000, unit: .meters,
+            timestamp: K.instant(2026, 12, 1), periodStart: K.instant(2026, 12, 1, 0), periodEnd: K.instant(2026, 12, 1, 23),
+            evidence: .deviceCorroborated
+        )
+        let plan = GroupContributionPlanner.plan(K.input(c, source: .healthDistance, events: [km]))
+        #expect(plan.skipped == nil)
+        #expect(plan.days.count == 1)
+        #expect(plan.days.first?.completed == true)
+        #expect(plan.days.first?.value == 10)
+    }
+
+    @Test("The sleep kind, as the create flow builds it, feeds from HealthKit-style seconds and ticks only at the threshold")
+    func sleepKindFeeds() throws {
+        let kind = CommitmentKind.sleep
+        #expect(kind.unitLabel == "hours" && kind.defaultDailyTarget == 7 && kind.step == 0.5)
+        #expect(kind.isTickOnly && !kind.supportsRanking)
+        let c = try K.commitment(
+            source: kind.source, unit: kind.unitLabel, category: kind.category, tags: kind.tags, daily: kind.defaultDailyTarget
+        )
+        let night = { (key: String, hours: Double) in K.dayEvent(key, hours * 3600, source: .healthSleep, unit: .seconds, prefix: "night") }
+        let plan = GroupContributionPlanner.plan(K.input(
+            c, source: .healthSleep, events: [night("2026-12-01", 7), night("2026-12-02", 1), night("2026-11-30", 6.9)]
+        ))
+        #expect(plan.days == [PlannedContributionDay(day: K.day(2026, 12, 1), value: 0, completed: true)])
+    }
+
     @Test("Competitive needs the member's consent and a rankable source; collective-only never ranks")
     func competitive() throws {
         let c = try K.commitment(mode: .competitive)

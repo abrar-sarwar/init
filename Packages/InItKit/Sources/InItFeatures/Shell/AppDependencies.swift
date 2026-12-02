@@ -32,6 +32,8 @@ public struct BuildInfo: Sendable, Hashable {
 /// Everything the presentation layer needs, behind protocols. Assembled by `InItComposition`.
 public struct AppDependencies: Sendable {
     public var currentUserID: UserID
+    /// Whether this device's reward inventory is known to be complete for a person this session (see `RewardInventoryTrust`).
+    public var rewardInventoryTrust = RewardInventoryTrust()
     public var goals: any GoalRepository
     public var circles: any CircleRepository
     public var profiles: any ProfileRepository
@@ -88,6 +90,8 @@ public struct AppDependencies: Sendable {
     /// Sends unlock ids (never events or health values) to the server and reads them back. `nil` without the backend.
     public var achievementSync: (any AchievementRemoteSyncing)?
     /// What circles have earned together (ADR 0023): decided on the server from the circle's own commitments, cached for offline.
+    /// When each circle was last asked about (memory only), so evaluations are spent where something happened.
+    public var circleEvaluations = CircleEvaluationLedger()
     public var circleAchievements: any CircleAchievementRepository = InMemoryCircleAchievementRepository()
     /// Which circle unlocks this person has been shown, so each is celebrated once.
     public var circleCelebrations: any CircleCelebrationStoring = InMemoryCircleCelebrationStore()
@@ -129,6 +133,8 @@ public struct AppDependencies: Sendable {
     public var rewards: any RewardRepository = InMemoryRewardRepository()
     /// The device-local stores to clear on sign-out (Health and location data) and on account deletion (everything).
     public var dataWipers = LocalDataWipers()
+    /// Marks a deletion as started (before the server is asked), so a deletion whose answer was lost is still finished.
+    public var deletionMarker: any AccountDeletionMarking = InMemoryAccountDeletionMarker()
     /// Which outfit each kind of goal counts toward.
     public var costumes: CostumeTrackCatalog = .standard
     /// Wrapped: device-local sharing preferences and the optional "your week is ready" notification (ADR 0019).

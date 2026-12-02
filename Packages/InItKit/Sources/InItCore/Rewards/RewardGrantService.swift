@@ -169,6 +169,15 @@ public struct RewardGrantService: Sendable {
         return await grant(events, for: user, now: now, quiet: true)
     }
 
+    /// True when every reward the earned history implies is in the inventory. A grant that failed (offline, a refusal)
+    /// leaves a gap, so this is `false` until a later reconcile fills it: only then is the inventory known complete.
+    public func isFullyGranted(for user: UserID, unlocks: [AchievementID], tracks: [CostumeTrackID], growthStage: Int) async -> Bool {
+        let events = unlocks.map(RewardGrantEvent.achievementUnlocked) + tracks.map(RewardGrantEvent.consistencyCompleted)
+            + [RewardGrantEvent.growthStage(growthStage)]
+        let owned = await inventory.inventory(for: user).ownedRewardIDs
+        return events.flatMap { rewards(for: $0) }.allSatisfy { owned.contains($0.id) }
+    }
+
     /// Everything in `ownedCosmetics` that predates the inventory becomes a quiet `legacy` grant. The
     /// old ownership set is left untouched.
     public func adoptLegacyOwnership(for user: UserID, now: Date) async {
@@ -197,5 +206,23 @@ public struct RewardGrantService: Sendable {
 
     public func owned(for user: UserID) async -> Set<String> {
         await inventory.inventory(for: user).ownedRewardIDs
+    }
+}
+
+/// Remembers, for this run of the app, that the device's reward inventory was brought up to date for a person: a reconcile
+/// finished and nothing it implies is missing. Until then an empty or partial inventory (a new device, an outage) says
+/// nothing about what the person owns, so nothing may be erased on its account.
+public final class RewardInventoryTrust: @unchecked Sendable {
+    private let lock = NSLock()
+    private var complete: Set<UserID> = []
+
+    public init() {}
+
+    public func markComplete(for user: UserID) {
+        lock.withLock { _ = complete.insert(user) }
+    }
+
+    public func isComplete(for user: UserID) -> Bool {
+        lock.withLock { complete.contains(user) }
     }
 }

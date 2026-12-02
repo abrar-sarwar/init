@@ -51,8 +51,8 @@ struct CircleAchievementsStrip: View {
             let states = await (try? dependencies.circleAchievements.states(viewer: dependencies.currentUserID, circleID: circle.id)) ?? []
             section = CircleAchievementSection.make(circles: [circle], states: states).first
         }
-        await build()
-        _ = try? await dependencies.circleAchievements.evaluate(circleID: circle.id, viewer: dependencies.currentUserID)
+        // Only reads: opening a circle never spends the server's evaluation budget. Evaluation happens from the
+        // achievements flow, for circles with something new.
         await build()
     }
 }

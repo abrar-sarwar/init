@@ -50,6 +50,13 @@ public actor LocalOnboardingDraftStore: OnboardingDraftStoring {
 public actor LocalBlockRepository: BlockRepository {
     private let store: LocalStore
     private var book: BlockBook?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     private static let key = "blocks"
 
     public init(store: LocalStore) {

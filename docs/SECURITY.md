@@ -95,6 +95,14 @@
 Reporting, blocking and moderation tooling ship before any public surface (public circles' content,
 video) is enabled. Sponsored content is always disclosed.
 
+## Development builds are not distribution builds
+The `InIt-Development` scheme builds the development environment (DevelopmentFixtures seeded, Developer Tools). Its archive
+action uses `Debug-Development` so an upload is refused by the store, and the app records the Xcode build action in
+Info.plist (`InItBuildAction`): a development-environment build whose action is `install` (an archive) shows the configuration
+failure screen and does not start. `scripts/deploy-iphone.sh` still installs Release-Development on the owner's own device
+(`build`, not `archive`) on purpose. Not verified on a real archive in this review: that `$(ACTION)` expands to `install` in
+Info.plist during `xcodebuild archive` should be confirmed once with the first real archive.
+
 ## Operational
 
 - No cloud infrastructure is deployed, purchased or published without explicit approval.
@@ -189,9 +197,25 @@ the SDK's Keychain session, Google's cached account) -> welcome screen. Offline 
 plainly, and can be retried; a second tap while one is running does nothing. The confirmation lists what is deleted, what
 other people will see, that it cannot be undone, and that Apple and Google accounts are deleted the same way.
 
-Known gaps: focus-timer state keyed by goal id stays in `UserDefaults` (a goal id and timestamps, no personal text); a
-retry after the access token expired and the refresh token was already revoked reports "signed out" rather than
-"deleted"; the person signs in again and finds no account.
+What the device wipes (`LocalDataRegistry` lists every key; a test scans the sources and fails when a key written to the local
+store or a personal UserDefaults key has no decision):
+
+- **Sign out** removes only what must not survive to the next account on the device: Health, location and tracking data
+  (tracking events and anchors, saved gyms and visits, body measurements, nutrition, group tracking links and the contribution
+  outbox, goal Health entries).
+- **Deleting the account** removes all of that and the account's goals, check-ins, achievements and rewards, Wrapped choices,
+  Milo's look, profile frame and banner, onboarding draft, tutorial progress, focus timers of its goals, saved challenge ideas,
+  circle achievement cache and celebration marks, media files, the local profile and the presence device id.
+- The local **shared worlds** (circles, messages and their inbox preferences, blocks, challenges, sponsored challenges, the
+  collective, focus rooms, group commitments, circle activity, circle achievements, videos, completions) cannot be split per
+  account on this device, so deleting an account removes each of them as a whole, together with the in-memory copy a repository
+  holds so it is not written back. Where a second account shares the device, those local worlds are reset for both; the server
+  keeps the real copy when a backend is configured.
+
+A deletion the server finished but whose answer was lost: the device writes a "deletion pending for <account>" mark BEFORE asking
+the server. A deletion that comes back as "unauthorized" after the request was sent is treated as probably deleted (wipe, then
+the welcome screen with a note). Offline keeps the mark; at the next launch with no session for that account the same wipe runs
+and the mark is cleared. A refusal, or signing in or out again, clears the mark.
 
 ### Sign in with Apple (deploy blocker, not built)
 

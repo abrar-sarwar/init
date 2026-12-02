@@ -8,6 +8,9 @@ public enum ConfigurationError: Error, Sendable, Hashable, CustomStringConvertib
     case productionRequiresBackend
     /// The key in the bundle has privileged (service-role / secret) shape. Refuse to run.
     case privilegedKeyDetected
+    /// A development-environment build (DevelopmentFixtures, Developer Tools) was ARCHIVED, which is how a build gets to
+    /// TestFlight or the App Store. It refuses to start: a distribution build is the Production environment.
+    case developmentBuildArchived
 
     public var description: String {
         switch self {
@@ -16,6 +19,9 @@ public enum ConfigurationError: Error, Sendable, Hashable, CustomStringConvertib
         case let .invalidURL(raw): "Invalid Supabase URL \(raw)."
         case .productionRequiresBackend: "Production builds require Supabase configuration."
         case .privilegedKeyDetected: "A privileged Supabase key was found in the app bundle. Remove it immediately."
+        case .developmentBuildArchived:
+            "This is a development build (sample data and Developer Tools) that was archived for distribution. "
+                + "It will not start. Archive the InIt-Production scheme instead."
         }
     }
 }
@@ -32,6 +38,8 @@ public enum ConfigurationKey {
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
     public static let buildNumber = "CFBundleVersion"
+    /// The Xcode build action recorded in Info.plist (`$(ACTION)`): `build` for a normal build, `install` for an archive.
+    public static let buildAction = "InItBuildAction"
 }
 
 /// Reads configuration from a dictionary of plain values (normally `Bundle.main.infoDictionary`).
@@ -60,6 +68,9 @@ public struct ConfigurationLoader: Sendable {
             throw ConfigurationError.invalidEnvironment(environmentRaw)
         }
 
+        if environment == .development, trimmed(ConfigurationKey.buildAction) == "install" {
+            throw ConfigurationError.developmentBuildArchived
+        }
         let supabase = try loadSupabase(environment: environment)
         if environment == .production, supabase == nil {
             throw ConfigurationError.productionRequiresBackend

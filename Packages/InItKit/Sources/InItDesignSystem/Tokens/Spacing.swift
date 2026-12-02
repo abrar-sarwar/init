@@ -72,4 +72,16 @@ public enum Size {
     public static let achievementTile: CGFloat = 84
     /// The stage a celebrating badge is drawn on.
     public static let celebrationStage: CGFloat = 160
+    /// The guided tour: Milo beside his bubble, the widest the bubble gets, the room kept around the spotlight, the
+    /// pencil's window in the navigation bar and the progress segments.
+    public static let miloTour: CGFloat = 64
+    public static let tourBubbleMaximumWidth: CGFloat = 320
+    public static let tourSpotlightPadding: CGFloat = 8
+    public static let tourPencilWidth: CGFloat = 56
+    public static let tourPencilInset: CGFloat = 8
+    public static let tourSegment: CGFloat = 10
+    public static let tourSegmentActive: CGFloat = 22
+    public static let tourSegmentHeight: CGFloat = 5
+    /// What the guide group is assumed to measure until it has been measured (Milo plus a two-line bubble).
+    public static let tourGuideEstimate: CGFloat = 150
 }

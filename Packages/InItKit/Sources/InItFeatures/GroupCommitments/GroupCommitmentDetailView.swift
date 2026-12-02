@@ -53,6 +53,9 @@ public struct GroupCommitmentDetailView: View {
     private func content(_ detail: GroupCommitmentDetail) -> some View {
         header(detail)
         hero(detail)
+        if detail.isOpenForViewerToday, detail.automaticIsNotReady {
+            notReadyCard(detail)
+        }
         if detail.canCheckInByHand {
             checkInCard(detail)
         } else if detail.isOpenForViewerToday {
@@ -281,7 +284,7 @@ public struct GroupCommitmentDetailView: View {
     private var automaticCard: some View {
         Card {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                Label("Counted for you", systemImage: "leaf.fill").font(Typography.headline)
+                Label(GroupCountingCopy.countedForYou, systemImage: "leaf.fill").font(Typography.headline)
                 Text("Your tracking adds to this by itself. Prefer to say when you did it?")
                     .font(Typography.callout).foregroundStyle(colors.textSecondary)
                 Button("Count it myself") { Task { await model.countByHand() } }
@@ -291,6 +294,26 @@ public struct GroupCommitmentDetailView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("commitment.automaticCard")
+    }
+
+    /// The source behind "by itself" isn't ready: said plainly, with a way to fix it and a way around it. The hand
+    /// check-in below stays available.
+    private func notReadyCard(_ detail: GroupCommitmentDetail) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text(detail.notReadyLine ?? "").font(Typography.callout).foregroundStyle(colors.textPrimary)
+                HStack(spacing: Spacing.sm) {
+                    Button("Connect") { Task { await model.connectSource() } }
+                        .buttonStyle(.inIt(.primary))
+                        .accessibilityIdentifier("commitment.connectSource")
+                    Button("Count it myself") { Task { await model.countByHand() } }
+                        .buttonStyle(.inIt(.secondary))
+                        .accessibilityIdentifier("commitment.countByHand")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("commitment.sourceNotReady")
     }
 
     /// Today's check-in for someone counting by hand: one tap, or a different amount.

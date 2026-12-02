@@ -60,6 +60,14 @@ public actor LocalStore {
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(key).json"))
     }
 
+    /// Removes every file whose key starts with `prefix` (per-account files such as `inbox-<user>-<circle>`).
+    public func remove(keysWithPrefix prefix: String) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasPrefix(prefix) && name.hasSuffix(".json") {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
     public func removeAll() {
         try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -80,6 +80,8 @@ targets:
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
         InItEnvironment: $(INIT_ENVIRONMENT)
+        # `build` for a normal build, `install` for an archive. A development-environment archive refuses to start.
+        InItBuildAction: $(ACTION)
         InItSupabaseURL: $(SUPABASE_URL)
         InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
         InItSupabaseProfileSync: $(SUPABASE_PROFILE_SYNC)
@@ -164,8 +166,12 @@ schemes:
       config: Release-Development
     analyze:
       config: Debug-Development
+    # The Development scheme is for this Mac and the owner's own iPhone (scripts/deploy-iphone.sh builds
+    # Release-Development with `build`, never `archive`). It must not produce something that can be uploaded: an archive
+    # here uses the Debug configuration (not valid for distribution), and a development-environment archive also refuses to
+    # start (`ConfigurationError.developmentBuildArchived`). Distribution is `InIt-Production`.
     archive:
-      config: Release-Development
+      config: Debug-Development
 
   InIt-Production:
     build:

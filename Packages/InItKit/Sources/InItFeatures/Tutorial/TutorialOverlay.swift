@@ -13,6 +13,8 @@ struct TutorialOverlay: View {
     let insets: EdgeInsets
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.colors) private var colors
+    /// What the guide (Milo and his bubble) measures, so the room kept for it follows the text size.
+    @State private var guideHeight = Size.tourGuideEstimate
 
     private var step: TutorialStep? {
         coordinator.currentStep
@@ -25,14 +27,20 @@ struct TutorialOverlay: View {
         guard let step else { return nil }
         if let tab = step.spotlightsTab, let bar = frames[.tabBar], let slot = AppTab.allCases.firstIndex(of: tab) {
             let width = bar.width / CGFloat(AppTab.allCases.count)
-            return CGRect(x: bar.minX + width * CGFloat(slot), y: bar.minY, width: width, height: bar.height).insetBy(dx: 4, dy: 2)
+            return CGRect(x: bar.minX + width * CGFloat(slot), y: bar.minY, width: width, height: bar.height).insetBy(
+                dx: Spacing.xs,
+                dy: Spacing.xxs
+            )
         }
         if let frame = frames[step.target], frame.width > 1, frame.height > 1 {
-            return frame.insetBy(dx: -8, dy: -8)
+            return frame.insetBy(dx: -Size.tourSpotlightPadding, dy: -Size.tourSpotlightPadding)
         }
         if step.target == .editProfile {
             // The pencil in the navigation bar isn't always reported: it is at the top trailing edge.
-            return CGRect(x: size.width - 64, y: insets.top, width: 56, height: 44)
+            return CGRect(
+                x: size.width - Size.tourPencilWidth - Size.tourPencilInset, y: insets.top,
+                width: Size.tourPencilWidth, height: Size.minimumTouchTarget
+            )
         }
         return nil
     }
@@ -42,7 +50,7 @@ struct TutorialOverlay: View {
             dim
             if let spotlight {
                 RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .stroke(.white.opacity(0.9), lineWidth: 2)
+                    .stroke(Overlay.highlight, lineWidth: Size.selectionStroke)
                     .frame(width: spotlight.width, height: spotlight.height)
                     .position(x: spotlight.midX, y: spotlight.midY)
                     .allowsHitTesting(false)
@@ -50,8 +58,8 @@ struct TutorialOverlay: View {
             guide
             controls
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.82), value: step?.id)
-        .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.82), value: spotlight)
+        .animation(Motion.tour(reduceMotion: reduceMotion), value: step?.id)
+        .animation(Motion.tour(reduceMotion: reduceMotion), value: spotlight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tutorial.overlay")
         .onChange(of: step?.id) { _, _ in
@@ -64,7 +72,7 @@ struct TutorialOverlay: View {
     // MARK: Dimming with a window
 
     private var dim: some View {
-        Color.black.opacity(0.58)
+        Overlay.scrim
             .mask {
                 Rectangle()
                     .overlay(alignment: .topLeading) {
@@ -91,14 +99,18 @@ struct TutorialOverlay: View {
 
     /// Milo and his bubble go on the side of the spotlight with room, so they never cover it.
     private var guide: some View {
-        let bubbleWidth = min(size.width - 2 * Spacing.screenMargin, 320)
-        let groupHeight: CGFloat = 150
+        let bubbleWidth = min(size.width - 2 * Spacing.screenMargin, Size.tourBubbleMaximumWidth)
+        // Measured, not guessed: a large text size makes the bubble taller and the room kept for it grows with it.
+        let groupHeight = guideHeight
         let target = spotlight
         // Room below the spotlight stops at the tab bar, which Milo and his bubble must not cover.
         let floor = frames[.tabBar]?.minY ?? size.height - insets.bottom
-        let below = target.map { floor - $0.maxY >= groupHeight + 24 } ?? false
+        let below = target.map { floor - $0.maxY >= groupHeight + Spacing.xl } ?? false
+        let controlsBottom = insets.top + Size.minimumTouchTarget + Spacing.lg
         let centerY: CGFloat = if let target {
-            below ? target.maxY + 16 + groupHeight / 2 : max(insets.top + 70 + groupHeight / 2, target.minY - 16 - groupHeight / 2)
+            below
+                ? target.maxY + Spacing.lg + groupHeight / 2
+                : max(controlsBottom + groupHeight / 2, target.minY - Spacing.lg - groupHeight / 2)
         } else {
             size.height * 0.42
         }
@@ -109,13 +121,14 @@ struct TutorialOverlay: View {
         return VStack(spacing: Spacing.xs) {
             if !below, target != nil {
                 bubble(width: bubbleWidth, tail: .bottom)
-                MiloAvatarView(state: .waving, size: 64, animated: !reduceMotion)
+                MiloAvatarView(state: .waving, size: Size.miloTour, animated: !reduceMotion)
             } else {
-                MiloAvatarView(state: .happy, size: 64, animated: !reduceMotion)
+                MiloAvatarView(state: .happy, size: Size.miloTour, animated: !reduceMotion)
                 bubble(width: bubbleWidth, tail: .top)
             }
         }
         .frame(width: bubbleWidth)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { guideHeight = $0 }
         .position(x: centerX, y: centerY)
         .allowsHitTesting(false)
     }
@@ -137,9 +150,9 @@ struct TutorialOverlay: View {
                     coordinator.state == .paused ? coordinator.resume() : coordinator.pause()
                 } label: {
                     Image(systemName: coordinator.state == .paused ? "play.fill" : "pause.fill")
-                        .font(.footnote.weight(.bold))
+                        .font(Typography.footnoteStrong)
                         .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
-                        .background(Circle().fill(.white.opacity(0.9)))
+                        .background(Circle().fill(Overlay.highlight))
                         .foregroundStyle(colors.accentStrong)
                 }
                 .accessibilityLabel(coordinator.state == .paused ? "Resume the tour" : "Pause the tour")
@@ -149,7 +162,7 @@ struct TutorialOverlay: View {
                 Spacer()
                 Button("Skip") { coordinator.skip() }
                     .font(Typography.bodyEmphasis)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Overlay.onScrim)
                     .frame(minWidth: Size.minimumTouchTarget, minHeight: Size.minimumTouchTarget)
                     .accessibilityLabel("Skip the tour")
                     .accessibilityIdentifier("tutorial.skip")
@@ -163,11 +176,11 @@ struct TutorialOverlay: View {
     /// One small segment per stop, filling as the tour goes, so the length of the tour is clear
     /// without a number.
     private var progress: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Spacing.xs) {
             ForEach(Array(coordinator.steps.enumerated()), id: \.offset) { position, _ in
                 Capsule()
-                    .fill(.white.opacity(position <= coordinator.index ? 0.95 : 0.35))
-                    .frame(width: position == coordinator.index ? 22 : 10, height: 5)
+                    .fill(position <= coordinator.index ? Overlay.segmentReached : Overlay.segmentAhead)
+                    .frame(width: position == coordinator.index ? Size.tourSegmentActive : Size.tourSegment, height: Size.tourSegmentHeight)
             }
         }
         .accessibilityElement(children: .ignore)

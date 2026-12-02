@@ -253,4 +253,55 @@ struct CircleAchievementFeatureTests {
         await outsider.circleAchievementUnlocked(unlock(circleA.id, .circleSteadyWeek))
         #expect(await other.achievementLedger.ledger(for: other.currentUserID).events.isEmpty)
     }
+
+    // MARK: The server's evaluation budget
+
+    @Test("Each circle is evaluated once per launch, not on every foreground; the server's throttle is not an error")
+    func evaluationIsSpentWhereItMatters() async {
+        let (deps, fake) = makeDependencies(states: [
+            CircleAchievementState(circleID: circleA.id, fetchedAt: now),
+            CircleAchievementState(circleID: circleB.id, fetchedAt: now),
+        ])
+        let center = CircleAchievementCenter(dependencies: deps)
+        await center.evaluateAll()
+        let first = await fake.evaluateCalls
+        #expect(first == 2, "one per circle the first time")
+        for _ in 0 ..< 5 {
+            await center.evaluateAll()
+            _ = await center.pending()
+        }
+        #expect(await fake.evaluateCalls == first, "foregrounds with nothing new ask the server nothing")
+        // The person's own contribution makes their circles worth asking about once more.
+        await CircleAchievementCenter.noteContribution(by: deps.currentUserID, in: deps)
+        await center.evaluateAll()
+        #expect(await fake.evaluateCalls == first * 2)
+        // Opening the gallery asks again, but only for circles not asked about in the last few minutes.
+        await center.evaluateAll(force: true)
+        #expect(await fake.evaluateCalls == first * 2)
+    }
+
+    @Test("A rate-limited evaluation is skipped quietly and the cached answer is still shown")
+    func rateLimitIsNormal() async {
+        let (deps, _) = makeDependencies(states: [CircleAchievementState(circleID: circleA.id, fetchedAt: now)])
+        var limited = deps
+        limited.circleAchievements = RateLimitedAchievements(inner: deps.circleAchievements)
+        let center = CircleAchievementCenter(dependencies: limited)
+        await center.evaluateAll(force: true) // does not throw or trap
+        #expect(await center.states().count == 1)
+    }
+}
+
+private struct RateLimitedAchievements: CircleAchievementRepository {
+    let inner: any CircleAchievementRepository
+    func states(viewer: UserID, circleID: CircleID?) async throws -> [CircleAchievementState] {
+        try await inner.states(viewer: viewer, circleID: circleID)
+    }
+
+    func evaluate(circleID _: CircleID, viewer _: UserID) async throws -> CircleAchievementState {
+        throw CircleAchievementError.rateLimited
+    }
+
+    func applyDecoration(_ rewardID: String?, to circleID: CircleID, viewer: UserID) async throws {
+        try await inner.applyDecoration(rewardID, to: circleID, viewer: viewer)
+    }
 }

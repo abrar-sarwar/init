@@ -251,8 +251,16 @@ for personal-only metrics), and a flag. Never readings, sample ids, device or so
 - Missing data is not zero; revoked permission, a turned-off integration or sample data send nothing and keep what was sent.
   The state appears as a line in the sync notes.
 - A late Health sync may revise a day up or down for seven days; older sent days are left alone.
-- Offline: queued with backoff (1 minute doubling to 6 hours); "Sync now" retries at once. A server refusal (for example a
-  block) stops sending for that commitment until the member's settings change.
+- Offline: queued with backoff (1 minute doubling to 6 hours); "Sync now" retries at once. A failed read of the commitments
+  records a retry-after too, so opening Today repeatedly does not retry. A refusal about the member's standing (a block, left,
+  removed, ended, no consent) stops sending for that commitment until the member's settings change; the server's plain
+  "false" for one day is skipped and retried later without suspending anything.
+- Today never waits for this: the send starts after first paint, in the background, and is cancelled when Today leaves.
+- "By itself" asks for that source's own access when chosen and falls back to by hand if it is not granted. If access is
+  later withdrawn, the commitment and Today's row say "Apple Health isn't connected, so nothing is counted yet." (Connect, or
+  Count it myself) and the hand check-in works meanwhile.
+- Sleep commitments are counted in hours (default 7): a night counts when it reaches the threshold, and only done or not is
+  shared. A member who shares "completion only" in side-by-side or competitive commitments sends no amount at all.
 - Leaving a commitment stops and forgets the device-side outbox; the server keeps past contributions.
 - Precedence: a commitment linked to an automatic source is fed by the aggregate alone; manual check-ins are for commitments
   linked by hand.

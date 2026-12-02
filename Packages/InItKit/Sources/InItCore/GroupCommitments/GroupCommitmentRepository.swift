@@ -67,6 +67,9 @@ public protocol GroupCommitmentRepository: Sendable {
     /// The same commitments, each with where the viewer stands in it (invited, in, left) and who asked.
     func overviews(viewer: UserID, circleID: CircleID?) async throws -> [CommitmentOverview]
     func snapshot(_ id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentSnapshot
+    /// Only where the viewer stands in one commitment (the automatic feed needs nothing else). Cheaper than a
+    /// snapshot, which also reads everyone's days and the total. `nil`: the viewer is not a participant.
+    func participation(in id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentParticipation?
     /// Creates it with the viewer as its first member and asks the rest of the circle. Circle members start together and
     /// side by side; a friendly competition needs an owner or admin.
     func create(_ commitment: GroupCommitment, settings: ParticipationSettings, viewer: UserID) async throws
@@ -88,4 +91,11 @@ public protocol GroupCommitmentRepository: Sendable {
     func contribute(_ contribution: CommitmentContribution, viewer: UserID) async throws
     /// Ask to be shown without a name from now on.
     func setHidesName(_ hides: Bool, in id: GroupCommitmentID, viewer: UserID) async throws
+}
+
+public extension GroupCommitmentRepository {
+    /// Correct for any store; the stores that can answer more cheaply override it.
+    func participation(in id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentParticipation? {
+        try await snapshot(id, viewer: viewer).viewerParticipation(viewer)
+    }
 }

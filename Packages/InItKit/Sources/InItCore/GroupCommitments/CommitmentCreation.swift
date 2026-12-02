@@ -91,7 +91,8 @@ public struct CommitmentKind: Identifiable, Sendable, Hashable {
     )
     public static let sleep = CommitmentKind(
         id: "sleep", title: "Sleep", symbolName: "bed.double", category: .sleep, source: .healthSleep, tags: [.sleep],
-        unitLabel: "nights", defaultDailyTarget: 1, step: 1, automaticDescription: "Ticks itself when you sleep enough."
+        unitLabel: "hours", defaultDailyTarget: 7, step: 0.5,
+        automaticDescription: "Counts a night when you sleep at least your target hours. Only done or not done is shared."
     )
     public static let reading = CommitmentKind(
         id: "reading", title: "Reading", symbolName: "book", category: .reading, source: nil,
@@ -391,11 +392,15 @@ public struct CommitmentTodayRow: Identifiable, Sendable, Hashable {
     /// A manual check-in is possible right here: the viewer is in, today isn't kept, and it's counted by hand.
     public let canCheckInByHand: Bool
     public let circleID: CircleID?
+    /// Set when it is meant to be counted automatically but the source is not ready: one plain line saying nothing is
+    /// counted yet. The hand check-in stays available while it is set.
+    public let sourceNotice: String?
 
     public init(
         id: GroupCommitmentID, title: String, mode: CommitmentMode, isInvitation: Bool, fraction: Double, summary: String,
-        viewerKeptToday: Bool?, canCheckInByHand: Bool, circleID: CircleID? = nil
+        viewerKeptToday: Bool?, canCheckInByHand: Bool, circleID: CircleID? = nil, sourceNotice: String? = nil
     ) {
+        self.sourceNotice = sourceNotice
         self.circleID = circleID
         self.id = id
         self.title = title

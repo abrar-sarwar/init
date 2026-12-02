@@ -56,6 +56,21 @@ public struct GroupCommitmentDetail: Sendable {
     public let now: Date
     /// The viewer counts this by hand on this device (no automatic source linked).
     public var countsByHand = true
+    /// The source this is meant to be counted from on this device. `nil`: counted by hand.
+    public var automaticSource: TrackingSourceID?
+    /// Where that source stands right now (read live, never remembered).
+    public var sourceState: GroupContributionSourceState?
+
+    /// Meant to count by itself, but the source isn't ready: nothing is being counted until it is.
+    public var automaticIsNotReady: Bool {
+        automaticSource != nil && sourceState != .ready
+    }
+
+    /// The plain line for that state.
+    public var notReadyLine: String? {
+        guard let automaticSource, let sourceState, sourceState != .ready else { return nil }
+        return GroupCountingCopy.notReadyLine(source: automaticSource, state: sourceState)
+    }
 
     public var commitment: GroupCommitment {
         snapshot.commitment
@@ -98,7 +113,7 @@ public struct GroupCommitmentDetail: Sendable {
     /// the day (`GroupContributionPrecedence`): a hand amount would be overwritten by the next sync, so the screen
     /// offers to switch to counting by hand instead.
     public var canCheckInByHand: Bool {
-        countsByHand && isOpenForViewerToday
+        (countsByHand || automaticIsNotReady) && isOpenForViewerToday
     }
 
     /// Taking part, not paused, open, and today inside the window.
@@ -156,6 +171,10 @@ public final class GroupCommitmentViewModel {
                 canRemove: snapshot.canPerform(.remove, viewer: viewer), canEnd: snapshot.canPerform(.end, viewer: viewer), now: now
             )
             loaded.countsByHand = link?.source == nil
+            if let source = link?.source {
+                loaded.automaticSource = source
+                loaded.sourceState = await TrackingCoordinator(dependencies: dependencies).groupSourceState(source)
+            }
             state = .loaded(loaded)
         } catch {
             state = .failed(message: "This commitment couldn't be opened. It may have ended, or you may not be part of it.")
@@ -194,8 +213,29 @@ public final class GroupCommitmentViewModel {
             try await dependencies.groupCommitments.join(
                 commitmentID, settings: settings(sharing: sharing, consent: competitiveConsent), viewer: viewer
             )
-            await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: automaticSource))
+            // Asks for that source's own access from this tap; by hand with a kind line when it isn't granted.
+            let outcome = await AutomaticCountingSetup.resolve(requested: automaticSource, dependencies: dependencies)
+            await dependencies.groupTrackingLinks.setLink(.init(commitmentID: commitmentID, userID: viewer, source: outcome.source))
+            pendingNote = outcome.note
         }
+        if let note = pendingNote {
+            notice = note
+            pendingNote = nil
+        }
+    }
+
+    private var pendingNote: String?
+
+    /// "Connect": asks for the linked source's own access (and nothing else) from this tap.
+    public func connectSource() async {
+        guard let source = state.value?.automaticSource else { return }
+        isWorking = true
+        let coordinator = TrackingCoordinator(dependencies: dependencies)
+        await coordinator.connect(source)
+        let now = await coordinator.groupSourceState(source)
+        isWorking = false
+        notice = now == .ready ? nil : GroupCountingCopy.notReadyLine(source: source, state: now)
+        await load()
     }
 
     public func decline() async {
@@ -244,6 +284,7 @@ public final class GroupCommitmentViewModel {
         )
         await perform("That check-in didn't save. Try again in a moment.") {
             try await dependencies.groupCommitments.contribute(contribution, viewer: viewer)
+            await CircleAchievementCenter.noteContribution(by: viewer, in: dependencies)
         }
     }
 

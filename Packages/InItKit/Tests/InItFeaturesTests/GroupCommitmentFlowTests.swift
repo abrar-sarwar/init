@@ -98,7 +98,15 @@ struct GroupCommitmentFlowTests {
         let model = today(deps)
         await model.load()
         let reading = try #require(model.rows.first { $0.id == DevelopmentFixtures.sideBySideReadingID })
-        #expect(!reading.canCheckInByHand)
+        // Workouts can't be read here (no provider): nothing is counted, so it says so and keeps the hand check-in.
+        #expect(reading.canCheckInByHand && reading.sourceNotice != nil)
+        // A source that is ready counts for the person: no hand check-in, no explanation.
+        await deps.groupTrackingLinks.setLink(.init(
+            commitmentID: DevelopmentFixtures.sideBySideReadingID, userID: viewer, source: .focusTimer
+        ))
+        await model.load()
+        let counted = try #require(model.rows.first { $0.id == DevelopmentFixtures.sideBySideReadingID })
+        #expect(!counted.canCheckInByHand && counted.sourceNotice == nil)
     }
 
     // MARK: Manual contributions end to end
@@ -167,7 +175,9 @@ struct GroupCommitmentFlowTests {
 
     @Test("An owner can pick any mode and creating invites the rest of the circle")
     func ownerCreates() async throws {
-        let deps = AppDependencies.preview
+        var deps = AppDependencies.preview
+        // A source that grants access, so the default "by itself" can really be set up.
+        deps.tracking = TrackingServices(providers: [SampleHealthTrackingProvider()])
         let model = CreateGroupCommitmentViewModel(dependencies: deps, circleID: circle, roles: [circle: .owner])
         await model.load()
         #expect(model.allowedModes == CommitmentMode.allCases && model.canCreate)

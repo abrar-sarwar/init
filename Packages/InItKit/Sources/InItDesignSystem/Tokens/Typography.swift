@@ -26,12 +26,20 @@ public enum Typography {
     public static let callout = Font.system(.callout, design: design)
     public static let subheadline = Font.system(.subheadline, design: design)
     public static let footnote = Font.system(.footnote, design: design)
+    /// A small bold glyph or label that has to hold its own on a photo or a dimmed screen.
+    public static let footnoteStrong = Font.system(.footnote, design: design, weight: .bold)
     public static let caption = Font.system(.caption, design: design, weight: .medium)
     public static let label = Font.system(.caption2, design: design, weight: .bold)
     /// Big numbers (progress, streaks).
     public static let numeral = Font.system(.title, design: design, weight: .heavy).monospacedDigit()
     /// Small numbers in rows and chips.
     public static let numeralSmall = Font.system(.subheadline, design: design, weight: .heavy).monospacedDigit()
+
+    /// The brand's own line or a small label drawn at an exact size on a canvas that scales (share cards, a tag over a
+    /// figure). Not Milo's voice: that is only `script`, and only for what he says.
+    public static func tagline(fixedSize: CGFloat) -> Font {
+        Font.system(size: fixedSize, weight: .bold, design: design)
+    }
 
     // MARK: Milo's voice
 

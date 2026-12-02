@@ -159,7 +159,7 @@ public struct ShareCard: View {
                     facts(unit: unit, limit: shape == .story ? 5 : 4)
                 }
                 Text(content.footnote)
-                    .font(Typography.script(fixedSize: 16 * unit))
+                    .font(Typography.tagline(fixedSize: 16 * unit))
                     .foregroundStyle(pop)
             }
             .padding(24 * unit)

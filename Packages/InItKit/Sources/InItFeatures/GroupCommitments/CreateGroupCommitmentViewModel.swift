@@ -20,6 +20,8 @@ public final class CreateGroupCommitmentViewModel {
     public private(set) var isLoading = true
     public private(set) var isSaving = false
     public private(set) var errorMessage: String?
+    /// One kind line when "by itself" couldn't be set up and the commitment is counted by hand instead.
+    public private(set) var countingNote: String?
     /// Set once the commitment exists, so the screen can close.
     public private(set) var createdID: GroupCommitmentID?
     public var draft: CommitmentDraft
@@ -152,10 +154,13 @@ public final class CreateGroupCommitmentViewModel {
         do {
             let commitment = try draft.build(creator: viewer, role: role, now: dependencies.dateProvider.now())
             try await dependencies.groupCommitments.create(commitment, settings: draft.participationSettings, viewer: viewer)
-            // Only which source feeds it on this device is kept, and only here.
+            // Only which source feeds it on this device is kept, and only here. Choosing "by itself" asks for that
+            // source's own access from this tap; if it isn't granted the commitment is counted by hand, kindly said.
+            let outcome = await AutomaticCountingSetup.resolve(requested: draft.automaticSource, dependencies: dependencies)
             await dependencies.groupTrackingLinks.setLink(
-                .init(commitmentID: commitment.id, userID: viewer, source: draft.automaticSource)
+                .init(commitmentID: commitment.id, userID: viewer, source: outcome.source)
             )
+            countingNote = outcome.note
             createdID = commitment.id
             return commitment.id
         } catch let error as GroupCommitmentError {

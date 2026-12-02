@@ -212,6 +212,12 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
         )
     }
 
+    public func participation(in id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentParticipation? {
+        let ref: [String: RPCValue] = ["challenge_ref": .string(id.rawValue.uuidString)]
+        let participants: [ParticipantRow] = try await rpc.rows("list_commitment_participants", ref, viewer: viewer)
+        return participants.first { $0.userID == viewer.rawValue }.flatMap { Self.participation(from: $0, commitmentID: id) }
+    }
+
     // MARK: Changing
 
     private func require(_ done: Bool, _ error: GroupCommitmentError = .notAllowed) throws {
@@ -304,3 +310,8 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
         ], viewer: viewer), .invalidValue)
     }
 }
+
+// `record_commitment_contribution` answers only true or false: it gives no reason, and `false` also covers moments that
+// pass (a day the server does not count yet near midnight, the per-day cap). So `false` stays `.invalidValue`, which
+// the automatic feed treats as "skip this day and retry later"; standing problems (left, removed, ended) are found
+// from the participation read, never guessed from this answer.

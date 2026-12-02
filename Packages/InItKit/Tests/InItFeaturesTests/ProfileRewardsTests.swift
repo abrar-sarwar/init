@@ -81,7 +81,7 @@ struct ProfileRewardsTests {
         #expect(model.shown.isEmpty)
     }
 
-    @Test("A choice that is no longer owned is cleared when read back, and the clear is stored")
+    @Test("A choice that is no longer owned is hidden when read back; the clear is stored only when the inventory is known complete")
     func lostOwnershipClears() async throws {
         var deps = await ownedDependencies()
         let model = ProfileRewardsViewModel(dependencies: deps)
@@ -90,7 +90,20 @@ struct ProfileRewardsTests {
         await model.wear()
         #expect(model.worn.frameID == "profileframe:leaf")
 
+        // A new device or an outage: the inventory is empty and not known to be complete. It is not drawn, but nothing is
+        // erased for everyone else.
         deps.rewardInventory = InMemoryRewardInventoryStore()
+        deps.rewardInventoryTrust = RewardInventoryTrust()
+        let unknown = ProfileRewardsViewModel(dependencies: deps)
+        await unknown.load()
+        #expect(unknown.worn.isEmpty, "not shown as worn on this device")
+        #expect(
+            try await deps.profiles.profile(for: deps.currentUserID).cosmetics.frameID == "profileframe:leaf",
+            "the server still shows the frame the person wears"
+        )
+
+        // After a reconcile that left nothing ungranted, the inventory is trusted: ownership really went away.
+        deps.rewardInventoryTrust.markComplete(for: deps.currentUserID)
         let after = ProfileRewardsViewModel(dependencies: deps)
         await after.load()
         #expect(after.worn.isEmpty)

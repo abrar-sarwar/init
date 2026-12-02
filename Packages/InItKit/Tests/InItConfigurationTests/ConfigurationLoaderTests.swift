@@ -24,6 +24,21 @@ struct ConfigurationLoaderTests {
         #expect(config.buildNumber == "7")
     }
 
+    @Test("A development build that was archived refuses to load; a normal build of it still runs")
+    func developmentArchiveIsRefused() throws {
+        #expect(throws: ConfigurationError.developmentBuildArchived) {
+            try loader([ConfigurationKey.environment: "development", ConfigurationKey.buildAction: "install"]).load()
+        }
+        // `build` (what scripts/deploy-iphone.sh does) and an absent key are fine.
+        _ = try loader([ConfigurationKey.environment: "development", ConfigurationKey.buildAction: "build"]).load()
+        _ = try loader([ConfigurationKey.environment: "development"]).load()
+        // Production archives are what distribution is: never refused for this reason.
+        _ = try loader([
+            ConfigurationKey.environment: "production", ConfigurationKey.buildAction: "install",
+            ConfigurationKey.supabaseURL: "https://abc.supabase.co", ConfigurationKey.supabaseAnonKey: "sb_publishable_abc123",
+        ]).load()
+    }
+
     @Test("Production without a backend is rejected")
     func productionRequiresBackend() {
         #expect(throws: ConfigurationError.productionRequiresBackend) {

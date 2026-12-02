@@ -83,10 +83,23 @@ public struct SupabaseFriendRepository: FriendRepository, FriendPresenceProvidin
     }
 }
 
+/// Forgets this installation's presence identifier when an account is deleted (a new one is made on next use).
+public struct PresenceDeviceWiper: LocalDataWiping {
+    public init() {}
+
+    public func wipeLocalData(for _: UserID) async {
+        PresenceDevice.forget()
+    }
+}
+
 /// A random identifier for this installation, used only to keep its presence separate from the
 /// person's other devices. Not derived from any hardware identifier; reinstalling makes a new one.
 enum PresenceDevice {
     private static let key = "init.presence.device"
+
+    static func forget() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 
     static var identifier: String {
         let defaults = UserDefaults.standard

@@ -15,6 +15,12 @@ public actor LocalSponsoredChallengeRepository: SponsoredChallengeRepository {
     private let seed: [SponsoredChallenge]
     private var data: Persisted?
 
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        data = nil
+    }
+
     public init(store: LocalStore, goals: any GoalRepository, seed: [SponsoredChallenge] = []) {
         self.store = store
         self.goals = goals

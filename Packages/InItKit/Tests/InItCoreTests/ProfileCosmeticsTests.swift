@@ -222,6 +222,34 @@ struct ProfileCosmeticsTests {
         #expect(try await server.profile(for: me).cosmetics.isEmpty)
     }
 
+    @Test("An empty inventory that is not known to be complete never erases what the server shows the person wearing")
+    func unknownInventoryDoesNotErase() async throws {
+        let me = UserID()
+        var worn = UserProfile(id: me, handle: "ana", displayName: "Ana")
+        worn.equippedBannerID = "profilebanner:podpower"
+        let server = InMemoryProfileRepository(profiles: [worn])
+        let complete = Flag()
+        let repo = ShareableLookProfileRepository(
+            wrapping: server,
+            sharedAchievements: { _ in [] },
+            loadLocalLook: { _ in nil },
+            saveLocalLook: { _, _ in },
+            ownedRewardIDs: { _ in [] }, // a new device: nothing known yet
+            loadLocalCosmetics: { _ in nil },
+            saveLocalCosmetics: { _, _ in },
+            inventoryIsComplete: { _ in complete.value }
+        )
+        // An ordinary edit (a new display name) on the new device carries the worn frame along unchanged.
+        var edited = try await server.profile(for: me)
+        edited.displayName = "Ana B"
+        try await repo.update(edited)
+        #expect(try await server.profile(for: me).equippedBannerID == "profilebanner:podpower")
+        // Once the inventory is known complete and the item really is not owned, the clear goes through.
+        complete.value = true
+        try await repo.update(edited)
+        #expect(try await server.profile(for: me).equippedBannerID == nil)
+    }
+
     @Test("Another person's profile is returned as the server sent it, never filled in from this device")
     func otherPeople() async throws {
         let me = UserID(), them = UserID()
@@ -251,5 +279,14 @@ struct ProfileCosmeticsTests {
         #expect(friend.equippedFrameID == "profileframe:leaf" && friend.equippedBannerID == "profilebanner:grove")
         let plain = FriendProfile(id: profile.id, handle: "bo", displayName: "Bo").wearing(UserProfile(handle: "bo", displayName: "Bo"))
         #expect(plain.equippedFrameID == nil && plain.equippedBannerID == nil, "absent data falls back to plain")
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+    var value: Bool {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
     }
 }

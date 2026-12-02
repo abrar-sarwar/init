@@ -49,8 +49,13 @@ public protocol GroupContributionSyncing: Sendable {
 /// For each commitment where the user is joined, linked to an automatic source and has agreed to feed it:
 /// plan the days from the local tracking store (`GroupContributionPlanner`), send only the days that differ
 /// from what the server last acknowledged (`GroupContributionOutbox`), and remember the acknowledgement.
-/// Failed sends stay queued with exponential backoff; a refusal by the server is terminal for that commitment
-/// until the member's standing in it changes. Everything is keyed by user id.
+/// Failed sends stay queued with exponential backoff; a refusal about the member's standing (not a participant,
+/// removed, ended, no consent, not allowed) is terminal for that commitment until that standing changes. A refused
+/// single day (`invalidValue`) is only skipped and retried later. Everything is keyed by user id.
+enum GroupContributionFetchError: Error {
+    case waiting
+}
+
 public struct GroupContributionSyncService: GroupContributionSyncing {
     private let userID: UserID
     private let repository: any GroupCommitmentRepository
@@ -71,10 +76,30 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
 
         var fetchedAt: Date?
         var items: [GroupCommitmentID: Item] = [:]
+        /// After a failed fetch nothing asks the server again until this time (the outbox backoff, doubling to a cap).
+        var fetchFailures = 0
+        var fetchRetryAfter: Date?
 
         func store(_ items: [GroupCommitmentID: Item], at date: Date) {
             self.items = items
             fetchedAt = date
+            fetchFailures = 0
+            fetchRetryAfter = nil
+        }
+
+        func failed(at date: Date) {
+            fetchFailures += 1
+            fetchRetryAfter = date.addingTimeInterval(GroupContributionOutbox.backoff(afterFailures: fetchFailures))
+        }
+
+        func mustWait(now: Date) -> Bool {
+            guard let fetchRetryAfter else { return false }
+            return fetchRetryAfter > now
+        }
+
+        /// The next run asks the server again (the member's standing may have changed).
+        func invalidate() {
+            fetchedAt = nil
         }
 
         func fresh(now: Date, window: TimeInterval) -> [GroupCommitmentID: Item]? {
@@ -126,17 +151,30 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
             + "\(p.settings.individualDailyTarget.map { String($0) } ?? "-")|\(p.exitDay?.key ?? "-")"
     }
 
-    private func fetch(now: Date, window: TimeInterval) async throws -> [GroupCommitmentID: Cache.Item] {
-        if let cached = await cache.fresh(now: now, window: window) {
+    /// One list call, then one narrow participation read for each commitment that is fed automatically. Commitments
+    /// that are only counted by hand are never read here.
+    private func fetch(
+        now: Date, window: TimeInterval, automatic: Set<GroupCommitmentID>, ignoringBackoff: Bool
+    ) async throws -> [GroupCommitmentID: Cache.Item] {
+        if let cached = await cache.fresh(now: now, window: window), automatic.isSubset(of: Set(cached.keys)) {
             return cached
         }
-        var items: [GroupCommitmentID: Cache.Item] = [:]
-        for commitment in try await repository.commitments(viewer: userID, circleID: nil) {
-            let snapshot = try await repository.snapshot(commitment.id, viewer: userID)
-            items[commitment.id] = Cache.Item(commitment: snapshot.commitment, participation: snapshot.viewerParticipation(userID))
+        if !ignoringBackoff, await cache.mustWait(now: now) {
+            throw GroupContributionFetchError.waiting
         }
-        await cache.store(items, at: now)
-        return items
+        do {
+            var items: [GroupCommitmentID: Cache.Item] = [:]
+            for commitment in try await repository.commitments(viewer: userID, circleID: nil) where automatic.contains(commitment.id) {
+                items[commitment.id] = try await Cache.Item(
+                    commitment: commitment, participation: repository.participation(in: commitment.id, viewer: userID)
+                )
+            }
+            await cache.store(items, at: now)
+            return items
+        } catch {
+            await cache.failed(at: now)
+            throw error
+        }
     }
 
     /// The events this person may feed from `source`: their own readings, never sample data.
@@ -175,7 +213,9 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
 
         let items: [GroupCommitmentID: Cache.Item]
         do {
-            items = try await fetch(now: moment, window: recentWindow)
+            items = try await fetch(
+                now: moment, window: recentWindow, automatic: Set(automatic.keys), ignoringBackoff: ignoringBackoff
+            )
         } catch {
             report.offline = true
             return report
@@ -249,11 +289,19 @@ public struct GroupContributionSyncService: GroupContributionSyncing {
                     acknowledged[day.day.key] = AcknowledgedContributionDay(value: day.value, completed: day.completed)
                     report.sent += 1
                 } catch let error as GroupCommitmentError {
-                    if error == .rateLimited {
-                        failed = true
-                    } else {
-                        // The server said no (blocked, left, consent, closed): terminal until standing changes.
+                    switch error {
+                    case .notParticipant, .removed, .ended, .notConsenting, .notAllowed:
+                        // The server said no for a reason about the member's standing: terminal until it changes.
                         refused = true
+                    case .invalidValue:
+                        // The server answers `false` for transient reasons too (a day it does not count yet near
+                        // midnight, the per-day cap). Skip this day, keep the others, retry later with backoff,
+                        // and look at the member's standing again on the next run.
+                        failed = true
+                        await cache.invalidate()
+                        continue
+                    default:
+                        failed = true
                     }
                     break
                 } catch {
