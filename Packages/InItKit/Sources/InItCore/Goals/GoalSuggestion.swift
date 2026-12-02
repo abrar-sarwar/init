@@ -199,7 +199,8 @@ public enum GoalSuggestionCatalog {
         daily("smoke-free", "Go smoke-free", .wellness),
         daily("nicotine-free", "Go nicotine-free", .wellness),
         daily("alcohol-break", "Take a break from alcohol", .wellness),
-        daily("alcohol-less", "Drink less alcohol", .wellness),
+        // Counted in the direction the goal model measures: alcohol-free days reached each week.
+        weekly("alcohol-less", "Drink less alcohol", .wellness, unit: "alcohol-free days", 3),
         daily("screen-time", "Cut back on screen time", .wellness),
         daily("routine", "Build a healthier routine", .wellness),
         weekly("call", "Call someone I care about", .relationships, unit: "calls", 1),
