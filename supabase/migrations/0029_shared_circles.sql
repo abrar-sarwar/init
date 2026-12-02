@@ -99,6 +99,7 @@ create or replace function init_authorization.make_circle_invite_code()
 returns text
 language plpgsql
 volatile
+security definer
 set search_path = ''
 as $$
 declare
