@@ -32,7 +32,7 @@ public struct TimelapseTimeline: Sendable, Equatable {
     public init(reduceMotion: Bool = false) {
         self.reduceMotion = reduceMotion
         leadIn = reduceMotion ? 0.3 : 0.5
-        steps = reduceMotion ? Array(repeating: 0.9, count: 6) : [1.1, 1.0, 1.1, 1.3, 1.5, 2.4]
+        steps = reduceMotion ? Array(repeating: 0.9, count: 6) : [1.1, 1.0, 1.1, 1.3, 1.7, 3.2]
     }
 
     /// When the time-lapse finishes growing, in seconds from its start.

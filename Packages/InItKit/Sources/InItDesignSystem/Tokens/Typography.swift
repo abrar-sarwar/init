@@ -35,20 +35,21 @@ public enum Typography {
 
     // MARK: Milo's voice
 
-    /// Milo's lines are set in the system rounded face at this weight. Changing his voice is this
-    /// one place: the three sizes below and `script(fixedSize:)` all read it.
-    static let scriptWeight: Font.Weight = .semibold
+    /// Milo's lines are set in Chalkboard SE Bold, the face of his character design. It is used for
+    /// his speech only: questions, answers, buttons and navigation stay in the system face. The
+    /// custom sizes track Dynamic Type through `relativeTo`. Changing his voice is this one place.
+    static let scriptFace = "ChalkboardSE-Bold"
 
     /// Speech bubbles.
-    public static let script = Font.system(.body, design: design, weight: scriptWeight)
+    public static let script = Font.custom(scriptFace, size: 17, relativeTo: .body)
     /// Celebration lines and share-card accents.
-    public static let scriptLarge = Font.system(.title2, design: design, weight: .bold)
+    public static let scriptLarge = Font.custom(scriptFace, size: 22, relativeTo: .title2)
     /// Small notes beside illustrations.
-    public static let scriptSmall = Font.system(.footnote, design: design, weight: scriptWeight)
+    public static let scriptSmall = Font.custom(scriptFace, size: 13, relativeTo: .footnote)
 
     /// Milo's voice at an exact size, for drawings that scale with their canvas (share cards, signs he holds).
     public static func script(fixedSize: CGFloat) -> Font {
-        Font.system(size: fixedSize, weight: scriptWeight, design: design)
+        Font.custom(scriptFace, fixedSize: fixedSize)
     }
 
     // MARK: Tracking

@@ -23,27 +23,27 @@ struct GardenSlotTests {
         #expect(a == b)
     }
 
-    @Test("Slots alternate sides and rise monotonically")
+    @Test("Every slot has two sides and the slots rise monotonically")
     func sidesAndHeights() {
-        #expect(GardenState.leafSide(slot: 0) == 1)
-        #expect(GardenState.leafSide(slot: 1) == -1)
+        #expect(GardenState.leafSides == [1, -1], "every node has a leaf on each side")
         let heights = (0 ..< 17).map { GardenState.leafPosition(slot: $0) }
         #expect(heights == heights.sorted())
-        #expect(heights.allSatisfy { $0 <= 0.94 })
+        #expect(heights.allSatisfy { $0 <= 0.95 })
     }
 
     @Test("Right-hand leaves point right of the stem and left-hand leaves point left")
     func orientation() {
         for slot in 0 ..< 17 {
-            let g = LeafGeometry(leaf: leaf("x", slot: slot), crowd: 4)
-            let side = GardenState.leafSide(slot: slot)
-            // Out from the stem horizontally relative to where the stem is heading.
-            let t = GardenState.leafPosition(slot: slot)
-            let heading = GardenPlant.heading(t) * .pi / 180
-            let stemDir = CGPoint(x: sin(heading), y: -cos(heading))
-            let cross = stemDir.x * g.direction.y - stemDir.y * g.direction.x
-            #expect(cross * side > 0, "slot \(slot)")
-            #expect(g.direction.y < 0.3, "leaves reach up and out, not down (slot \(slot))")
+            for side in GardenState.leafSides {
+                let g = LeafGeometry(leaf: leaf("x", slot: slot), side: side, crowd: 4)
+                // Out from the stem horizontally relative to where the stem is heading.
+                let t = GardenState.leafPosition(slot: slot)
+                let heading = GardenPlant.heading(t) * .pi / 180
+                let stemDir = CGPoint(x: sin(heading), y: -cos(heading))
+                let cross = stemDir.x * g.direction.y - stemDir.y * g.direction.x
+                #expect(cross * side > 0, "slot \(slot)")
+                #expect(g.direction.y < 0.3, "leaves reach up and out, not down (slot \(slot))")
+            }
         }
     }
 

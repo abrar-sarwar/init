@@ -94,4 +94,20 @@ extends; Reduce Motion shows them at once.
   sequence of still pictures, no sway, floating leaves or bobbing.
 - Haptics are decided in `OnboardingHaptics` and played from single pulses; none while the counter climbs.
 - This is an imagined future, labelled by its own copy; nothing in it is the person's real progress.
-- Milo's speech font stays the owner-confirmed rounded system font (see above), not Chalkboard SE.
+- **Milo's speech is Chalkboard SE Bold again** (`Typography.script*`, one place), superseding the
+  rounded-system-font decision above after the owner's later request. Only Milo's dialogue uses it;
+  questions, answers, buttons and navigation stay in the system face. The custom sizes track Dynamic
+  Type (`relativeTo:`); checked at Accessibility 3 in the bubble with no clipping.
+
+### Leaf pairs, the finale, and the foreground-active clock (2026-12-01, later)
+- Every interest grows a **node with a branchlet and a leaf on each side** (`GardenState.leafSides`),
+  not one leaf on alternating sides.
+- The billion-day finale is a pea-tree ecosystem: tapered branches with sub-branches and leaf
+  clusters, pods on stalks, treehouses on ropes, three generations of smaller trees, garden beds,
+  huts, clouds, and a crowd placed once without overlap. The camera is width-aware so the person's
+  Milo is never cropped.
+- **The ending's clock counts foreground time only** (`OnboardingViewModel.endingElapsed`,
+  `endingSceneActivity`). Backgrounding pauses it, so it cannot be skipped; haptics are edges of
+  that clock and are never replayed.
+- Developer Tools (DEBUG only) can hold the ending at named moments (Jump menu, scrubber) for
+  review. Verified absent from the Release-Production binary.

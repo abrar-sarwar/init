@@ -18,6 +18,7 @@ struct OnboardingEndingOverlay: View {
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var lastMilestone = 0
     @State private var haptic: MiloHaptic?
     @State private var hapticCount = 0
@@ -32,12 +33,16 @@ struct OnboardingEndingOverlay: View {
     }
 
     var body: some View {
-        if let start = viewModel.endingStart {
+        if viewModel.endingHasBegun {
             TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active)) { context in
-                content(elapsed: context.date.timeIntervalSince(start), now: context.date)
+                content(elapsed: viewModel.endingElapsed(now: context.date), now: context.date)
             }
-            .task(id: start) { await playHaptics(from: start) }
             .endingHaptics(haptic, count: hapticCount)
+            // The ending's clock only runs while the app is in the foreground: leaving pauses it and
+            // coming back resumes from the same moment.
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                viewModel.endingSceneActivity(isActive: phase == .active)
+            }
         }
     }
 
@@ -45,7 +50,7 @@ struct OnboardingEndingOverlay: View {
     private func content(elapsed: Double, now: Date) -> some View {
         let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
         let t = elapsed - flourish
-        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.7)
+        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.5)
         if t > -0.01 {
             let age = timeline.age(at: max(0, t))
             let milestone = TimelapseTimeline.milestoneIndex(atAge: age)
@@ -76,6 +81,13 @@ struct OnboardingEndingOverlay: View {
                             .accessibilityHidden(!showSecond)
                     }
                     .multilineTextAlignment(.center)
+                    // At accessibility sizes the lines are long enough to cross the picture, so they
+                    // sit on a soft panel and stay readable.
+                    .padding(typeSize.isAccessibilitySize ? Spacing.md : 0)
+                    .background(
+                        RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                            .fill(GardenPalette.paper.color.opacity(typeSize.isAccessibilitySize && showFirst ? 0.9 : 0))
+                    )
                     .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: showFirst)
                     .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: showSecond)
                     .accessibilityIdentifier("onboarding.ending.message")
@@ -103,12 +115,19 @@ struct OnboardingEndingOverlay: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: showButton)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .background(GardenPalette.paper.color.ignoresSafeArea())
             .opacity(cover)
             // While it is covering the screen, nothing underneath is reachable, and nothing on it
             // can end it early: the only control is the button that appears at the end.
             .contentShape(Rectangle())
             .allowsHitTesting(true)
+            .onChange(of: beatIndex(at: elapsed)) { old, new in
+                // One beat at a time, and never a catch-up of beats already passed.
+                if new == old + 1 {
+                    play(beat: new)
+                }
+            }
             .onChange(of: milestone) { _, new in
                 guard new > lastMilestone else { return }
                 lastMilestone = new
@@ -122,6 +141,8 @@ struct OnboardingEndingOverlay: View {
     private func dayCounter(age: Double, milestone: Int) -> some View {
         Text(TimelapseTimeline.dayText(atAge: age))
             .font(Typography.numeral)
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
             .foregroundStyle(GardenPalette.ink.color)
             .padding(.horizontal, Spacing.md)
             .padding(.vertical, Spacing.xs)
@@ -130,14 +151,14 @@ struct OnboardingEndingOverlay: View {
             .accessibilityIdentifier("onboarding.ending.day")
     }
 
-    /// One haptic per milestone, from the clock: soft at Day 5, light at 10, a subtle tap at 30,
-    /// medium at 100, strong at 1,000, then a short rising pattern for the billion-day reveal.
-    /// Nothing buzzes while the counter climbs. Beats already past when the sequence resumes are
-    /// skipped, not replayed.
-    private func playHaptics(from start: Date) async {
+    /// One haptic per beat: soft at Day 5, light at 10, a subtle tap at 30, medium at 100, strong at
+    /// 1,000, then a short rising pattern for the billion-day reveal. Nothing buzzes while the counter
+    /// climbs. Beats are edges of the foreground clock, so the app being backgrounded neither fires
+    /// them early nor replays them afterwards.
+    private func beats() -> [(time: Double, kind: MiloHaptic)] {
         let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
         let timeline = timeline
-        let finale: Double = timeline.arrival(of: 6)
+        let finale = timeline.arrival(of: 6)
         var beats: [(time: Double, kind: MiloHaptic)] = []
         beats.append((timeline.arrival(of: 1), .soft))
         beats.append((timeline.arrival(of: 2), .light))
@@ -148,19 +169,17 @@ struct OnboardingEndingOverlay: View {
         beats.append((finale + 0.2, .medium))
         beats.append((finale + 0.42, .light))
         beats.append((finale + 0.8, .success))
-        beats = beats.map { (time: $0.time + flourish, kind: $0.kind) }
-        for (time, kind) in beats {
-            let wait = start.addingTimeInterval(time).timeIntervalSinceNow
-            if wait < -0.25 {
-                continue
-            }
-            if wait > 0 {
-                try? await Task.sleep(for: .seconds(wait))
-            }
-            guard !Task.isCancelled else { return }
-            haptic = kind
-            hapticCount += 1
-        }
+        return beats.map { (time: $0.time + flourish, kind: $0.kind) }
+    }
+
+    private func beatIndex(at elapsed: Double) -> Int {
+        beats().filter { $0.time <= elapsed }.count
+    }
+
+    private func play(beat index: Int) {
+        guard index > 0, index <= beats().count else { return }
+        haptic = beats()[index - 1].kind
+        hapticCount += 1
     }
 }
 

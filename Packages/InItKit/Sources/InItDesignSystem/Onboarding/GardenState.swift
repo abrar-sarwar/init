@@ -85,18 +85,17 @@ public struct GardenState: Sendable, Hashable {
 
     /// Where along the stem (0 at the soil, 1 at the top) a slot sits. Depends on the slot alone.
     public static func leafPosition(slot: Int) -> Double {
-        min(0.94, 0.2 + 0.045 * Double(max(0, slot)))
+        min(0.95, 0.17 + 0.05 * Double(max(0, slot)))
     }
 
-    /// Which side of the stem a slot is on: +1 right, -1 left. Slots alternate, so both sides fill.
-    public static func leafSide(slot: Int) -> Double {
-        slot.isMultiple(of: 2) ? 1 : -1
-    }
+    /// A slot is a node on the stem with a leaf on *each* side of it, as a pea plant has. These
+    /// are the two sides: +1 right, -1 left.
+    public static let leafSides: [Double] = [1, -1]
 
     /// A small, fixed difference in each slot's angle (degrees) and length (factor), so the plant
     /// looks grown rather than stamped. Derived from the slot, never random.
-    public static func leafVariation(slot: Int) -> (angle: Double, length: Double) {
-        let h = (slot &* 2_654_435_761) & 0xFFFF
+    public static func leafVariation(slot: Int, side: Double = 1) -> (angle: Double, length: Double) {
+        let h = ((slot &* 2 &+ (side > 0 ? 0 : 1)) &* 2_654_435_761) & 0xFFFF
         return (Double(h % 13) - 6, 0.92 + Double((h / 13) % 17) / 100)
     }
 

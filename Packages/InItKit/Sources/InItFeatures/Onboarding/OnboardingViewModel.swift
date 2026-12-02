@@ -80,9 +80,50 @@ public final class OnboardingViewModel {
     public private(set) var line = ""
     /// Which of the scene's opening lines is showing.
     public private(set) var dialogueIndex = 0
-    /// When the ending (the flourish, then the time-lapse) began. Held here, not in the view, so an
-    /// interruption resumes by the clock and going back and forth can't restart it.
-    public private(set) var endingStart: Date?
+    /// Whether the ending (the flourish, then the time-lapse) has begun.
+    public private(set) var endingHasBegun = false
+    /// Seconds of the ending that have played while the app was in the foreground. Time spent in
+    /// the background never counts, so leaving the app can neither skip nor shorten the sequence.
+    private var endingActiveSeconds: Double = 0
+    /// When the app last became active during the ending. `nil` while inactive.
+    private var endingResumedAt: Date?
+
+    /// How far into the ending we are, counting only time the app was active. In DEBUG builds a
+    /// launch argument can freeze it at a chosen second for frame-by-frame review.
+    public func endingElapsed(now: Date = Date()) -> Double {
+        #if DEBUG
+            if let held = debugEndingOverride {
+                return held
+            }
+            if let frozen = Self.debugEndingTime {
+                return frozen
+            }
+        #endif
+        return endingActiveSeconds + (endingResumedAt.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+    }
+
+    /// The app became active or inactive. The ending pauses and resumes from the same position.
+    public func endingSceneActivity(isActive: Bool, now: Date = Date()) {
+        guard endingHasBegun else { return }
+        if isActive {
+            if endingResumedAt == nil {
+                endingResumedAt = now
+            }
+        } else if let resumed = endingResumedAt {
+            endingActiveSeconds += max(0, now.timeIntervalSince(resumed))
+            endingResumedAt = nil
+        }
+    }
+
+    #if DEBUG
+        /// Developer Tools' scrubber holds the ending at this second. Debug builds only; nothing in
+        /// a release build can set or read it.
+        public var debugEndingOverride: Double?
+        /// `--ui-test-ending-time=7.4` holds the ending at 7.4 seconds. Debug builds only.
+        static let debugEndingTime: Double? = ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix("--ui-test-ending-time=") }
+            .flatMap { Double($0.dropFirst("--ui-test-ending-time=".count)) }
+    #endif
     public private(set) var haptic: Pulse<MiloHaptic>?
     public private(set) var flourish: Pulse<MiloFlourish>?
     var firstGoalID: GoalID {
@@ -356,8 +397,10 @@ public final class OnboardingViewModel {
         // A draft saved where "how to grow" used to be asked resumes where it is asked now.
         let next = next == .participation ? .circles : next
         scene = next
-        if next == .ready, endingStart == nil {
-            endingStart = Date()
+        if next == .ready, !endingHasBegun {
+            endingHasBegun = true
+            endingActiveSeconds = 0
+            endingResumedAt = Date()
         }
         dialogueIndex = 0
         errorMessage = nil
@@ -370,6 +413,7 @@ public final class OnboardingViewModel {
         if next == .firstGoal, let goal {
             line = "\(goal.title). That's a good place to start."
         }
+        updateMiloResting()
     }
 
     private func saveDraft() async {
@@ -631,6 +675,14 @@ public final class OnboardingViewModel {
             interests.append(category)
             apply(engine.handle(.interestSelected(category, total: interests.count)))
         }
+        updateMiloResting()
+    }
+
+    /// While leaves are growing Milo sits and watches the plant between reactions, instead of
+    /// idling: his attention is on what the person just grew. Elsewhere he is simply happy.
+    private func updateMiloResting() {
+        let watching = !interests.isEmpty && (scene == .interests || scene == .firstGoal)
+        animator.rest(in: watching ? .watching : .happy)
     }
 
     // MARK: First goal

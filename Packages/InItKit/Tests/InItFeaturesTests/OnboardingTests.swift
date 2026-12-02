@@ -450,7 +450,7 @@ struct OnboardingTests {
         #expect(viewModel.scene == .ready)
         #expect(viewModel.line == "Look what we've started.")
         #expect(viewModel.continueTitle == "I'm InIt")
-        #expect(viewModel.endingStart != nil, "the ending clock starts when the scene does")
+        #expect(viewModel.endingHasBegun, "the ending clock starts when the scene does")
         #expect(!viewModel.canGoBack, "the time-lapse cannot be backed out of")
         #expect(viewModel.garden.hasPod && viewModel.garden.growth == 1)
         await viewModel.advance()

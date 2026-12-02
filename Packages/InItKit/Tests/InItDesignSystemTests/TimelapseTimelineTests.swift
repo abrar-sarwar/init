@@ -58,4 +58,33 @@ struct TimelapseTimelineTests {
         #expect(LifetimeLayout.branches.map(\.t) == LifetimeLayout.branches.map(\.t).sorted())
         #expect(LifetimeLayout.branches == LifetimeLayout.branches)
     }
+
+    @Test("The person's own Milo is always fully in view, and the crowd never stands on him")
+    func userMiloFits() {
+        // Phones from a compact 375 pt to the largest, tall and narrow ones included.
+        for screen in [
+            CGSize(width: 375, height: 667),
+            CGSize(width: 393, height: 852),
+            CGSize(width: 402, height: 874),
+            CGSize(width: 440, height: 956)
+        ] {
+            for step in stride(from: 0.0, through: 6.0, by: 0.25) {
+                let camera = LifetimeCamera(age: step, size: screen)
+                let size = 78 * LifetimeLayout.spriteScale(age: step)
+                let x = LifetimeLayout.userMiloX(age: step)
+                let left = camera.screen(x: x - size / 2, y: 0).x
+                let right = camera.screen(x: x + size / 2, y: 0).x
+                #expect(left >= 0, "Milo cropped at the left at age \(step) on \(screen)")
+                #expect(right <= screen.width)
+            }
+        }
+        for sprite in LifetimeLayout.sprites {
+            let m = LifetimeLayout.spriteScale(age: sprite.spawns)
+            let user = LifetimeLayout.userMiloX(age: sprite.spawns)
+            // Close behind him is fine only in the back rows, never on top of him.
+            if sprite.ground < 20 * m {
+                #expect(abs(sprite.x - user) > 20 * m, "Milo \(sprite.index) stands on the person's Milo")
+            }
+        }
+    }
 }

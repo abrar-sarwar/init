@@ -300,8 +300,11 @@ struct GardenPlant: View {
                 .trim(from: 0, to: state.isPlanted ? state.growth : 0)
                 .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 4 * k, lineCap: .round))
             ForEach(state.leaves) { leaf in
-                GardenLeaf(leaf: leaf, k: k, crowd: state.leaves.count)
-                    .transition(.opacity)
+                // A node on the stem, with a branchlet and a leaf on each side.
+                ForEach(GardenState.leafSides, id: \.self) { side in
+                    GardenLeaf(leaf: leaf, side: side, k: k, crowd: state.leaves.count)
+                        .transition(.opacity)
+                }
             }
             if state.growth > 0.35 {
                 // A tendril curling off the stem, as peas do.
@@ -350,6 +353,7 @@ private struct OnboardingStem: Shape {
 /// is drawn on.
 private struct GardenLeaf: View {
     let leaf: GardenState.Leaf
+    let side: Double
     let k: CGFloat
     /// How many leaves the plant has: many leaves are drawn a little smaller.
     let crowd: Int
@@ -358,14 +362,16 @@ private struct GardenLeaf: View {
     @State private var unfurl: Double = 0
 
     var body: some View {
-        GardenLeafShape(geometry: LeafGeometry(leaf: leaf, crowd: crowd), unfurl: unfurl, k: k)
-            .fill(GardenPalette.leaves[abs(leaf.tone) % GardenPalette.leaves.count].color)
+        let geometry = LeafGeometry(leaf: leaf, side: side, crowd: crowd)
+        let tone = GardenPalette.leaves[(abs(leaf.tone) + (side > 0 ? 0 : 1)) % GardenPalette.leaves.count].color
+        GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
+            .fill(tone)
             .overlay(
-                GardenLeafShape(geometry: LeafGeometry(leaf: leaf, crowd: crowd), unfurl: unfurl, k: k)
-                    .stroke(GardenPalette.stem.color, lineWidth: 1.2 * k)
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
+                    .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.2 * k, lineCap: .round, lineJoin: .round))
             )
             .overlay(
-                GardenLeafVein(geometry: LeafGeometry(leaf: leaf, crowd: crowd), unfurl: unfurl, k: k)
+                GardenLeafVein(geometry: geometry, unfurl: unfurl, k: k)
                     .stroke(leaf.accent.color.color, style: StrokeStyle(lineWidth: 1.6 * k, lineCap: .round))
             )
             .allowsHitTesting(false)
@@ -373,7 +379,8 @@ private struct GardenLeaf: View {
                 if reduceMotion {
                     unfurl = 1
                 } else {
-                    withAnimation(.spring(response: 0.62, dampingFraction: 0.58)) { unfurl = 1 }
+                    // The right-hand leaf opens first and the left follows a beat later.
+                    withAnimation(.spring(response: 0.7, dampingFraction: 0.6).delay(side > 0 ? 0 : 0.14)) { unfurl = 1 }
                 }
             }
     }
@@ -388,28 +395,27 @@ struct LeafGeometry: Equatable {
     let length: CGFloat
     let width: CGFloat
 
-    init(leaf: GardenState.Leaf, crowd: Int) {
+    init(leaf: GardenState.Leaf, side: Double = 1, crowd: Int) {
         let t = GardenState.leafPosition(slot: leaf.slot)
-        let side = GardenState.leafSide(slot: leaf.slot)
-        let variation = GardenState.leafVariation(slot: leaf.slot)
-        let scale = crowd > 6 ? max(0.66, 1 - Double(crowd - 6) * 0.035) : 1
+        let variation = GardenState.leafVariation(slot: leaf.slot, side: side)
+        let scale = crowd > 5 ? max(0.68, 1 - Double(crowd - 5) * 0.03) : 1
         // Degrees clockwise from straight up: the stem's heading, then out to the leaf's side.
-        let angle = (GardenPlant.heading(t) + side * (58 + variation.angle)) * .pi / 180
+        let angle = (GardenPlant.heading(t) + side * (50 + variation.angle)) * .pi / 180
         base = GardenPlant.point(t)
         direction = CGPoint(x: sin(angle), y: -cos(angle))
-        twig = 6 * scale
-        length = 30 * scale * variation.length
-        width = 15 * scale
+        twig = 11 * scale
+        length = 27 * scale * variation.length
+        width = 13 * scale
     }
 
-    /// Leaf tip when fully unfurled.
+    /// Where the branchlet ends and the leaf begins.
     var attach: CGPoint {
-        CGPoint(x: base.x + direction.x * twig, y: base.y + direction.y * twig)
+        CGPoint(x: base.x + direction.x * twig, y: base.y + direction.y * twig - 2)
     }
 }
 
-/// The leaf's outline: two curves from the attachment point out to a pointed tip. `unfurl` first
-/// extends the twig, then opens the blade.
+/// The leaf's outline and its branchlet. `unfurl` first extends the branchlet (curving gently
+/// upward), then opens the blade from its end.
 private struct GardenLeafShape: Shape {
     let geometry: LeafGeometry
     var unfurl: Double
@@ -422,24 +428,32 @@ private struct GardenLeafShape: Shape {
 
     func path(in _: CGRect) -> Path {
         let g = geometry
-        let twigT = CGFloat(min(1, max(0, unfurl / 0.35)))
-        let blade = CGFloat(max(0, (unfurl - 0.25) / 0.75))
-        func pt(_ origin: CGPoint, _ along: CGFloat, _ across: CGFloat) -> CGPoint {
-            // `across` is to the left of the direction of travel.
-            CGPoint(
-                x: (origin.x + g.direction.x * along + g.direction.y * across) * k,
-                y: (origin.y + g.direction.y * along - g.direction.x * across) * k
-            )
+        let twigT = CGFloat(min(1, max(0, unfurl / 0.4)))
+        let blade = CGFloat(max(0, (unfurl - 0.3) / 0.7))
+        func scaled(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: p.x * k, y: p.y * k)
         }
+        // Along the branchlet: a quad curve from the stem to `attach`, drawn as far as it has grown.
+        let end = CGPoint(x: g.base.x + (g.attach.x - g.base.x) * twigT, y: g.base.y + (g.attach.y - g.base.y) * twigT)
+        let control = CGPoint(
+            x: g.base.x + (g.attach.x - g.base.x) * 0.5 * twigT,
+            y: g.base.y + (g.attach.y - g.base.y) * 0.5 * twigT - 2.5 * twigT
+        )
         var path = Path()
-        path.move(to: CGPoint(x: g.base.x * k, y: g.base.y * k))
-        let attach = CGPoint(x: g.base.x + g.direction.x * g.twig * twigT, y: g.base.y + g.direction.y * g.twig * twigT)
-        path.addLine(to: CGPoint(x: attach.x * k, y: attach.y * k))
+        path.move(to: scaled(g.base))
+        path.addQuadCurve(to: scaled(end), control: scaled(control))
         guard blade > 0.01 else { return path }
+        func pt(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
+            // `across` is to the left of the direction of travel.
+            scaled(CGPoint(
+                x: g.attach.x + g.direction.x * along + g.direction.y * across,
+                y: g.attach.y + g.direction.y * along - g.direction.x * across
+            ))
+        }
         let l = g.length * blade, w = g.width * blade
-        path.move(to: CGPoint(x: attach.x * k, y: attach.y * k))
-        path.addQuadCurve(to: pt(attach, l, 0), control: pt(attach, l * 0.45, w))
-        path.addQuadCurve(to: CGPoint(x: attach.x * k, y: attach.y * k), control: pt(attach, l * 0.45, -w))
+        path.move(to: scaled(g.attach))
+        path.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
+        path.addQuadCurve(to: scaled(g.attach), control: pt(l * 0.45, -w))
         path.closeSubpath()
         return path
     }
@@ -457,7 +471,7 @@ private struct GardenLeafVein: Shape {
 
     func path(in _: CGRect) -> Path {
         let g = geometry
-        let blade = CGFloat(max(0, (unfurl - 0.45) / 0.55))
+        let blade = CGFloat(max(0, (unfurl - 0.5) / 0.5))
         var path = Path()
         guard blade > 0.01 else { return path }
         let a = g.attach

@@ -137,17 +137,33 @@ struct RenderSheetTests {
         ) }).leaves
         Self.render("timelapse", scale: 1) {
             HStack(spacing: 12) {
-                ForEach(0 ... 6, id: \.self) { step in
+                ForEach([0.0, 1, 2, 3, 4, 5, 5.5, 6], id: \.self) { step in
                     VStack(spacing: 4) {
-                        LifetimeScene(leaves: leaves, age: Double(step), time: 0, style: nil, milo: .happy)
+                        LifetimeScene(leaves: leaves, age: step, time: 0, style: nil, milo: .happy)
                             .frame(width: 300, height: 560)
                             .clipped()
-                        Text(TimelapseTimeline.dayText(atAge: Double(step))).font(.system(size: 14, weight: .bold, design: .rounded))
+                        Text(TimelapseTimeline.dayText(atAge: step)).font(.system(size: 14, weight: .bold, design: .rounded))
                     }
                 }
             }
             .padding(16)
             .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+        }
+    }
+
+    @Test("Time-lapse large frames", .enabled(if: directory != nil))
+    func timelapseLargeFrames() {
+        let leaves = GardenState(leaves: (0 ..< 3).map { GardenState.Leaf(
+            id: "l\($0)",
+            tone: $0,
+            accent: GardenPalette.Accent.allCases[$0 % 6]
+        ) }).leaves
+        for (name, age) in [("day-5", 1.0), ("day-30", 3.0), ("day-1000", 5.0), ("day-1e9", 6.0)] {
+            Self.render("frame-\(name)", scale: 1.5) {
+                LifetimeScene(leaves: leaves, age: age, time: 0, style: nil, milo: .waving)
+                    .frame(width: 390, height: 844)
+                    .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+            }
         }
     }
 }

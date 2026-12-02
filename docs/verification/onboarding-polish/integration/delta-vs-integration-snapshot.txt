@@ -1,0 +1,23 @@
+ App/InItUITests/GoogleSignInUITests.swift          |   2 +-
+ App/InItUITests/OnboardingShowcaseUITests.swift    |  32 +-
+ App/InItUITests/UITestSupport.swift                |  15 +-
+ .../Sources/InItCore/Milo/MiloInteraction.swift    |   9 +-
+ .../InItDesignSystem/Onboarding/GardenState.swift  |  56 +-
+ .../InItDesignSystem/Onboarding/GardenView.swift   | 143 +++-
+ .../Onboarding/LifetimeScene.swift                 | 809 +++++++++++++++++++++
+ .../Onboarding/LifetimeTimeline.swift              | 108 +++
+ .../InItFeatures/Developer/GardenStory.swift       |   2 +-
+ .../InItFeatures/Onboarding/OnboardingArt.swift    |   4 +-
+ .../InItFeatures/Onboarding/OnboardingEnding.swift | 172 +++++
+ .../Onboarding/OnboardingFlowView.swift            |  15 +-
+ .../InItFeatures/Onboarding/OnboardingScenes.swift |  23 +-
+ .../Onboarding/OnboardingViewModel.swift           |  40 +-
+ .../Sources/InItFeatures/Shared/MiloFlourish.swift |  27 +-
+ .../Tests/InItCoreTests/MiloInteractionTests.swift |   2 +-
+ .../InItDesignSystemTests/GardenSlotTests.swift    |  56 ++
+ .../InItDesignSystemTests/RenderSheetTests.swift   |  23 +
+ .../TimelapseTimelineTests.swift                   |  61 ++
+ .../InItFeaturesTests/DeveloperToolsTests.swift    |   3 +-
+ .../Tests/InItFeaturesTests/OnboardingTests.swift  |  29 +-
+ .../0015-onboarding-garden-and-milo-character.md   |  26 +
+ 22 files changed, 1593 insertions(+), 64 deletions(-)
