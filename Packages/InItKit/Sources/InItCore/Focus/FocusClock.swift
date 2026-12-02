@@ -84,10 +84,14 @@ public struct FocusClock: Sendable, Codable, Hashable {
     public var skipped: TimeInterval
     /// The most recent reading seen, so a clock that jumped backwards can't shorten a session.
     public var lastSeen: ClockAnchor
+    /// For someone joining a room that was already running: how far into the room's plan they arrived. The clock follows
+    /// the room's phases from there, and time before they joined is never theirs.
+    public var joinOffset: TimeInterval = 0
 
     public static let maximumActiveSeconds: TimeInterval = 8 * 3600
 
-    public init(plan: FocusPlan, startedAt: ClockAnchor, running: Bool = true) {
+    public init(plan: FocusPlan, startedAt: ClockAnchor, running: Bool = true, joinOffset: TimeInterval = 0) {
+        self.joinOffset = max(0, joinOffset)
         self.plan = plan
         self.startedAt = startedAt.wall
         banked = 0
@@ -123,11 +127,18 @@ public struct FocusClock: Sendable, Codable, Hashable {
     }
 
     public func snapshot(at now: ClockAnchor) -> FocusClockSnapshot {
-        position(active: activeSeconds(at: now), skipped: skipped)
+        let at = position(total: activeSeconds(at: now) + skipped + joinOffset, skippedBreak: skipped)
+        guard joinOffset > 0 else { return at }
+        let before = position(total: joinOffset, skippedBreak: 0)
+        return FocusClockSnapshot(
+            phase: at.phase, phaseElapsed: at.phaseElapsed, phaseRemaining: at.phaseRemaining,
+            focusedSeconds: max(0, at.focusedSeconds - before.focusedSeconds), breakSeconds: max(0, at.breakSeconds - before.breakSeconds),
+            cycle: at.cycle, totalCycles: at.totalCycles, isFinished: at.isFinished
+        )
     }
 
-    func position(active: TimeInterval, skipped: TimeInterval) -> FocusClockSnapshot {
-        var remaining = active + skipped
+    func position(total: TimeInterval, skippedBreak skipped: TimeInterval) -> FocusClockSnapshot {
+        var remaining = total
         var focused: TimeInterval = 0
         var breaks: TimeInterval = 0
         var n = 0
@@ -219,7 +230,7 @@ public struct FocusClock: Sendable, Codable, Hashable {
     /// When the plan will end if it keeps running, by the steady clock's offset from `now`.
     public func secondsUntilEnd(at now: ClockAnchor) -> TimeInterval? {
         guard let total = plan.totalSeconds else { return nil }
-        return max(0, total - skipped - activeSeconds(at: now))
+        return max(0, total - skipped - joinOffset - activeSeconds(at: now))
     }
 
     /// When a running clock reaches its end, as a wall-clock time for scheduling a notification.

@@ -146,6 +146,19 @@ struct FocusClockTests {
         #expect(b.nextPhaseChange(at: at(60)) == at(60).wall.addingTimeInterval(24 * 60))
     }
 
+    @Test("someone joining a running room follows its phases and is only credited from when they arrived")
+    func joinOffset() throws {
+        let plan = FocusPlan.pomodoro(focusMinutes: 25, breakMinutes: 5, cycles: 3)
+        // They arrive 20 minutes into the room's first focus block.
+        let c = FocusClock(plan: plan, startedAt: at(0), joinOffset: 20 * 60)
+        let first = c.snapshot(at: at(0))
+        #expect(first.phase == .focus && first.phaseRemaining == 5 * 60 && first.focusedSeconds == 0)
+        let later = c.snapshot(at: at(7 * 60))
+        #expect(later.phase == .shortBreak, "the room's break started two minutes ago")
+        #expect(later.focusedSeconds == 5 * 60, "only the five minutes they were there")
+        #expect(try c.secondsUntilEnd(at: at(0)) == #require(plan.totalSeconds) - 20 * 60)
+    }
+
     @Test("a forgotten timer is capped")
     func cap() {
         let c = clock(.stopwatch)
