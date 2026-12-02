@@ -16,6 +16,11 @@ public struct SupabaseAchievementRepository: AchievementRemoteSyncing {
         let version: Int
     }
 
+    struct VisibilityParameters: Encodable, Equatable {
+        let achievement_id: String
+        let visibility: String
+    }
+
     struct EventsParameters: Encodable {
         let events: [EventRow]
     }
@@ -78,6 +83,17 @@ public struct SupabaseAchievementRepository: AchievementRemoteSyncing {
 
     public func submit(_ unlock: AchievementUnlock) async throws {
         let api = try await database()
+        if unlock.visibility == .privateOnly {
+            // Narrowing a row the server holds works whatever the unlock's window (migration 0020). A server without
+            // that function, or without the row, falls through to the ordinary submit.
+            let narrowed: Bool? = try? await api.rpc(
+                "set_achievement_visibility",
+                params: VisibilityParameters(achievement_id: unlock.achievementID.rawValue, visibility: unlock.visibility.rawValue)
+            ).execute().value
+            if narrowed == true {
+                return
+            }
+        }
         let status: String = try await api.rpc("submit_achievement_unlock", params: Self.parameters(for: unlock)).execute().value
         if status == "rejected" {
             throw AchievementSyncError.rejected
