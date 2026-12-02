@@ -254,6 +254,20 @@ public actor LocalCircleRepository: CircleManaging, CircleMembershipObserving {
         await persist(value)
     }
 
+    public func transferOwnership(circleID: CircleID, to newOwner: UserID, by actor: UserID) async throws {
+        var value = await loaded()
+        guard let index = value.circles.firstIndex(where: { $0.id == circleID }) else { throw RepositoryError.notFound }
+        guard Self.role(value, actor, circleID) == .owner, newOwner != actor, Self.role(value, newOwner, circleID) != nil else {
+            throw CircleError.notAllowed
+        }
+        value.circles[index].ownerID = newOwner
+        for i in value.memberships.indices where value.memberships[i].circleID == circleID {
+            if value.memberships[i].userID == newOwner { value.memberships[i].role = .owner }
+            if value.memberships[i].userID == actor { value.memberships[i].role = .admin }
+        }
+        await persist(value)
+    }
+
     private static func add(_ value: inout Persisted, circleID: CircleID, userID: UserID) throws {
         guard let index = value.circles.firstIndex(where: { $0.id == circleID }) else { throw RepositoryError.notFound }
         guard !value.memberships.contains(where: { $0.circleID == circleID && $0.userID == userID }) else { return }

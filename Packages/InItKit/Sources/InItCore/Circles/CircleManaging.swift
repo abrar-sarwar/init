@@ -17,6 +17,16 @@ public protocol CircleManaging: CircleRepository {
     func redeemInvite(code: String, userID: UserID) async throws -> Circle
     func leave(circleID: CircleID, userID: UserID) async throws
     func removeMember(circleID: CircleID, userID: UserID, by actor: UserID) async throws
+    /// Owner only: hands the circle to another member, who becomes owner; the former owner becomes an admin. Lets an
+    /// owner leave afterwards.
+    func transferOwnership(circleID: CircleID, to newOwner: UserID, by actor: UserID) async throws
+}
+
+public extension CircleManaging {
+    /// Repositories that cannot move ownership refuse rather than pretend.
+    func transferOwnership(circleID _: CircleID, to _: UserID, by _: UserID) async throws {
+        throw CircleError.notAllowed
+    }
 }
 
 /// Optional live membership updates. Remote implementations must also enforce authorization server-side.
@@ -31,6 +41,8 @@ public enum CircleError: Error, Sendable, Hashable, LocalizedError {
     case ownerCannotLeave
     case limitBelowMembers
     case noSuchRequest
+    /// Too many wrong invite codes in a short time; try again in a few minutes.
+    case tooManyAttempts
 
     public var errorDescription: String? {
         switch self {
@@ -40,6 +52,7 @@ public enum CircleError: Error, Sendable, Hashable, LocalizedError {
         case .ownerCannotLeave: "Transfer ownership before leaving your circle."
         case .limitBelowMembers: "The member limit can't be lower than the current number of members."
         case .noSuchRequest: "That request is no longer pending."
+        case .tooManyAttempts: "Too many tries. Wait a few minutes and try again."
         }
     }
 }
