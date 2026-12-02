@@ -13,8 +13,8 @@ import Testing
     @MainActor
     struct ProfileCosmeticsRenderTests {
         /// The ids in `RewardCatalog.standard` (a core-side test pins this list to the catalog).
-        static let frames = ["profileframe:leaf", "profileframe:bloom"]
-        static let banners = ["profilebanner:meadow", "profilebanner:grove"]
+        static let frames = ["profileframe:leaf", "profileframe:bloom", "profileframe:finisher", "profileframe:steadymonth"]
+        static let banners = ["profilebanner:meadow", "profilebanner:grove", "profilebanner:podpower", "profilebanner:steadyweek"]
         static let palettes: [(String, Palette)] = [("light", .podLight), ("dark", .podDark)]
 
         static func png(_ palette: Palette, width: CGFloat = 220, height: CGFloat = 220, @ViewBuilder _ content: () -> some View) -> Data? {

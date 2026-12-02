@@ -5,6 +5,10 @@ import SwiftUI
 public enum ProfileFrameStyle: String, CaseIterable, Sendable {
     case leaf
     case bloom
+    /// Verified by the server: Finisher (a challenge seen through with others).
+    case finisher
+    /// Verified by the server: a circle's steady month, for a member who took part.
+    case steadymonth
 
     /// `profileframe:leaf` or just `leaf`. `nil` for anything else.
     public init?(rewardID: String?) {
@@ -25,6 +29,8 @@ public enum ProfileFrameStyle: String, CaseIterable, Sendable {
         switch self {
         case .leaf: 0.16
         case .bloom: 0.2
+        case .finisher: 0.18
+        case .steadymonth: 0.2
         }
     }
 
@@ -91,6 +97,28 @@ struct FrameArt: View {
                     .fill(colors.accent)
                 BlossomRing(count: count, radius: mid, petal: band * 0.27, phase: 0).fill(colors.coral)
                 BlossomRing(count: count, radius: mid, petal: band * 0.27, phase: 0, centerOnly: true).fill(colors.butter)
+            case .finisher:
+                // A laurel wreath: two sprays of leaves rising from the bottom, open at the top, tied with a berry at the bottom.
+                let count = compact ? 5 : 8
+                let gap: CGFloat = .pi / 5
+                Circle().strokeBorder(colors.accentStrong, lineWidth: max(1, band * 0.14)).padding(band * 0.5)
+                PetalRing(
+                    count: count, radius: mid, length: band * 1.6, width: band * 0.62, phase: -.pi / 2 + gap * 2, span: .pi - gap * 3,
+                    closed: false
+                ).fill(colors.accent)
+                PetalRing(
+                    count: count, radius: mid, length: band * 1.6, width: band * 0.62, phase: -.pi / 2 - gap * 2 - (.pi - gap * 3),
+                    span: .pi - gap * 3, closed: false
+                ).fill(colors.accent)
+                BlossomRing(count: 1, radius: mid, petal: band * 0.3, phase: .pi / 2, centerOnly: true).fill(colors.butter)
+            case .steadymonth:
+                // Linked days: two thin rings with leaves between them, and a small round bead between each pair of leaves.
+                let count = compact ? 8 : 15
+                Circle().strokeBorder(colors.accentStrong, lineWidth: max(1, band * 0.12)).padding(band * 0.12)
+                Circle().strokeBorder(colors.highlight, lineWidth: max(1, band * 0.12)).padding(band * 0.72)
+                PetalRing(count: count, radius: mid, length: band * 1.1, width: band * 0.5, phase: 0).fill(colors.accent)
+                BlossomRing(count: count, radius: mid, petal: band * 0.22, phase: .pi / CGFloat(count), centerOnly: true)
+                    .fill(colors.butter)
             }
         }
         .frame(width: size, height: size)
@@ -105,6 +133,9 @@ struct PetalRing: Shape {
     let length: CGFloat
     let width: CGFloat
     let phase: CGFloat
+    /// The angle the leaves cover (a full turn by default); `closed: false` puts a leaf at each end of a partial span.
+    var span: CGFloat = 2 * .pi
+    var closed = true
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -113,7 +144,8 @@ struct PetalRing: Shape {
         leaf.addQuadCurve(to: CGPoint(x: length / 2, y: 0), control: CGPoint(x: 0, y: -width * 1.3))
         leaf.addQuadCurve(to: CGPoint(x: -length / 2, y: 0), control: CGPoint(x: 0, y: width * 1.3))
         for index in 0 ..< count {
-            let angle = phase + 2 * .pi * CGFloat(index) / CGFloat(count)
+            let steps = closed ? count : max(count - 1, 1)
+            let angle = phase + span * CGFloat(index) / CGFloat(steps)
             let place = CGAffineTransform(rotationAngle: angle + .pi / 2 + .pi / 9)
                 .concatenating(CGAffineTransform(
                     translationX: rect.midX + radius * cos(angle),
