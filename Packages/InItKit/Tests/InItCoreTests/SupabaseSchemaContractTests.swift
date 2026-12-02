@@ -40,7 +40,12 @@ struct SupabaseSchemaContractTests {
     }
 
     private static func createdTables(in sql: String) throws -> Set<String> {
-        try Set(captures(#"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#, in: sql))
+        // Tables in a private schema (`init_account_deletion.*`) are not API tables: no API role has any access to the
+        // schema, and `accountDeletionContract` checks that separately.
+        try Set(captures(
+            #"create\s+table\s+(?!(?:if\s+not\s+exists\s+)?init_account_deletion\.)(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#,
+            in: sql
+        ))
     }
 
     private static func rlsEnabledTables(in sql: String) throws -> Set<String> {
@@ -741,6 +746,73 @@ struct SupabaseSchemaContractTests {
         #expect(sql.contains("circle_activity_events_personal_key"))
         #expect(sql.contains("publisher_id"))
         #expect(sql.contains("rank_me <= rank_target"))
+    }
+
+    private static func deletionSQL() throws -> String {
+        try String(contentsOf: migrationURL.deletingLastPathComponent().appending(path: "0025_account_deletion.sql"), encoding: .utf8)
+    }
+
+    @Test("0025: delete_my_account is bound to the caller, pinned, closed to public and anon, open to signed-in people")
+    func accountDeletionFunction() throws {
+        let sql = try Self.deletionSQL()
+        let lower = sql.lowercased()
+        let definition = try #require(lower.range(of: "create or replace function public.delete_my_account()"))
+        let body = String(lower[definition.lowerBound...])
+        #expect(body.contains("returns boolean"))
+        #expect(body.contains("security definer"))
+        #expect(body.contains("set search_path = ''"))
+        // No parameters: nobody can name another person. The identity is the JWT's.
+        #expect(body.contains("me uuid := (select auth.uid())"))
+        #expect(body.contains("if me is null then"))
+        #expect(body.contains("raise exception 'not authenticated'"))
+        #expect(body.contains("delete from auth.users where id = me"))
+        #expect(body.contains("revoke execute on function public.delete_my_account() from public, anon;"))
+        #expect(body.contains("grant execute on function public.delete_my_account() to authenticated;"))
+        #expect(!lower.contains("grant execute on function public.delete_my_account() to public"))
+        #expect(!lower.contains("to anon"))
+        #expect(!lower.contains("service_role"))
+    }
+
+    @Test("0025: every helper is a pinned definer closed to every API role, and the queue has no API access")
+    func accountDeletionHelpers() throws {
+        let sql = try Self.deletionSQL()
+        let lower = sql.lowercased()
+        let helpers = try Self.captures(#"create or replace function (init_account_deletion\.[a-z_]+)\("#, in: sql)
+        #expect(Set(helpers) == ["init_account_deletion.prepare", "init_account_deletion.before_user_delete"])
+        for name in helpers {
+            #expect(lower.contains("revoke execute on function \(name)("), "\(name) must be closed to API roles")
+        }
+        #expect(lower.components(separatedBy: "security definer").count - 1 >= 3)
+        #expect(lower.components(separatedBy: "set search_path = ''").count - 1 >= 3)
+        #expect(lower.contains("revoke all on schema init_account_deletion from public, anon, authenticated;"))
+        #expect(lower.contains("revoke all on init_account_deletion.storage_cleanup_queue from public, anon, authenticated;"))
+        #expect(lower.contains("alter table init_account_deletion.storage_cleanup_queue enable row level security;"))
+        #expect(lower.contains("before delete on auth.users"))
+    }
+
+    @Test("0025: an owner or creator can no longer cascade into other people's circle or commitment")
+    func accountDeletionForeignKeys() throws {
+        let lower = try Self.deletionSQL().lowercased()
+        #expect(lower.contains("circles_owner_id_fkey foreign key (owner_id) references auth.users (id) on delete restrict"))
+        #expect(lower
+            .contains("group_challenges_creator_id_fkey foreign key (creator_id) references public.profiles (id) on delete restrict"))
+        // The handover happens first: owners by admin then tenure, creators by circle role then tenure.
+        #expect(lower.contains("order by (m.role = 'admin') desc, m.created_at, m.user_id"))
+        #expect(lower.contains("when 'owner' then 0 when 'admin' then 1 else 2 end"))
+    }
+
+    @Test("0025: a SQL test covers deletion, handover, anonymisation, sessions and authorization")
+    func accountDeletionHasSQLTest() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "tests/account_deletion.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        for needle in [
+            "FK scan", "column scan", "O1 should pass to the admin", "O3 should pass to the longest-standing member",
+            "G1 should pass to the new circle owner", "G3 survived", "refresh tokens survived", "anon executed delete_my_account",
+            "unauthenticated", "second call", "decided_by should be cleared", "carry no personal identifier",
+        ] {
+            #expect(sql.contains(needle), "the SQL test should check: \(needle)")
+        }
     }
 
     @Test("0019: a SQL test reproduces each finding")

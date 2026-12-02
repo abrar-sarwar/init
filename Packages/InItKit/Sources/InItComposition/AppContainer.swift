@@ -113,7 +113,7 @@ public struct AppContainer: Sendable {
         let backendDescription: String
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
-            auth = SupabaseAuthRepository(client: client)
+            auth = SupabaseAuthRepository(client: client, configuration: supabase)
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
@@ -210,7 +210,8 @@ public struct AppContainer: Sendable {
         )
         let trackingStore = LocalTrackingStore(store: store)
         wired.tracking = makeTracking(store: trackingStore, isDevelopment: isDevelopment)
-        wired.onboardingDrafts = LocalOnboardingDraftStore(store: store)
+        let onboardingDrafts = LocalOnboardingDraftStore(store: store)
+        wired.onboardingDrafts = onboardingDrafts
         wired.blocks = blocks
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
@@ -278,6 +279,8 @@ public struct AppContainer: Sendable {
             account: [
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
                 ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
+                ClosureDataWiper { await onboardingDrafts.clear(for: $0) },
+                ClosureDataWiper { _ in UserDefaultsSavedIdeas.clear() },
             ]
         )
         #if os(iOS)

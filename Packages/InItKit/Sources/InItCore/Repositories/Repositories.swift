@@ -39,6 +39,8 @@ public protocol AuthRepository: Sendable {
     /// linking to an existing account with the same verified email.
     func signIn(with credential: FederatedCredential) async throws -> AuthSession
     func signOut() async throws
+    /// Deletes the account where it lives. Throws `AccountDeletionError` when nothing was deleted; a throw never
+    /// means a half-deleted account.
     func deleteAccount() async throws
 }
 

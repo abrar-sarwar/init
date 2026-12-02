@@ -272,8 +272,13 @@ public final class MiloViewModel {
 }
 
 /// Challenge ideas kept for later. Only Milo's own drafts: no one else's data.
-enum UserDefaultsSavedIdeas {
+public enum UserDefaultsSavedIdeas {
     private static let key = "init.milo.savedChallengeIdeas"
+
+    /// Removes the saved ideas (they are not kept per account, so account deletion clears them on this device).
+    public static func clear() {
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 
     static func load() -> [GroupChallengeProposal] {
         UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([GroupChallengeProposal].self, from: $0) } ?? []

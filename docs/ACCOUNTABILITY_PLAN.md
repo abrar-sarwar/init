@@ -312,3 +312,22 @@ manual check-ins are for linked-manual only (`GroupContributionPrecedence`).
 Integration still to do after merge: set `TrackingServices.groupContributions` and create the service in `AppContainer` with the
 creation flow's `GroupCommitmentTrackingLinking` store; add `LocalGroupContributionOutboxStore` to `dataWipers.health`; have the
 manual check-in path call `GroupContributionPrecedence.allowsManual`. Verified with fakes only, no real HealthKit data.
+
+## W5 Supabase account deletion (migration 0025)
+Status: implemented, verified on a throwaway Postgres (SQL tests) and package tests; not applied to any hosted database,
+nothing deployed. Resolves the pre-existing App Store blocker "account deletion on Supabase is unimplemented" except for
+the two deploy blockers below, and closes L8 (creator cascade).
+- Server: `delete_my_account()` + `BEFORE DELETE` trigger on `auth.users` that hands over circles (oldest admin, else
+  longest-standing member, else delete) and shared commitments (circle owner/admin, else longest-standing joined member,
+  else delete), anonymises circle-wide feed events and join-request deciders, deletes the rest through the cascades, and
+  ends all sessions. Data map and semantics: docs/SECURITY.md "Account deletion".
+- Bugs found by the new test and fixed in 0025: `guard_circle_join_request_update` restored `decided_by`, so deleting
+  anyone who had decided a join request failed; `circles.owner_id` and `group_challenges.creator_id` cascaded into other
+  people's data (now RESTRICT after a handover).
+- Client: `AuthRepository.deleteAccount` throws `AccountDeletionError` (offline / failed / notSignedIn);
+  `SessionController.deleteAccount` is server first, wipe only on success, double-tap safe; typed-confirmation sheet with
+  the exact copy; local development accounts still use the local repository.
+- Honest limits: shared totals drop by the leaver's contributions; DM conversations vanish for both people; storage
+  files of deleted circles need a cleanup job; Apple token revocation needs an Edge Function and secrets (both are
+  deploy blockers in docs/DEPLOYMENT.md); an access token lives until it expires but is inert; focus-timer state keyed by
+  goal id stays in UserDefaults; privacy policy URL and App Privacy labels still manual.

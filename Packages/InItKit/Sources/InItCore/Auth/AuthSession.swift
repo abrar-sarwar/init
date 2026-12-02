@@ -55,6 +55,29 @@ public enum AuthError: Error, Sendable, Hashable, LocalizedError {
     }
 }
 
+/// Why an account deletion did not happen. In every case nothing was deleted, on the server or on this device,
+/// and the person can try again.
+public enum AccountDeletionError: Error, Sendable, Hashable, LocalizedError {
+    /// No connection to the server (or it timed out).
+    case offline
+    /// The server refused or failed. Not a reason to guess: the account is as it was.
+    case failed
+    case notSignedIn
+
+    public var errorDescription: String? {
+        switch self {
+        case .offline:
+            "You're offline, so nothing was deleted. Your account and everything on this device are exactly as they were. "
+                + "Connect to the internet and try again."
+        case .failed:
+            "Something went wrong on our side, so nothing was deleted. Your account and everything on this device are "
+                + "unchanged. Please try again in a moment."
+        case .notSignedIn:
+            "You're signed out, so there is nothing to delete from here. Sign in again to delete your account."
+        }
+    }
+}
+
 public enum AuthValidation {
     public static let minimumPasswordLength = 8
 
