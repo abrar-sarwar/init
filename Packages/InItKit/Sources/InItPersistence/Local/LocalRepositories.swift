@@ -23,20 +23,36 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
             return data
         }
         var value = await store.load(Persisted.self, key: "goals") ?? Persisted()
+        let health = await store.load([ProgressEntry].self, key: Self.healthKey) ?? []
         if let data {
             return data
         }
+        // Entries a HealthKit read wrote live in their own file, kept out of device backups. An older "goals" file
+        // may still hold some: they are moved over here, and the next write drops them from it.
+        let migrating = value.entries.contains { !$0.isShareable }
+        value.entries += health.filter { stored in !value.entries.contains { $0.id == stored.id } }
+        var seeded = false
         if value.goals.isEmpty, let seed {
             value = Persisted(goals: seed.goals, entries: seed.entries)
-            await store.save(value, key: "goals")
+            seeded = true
         }
         data = value
+        if migrating || seeded {
+            await persist(value)
+        }
         return value
     }
 
+    public static let healthKey = "goal-health-entries"
+
+    /// Goals and hand-made entries go to "goals" (backed up with the device); HealthKit readings go to their
+    /// own file, excluded from backups, so Health data never leaves the phone inside one.
     private func persist(_ value: Persisted) async {
         data = value
-        await store.save(value, key: "goals")
+        var visible = value
+        visible.entries = value.entries.filter(\.isShareable)
+        await store.save(visible, key: "goals")
+        await store.save(value.entries.filter { !$0.isShareable }, key: Self.healthKey, excludedFromBackup: true)
     }
 
     public func seedIfEmpty(goals: [Goal], entries: [ProgressEntry]) async {
