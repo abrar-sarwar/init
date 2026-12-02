@@ -89,6 +89,8 @@ public struct GroupCommitmentsTodaySection: View {
         .sheet(isPresented: $showCreate, onDismiss: { Task { await model.load() } }, content: {
             CreateGroupCommitmentView(dependencies: dependencies)
         })
+        // Contain, so the children keep their own identifiers (a bare container identifier replaces them all).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.groupCommitments")
     }
 }
@@ -147,6 +149,8 @@ struct TodayCommitmentRow: View {
                 }
             }
         }
+        // Contain, so the children keep their own identifiers (a bare container identifier replaces them all).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.commitment.\(row.id.rawValue.uuidString)")
     }
 

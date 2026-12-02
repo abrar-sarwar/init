@@ -152,6 +152,14 @@ public struct RewardGrantService: Sendable {
         return fresh
     }
 
+    /// The frames and banners this person already owns for taking part in a circle achievement. The celebration names
+    /// these, not only what this very call granted: a grant made in an earlier pass (the app was closed before the
+    /// celebration was shown) must still be told.
+    public func ownedCircleMemberRewards(achievement: AchievementID, for user: UserID) async -> [RewardDefinition] {
+        let owned = await inventory.inventory(for: user)
+        return catalog.rewards(forCircleAchievement: achievement).filter { owned.owns($0.id) }
+    }
+
     /// Replays everything already earned, quietly: unlocks, issued outfits and the growth stage.
     /// Also carries pre-inventory ownership over, so nothing a person owned is lost or announced.
     @discardableResult

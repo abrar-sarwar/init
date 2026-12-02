@@ -58,9 +58,12 @@ struct VerifiedProfileRewardFeatureTests {
         await model.wear()
         #expect(model.worn.bannerID == banner)
 
-        // Asking again changes nothing: no second grant, no second announcement.
+        // Asking again grants nothing a second time. A celebration that has not been seen yet (the app was closed before
+        // it was shown) still names the banner the person owns; once it has been seen, nothing is announced again.
         let again = await CircleAchievementCenter(dependencies: deps).pending()
-        #expect(again.isEmpty || again.allSatisfy { $0.memberRewardNames.isEmpty })
+        #expect(again.first?.memberRewardNames == ["Steady week banner"])
+        await deps.circleCelebrations.markSeen([shown.id], viewer: deps.currentUserID)
+        #expect(await CircleAchievementCenter(dependencies: deps).pending().isEmpty)
         #expect(await deps.rewardInventory.inventory(for: deps.currentUserID).all.filter { $0.rewardID == banner }.count == 1)
         #expect(await remote.circleClaims.count == 1)
     }

@@ -51,6 +51,8 @@ struct CommitmentInvitationCard: View {
                 .disabled(isWorking)
             }
         }
+        // Contain, so the children keep their own identifiers (a bare container identifier replaces them all).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("commitment.invitation.\(overview.id.rawValue.uuidString)")
     }
 

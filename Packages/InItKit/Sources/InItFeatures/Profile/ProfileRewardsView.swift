@@ -8,6 +8,8 @@ public struct ProfileRewardsView: View {
     @State private var viewModel: ProfileRewardsViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let topID = "profile.rewards.top"
 
     public init(viewModel: ProfileRewardsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -15,10 +17,18 @@ public struct ProfileRewardsView: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                ProfileRewardsContent(viewModel: viewModel, identifierPrefix: "profile.rewards")
-                    .padding(.horizontal, Spacing.screenMargin)
-                    .padding(.vertical, Spacing.md)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    ProfileRewardsContent(viewModel: viewModel, identifierPrefix: "profile.rewards")
+                        .padding(.horizontal, Spacing.screenMargin)
+                        .padding(.vertical, Spacing.md)
+                        .id(Self.topID)
+                }
+                // The preview and "Wear it" sit above the list: choosing a row far down brings them back into view.
+                .onChange(of: viewModel.previewed?.id) { _, id in
+                    guard id != nil else { return }
+                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) { proxy.scrollTo(Self.topID, anchor: .top) }
+                }
             }
             .background(colors.background)
             .navigationTitle("Frames & banners")
