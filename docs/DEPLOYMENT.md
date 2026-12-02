@@ -4,7 +4,7 @@ First install, signing, Supabase checklist and the full device guide: `docs/DEVI
 This page is the short note for repeat installs. Read-only readiness check: `scripts/device-preflight.sh`.
 The test plan for the phone: `docs/DEVICE_TEST_CHECKLIST.md`.
 
-Backend: hosted Supabase project `init` (ref `gsrjkyklwiviisdonncn`), migrations 0001–0014 were applied when this was written; the tree now has 0001–0020 (see DEVICE_INSTALL.md section 7, including the `--include-all` caveat). No Vercel:
+Backend: hosted Supabase project `init` (ref `gsrjkyklwiviisdonncn`). Migrations `0001`-`0030` are applied (0015-0030 on 2026-12-02 with the owner's approval; see `docs/ALPHA_INSTALL.md`, "Hosted mode"). `0022` is intentionally absent.
 Supabase (Postgres + RLS + RPC + Auth) covers everything; no server code exists. The app code calls no
 Storage bucket and no Realtime channel (media is local, presence/chat are polled RPCs); migration 0015 still creates the
 private `circle-avatars` bucket for later use.
