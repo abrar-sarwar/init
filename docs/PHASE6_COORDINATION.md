@@ -57,3 +57,9 @@ After that: full UI suite on the final tip, serially; final report.
 - F7 LOW: `can_see_cosmetics` challenge_members branch lacks state filter (left/removed still see each other's cosmetics).
 - F8 LOW: `claim_circle_member_reward` unthrottled; `circle_evaluation_runs` pruning only for callers of evaluate.
 - F9 LOW: archive scheme of InIt-Development ships environment=development (fixtures, Developer Tools): forbid or assert.
+
+## Update: server findings fixed in migration 0028 (branch fix-a-server-rules)
+R1-F1 (legacy challenge path), F3 (docs), F6 (ceiling guard removed, day clamped), F7 (cosmetics visibility), F8 (claim throttle and run
+pruning) and R2-H4 (commitments no longer in the legacy list, `respond_to_challenge(true)` refuses them), R2-M3 (weekly Together completes
+'First one together': every judged full week met), R2-L2 (`-1` documented as the 'throttled' answer) are fixed server-side with
+`supabase/tests/review_fixes.sql`; the Swift evaluator mirrors the rules. Client-side items stay with the client worker.

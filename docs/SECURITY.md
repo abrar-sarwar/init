@@ -238,12 +238,24 @@ deletion against the server.
 A circle's achievements (ADR 0023) are decided by the server from the circle's own `commitment_contributions`, never from
 what a client says. What makes them hard to forge, and what does not:
 
-- **Real activity only.** A member counts in a commitment only with kept days on three distinct days there; a commitment
-  counts only with two such members (three across the circle for "Everyone in" and the thirty-day run). A creator who
-  contributes alone, however many days, unlocks nothing. A day counts only after it is over in every time zone and only if it
-  began at least 24 hours after the commitment was created. A member at the per-day ceiling on three or more days is
-  ignored for that commitment. Blocked people (for whoever evaluates) and deleted accounts are ignored; paused and rest days
-  are neutral, never a miss.
+- **Elapsed days with at least two members, not proof of activity.** A member counts in a commitment only with kept days on
+  three distinct days there; a commitment counts only with two such members (three across the circle for "Everyone in" and
+  the thirty-day run). A creator who contributes alone, however many days, unlocks nothing. A day counts only after it is
+  over in every time zone and only if it began at least 24 hours after the commitment was created. Blocked people (for
+  whoever evaluates) and deleted accounts are ignored; paused and rest days are neutral, never a miss.
+  **What a "kept day" is not:** the server does not verify the activity behind it. `record_commitment_contribution` accepts
+  `day_completed = true` with `day_value = 0` from any joined member, and `circle_member_days` counts a completed day as
+  kept (that is how a done-or-not tick works, and personal-only metrics cannot send anything else). The guard is therefore
+  elapsed calendar time with several accounts in one circle, not real activity: about 8 days for "A steady week" (a creation
+  lead of 24 hours, then seven steady days, two accounts), about 31 days for "A steady month" and "Everyone in"'s three
+  members, and the kept-days ladder (25 / 100 / 500 / 1000) scales with accounts times days. Nothing these unlock is scarce
+  or paid (see the frame and banner section below for the one thing others can see).
+- **No ceiling guard (0028).** 0023 ignored a member whose value sat at ten times their target on three days. That treated
+  an honest over-achiever (a 12 km run against a 1 km target) as a forger and discounted real progress, so it is gone, in
+  SQL and in `CircleAchievementEvaluator`. The server now clamps a day to the ceiling (ten times the larger of the
+  commitment's and the member's daily target, at most 10,000,000) instead of refusing it, so the stored and summed value
+  stays bounded and nobody is ever dropped for a large day. A day with a number but no completion still needs the number
+  to reach the target.
 - **No client write path.** The tables are readable by circle members through RLS and writable by no API role. The only
   writer is a `security definer` function (`search_path = ''`) bound to `auth.uid()` being a member, rate limited to 30 an
   hour per person and circle, serialised per circle, idempotent. It is also run (throttled) after a contribution, inside a
@@ -257,9 +269,37 @@ what a client says. What makes them hard to forge, and what does not:
   account), so deleting an account leaves the circle's achievements and its decorations as they were.
 - **Residual collusion risk.** Two accounts belonging to one person that both keep days in a circle can unlock the low rungs
   (steady week, 25 days, first commitment); three can unlock the rest. The server cannot tell two accounts from two people,
-  and does not try to (no device or network fingerprinting). The cost is real days over weeks, and the rewards are two pod
-  decorations that are neither scarce nor sold. Anything scarcer or paid would need a different control (for example a
-  verified-identity requirement) and must not be attached to these achievements.
+  and does not try to (no device or network fingerprinting). The cost is calendar time (about 8 days with two accounts for a
+  steady week, about 31 with three for a steady month), not effort, and the circle rewards are two pod decorations that are
+  neither scarce nor sold. Anything scarcer or paid would need a different control (for example a verified-identity
+  requirement) and must not be attached to these achievements.
+- **First one together, weekly targets (0028).** A weekly Together commitment completes "First one together" when its end day
+  is over everywhere and every full Monday-to-Sunday week that anyone was expected on reached the shared weekly target (a
+  partial first or last week is never judged; a week all members rested or paused is neutral; at least one such week is
+  needed). Nothing is stored and nothing is framed as a miss: a short week just means not completed yet. It adds no new
+  forgery surface beyond the contribution rules above.
+- **Evaluation throttles (0028).** `evaluate_circle_achievements` answers `-1` ("throttled", a normal answer and not an error)
+  after 30 calls an hour per person and circle, and `null` when the caller is not a member. `claim_circle_member_reward`
+  answers `throttled` after 10 heavy checks an hour per person and circle (cheap refusals answer first and use none of that
+  budget). The contribution hook also prunes `circle_evaluation_runs` older than two days for the whole circle.
+
+## Profile frames and banners other people see (migrations 0024, 0027, 0028)
+
+Four frames and banners are visible to others because the server can check what backs them (ADR 0024). Visibility is limited to
+friends, circle-mates and commitment mates, never across a block, and (0028) only to people who are **currently** in the
+shared circle or challenge: a member who left or was removed no longer sees, or is seen by, the other.
+
+| Item | Backed by | What the server checks | Honest cost to forge |
+|---|---|---|---|
+| `profileframe:finisher`, `profilebanner:podpower` | personal achievements `challenge-finisher`, `pod-power` | `challenge_finished_with_others` (0019, tightened in 0028): two distinct contributors, each with contributions on at least three distinct UTC days that began at least 24 hours after the challenge was created; for pod-power the collective target reached | Two accounts of one person, about three to four calendar days. Before 0028 it was minutes (no day or lead rule): finding R1-F1, fixed |
+| `profilebanner:steadyweek`, `profileframe:steadymonth` | circle achievements `circle-steady-week`, `circle-steady-month` | `claim_circle_member_reward`: current member, the circle holds the unlock, three kept days in a commitment the circle rules count | Calendar time with two (week) or three (month) accounts: about 8 and about 31 days, not activity (a completed tick with value 0 counts as kept) |
+
+**Product decision (accepted, not a hidden gap):** these are rare cosmetic frames and banners, not scarce, sold or ranking
+items. We accept that a determined person with two or three accounts can wear them after the stated number of days, and do
+not add identity or device fingerprinting for that. If any of them ever becomes scarce, paid or competitive, it needs a stronger
+control first (verified identity, or server-verified activity from an attested source). What a frame or banner never reveals:
+which achievement or circle it came from beyond its own art, and health-derived achievements are never shown to others.
+Growth-sourced frames and banners remain "Only you see this one".
 - **Blocks are caller-relative.** Whether someone's days count depends on who evaluates (a block is between two people), so
   the first evaluation that unlocks wins and, once unlocked, it is visible to every member. Nothing in the unlock row names the
   blocked person.

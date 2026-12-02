@@ -41,14 +41,19 @@ reward, so they have to be at least that hard to fake.
    "Everyone in" and the month also need **3 real members** across the circle.
 3. A day counts only if it began at least **24 hours after the commitment was created** (measured from UTC+14), so a
    commitment cannot be made and completed in one sitting.
-4. A member whose value sat **exactly at the per-day ceiling** (`record_commitment_contribution`'s 10x bound) on **3 or
-   more days** is ignored for that commitment: the ceiling is a bound, not a measurement.
+4. ~~A member whose value sat exactly at the per-day ceiling on 3 or more days is ignored for that commitment.~~
+   **Removed by migration 0028** (review finding R1-F6): the guard disqualified honest over-achievers (a 12 km run against a
+   1 km target), and evidence never discounts progress. `record_commitment_contribution` now **clamps** a day to the ceiling
+   (10x the larger of the commitment's and the member's daily target, at most 10,000,000) instead of refusing it, so what is
+   stored and summed stays bounded and nobody is ignored for a large day. The SQL and `CircleAchievementEvaluator` dropped the
+   guard together (`MemberDays.ceilingDays` and `ceilingDaysThatDisqualify` no longer exist), so the earlier SQL/Swift mismatch in
+   which rows the ceiling count considered is moot.
 5. One achievement per circle ever (`unique (circle_id, achievement_id)`); a decoration is granted to the **circle** once
    (`circle_cosmetics unique (circle_id, reward_id)`). Spawning circles does not farm anything: each circle needs real
    multi-member days of its own.
 6. Only an owner or admin can apply a decoration, only to that circle's `pod_decoration_id`, and only one the circle owns;
    a trigger refuses the same write from any other path (the circle owner updating the row directly included).
-7. Evaluation is rate limited (30 an hour per person and circle), bound to `auth.uid()` being a member, serialised per
+7. Evaluation is rate limited (30 an hour per person and circle; the 31st answers `-1`, "throttled", not an error), bound to `auth.uid()` being a member, serialised per
    circle, and idempotent. It also runs, throttled to once a minute per circle, after `record_commitment_contribution`, so
    unlocks appear without trusting the client, and a failed evaluation never undoes the contribution.
 
@@ -71,11 +76,36 @@ Together", "Better Together", and for Together "Pod Power") through `Achievement
 
 ## Residual risk
 Two accounts held by one person can both keep days in a circle and unlock the low rungs (steady week, 25 days, first
-commitment). The server cannot tell. The cost is real days over weeks, and the rewards are two pod decorations that are not
-scarce or sold; the thirty-day run and "Everyone in" need three accounts. See docs/SECURITY.md.
+commitment). The server cannot tell. The cost is **elapsed calendar time, not activity**: `record_commitment_contribution`
+accepts `day_completed = true` with `day_value = 0` from a joined member and a completed day counts as kept, so about 8 days
+with two accounts for a steady week and about 31 with three for the month, whatever anyone actually did. The circle rewards are
+two pod decorations that are not scarce or sold; the thirty-day run and "Everyone in" need three accounts. (An earlier version of
+this section said the cost was "real days over weeks": that overstated it.) See docs/SECURITY.md, which also covers the profile
+frame and banner that others can see.
+
+## Review fixes (migration 0028)
+- **"First one together" for weekly targets.** 0023 only recognised an overall target (`completed_at`, set when the shared total is
+  reached), so the default Together commitment (`target_period = 'weekly'`) could never unlock it. Rule: once the end day is
+  over in every zone, every **full Monday-to-Sunday week inside the window that anybody was expected on** reached the shared
+  weekly target, and at least one such week exists. A partial first or last week is never judged; a week in which every member
+  was resting or paused is neutral (skipped); rest days inside a judged week stay neutral for the members but the week is judged
+  on its total. The unlock day is the commitment's last day. A short week only means "not completed yet": nothing is worded as a
+  miss, nothing is stored (weekly commitments still never set `completed_at`, so contributions never close early) and the
+  commitment remains an ordinary ongoing one. Chosen over a gentler "final week and 60% of weeks" because every week has the same
+  bar, so "completed" means what it says and the rule is as simple to state as the SQL is to write; a group that wants a softer
+  finish can set an overall target instead. Implemented in SQL (`init_authorization.weekly_together_complete`, using
+  `commitment_total_for(commitment, week, true)`) and in Swift (`CommitmentEngine.weeklyTogetherCompleted` fed by
+  `CircleAchievementInput.Commitment.weeklyTarget/weeklyTotals`), pinned at n-1 / n weeks, partial weeks, a paused week, rest
+  days and mid-way joiners in `supabase/tests/review_fixes.sql` and `CircleReviewFixTests`.
+- **"Everyone in" tie-break.** The earliest day, then the smallest commitment id, in SQL and in Swift (it used to depend on
+  dictionary order in Swift).
+- **Throttles.** `evaluate_circle_achievements` answers `-1` ("throttled", a normal answer, not an error; `null` means "not a
+  member"). `claim_circle_member_reward` answers `throttled` after 10 heavy checks an hour per person and circle, and the
+  contribution hook prunes `circle_evaluation_runs` older than two days.
 
 ## Consequences
 - The server's SQL and the Swift evaluator are the same arithmetic written twice. `CircleAchievementSeedTests` pins the
   catalog rows and thresholds to the migration, and `supabase/tests/circle_achievements.sql` pins the SQL at each boundary.
 - A newer app's unknown circle achievement id is skipped, not drawn.
-- Weekly Together targets (`target_period = 'weekly'`) never set `completed_at`, so they do not complete "First one together".
+- Weekly Together targets (`target_period = 'weekly'`) never set `completed_at`; since 0028 they still complete "First one
+  together" through the weekly rule above, evaluated from the contributions each time.
