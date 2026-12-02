@@ -1,0 +1,95 @@
+import Foundation
+
+public extension CosmeticCatalog {
+    /// Whether wearing `item` would show something derived from Health: a piece whose source achievement is
+    /// health-derived (a step, distance, workout or stair milestone).
+    func isHealthDerived(_ item: CosmeticItem) -> Bool {
+        guard case let .achievement(id) = item.unlock else { return false }
+        return AchievementCatalog.definition(id)?.healthDerived ?? false
+    }
+
+    /// The look another person may see. A piece earned from a Health-derived achievement is only shown while
+    /// the person has chosen to share that achievement (`sharedAchievements`: those whose visibility is not
+    /// private). Anything else stays in the owner's own wardrobe on this device.
+    func shareable(_ appearance: MiloAppearance, sharedAchievements: Set<AchievementID>) -> MiloAppearance {
+        var result = appearance
+        for slot in CosmeticSlot.allCases {
+            guard let item = item(slot, appearance[slot]), !item.isDefault, isHealthDerived(item),
+                  case let .achievement(id) = item.unlock, !sharedAchievements.contains(id) else { continue }
+            result[slot] = slot.defaultID
+        }
+        return result
+    }
+
+    /// Whether `appearance` wears anything that `shareable` would hold back unless it is shared.
+    func wearsHealthDerivedItem(_ appearance: MiloAppearance) -> Bool {
+        CosmeticSlot.allCases.contains { slot in
+            item(slot, appearance[slot]).map { !$0.isDefault && isHealthDerived($0) } ?? false
+        }
+    }
+}
+
+/// Wraps the profile store so the look that leaves the device never shows a private, Health-derived piece.
+///
+/// The owner keeps the full look in a local copy and still sees it; the server and everyone else get
+/// `CosmeticCatalog.shareable`. Every write goes through here, so changing an achievement's visibility and
+/// saving the profile again is enough to publish or withdraw the piece.
+public actor ShareableLookProfileRepository: ProfileRepository {
+    private let inner: any ProfileRepository
+    private let catalog: CosmeticCatalog
+    private let sharedAchievements: @Sendable (UserID) async -> Set<AchievementID>
+    private let loadLocalLook: @Sendable (UserID) async -> MiloAppearance?
+    private let saveLocalLook: @Sendable (UserID, MiloAppearance) async -> Void
+
+    public init(
+        wrapping inner: any ProfileRepository,
+        catalog: CosmeticCatalog = .standard,
+        sharedAchievements: @escaping @Sendable (UserID) async -> Set<AchievementID>,
+        loadLocalLook: @escaping @Sendable (UserID) async -> MiloAppearance?,
+        saveLocalLook: @escaping @Sendable (UserID, MiloAppearance) async -> Void
+    ) {
+        self.inner = inner
+        self.catalog = catalog
+        self.sharedAchievements = sharedAchievements
+        self.loadLocalLook = loadLocalLook
+        self.saveLocalLook = saveLocalLook
+    }
+
+    public func profile(for userID: UserID) async throws -> UserProfile {
+        try await restoringLocalLook(inner.profile(for: userID))
+    }
+
+    public func profiles(for userIDs: [UserID]) async throws -> [UserProfile] {
+        var result: [UserProfile] = []
+        for profile in try await inner.profiles(for: userIDs) {
+            await result.append(restoringLocalLook(profile))
+        }
+        return result
+    }
+
+    public func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool {
+        try await inner.isHandleAvailable(handle, excluding: userID)
+    }
+
+    public func update(_ profile: UserProfile) async throws {
+        var outgoing = profile
+        if let appearance = profile.miloAppearance {
+            let shared = await sharedAchievements(profile.id)
+            outgoing.miloAppearance = catalog.shareable(appearance, sharedAchievements: shared)
+            await saveLocalLook(profile.id, appearance)
+        }
+        try await inner.update(outgoing)
+    }
+
+    /// The owner's full look, but only while the server's copy is what that look publishes (so a change
+    /// made on another device still wins).
+    private func restoringLocalLook(_ profile: UserProfile) async -> UserProfile {
+        guard let local = await loadLocalLook(profile.id) else { return profile }
+        let shared = await sharedAchievements(profile.id)
+        guard catalog.shareable(local, sharedAchievements: shared) == profile.miloAppearance
+            || catalog.shareable(local, sharedAchievements: []) == profile.miloAppearance else { return profile }
+        var restored = profile
+        restored.miloAppearance = local
+        return restored
+    }
+}

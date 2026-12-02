@@ -40,6 +40,11 @@ public final class MiloLookModel {
         await RewardCenter(dependencies: dependencies).carryOverLegacyWardrobe()
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         appearance = await permitted(profile?.miloAppearance ?? .default)
+        // A look saved before pieces earned from Health were held back may still be on the server; saving it
+        // again through the profile store publishes only what is shared.
+        if let profile, let stored = profile.miloAppearance, dependencies.cosmetics.wearsHealthDerivedItem(stored) {
+            try? await dependencies.profiles.update(profile)
+        }
     }
 
     /// The look with anything the user doesn't own (or that no longer fits together) removed. Applied
