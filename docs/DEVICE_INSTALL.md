@@ -1,3 +1,10 @@
+> **Internal alpha: start with `docs/ALPHA_INSTALL.md`** (current, exact, uses a backend on your Mac). This longer guide is the
+> reference for signing, hosted Supabase and Google Sign-In. Parts of it predate the final build: the migration list is now
+> `0001`-`0029` (not `0001`-`0020`), phone sign-in by SMS code **exists** in the app (it needs a real SMS provider, so it is not
+> testable on the local backend), server-side account deletion **exists** (`delete_my_account`, migration 0025; Apple token
+> revocation and cleanup of circle image files are not built), and the app accepts plain HTTP to a private-network address in
+> development builds (so a phone can use a backend on the Mac).
+
 # Installing InIt on a real iPhone
 
 The single authoritative guide from a clean checkout to the app running on the owner's iPhone through
