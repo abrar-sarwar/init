@@ -32,12 +32,16 @@ public final class FocusSessionController {
     public private(set) var joinable: [FocusRoomSummary] = []
     public private(set) var room: FocusRoomSummary?
     public private(set) var roomPeople: [RoomPerson] = []
+    /// Who is drawn in the shared room: real participants only, minus anyone blocked or who hides their Milo.
+    public private(set) var roomRoster: PodRoster?
     public private(set) var errorMessage: String?
     public private(set) var clockWasAdjusted = false
     public var environment: FocusEnvironment = .cozyStudy
     public var selectedGoalID: GoalID?
     public var audience: FocusAudience = .solo
     public var plan: FocusPlan = .quick(minutes: 25)
+    /// What the person is working on, shown to the room. Empty uses the commitment's name.
+    public var note = ""
 
     public struct RoomPerson: Identifiable, Sendable, Hashable {
         public let userID: UserID
@@ -105,13 +109,30 @@ public final class FocusSessionController {
         let profiles = await (try? dependencies.profiles.profiles(for: ids)) ?? []
         let names = Dictionary(profiles.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         let hidden = await dependencies.blocks.hidden(from: me)
-        roomPeople = summary.participants.filter { !hidden.contains($0.userID) && $0.state != .left }.map {
+        let present = summary.participants.filter { !hidden.contains($0.userID) && $0.state != .left }
+        roomPeople = present.map {
             RoomPerson(
                 userID: $0.userID, name: $0.userID == me ? "You" : (names[$0.userID] ?? "Someone"),
                 state: $0.state, focusedSeconds: $0.focusedSeconds, isViewer: $0.userID == me
             )
         }
+        // The same privacy rules as a circle's pod: blocked people and people who hide their Milo are not drawn.
+        let byID = Dictionary(profiles.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let candidates = present.map { part -> PodCandidate in
+            let profile = byID[part.userID]
+            return PodCandidate(
+                userID: part.userID, displayName: part.userID == me ? "You" : (names[part.userID] ?? "Someone"),
+                appearance: profile?.miloAppearance, hidesMilo: !(profile?.sharesMilo ?? true)
+            )
+        }
+        roomRoster = PodRoster.make(
+            candidates: candidates, viewer: me, blocked: hidden, memberCount: present.count, limit: Self.roomSeatLimit,
+            catalog: dependencies.cosmetics
+        )
     }
+
+    /// The most Milos drawn in one room. Larger rooms show a count, so the scene stays calm and cheap to draw.
+    public static let roomSeatLimit = 6
 
     // MARK: Ticking
 
@@ -135,7 +156,9 @@ public final class FocusSessionController {
         guard active == nil, completion == nil else { return }
         let now = sample
         let clock = FocusClock(plan: plan, startedAt: now)
-        let title = goals.first { $0.id == selectedGoalID }?.title ?? ""
+        let typed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = typed
+            .isEmpty ? (goals.first { $0.id == selectedGoalID }?.title ?? "") : String(typed.prefix(FocusRoomRules.maximumNoteLength))
         var session = ActiveFocusSession(
             ownerID: me, clock: clock, goalID: selectedGoalID, environment: environment,
             audience: canShare ? audience : .solo, title: title
@@ -340,6 +363,7 @@ public final class FocusSessionController {
         snapshot = nil
         room = nil
         roomPeople = []
+        roomRoster = nil
         persist()
         await dependencies.focusNotifier?.cancelAll()
         let records = await dependencies.focusHistory.records(for: me)

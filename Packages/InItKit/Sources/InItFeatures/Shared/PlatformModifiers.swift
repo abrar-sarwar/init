@@ -112,4 +112,13 @@ extension View {
             self
         #endif
     }
+
+    /// A full-screen cover on iPhone; a sheet where full-screen covers don't exist (the package's macOS test builds).
+    func fullScreenCoverOrSheet<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        #if os(iOS)
+            fullScreenCover(isPresented: isPresented, content: content)
+        #else
+            sheet(isPresented: isPresented, content: content)
+        #endif
+    }
 }

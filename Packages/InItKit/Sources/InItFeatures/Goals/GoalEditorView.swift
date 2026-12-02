@@ -334,6 +334,20 @@ public struct GoalEditorView: View {
                         )
                     }
                 }
+                group("Friends") {
+                    Toggle(isOn: Binding(get: { viewModel.allowsMatching }, set: { viewModel.allowsMatching = $0 })) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("Let friends find similar goals").font(Typography.bodyEmphasis)
+                            Text(viewModel.matchingIsSensitive
+                                ? "Off for goals like this. If you turn it on, friends can only see the general area, never your words, numbers or progress."
+                                :
+                                "Friends and circle-mates who also allow it can see you're both working on something like this. They never see your title or progress.")
+                                .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                        }
+                    }
+                    .tint(colors.accentStrong)
+                    .accessibilityIdentifier("goal.matching")
+                }
                 group("Tracking") {
                     Toggle(isOn: Binding(
                         get: { viewModel.tracking == .automaticWhenAuthorized },

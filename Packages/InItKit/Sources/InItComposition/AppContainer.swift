@@ -191,6 +191,9 @@ public struct AppContainer: Sendable {
             load: { await store.load(FocusBook.self, key: "focus-rooms") },
             save: { await store.save($0, key: "focus-rooms") }
         )
+        // The session in progress and the finished ones are kept per account, so a force quit loses nothing.
+        wired.focusSessionStore = UserDefaultsActiveFocusSessionStore()
+        wired.focusHistory = UserDefaultsFocusHistory()
         let earnedStore = LocalAchievementRepository(store: store)
         wired.achievements = earnedStore
         wired.achievementLedger = ledgerStore
@@ -265,6 +268,7 @@ public struct AppContainer: Sendable {
         #if os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
+                wired.focusNotifier = LocalFocusNotifier()
             }
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)

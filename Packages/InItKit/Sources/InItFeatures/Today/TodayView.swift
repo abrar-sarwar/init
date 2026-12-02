@@ -25,6 +25,7 @@ public struct TodayView: View {
     @State private var showDashboardEditor = false
     @State private var showTracking = false
     @State private var showLockIn = false
+    @State private var discovery: DiscoveryRoute?
     @State private var showNotifications = false
     @State private var challengeReload = 0
     /// Circles already shown by the richer summary card, so the plain card is not repeated for them.
@@ -93,6 +94,7 @@ public struct TodayView: View {
             ongoing: viewModel.ongoingFocus,
             onLockIn: { showLockIn = true }
         )
+        TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
         GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
         circles
         recentActivity
@@ -106,6 +108,15 @@ public struct TodayView: View {
             dependencies: dependencies,
             reloadToken: challengeReload + viewModel.loadCount
         )
+    }
+
+    /// After a goal is saved: if friends have compatible commitments, a moment to say so. Never blocks or delays the goal.
+    private func showMatches(for goal: Goal) async {
+        let matches = await GoalMatchingService(dependencies: dependencies).matches(for: goal)
+        guard !matches.isEmpty else { return }
+        // The editor sheet is still closing: wait for it before presenting the next one.
+        try? await Task.sleep(for: .milliseconds(700))
+        discovery = DiscoveryRoute(goal: goal, matches: matches, dependencies: dependencies)
     }
 
     public var body: some View {
@@ -153,9 +164,15 @@ public struct TodayView: View {
         }
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(dependencies: dependencies)) { goal in
-                Task { await viewModel.goalCreated(goal) }
+                Task {
+                    await viewModel.goalCreated(goal)
+                    await showMatches(for: goal)
+                }
             }
         }
+        .sheet(item: $discovery, onDismiss: { Task { await viewModel.load() } }, content: { route in
+            GoalMatchDiscoveryView(viewModel: route.model)
+        })
         .sheet(item: $checkInGoal, onDismiss: { checkInDate = nil }, content: { goal in
             CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies, date: checkInDate)) { _ in
                 Task { await viewModel.progressRecorded(on: goal) }
@@ -179,7 +196,7 @@ public struct TodayView: View {
             TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
         })
         .sheet(isPresented: $showLockIn, onDismiss: { Task { await viewModel.load() } }, content: {
-            LockInView(viewModel: LockInViewModel(dependencies: dependencies))
+            FocusHomeView(controller: FocusSessionController(dependencies: dependencies), dependencies: dependencies)
         })
         .sheet(isPresented: $showNotifications, onDismiss: { Task { await viewModel.load() } }, content: {
             NotificationsView(viewModel: NotificationsViewModel(dependencies: dependencies), dependencies: dependencies)
