@@ -54,3 +54,12 @@ fastlane/test_output
 .idea/
 .vscode/
 *.swp
+
+# Verification artefacts that are large or reproducible (kept locally)
+docs/verification/**/recording/
+docs/verification/**/*.trace/
+docs/verification/**/*.mp4
+docs/verification/onboarding-v3/*.log
+docs/verification/onboarding-v3/sim-*/
+docs/verification/onboarding-v3/compact/
+docs/verification/onboarding-v3/reduce-motion/

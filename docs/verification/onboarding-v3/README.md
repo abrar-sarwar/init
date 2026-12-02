@@ -1,7 +1,10 @@
 # Onboarding V3: what was built, what was checked, what was not
 
 Branch `feature/onboarding-redesign`, worktree `~/dev/init-onboarding`. Nothing pushed or merged in
-this round. Commits (oldest first): `adc98b3`, `c5cad25`, `ed795a6`, `97ba38c`, `f078c83`, `c11af7e`, `b86df3a`.
+this round. Commits (oldest first): `adc98b3`, `c5cad25`, `ed795a6`, `97ba38c`, `f078c83`, `c11af7e`, `b86df3a`, then `c3cf213`
+(tour + First Leaf), `ae3b93b`, `35c779a` (scoped Health, time-lapse peas), `81ee7cc` (wellness), `7522ae5`
+(tour layer fixes, UI tests, frame probe). **The stable commit for integration is `7522ae5`** (plus a final
+docs-only commit recording the verification below).
 
 ## Done, with the evidence for each
 
@@ -32,39 +35,54 @@ this round. Commits (oldest first): `adc98b3`, `c5cad25`, `ed795a6`, `97ba38c`, 
 - Backward navigation: interests, commitments and their pea places are held in the view model and the
   draft; `multipleCommitments` and the resume checks cover going back and returning.
 
-## Not done
+## Finish round: what was added after `b86df3a`
 
-- **Phase 7, the interactive walkthrough** (tutorial coordinator, spotlights over the real tabs, Milo
-  moving between controls, replay from settings). Not started: it needs a coordinator wired into
-  the real tab hierarchy and anchors on controls in five screens, which I could not do properly in
-  the remaining effort. Nothing in the app pretends to be it.
-- **Phase 8, The First Leaf**: not built. The groundwork exists (`AchievementRepository.grant` and
-  `record` are idempotent, `CosmeticItem` supports `.achievement` unlocks), but a head-leaf
-  slot, a field on `MiloAppearance` that older profiles decode as "leaf shown", a grandfathering rule
-  so existing users keep their leaf, the renderer rule, the reveal and the equip flow are not
-  written. Milo still has his leaf from the first screen.
-- **Phase 9 (tutorial and reward progress in the draft)**: the draft now keeps commitments
-  (`goalIDs`) and still keeps name, handle, interests, Health answered and scene. Tutorial and reward
-  state do not exist because those phases do not.
-- **Phase 6 detail**: the Day-365 time-lapse still draws only the interests' leaves and its own pods;
-  it does not draw one pea per chosen commitment. The garden flourish before it does.
+| Area | What exists | Evidence |
+|---|---|---|
+| Interactive walkthrough | Centralised `TutorialCoordinator` over the real tabs: Today, create goal (real editor, non-interactive, nothing saved), Explore, Circles, Find friends (real `FriendsView`, username search highlighted), Profile (Edit Profile), Milo. Spotlight cut-outs, Milo moves between targets, bubbles avoid the tab bar, pause, tap to advance, skip, replay from Profile, resume after interruption, foreground-only clock, Reduce Motion | `TutorialCoordinatorTests`; `TourAndLeafUITests` (3 pass: tour + reveal + equip + relaunch + replay; skip; tap-advance), frames `compact/tour-*`, `sim-tour/tour-*` |
+| The First Leaf | Separate `headLeaf` cosmetic slot; new Milo has no leaf until earned; reward, achievement and wardrobe item (stable ids `first-leaf` / `firstLeaf`); reveal with Equip Leaf; unlocks once; legacy profiles decode as "leaf shown" (existing users keep it); skipping the tour still leaves it claimable | `FirstLeafTests`, `FirstLeafSessionTests`, `CosmeticsTests`, `PodRosterTests`; `leaf-1-reveal.png`, `leaf-2-equipping.png`, `leaf-3-today.png` |
+| Day-365 time-lapse | Every commitment is a pea | `TimelapseTimelineTests`, `render/timelapse.png` |
+| Apple Health scope | Only the HealthKit types the matched commitments use are requested; a step with nothing measurable says so and has nothing to connect | `OnboardingTests.healthMatchesEachCommitment`, scoped-request tests, `AppleHealthOnboardingUITests`, `DeveloperToolsUITests` |
+| Wellness limits | Alcohol "drink less" is a weekly count of alcohol-free days. Real ceilings need a new goal model: documented, not built | `docs/WELLNESS_LIMIT_GOALS.md` |
 
-## Implemented but not verified
+## Verification
 
-- **Phone sign-in against a real provider.** No SMS provider is configured anywhere I can reach, so no
-  code was sent or verified. Delivery, code length/expiry on the project, the real Supabase error
-  strings (the app reads the error text to pick a message) and returning-user login are unverified.
-  See `docs/PHONE_AUTH_SETUP.md` for the exact configuration. No database migration is needed.
-- **Linking** a phone to an existing email/Google account is not implemented, on purpose (see that
-  document). A person who signed up by email and later signs in by phone gets a new account.
-- **Health permission scoping.** The Health request still asks for the same set of reads as before;
-  it is not narrowed to only the matched commitments. Only the *attachment* to goals is per
-  commitment.
-- **Instruments.** Performance was measured by timing the same Canvas on the CPU (`ImageRenderer`)
-  in tests; I did not run an Instruments Time Profiler trace on a device or simulator.
-- **Physical-device behaviour** (haptics, real SMS, real HealthKit) as before.
-- **Small-screen layouts** for the new commitments screen were not run on a compact device (no SE
-  device type is installed here).
+- **Package tests:** 503 tests pass (`swift test`); `make lint` clean (swiftlint not installed here).
+- **UI tests, standard simulator (iPhone 17, "InIt V3 Standard"):** tour/leaf (3), Apple Health (2),
+  Developer Tools replay (2), showcase walkthrough, ending frame probe: pass.
+- **UI tests, compact simulator (iPhone SE 3rd gen, 375x667, "InIt V3 Compact"):** showcase walkthrough,
+  welcome entrance, full tour + reveal + equip, ending frame probe: pass. Frames in `compact/`.
+- **Reduce Motion (system setting on the simulator):** showcase walkthrough and the full tour/reveal pass.
+  Frames in `reduce-motion/`.
+- **Phone sign-in:** still externally unverified (no SMS provider). Do not treat it as working.
+
+### Found by looking and not yet fixed
+
+- On the compact screen the tour's pause and Skip controls sit over the app's own header (Explore title,
+  chat button). Taps still work; it looks crowded. To be reworked in V4.
+- The commitments list is cramped under the plant on 375x667 and scrolls behind Continue.
+
+### Performance (simulator, Mac CPU; not a device)
+
+| Measure | Result |
+|---|---|
+| CPU drawing benchmark (`LifetimePerformanceTests`, `INIT_PERF=1`) | per-frame cost at the last milestone 8.6 ms to 2.9 ms; crowd placement 0.3 ms. This is a CPU `ImageRenderer` cost, **not** a frame rate |
+| Runtime frame pacing of the Day-365 time-lapse (`EndingPerformanceUITests`, debug probe) | standard sim: median 33.3 ms (the 30 fps budget), p95 66.7 ms, max 100 ms, **28% late frames**. Compact sim: median 33.3, p95 100, max 200, 29% late. XCUITest polling runs alongside, so this is a pessimistic simulator number, but the late-frame rate is real work for V4 |
+| Time Profiler (`instruments/time-profile-summary.txt`, trace in `instruments/`) | 8,441 samples over 25 s of the ending. Top app frames: `TreeArtist.drawHero`, `MiloFigure ==` and `MiloFigure.body` (SwiftUI diffing the character), `fillLeaf`, `LifetimeRenderer.drawSprite` |
+| Animation Hitches template | **Not supported on the simulator**; needs a physical device |
+
+Physical-device frame rate, haptics, real HealthKit and real SMS were not measured.
+
+### Recording
+
+`recording/onboarding-v3-full.mp4`: showcase (welcome through ending to Today) then tour, reveal and equip,
+real app on the standard simulator, one continuous capture. Local only (git-ignored, large).
+
+## Remaining blockers
+
+- Phone sign-in needs a configured SMS provider (`docs/PHONE_AUTH_SETUP.md`).
+- Physical-device haptics, VoiceOver listening pass, device frame rate.
+- Real ceilings for wellness limits (`docs/WELLNESS_LIMIT_GOALS.md`).
 
 ## Required Supabase configuration and migrations
 

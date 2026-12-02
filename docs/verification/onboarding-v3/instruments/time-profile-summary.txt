@@ -1,0 +1,26 @@
+Time Profiler, iOS Simulator (Mac CPU), ending demo, 25 s. Samples: 8441
+178 <deduplicated_symbol>
+70 TreeArtist.drawHero(into:)
+55 -[MTLSerializerRenderCommandEncoder writeDescriptor]
+48 specialized implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)
+45 swift_conformsToProtocolMaybeInstantiateSuperclasses(swift::TargetMetadata<swift::InProcess> const*,
+39 RB::RenderQueue::schedule(RB::Device*, bool)
+36 static MiloFigure.== infix(_:_:)
+34 AG::Graph::UpdateStack::update()
+32 outlined init with copy of MiloFigure
+30 RB::RenderQueue::encode(RB::RenderQueue::EncoderState&)
+29 static TreeArtist.fillLeaf(_:base:dir:length:width:tone:)
+28 mach_o::Header::SegmentInfo mach_o::Header::parse_segment_command<true>(mach_o::Header::LoadCommandI
+26 __CFRunLoopRun
+26 _xzm_free_tc
+24 _xzm_malloc_tc
+23 __xzm_xzone_free_to_freelist_chunk
+23 _xzm_xzone_malloc_tiny
+23 -[MTLSerializerRenderCommandEncoder dealloc]
+23 LifetimeRenderer.drawSprite(_:_:px:atY:appearOverride:)
+21 AGGraphGetValue
+21 AG::Subgraph::update(unsigned int)
+21 closure #1 in MiloFigure.body.getter
+20 DisplayList.ViewUpdater.ViewCache.update(item:platform:state:tag:in:)
+20 TreeArtist.taper(_:_:w0:w1:tone:)
+19 _platform_memmove
