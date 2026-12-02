@@ -680,3 +680,60 @@ extension GoalCategory {
         }
     }
 }
+
+// MARK: - Habit education
+
+/// A short, honest note before the ending: habits take weeks, and friends can help. It makes no
+/// promise about how fast anyone will get there, and says plainly that accountability is a help,
+/// not a shortcut.
+struct HabitScene: View {
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        OnboardingPage(
+            "Great things take time.",
+            subtitle: "Building a habit often takes around two months. With friends by your side, staying consistent can feel a little easier."
+        ) {
+            HabitPath()
+            Text("One day at a time. One year of growth.")
+                .font(Typography.headline)
+                .foregroundStyle(colors.accentStrong)
+                .padding(.top, Spacing.xs)
+                .accessibilityIdentifier("onboarding.habit.line")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.scene.habit")
+    }
+}
+
+/// Day 1, about two months, one year: three stops on a line, drawn plainly.
+private struct HabitPath: View {
+    @Environment(\.colors) private var colors
+    private let stops: [(title: String, detail: String)] = [
+        ("Day 1", "You start"),
+        ("About 2 months", "It starts to feel natural"),
+        ("1 year", "Look how far you've come"),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
+                HStack(alignment: .top, spacing: Spacing.md) {
+                    VStack(spacing: 0) {
+                        Circle().fill(colors.accentStrong).frame(width: 12, height: 12 + CGFloat(index) * 2)
+                        if index < stops.count - 1 {
+                            Rectangle().fill(colors.border).frame(width: 2, height: 30)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(stop.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text(stop.detail).font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.top, Spacing.xs)
+        .accessibilityIdentifier("onboarding.habit.path")
+    }
+}

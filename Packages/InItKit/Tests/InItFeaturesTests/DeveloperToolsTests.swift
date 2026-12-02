@@ -50,6 +50,8 @@ struct DeveloperToolsTests {
             #expect(preview.model.scene == .circles)
             await preview.model.advance() // Participation
             preview.model.choose(.findCommunity)
+            await preview.model.advance() // Friends
+            await preview.model.advance() // Habit education
             await preview.model.advance() // Ready
             await preview.model.advance() // Completion
             #expect(preview.session.profile?.hasCompletedOnboarding == true)

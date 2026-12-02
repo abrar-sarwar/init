@@ -158,7 +158,7 @@ struct RenderSheetTests {
             tone: $0,
             accent: GardenPalette.Accent.allCases[$0 % 6]
         ) }).leaves
-        for (name, age) in [("day-5", 1.0), ("day-30", 3.0), ("day-1000", 5.0), ("day-1e9", 6.0)] {
+        for (name, age) in [("day-7", 1.0), ("day-60", 3.0), ("day-200", 5.0), ("day-365", 6.0)] {
             Self.render("frame-\(name)", scale: 1.5) {
                 LifetimeScene(leaves: leaves, age: age, time: 0, style: nil, milo: .waving)
                     .frame(width: 390, height: 844)

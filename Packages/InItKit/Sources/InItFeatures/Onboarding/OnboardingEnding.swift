@@ -3,7 +3,7 @@ import InItDesignSystem
 import SwiftUI
 
 /// The last stretch of onboarding, after the garden is complete and Milo's friends have gathered:
-/// a time-lapse of the same tree over seven milestones, from Day 1 to a billion days, then two
+/// a time-lapse of the same tree over seven milestones, across one year, from Day 1 to Day 365, then two
 /// lines and the way into Today.
 ///
 /// It covers the screen once the flourish has played, and it cannot be skipped: there is no Skip,
@@ -12,7 +12,7 @@ import SwiftUI
 /// resumes where the clock says rather than restarting or freezing. The picture is a pure function
 /// of that clock (`TimelapseTimeline` and `LifetimeScene`).
 ///
-/// A billion days is an imagined future, shown as one. It is not a prediction and not progress.
+/// The year shown is an illustration of steady growth. It is not a prediction and not anyone's real progress.
 struct OnboardingEndingOverlay: View {
     let viewModel: OnboardingViewModel
     @Environment(\.colors) private var colors
@@ -34,7 +34,8 @@ struct OnboardingEndingOverlay: View {
 
     var body: some View {
         if viewModel.endingHasBegun {
-            TimelineView(.animation(minimumInterval: nil, paused: scenePhase != .active)) { context in
+            // 30 frames a second is plenty for slow growth and a gentle sway, and halves the drawing work.
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active)) { context in
                 content(elapsed: viewModel.endingElapsed(now: context.date), now: context.date)
             }
             .endingHaptics(haptic, count: hapticCount)
@@ -151,8 +152,8 @@ struct OnboardingEndingOverlay: View {
             .accessibilityIdentifier("onboarding.ending.day")
     }
 
-    /// One haptic per beat: soft at Day 5, light at 10, a subtle tap at 30, medium at 100, strong at
-    /// 1,000, then a short rising pattern for the billion-day reveal. Nothing buzzes while the counter
+    /// One haptic per beat: soft at Day 7, light at 30, a subtle tap at 60, medium at 100, strong at
+    /// 200, then a short rising pattern for the Day 365 reveal. Nothing buzzes while the counter
     /// climbs. Beats are edges of the foreground clock, so the app being backgrounded neither fires
     /// them early nor replays them afterwards.
     private func beats() -> [(time: Double, kind: MiloHaptic)] {

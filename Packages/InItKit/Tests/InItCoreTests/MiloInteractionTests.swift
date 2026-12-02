@@ -31,10 +31,22 @@ struct MiloInteractionTests {
 
     @Test("Scenes run in order and know their neighbours")
     func sceneOrder() {
-        #expect(OnboardingScene.flow == [.meetMilo, .name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        #expect(OnboardingScene.flow == [
+            .meetMilo,
+            .name,
+            .username,
+            .interests,
+            .firstGoal,
+            .appleHealth,
+            .circles,
+            .friends,
+            .habit,
+            .ready
+        ])
         #expect(OnboardingScene.circles.next == .friends)
-        #expect(OnboardingScene.friends.next == .ready)
-        #expect(OnboardingScene.ready.previous == .friends)
+        #expect(OnboardingScene.friends.next == .habit)
+        #expect(OnboardingScene.habit.next == .ready)
+        #expect(OnboardingScene.ready.previous == .habit)
         // How to grow is now chosen inside the pod scene; an old draft saved there stands with it.
         #expect(!OnboardingScene.flow.contains(.participation))
         #expect(OnboardingScene.participation.index == OnboardingScene.circles.index)

@@ -252,7 +252,8 @@ struct OnboardingTests {
         #expect(viewModel.scene == .name)
         #expect(!viewModel.canGoBack, "there is no going back into sign-in")
         var visited: [OnboardingScene] = [viewModel.scene]
-        await identify(viewModel)
+        await identify(viewModel) // the name, then on to the username
+        visited.append(viewModel.scene)
         await viewModel.advance()
         visited.append(viewModel.scene)
         viewModel.toggleInterest(.programming)
@@ -268,7 +269,9 @@ struct OnboardingTests {
         viewModel.choose(.independently)
         await viewModel.advance()
         visited.append(viewModel.scene)
-        #expect(visited == [.name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        await viewModel.advance()
+        visited.append(viewModel.scene)
+        #expect(visited == [.name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .habit, .ready])
     }
 
     @Test("Without Apple Health the step still appears, says so plainly, and lets onboarding continue")
@@ -460,6 +463,11 @@ struct OnboardingTests {
         #expect(viewModel.canContinue)
         await viewModel.advance()
 
+        #expect(viewModel.scene == .habit)
+        #expect(viewModel.line == "Great things take time.")
+        #expect(viewModel.canContinue)
+        await viewModel.advance()
+
         #expect(viewModel.scene == .ready)
         #expect(viewModel.line == "Look what we've started.")
         #expect(viewModel.continueTitle == "I'm InIt")
@@ -540,6 +548,8 @@ struct OnboardingTests {
         first.choose(.withFriends)
         await first.advance()
         #expect(first.scene == .friends)
+        await first.advance()
+        #expect(first.scene == .habit)
         await first.advance()
         #expect(first.scene == .ready)
 
@@ -641,7 +651,18 @@ struct OnboardingTests {
 
     @Test("Onboarding doesn't stop to customize Milo: Apple Health leads to the shared pod, and Milo starts as himself")
     func noCustomizeStep() async throws {
-        #expect(OnboardingScene.flow == [.meetMilo, .name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        #expect(OnboardingScene.flow == [
+            .meetMilo,
+            .name,
+            .username,
+            .interests,
+            .firstGoal,
+            .appleHealth,
+            .circles,
+            .friends,
+            .habit,
+            .ready
+        ])
         let h = await harness()
         let viewModel = await model(h)
         try await reachAppleHealth(viewModel, category: .music)
@@ -651,8 +672,10 @@ struct OnboardingTests {
         #expect(viewModel.appearance == .default)
         await viewModel.advance()
         viewModel.choose(.independently)
-        await viewModel.advance()
-        await viewModel.advance()
+        await viewModel.advance() // friends
+        await viewModel.advance() // habit education
+        await viewModel.advance() // ready: the ending
+        await viewModel.advance() // finish
         let profile = try await h.dependencies.profiles.profile(for: h.userID)
         #expect(profile.hasCompletedOnboarding)
         #expect(profile.miloAppearance == .default, "the wardrobe, not onboarding, is where Milo's look changes")
@@ -672,8 +695,10 @@ struct OnboardingTests {
             await viewModel.advance() // skip Apple Health
             await viewModel.advance() // circles
             viewModel.choose(preference)
-            await viewModel.advance()
-            await viewModel.advance()
+            await viewModel.advance() // friends
+            await viewModel.advance() // habit
+            await viewModel.advance() // ready
+            await viewModel.advance() // finish
             #expect(h.session.landingTab == .today, "\(preference) should still open Today")
         }
     }

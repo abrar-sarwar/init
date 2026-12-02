@@ -210,7 +210,7 @@ public final class OnboardingViewModel {
     public var canContinue: Bool {
         switch scene {
         // Apple Health never blocks: connecting is optional, and so is having Health at all.
-        case .meetMilo, .appleHealth, .circles, .friends, .ready: true
+        case .meetMilo, .appleHealth, .circles, .friends, .habit, .ready: true
         // The username must have passed a real availability check. "Checking" is not "available".
         case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty
         case .username: handleStatus == .available

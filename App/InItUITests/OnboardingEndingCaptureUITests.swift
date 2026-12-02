@@ -5,18 +5,7 @@ import XCTest
 /// INIT_SCREENSHOT_DIR. Variants cover Reduce Motion and large text. (Real dark mode is verified by running the walkthrough with the
 /// simulator set to dark; Developer Tools' "Dark" does not change the app's colour tokens.)
 final class OnboardingEndingCaptureUITests: XCTestCase {
-    static let allStops = [
-        "Flourish",
-        "Day 1",
-        "Day 5",
-        "Day 10",
-        "Day 30",
-        "Day 100",
-        "Day 1,000",
-        "Day 1,000,000,000",
-        "Message 1",
-        "Final"
-    ]
+    static let allStops = ["Flourish", "Day 1", "Day 7", "Day 30", "Day 60", "Day 100", "Day 200", "Day 365", "Message 1", "Final"]
 
     private func slug(_ name: String) -> String {
         name.lowercased().replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-")

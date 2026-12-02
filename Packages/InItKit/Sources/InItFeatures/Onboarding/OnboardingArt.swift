@@ -57,7 +57,7 @@ enum OnboardingArt {
         case .meetMilo, .name, .username: 0.36
         case .interests, .firstGoal: 0.4
         case .appleHealth: 0.34
-        case .circles, .participation, .friends: 0.3
+        case .circles, .participation, .friends, .habit: 0.3
         case .ready: 0.47
         }
     }

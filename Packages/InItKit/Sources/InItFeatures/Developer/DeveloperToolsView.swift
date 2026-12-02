@@ -283,7 +283,7 @@
                 ("Flourish", flourish * 0.7),
                 ("Day 1", flourish + timeline.arrival(of: 1) * 0.25),
             ]
-            for (index, name) in ["Day 5", "Day 10", "Day 30", "Day 100", "Day 1,000", "Day 1,000,000,000"].enumerated() {
+            for (index, name) in ["Day 7", "Day 30", "Day 60", "Day 100", "Day 200", "Day 365"].enumerated() {
                 stops.append((name, flourish + timeline.arrival(of: index + 1) + 0.25))
             }
             stops.append(("Message 1", flourish + timeline.firstMessageAt + 1.4))
@@ -458,6 +458,7 @@
             case .appleHealth: "Connect Apple Health"
             case .circles, .participation: "Shared pod and how to grow"
             case .friends: "Who are you growing with?"
+            case .habit: "Habit education"
             case .ready: "Final celebration"
             }
         }

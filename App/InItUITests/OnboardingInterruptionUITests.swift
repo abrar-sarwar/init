@@ -27,7 +27,7 @@ final class OnboardingInterruptionUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.scene("ready", in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["onboarding.continue"].exists, "30 s in the background did not play the ending")
         XCTAssertFalse(
-            app.descendants(matching: .any)["onboarding.ending.day"].exists && app.staticTexts["Day 1,000,000,000"].exists,
+            app.descendants(matching: .any)["onboarding.ending.day"].exists && app.staticTexts["Day 365"].exists,
             "and it did not jump to the end"
         )
 

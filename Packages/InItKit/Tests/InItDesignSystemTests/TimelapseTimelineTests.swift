@@ -41,10 +41,10 @@ struct TimelapseTimelineTests {
     @Test("The counter reads the milestone days exactly")
     func dayText() {
         #expect(TimelapseTimeline.dayText(atAge: 0) == "Day 1")
-        #expect(TimelapseTimeline.dayText(atAge: 1) == "Day 5")
+        #expect(TimelapseTimeline.dayText(atAge: 1) == "Day 7")
         #expect(TimelapseTimeline.dayText(atAge: 4) == "Day 100")
-        #expect(TimelapseTimeline.dayText(atAge: 5) == "Day 1,000")
-        #expect(TimelapseTimeline.dayText(atAge: 6) == "Day 1,000,000,000")
+        #expect(TimelapseTimeline.dayText(atAge: 5) == "Day 200")
+        #expect(TimelapseTimeline.dayText(atAge: 6) == "Day 365")
     }
 
     @Test("The crowd only grows, and the branches are stable")

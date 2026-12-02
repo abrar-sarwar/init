@@ -127,7 +127,7 @@ public struct OnboardingFlowView: View {
         let base: CGFloat = switch viewModel.scene {
         case .name, .username, .interests, .firstGoal: 1.15
         case .appleHealth, .meetMilo: 1.1
-        case .friends: 1.18
+        case .friends, .habit: 1.18
         case .circles, .participation: 1
         // The ending gives the garden the stage.
         case .ready: 1.25
@@ -172,6 +172,7 @@ public struct OnboardingFlowView: View {
         case .appleHealth: healthScene
         case .circles, .participation: CirclesScene(viewModel: viewModel)
         case .friends: FriendsScene(viewModel: viewModel)
+        case .habit: HabitScene()
         case .ready: ReadyScene(viewModel: viewModel)
         }
     }

@@ -92,11 +92,13 @@ struct LifetimeCamera {
 }
 
 enum LifetimeLayout {
-    static let treeScales: [Double] = [1, 1.35, 1.7, 2.4, 3.6, 5.5, 12]
+    static let treeScales: [Double] = [1, 1.3, 1.7, 2.3, 3.0, 3.9, 5.0]
     /// How much of the screen's height the tree takes: it starts small beside its friends and
     /// ends vast but with sky and a whole village around it.
-    static let treeShares: [Double] = [0.42, 0.43, 0.44, 0.45, 0.46, 0.46, 0.40]
-    static let milosByAge: [Double] = [4, 6, 12, 30, 70, 160, 360]
+    static let treeShares: [Double] = [0.42, 0.43, 0.44, 0.45, 0.46, 0.46, 0.44]
+    /// How many Milos have arrived at each milestone. Bounded: a year is a few dozen friends, and the
+    /// drawing cost grows with this number every frame.
+    static let milosByAge: [Double] = [4, 6, 10, 18, 30, 44, 60]
     static var stemHeight: Double {
         Double(GardenView.root.y - GardenPlant.p3.y)
     }
@@ -1121,7 +1123,7 @@ struct TreeArtist {
             }
         }
 
-        // Pods on stalks from Day 10, hanging from sub-branches; more over the years.
+        // Pods on stalks from Day 30, hanging from sub-branches; more over the years.
         var podIndex = 0
         for sub in L.subBranches where L.rnd(sub.parent * 3 + sub.m, 61) > 0.4 {
             podIndex += 1
