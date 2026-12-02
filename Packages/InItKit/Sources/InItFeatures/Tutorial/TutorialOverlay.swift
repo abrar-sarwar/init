@@ -95,13 +95,15 @@ struct TutorialOverlay: View {
         let groupHeight: CGFloat = 150
         let target = spotlight
         // Room below the spotlight stops at the tab bar, which Milo and his bubble must not cover.
-        let floor = frames[.tabBar]?.minY ?? size.height - insets.bottom
+        let floor = (frames[.tabBar]?.minY ?? size.height - insets.bottom) - Self.controlsBand
         let below = target.map { floor - $0.maxY >= groupHeight + 24 } ?? false
-        let centerY: CGFloat = if let target {
-            below ? target.maxY + 16 + groupHeight / 2 : max(insets.top + 70 + groupHeight / 2, target.minY - 16 - groupHeight / 2)
+        let wanted: CGFloat = if let target {
+            below ? target.maxY + 16 + groupHeight / 2 : max(insets.top + 12 + groupHeight / 2, target.minY - 16 - groupHeight / 2)
         } else {
             size.height * 0.42
         }
+        // However it is placed, Milo and his bubble end above the pause and Skip row.
+        let centerY = min(wanted, floor - groupHeight / 2 - 8)
         let centerX = min(
             max(target?.midX ?? size.width / 2, bubbleWidth / 2 + Spacing.screenMargin),
             size.width - bubbleWidth / 2 - Spacing.screenMargin
@@ -130,8 +132,14 @@ struct TutorialOverlay: View {
 
     // MARK: Progress, pause, skip
 
+    /// The height the pause, progress and Skip row takes just above the tab bar (or the home
+    /// indicator). It sits at the bottom, never at the top, because the app's own header (title,
+    /// chat, bell) lives right under the status bar, and a 44 pt row there covers it on small phones.
+    static let controlsBand: CGFloat = 60
+
     private var controls: some View {
         VStack {
+            Spacer()
             HStack(alignment: .center) {
                 Button {
                     coordinator.state == .paused ? coordinator.resume() : coordinator.pause()
@@ -155,8 +163,10 @@ struct TutorialOverlay: View {
                     .accessibilityIdentifier("tutorial.skip")
             }
             .padding(.horizontal, Spacing.sm)
-            .padding(.top, insets.top)
-            Spacer()
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.black.opacity(0.35)))
+            .padding(.horizontal, Spacing.md)
+            .padding(.bottom, (frames[.tabBar].map { size.height - $0.minY } ?? insets.bottom) + 8)
         }
     }
 

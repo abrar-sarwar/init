@@ -588,7 +588,7 @@ struct FriendsScene: View {
             "Who are you growing with?",
             subtitle: viewModel.canFindFriends
                 ? "See which of your contacts are already on InIt. Only the ones you add are told."
-                : "Finding friends from your contacts needs your account on InIt's server, so it isn't available here."
+                : "Finding friends from your contacts isn't available right now. You can still add friends by username any time from Profile."
         ) {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 if viewModel.canFindFriends {

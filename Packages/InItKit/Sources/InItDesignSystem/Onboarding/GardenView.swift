@@ -116,6 +116,7 @@ public struct GardenView: View {
                     .accessibilityHidden(true)
                 }
                 companions(k: k)
+                GardenGathering(gathering: state.gathering, k: k)
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
                     MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
@@ -319,6 +320,18 @@ struct GardenPlant: View {
                 .fill(GardenPalette.stem.color)
             OnboardingStem(k: k, growth: state.isPlanted ? state.growth : 0, highlight: true)
                 .fill(Color.white.opacity(0.16))
+            if state.isPlanted, state.leaves.isEmpty, state.growth > 0.02 {
+                // Before the first interest: the two small seed leaves of a new sprout.
+                let tip = Self.point(state.growth)
+                ForEach([-1.0, 1.0], id: \.self) { side in
+                    Ellipse().fill(GardenPalette.leaves[0].color)
+                        .overlay(Ellipse().stroke(GardenPalette.stem.color.opacity(0.7), lineWidth: 0.8 * k))
+                        .frame(width: 11 * k, height: 6 * k)
+                        .rotationEffect(.degrees(side * 28))
+                        .position(x: (tip.x + side * 6) * k, y: (tip.y - 1) * k)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
             ForEach(state.leaves) { leaf in
                 // One leaf per interest, alternating sides up the stem.
                 GardenLeaf(leaf: leaf, side: GardenState.leafSide(slot: leaf.slot), k: k, crowd: state.leaves.count)
@@ -366,8 +379,12 @@ private struct OnboardingStem: Shape {
         set { growth = newValue }
     }
 
-    static func width(at t: Double) -> Double {
-        7.6 - 5.0 * min(1, t)
+    /// Thick at the soil and thin at the tip, whatever the height: a young sprout is slender and
+    /// thickens at the base as it grows, never ending in a blunt stub.
+    static func width(at t: Double, growth: Double) -> Double {
+        let base = 4.4 + 3.2 * min(1, growth / 0.6)
+        let tip = 2.2
+        return base + (tip - base) * min(1, t / max(0.01, growth))
     }
 
     func path(in _: CGRect) -> Path {
@@ -379,7 +396,7 @@ private struct OnboardingStem: Shape {
             let t = growth * Double(i) / Double(steps)
             let c = GardenPlant.point(t)
             let h = GardenPlant.heading(t) * .pi / 180
-            let w = Self.width(at: t) / 2
+            let w = Self.width(at: t, growth: growth) / 2
             // Perpendicular to the heading.
             left.append(CGPoint(x: (c.x - cos(h) * w) * k, y: (c.y - sin(h) * w) * k))
             right.append(CGPoint(x: (c.x + cos(h) * w) * k, y: (c.y + sin(h) * w) * k))
@@ -739,5 +756,115 @@ private struct GardenWaterStream: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Visitors
+
+/// The friends and community that join Milo's garden, depending on how the person wants to grow.
+/// They are illustrations, never real people: each walks in from the edge, greets Milo, and tends a
+/// little plant of their own (one brings a watering can).
+private struct GardenGathering: View {
+    let gathering: GardenState.Gathering
+    let k: CGFloat
+
+    struct Visitor: Identifiable {
+        let id: String
+        let x: CGFloat
+        let state: MiloAnimationState
+        let plotX: CGFloat?
+        let delay: Double
+        let size: CGFloat
+        let lift: CGFloat
+    }
+
+    static func visitors(for gathering: GardenState.Gathering) -> [Visitor] {
+        switch gathering {
+        case .none, .alone:
+            []
+        case .friends:
+            [
+                Visitor(id: "f0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
+                Visitor(id: "f1", x: 32, state: .waving, plotX: nil, delay: 0.5, size: 46, lift: 0),
+            ]
+        case .circle:
+            [
+                Visitor(id: "c0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
+                Visitor(id: "c1", x: 32, state: .waving, plotX: nil, delay: 0.4, size: 46, lift: 0),
+                Visitor(id: "c2", x: 168, state: .happy, plotX: 150, delay: 0.7, size: 34, lift: 26),
+                Visitor(id: "c3", x: 252, state: .curious, plotX: 272, delay: 1.0, size: 34, lift: 24),
+            ]
+        }
+    }
+
+    var body: some View {
+        ForEach(Self.visitors(for: gathering)) { visitor in
+            GardenVisitorView(visitor: visitor, index: Int(visitor.id.dropFirst()) ?? 0, k: k)
+        }
+    }
+}
+
+private struct GardenVisitorView: View {
+    let visitor: GardenGathering.Visitor
+    let index: Int
+    let k: CGFloat
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @State private var here = false
+    @State private var settled = false
+
+    private var startX: CGFloat {
+        visitor.x < 180 ? -40 : 400
+    }
+
+    var body: some View {
+        let ground = GardenView.ground - visitor.lift
+        ZStack(alignment: .topLeading) {
+            if let plotX = visitor.plotX {
+                GardenPlot(grown: settled, k: k)
+                    .position(x: plotX * k, y: (ground - 3) * k)
+            }
+            MiloAvatarView(
+                state: settled ? visitor.state : .walking,
+                size: visitor.size * k,
+                style: GardenView.companionStyles[(index + 1) % GardenView.companionStyles.count],
+                animated: true,
+                seed: index + 5,
+                grounded: true
+            )
+            .position(x: (here ? visitor.x : startX) * k, y: (ground - visitor.size * 0.44) * k)
+        }
+        .task {
+            if reduceMotion {
+                here = true
+                settled = true
+                return
+            }
+            try? await Task.sleep(for: .seconds(visitor.delay))
+            withAnimation(.easeOut(duration: 1.4)) { here = true }
+            try? await Task.sleep(for: .seconds(1.4))
+            withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { settled = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A friend's own little plant: a mound of soil with a sprout that grows once they have arrived.
+private struct GardenPlot: View {
+    let grown: Bool
+    let k: CGFloat
+
+    var body: some View {
+        ZStack {
+            Ellipse().fill(GardenPalette.soil.color).frame(width: 30 * k, height: 8 * k)
+            Ellipse().fill(GardenPalette.soilLight.color.opacity(0.6)).frame(width: 18 * k, height: 3 * k).offset(y: -1 * k)
+            ZStack {
+                Capsule().fill(GardenPalette.stem.color).frame(width: 2.4 * k, height: 12 * k).offset(y: -6 * k)
+                Ellipse().fill(GardenPalette.leaves[0].color).frame(width: 9 * k, height: 5 * k)
+                    .rotationEffect(.degrees(-30)).offset(x: -5 * k, y: -12 * k)
+                Ellipse().fill(GardenPalette.leaves[2].color).frame(width: 9 * k, height: 5 * k)
+                    .rotationEffect(.degrees(30)).offset(x: 5 * k, y: -14 * k)
+            }
+            .scaleEffect(grown ? 1 : 0.05, anchor: .bottom)
+        }
     }
 }

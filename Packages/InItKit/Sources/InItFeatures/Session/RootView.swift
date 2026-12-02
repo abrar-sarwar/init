@@ -143,6 +143,11 @@ private extension View {
                 let scene = OnboardingScene.allCases.first { String(describing: $0) == named } ?? .ready
                 let fresh = OnboardingPreview(scene: scene)
                 await fresh.start()
+                if let raw = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-test-participation=") })
+                    .map({ String($0.dropFirst("--ui-test-participation=".count)) }),
+                   let preference = ParticipationPreference(rawValue: raw) {
+                    fresh.model.choose(preference)
+                }
                 preview = fresh
             }
         }

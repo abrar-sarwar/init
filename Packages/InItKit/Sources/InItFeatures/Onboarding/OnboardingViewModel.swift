@@ -332,8 +332,13 @@ public final class OnboardingViewModel {
         // A commitment is a pea on the plant, nothing else: the stem is exactly as tall as its
         // leaves need, with no support stick or bud that nobody asked for.
         guard scene.index >= OnboardingScene.circles.index else { return state }
-        state.companions = 3
-        state.companionsTogether = scene.index > OnboardingScene.circles.index || hasSeenCircles
+        // Who else is in the garden follows how the person wants to grow, and changes with it.
+        state.gathering = switch participation {
+        case nil: .none
+        case .independently: .alone
+        case .withFriends: .friends
+        case .findCommunity: .circle
+        }
         if scene == .ready {
             state.hasPod = true
         }
@@ -798,7 +803,8 @@ public final class OnboardingViewModel {
     private func updateMiloResting() {
         let watching = !interests.isEmpty && (scene == .interests || scene == .firstGoal)
         // On the Apple Health step Milo waters the tree he has been growing with the person.
-        animator.rest(in: scene == .appleHealth ? .watering : (watching ? .watching : .happy))
+        let tending = scene == .appleHealth || (scene == .circles && participation == .independently)
+        animator.rest(in: tending ? .watering : (watching ? .watching : .happy))
     }
 
     // MARK: First goal
@@ -991,6 +997,7 @@ public final class OnboardingViewModel {
     public func choose(_ preference: ParticipationPreference) {
         guard participation != preference else { return }
         participation = preference
+        updateMiloResting()
         apply(engine.handle(.participationSelected(preference)))
     }
 

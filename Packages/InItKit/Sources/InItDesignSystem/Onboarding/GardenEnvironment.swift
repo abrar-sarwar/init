@@ -14,6 +14,9 @@ import SwiftUI
 public struct OnboardingGardenScene: View {
     public var mood: Double
     public var horizon: CGFloat
+    /// Where the ground really is, in points from the top of the screen, when something else (the
+    /// garden band) decides it. Takes the place of `horizon`.
+    public var horizonY: CGFloat?
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.reducedMotionEnabled) private var reduceMotion
@@ -22,16 +25,24 @@ public struct OnboardingGardenScene: View {
     /// - Parameters:
     ///   - mood: progress through onboarding, 0 at the welcome, 1 at the finale.
     ///   - horizon: where the ground meets the hills, as a fraction of the height.
-    public init(mood: Double = 0, horizon: CGFloat = 0.34) {
+    public init(mood: Double = 0, horizon: CGFloat = 0.34, horizonY: CGFloat? = nil) {
         self.mood = mood
         self.horizon = horizon
+        self.horizonY = horizonY
     }
 
     public var body: some View {
-        ZStack {
-            GardenBackdrop(step: GardenBackdrop.quantise(mood), horizon: horizon, isDark: scheme == .dark)
-                .equatable()
-            GardenAmbient(isDark: scheme == .dark, horizon: horizon, isPaused: reduceMotion || scenePhase != .active)
+        GeometryReader { proxy in
+            // The ground line follows the real garden, quantised to whole points so the cached
+            // backdrop only redraws when it truly moves.
+            let h = horizonY
+                .map { ($0 / max(1, proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom)).rounded(toPlaces: 3) } ??
+                horizon
+            ZStack {
+                GardenBackdrop(step: GardenBackdrop.quantise(mood), horizon: h, isDark: scheme == .dark)
+                    .equatable()
+                GardenAmbient(isDark: scheme == .dark, horizon: h, isPaused: reduceMotion || scenePhase != .active)
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -305,5 +316,12 @@ struct GardenAmbient: View {
             p.addQuadCurve(to: CGPoint(x: x + 2, y: ground), control: CGPoint(x: x + sway * 0.3 + 2, y: ground - height * 0.5))
             gc.fill(p, with: .color(blade))
         }
+    }
+}
+
+private extension CGFloat {
+    func rounded(toPlaces places: Int) -> CGFloat {
+        let factor = CGFloat(pow(10.0, Double(places)))
+        return (self * factor).rounded() / factor
     }
 }
