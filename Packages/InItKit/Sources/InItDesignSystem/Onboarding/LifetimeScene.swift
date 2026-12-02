@@ -1151,6 +1151,43 @@ struct TreeArtist {
         }
     }
 
+    /// A cluster of individual leaves fanned around `center`, layered so the ones at the top catch the
+    /// light, with a few small five-petal blossoms among them when the tree is in flower.
+    func foliage(_ context: inout GraphicsContext, center: CGPoint, radius: Double, seed: Int, full: Double) {
+        guard radius > 1.5, full > 0.05 else { return }
+        let count = min(16, 7 + Int(radius / 3))
+        for i in 0 ..< count {
+            let a = Double(i) / Double(count) * 2 * .pi + L.rnd(seed + i, 81) * 0.8
+            let reach = radius * (0.35 + 0.55 * L.rnd(seed + i, 82))
+            let base = CGPoint(x: center.x + cos(a) * reach * 0.6, y: center.y + sin(a) * reach * 0.48)
+            let dir = CGPoint(x: cos(a), y: sin(a) * 0.8 - 0.25)
+            let len = radius * (0.5 + 0.25 * L.rnd(seed + i, 83))
+            fillLeaf(&context, base: base, dir: dir, length: len / 0.72, width: len * 0.42 / 0.72, tone: seed + i)
+        }
+        // Blossoms: in the thaw and the last spring, small flowers open across the canopy.
+        let bloom = look.blossom
+        guard bloom > 0.05 else { return }
+        let flowers = Int(Double(count) * 0.7 * bloom)
+        for i in 0 ..< flowers {
+            let a = L.rnd(seed + i, 91) * 2 * .pi
+            let reach = radius * 0.75 * L.rnd(seed + i, 92)
+            let c = CGPoint(x: center.x + cos(a) * reach, y: center.y + sin(a) * reach * 0.7)
+            let pr = max(0.8, radius * 0.11)
+            for petal in 0 ..< 5 {
+                let pa = Double(petal) / 5 * 2 * .pi + L.rnd(seed + i, 93)
+                let pc = CGPoint(x: c.x + cos(pa) * pr, y: c.y + sin(pa) * pr)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: pc.x - pr, y: pc.y - pr, width: pr * 2, height: pr * 2)),
+                    with: .color(Color(red: 1, green: 0.86, blue: 0.92).opacity(0.95 * bloom))
+                )
+            }
+            context.fill(
+                Path(ellipseIn: CGRect(x: c.x - pr * 0.55, y: c.y - pr * 0.55, width: pr * 1.1, height: pr * 1.1)),
+                with: .color(Color(red: 0.98, green: 0.62, blue: 0.72).opacity(bloom))
+            )
+        }
+    }
+
     /// A branch as a filled shape that tapers from `w0` to `w1`, so it reads as wood, not a line.
     private func taper(_ context: inout GraphicsContext, _ c: L.Curve, w0: Double, w1: Double, tone: Color) {
         let steps = 7
@@ -1239,14 +1276,13 @@ struct TreeArtist {
                 // In winter the canopy thins to almost nothing, and snow settles on what is left.
                 let full = 1 - 0.95 * look.bare
                 let r = (15 + 9 * L.rnd(b.index + seed, 51)) * canopy * f * (1 + 0.4 * lush) * full
+                // A soft shaded mass for depth, then real leaves (and blossoms in spring) over it, so the
+                // canopy reads as foliage and never as coloured circles.
                 context.fill(
-                    Path(ellipseIn: CGRect(x: c.end.x - r, y: c.end.y - r * 0.78, width: r * 2, height: r * 1.56)),
-                    with: look.canopy(b.index + 1, center: c.end, radius: r, opacity: 0.92 * full)
+                    Path(ellipseIn: CGRect(x: c.end.x - r * 0.85, y: c.end.y - r * 0.66, width: r * 1.7, height: r * 1.32)),
+                    with: look.canopy(b.index + 1, center: c.end, radius: r, opacity: 0.38 * full)
                 )
-                context.fill(
-                    Path(ellipseIn: CGRect(x: c.end.x - r * 0.7, y: c.end.y - r * 0.9, width: r * 1.2, height: r * 0.9)),
-                    with: .color(look.leaf(b.index + 2, opacity: 0.55 * full))
-                )
+                foliage(&context, center: c.end, radius: r, seed: b.index * 13 + seed, full: full)
             }
             // The crown along the top of the stem fills in later, so the stem never reads as beads.
             let crown = L.grow(age, from: 3.4, over: 2)
@@ -1255,9 +1291,10 @@ struct TreeArtist {
                 let r = (14 + 8 * L.rnd(k + seed, 55)) * crown * (1 + 0.3 * lush) * (1 - 0.85 * look.bare)
                 let dx = (L.rnd(k + seed, 56) - 0.5) * 26 * crown
                 context.fill(
-                    Path(ellipseIn: CGRect(x: p.x + dx - r, y: p.y - r * 0.8, width: r * 2, height: r * 1.6)),
-                    with: look.canopy(k + 1, center: CGPoint(x: p.x + dx, y: p.y), radius: r, opacity: 0.92 * (1 - 0.8 * look.bare))
+                    Path(ellipseIn: CGRect(x: p.x + dx - r * 0.85, y: p.y - r * 0.68, width: r * 1.7, height: r * 1.36)),
+                    with: look.canopy(k + 1, center: CGPoint(x: p.x + dx, y: p.y), radius: r, opacity: 0.38 * (1 - 0.8 * look.bare))
                 )
+                foliage(&context, center: CGPoint(x: p.x + dx, y: p.y), radius: r, seed: k * 17 + 5 + seed, full: 1 - 0.8 * look.bare)
             }
         }
 
@@ -1455,7 +1492,8 @@ struct TreeArtist {
         pod.fill(
             shell,
             with: .linearGradient(
-                Gradient(colors: [look.leaf(2), look.leaf(0), look.leaf(1)]),
+                // Pods stay pea-green whatever the season.
+                Gradient(colors: [color(0xA9D06E), color(0x7DB24A), color(0x5E9A3F)]),
                 startPoint: CGPoint(x: w * 0.4, y: -h * 0.6),
                 endPoint: CGPoint(x: w * 0.6, y: h * 0.8)
             )

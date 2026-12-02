@@ -138,6 +138,13 @@ struct YearLook: Equatable {
 
     static let neutral = at(progress: 0.28)
 
+    /// How much the tree is in flower: the thaw and the last spring. Read from the season's pink tint.
+    var blossom: Double {
+        let pink = RGB(0xFFB3D0)
+        let distance = abs(leafTint.r - pink.r) + abs(leafTint.g - pink.g) + abs(leafTint.b - pink.b)
+        return max(0, min(1, 1 - distance / 0.3)) * min(1, leafMix / 0.6)
+    }
+
     private static let leafHex: [UInt32] = [0x7DB24A, 0x5E9A3F, 0x95C062, 0x6AA24E]
 
     /// A foliage colour for a tone index, drifted toward this season's tint.
