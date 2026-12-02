@@ -6,11 +6,21 @@ import SwiftUI
 /// a pod rather than nothing.
 public enum BadgeArtwork {
     /// Every id the catalog uses, so a test can check none falls back to the default pod.
-    public static let knownIDs: [String] = [
+    public static var knownIDs: [String] {
+        personalIDs + circleIDs
+    }
+
+    static let personalIDs: [String] = [
         "seedling", "sprout", "hourglass-leaf", "seven-leaves", "pod-open", "vine-flag", "pod-hands", "laurel", "page-leaf",
         "vine-ladder", "vine-tower", "pod-hundred", "great-tree", "twin-sprouts", "pod-row", "pod-burst", "first-seeds",
         "pod-single", "heart-leaf", "boots", "winding-path", "dumbbell-pod", "stair-vine", "lotus", "hourglass-pod", "owl-book",
         "sunrise", "return-leaf", "milo-badge", "first-light", "frost-sprout", "blossom", "sun-pod", "harvest-leaf", "garden-year",
+    ]
+
+    /// Circle achievements: pea-pod glyphs about a group, one distinct drawing each.
+    public static let circleIDs: [String] = [
+        "circle-first", "circle-all-in", "circle-week", "circle-month", "circle-days-25", "circle-days-100", "circle-days-500",
+        "circle-days-1000", "circle-rhythm",
     ]
 
     static func draw(_ id: String, in context: inout GraphicsContext, side: CGFloat, ink: Color, detail: Color) {
@@ -20,7 +30,7 @@ public enum BadgeArtwork {
 }
 
 /// A sized brush for the unit square.
-private struct Pen {
+struct Pen {
     let side: CGFloat
     let ink: Color
     let detail: Color
@@ -471,6 +481,9 @@ private struct Pen {
             stroke(segments([(0.36, 0.22, 0.36, 0.32), (0.64, 0.22, 0.64, 0.32)]), ink, &c)
             ground(0.66, from: 0.32, to: 0.68, &c)
             sprout(0.5, 0.66, height: 0.14, scale: 0.6, &c)
+        case "circle-first", "circle-all-in", "circle-week", "circle-month", "circle-days-25", "circle-days-100",
+             "circle-days-500", "circle-days-1000", "circle-rhythm":
+            composeCircle(id, in: &c)
         default:
             pod(0.5, 0.5, length: 0.6, width: 0.16, degrees: -25, peas: 4, &c)
         }
