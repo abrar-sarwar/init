@@ -103,6 +103,19 @@ struct GoalTrackingSetupTests {
         return editor
     }
 
+    @Test("The Automatically tracked card is the one control for Health on the goal: switching it moves the editor's status")
+    func cardDrivesTheEditor() async {
+        let health = ScriptedAppleHealthProvider()
+        let editor = gymEditor(dependencies(health: health))
+        await editor.loadTrackingContext()
+        let card = editor.trackingCardModel
+        #expect(!editor.tracksWithHealth && editor.healthHeadline == "Track with Apple Health")
+        await card.turnOn()
+        #expect(editor.tracksWithHealth && editor.healthHeadline == "Tracking with Apple Health")
+        await card.useManual()
+        #expect(!editor.tracksWithHealth && editor.tracking == .manual && editor.healthHeadline == "Track with Apple Health")
+    }
+
     @Test("With Apple Health already connected, a new gym goal is tracked by it and says so, without asking for anything")
     func connectedHealthIsShownAndUsed() async throws {
         let health = ScriptedAppleHealthProvider(status: .requested)

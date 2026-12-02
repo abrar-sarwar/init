@@ -68,69 +68,21 @@ struct GoalTrackingSetup: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("How it's tracked").font(Typography.subheadline.weight(.semibold)).foregroundStyle(colors.textSecondary)
                 .accessibilityAddTraits(.isHeader)
-            AutomaticallyTrackedCard(model: viewModel.trackingCardModel)
-            Card(padding: Spacing.md) {
-                VStack(alignment: .leading, spacing: Spacing.md) {
-                    health
-                    if viewModel.canCountGymVisits {
-                        Rectangle().fill(colors.border).frame(height: Size.hairline).accessibilityHidden(true)
-                        gym
-                    }
+            // The card is the one place Apple Health is connected and switched on or off here; it carries the
+            // `goal.health.*` identifiers the editor's UI tests use.
+            AutomaticallyTrackedCard(model: viewModel.trackingCardModel, editorStatus: { viewModel.healthHeadline })
+            if viewModel.isHealthSimulated {
+                Chip("Simulated Apple Health", systemImage: "hammer", tone: .info)
+            }
+            if viewModel.canCountGymVisits {
+                Card(padding: Spacing.md) {
+                    gym
                 }
             }
         }
         .onChange(of: viewModel.suitableSources.map(\.id), initial: true) { _, _ in viewModel.syncTrackingCard() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goal.trackingSetup")
-    }
-
-    // MARK: Apple Health
-
-    private var health: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            HStack(alignment: .top, spacing: Spacing.md) {
-                IconBadge(
-                    systemImage: "heart.fill",
-                    tint: viewModel.tracksWithHealth && viewModel.isHealthConnected ? .coral : .neutral,
-                    size: Size.miloRow
-                )
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(viewModel.healthHeadline).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                        .accessibilityIdentifier("goal.health.status")
-                    Text(viewModel.healthDetail).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if viewModel.isHealthSimulated {
-                        Chip("Simulated Apple Health", systemImage: "hammer", tone: .info)
-                    }
-                }
-                Spacer(minLength: 0)
-                if viewModel.isHealthConnected {
-                    Toggle("Track with Apple Health", isOn: Binding(
-                        get: { viewModel.tracksWithHealth },
-                        set: { viewModel.setTracksWithHealth($0) }
-                    ))
-                    .labelsHidden()
-                    .tint(colors.accentStrong)
-                    .accessibilityIdentifier("goal.health.toggle")
-                }
-            }
-            if viewModel.canConnectHealth {
-                Button {
-                    Task { await viewModel.connectAppleHealth() }
-                } label: {
-                    HStack(spacing: Spacing.sm) {
-                        if viewModel.isConnectingHealth {
-                            ProgressView()
-                        }
-                        Text("Connect Apple Health")
-                    }
-                }
-                .buttonStyle(.inIt(.secondary, fullWidth: true))
-                .disabled(viewModel.isConnectingHealth)
-                .accessibilityIdentifier("goal.health.connect")
-            }
-        }
     }
 
     // MARK: The gym
