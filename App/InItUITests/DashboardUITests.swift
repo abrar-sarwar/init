@@ -29,6 +29,8 @@ final class DashboardUITests: XCTestCase {
         UITestSupport.type("Stretch", into: app.textFields["goal.title"])
         app.buttons["goal.save"].tap()
         XCTAssertTrue(app.staticTexts["Stretch"].waitForExistence(timeout: 8))
+        // A first goal unlocks "First step"; its celebration sits over Today until it is dismissed.
+        UITestSupport.dismissAchievementCelebrations(app)
         let done = everything(app)["today.summary.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 6))
         XCTAssertTrue(done.label.hasPrefix("0/1"), "summary shows \(done.label)")
@@ -39,6 +41,8 @@ final class DashboardUITests: XCTestCase {
             XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: finished, object: done)], timeout: 8), .completed,
             "a check-in moves the summary; it shows \(done.label)"
         )
+        // The first completed commitment unlocks "Showed up"; dismiss its celebration to reach the log.
+        UITestSupport.dismissAchievementCelebrations(app)
         XCTAssertTrue(everything(app)["today.log"].waitForExistence(timeout: 6), "the check-in is in the log")
         UITestSupport.snap("today-03-checked-in", in: self)
 

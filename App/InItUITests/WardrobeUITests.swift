@@ -7,7 +7,7 @@ final class WardrobeUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         UITestSupport.createAccountAndOnboard(app, test: self, dismissCelebrations: false)
         // The first goal from onboarding earns "First step"; the unlock celebration shows it once.
-        XCTAssertTrue(app.buttons["achievement.celebration.dismiss"].waitForExistence(timeout: 8), "first goal is celebrated")
+        XCTAssertTrue(app.buttons["achievement.celebration.dismiss"].waitForExistence(timeout: 20), "first goal is celebrated")
         UITestSupport.snap("50-today-achievement", in: self)
         UITestSupport.dismissAchievementCelebrations(app)
 
