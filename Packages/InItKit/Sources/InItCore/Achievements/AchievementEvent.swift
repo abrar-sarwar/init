@@ -40,6 +40,9 @@ public struct AchievementEvent: Sendable, Codable, Hashable, Identifiable {
         case challengeCompleted(challengeID: String, collective: Bool)
         case journeyShared(journeyID: String)
         case focusSessionCompleted(sessionID: String, minutes: Int, dayKey: String)
+        /// What a finished focus session adds for rewards: its area, who was there, whether the whole circle was. Local only;
+        /// ids are the people's account ids and never leave the device (only unlocks are synced).
+        case focusSessionDetail(sessionID: String, minutes: Int, dayKey: String, domain: String, partners: [String], wholeCircle: Bool)
         case consistencyMilestoneReached(goalID: String, streakDays: Int, dayKey: String)
         case workoutCompleted(dayKey: String, verified: Bool)
         case healthDayTotal(metric: HealthTotalMetric, dayKey: String, value: Double)
@@ -67,7 +70,7 @@ public struct AchievementEvent: Sendable, Codable, Hashable, Identifiable {
         switch payload {
         case .circleJoined, .circleCreated, .challengeCompleted: true
         case .commitmentCreated, .commitmentCompleted, .commitmentProgressUpdated, .challengeJoined, .challengeContributed,
-             .journeyShared, .focusSessionCompleted, .consistencyMilestoneReached, .workoutCompleted, .healthDayTotal,
+             .journeyShared, .focusSessionCompleted, .focusSessionDetail, .consistencyMilestoneReached, .workoutCompleted, .healthDayTotal,
              .encouragementSent, .miloMilestone, .achievementUnlocked: false
         }
     }
@@ -155,6 +158,18 @@ public extension AchievementEvent {
         AchievementEvent(
             idempotencyKey: "focus:\(sessionID)", occurredAt: date,
             payload: .focusSessionCompleted(sessionID: sessionID, minutes: minutes, dayKey: dayKey.rawValue)
+        )
+    }
+
+    static func focusSessionDetail(
+        sessionID: String, minutes: Int, at date: Date, dayKey: DayKey, domain: ActivityDomain, partners: [UserID], wholeCircle: Bool
+    ) -> AchievementEvent {
+        AchievementEvent(
+            idempotencyKey: "focus-detail:\(sessionID)", occurredAt: date,
+            payload: .focusSessionDetail(
+                sessionID: sessionID, minutes: minutes, dayKey: dayKey.rawValue, domain: domain.rawValue,
+                partners: partners.map(\.description).sorted(), wholeCircle: wholeCircle
+            )
         )
     }
 

@@ -31,8 +31,12 @@ struct AchievementSeedTests {
     }
 
     static var seed: String {
+        seed(for: AchievementCatalog.baseDefinitions)
+    }
+
+    static func seed(for definitions: [AchievementDefinition]) -> String {
         let header = "insert into public.achievement_definitions\n  (id, version, title, detail, artwork_id, category, rarity, target, default_sharing, reward_id, window_start, window_end, server_eligible, health_derived)\nvalues\n"
-        let rows = AchievementCatalog.definitions.map(row).joined(separator: ",\n")
+        let rows = definitions.map(row).joined(separator: ",\n")
         let update = "\non conflict (id) do update set version = excluded.version, title = excluded.title, detail = excluded.detail,\n  artwork_id = excluded.artwork_id, category = excluded.category, rarity = excluded.rarity, target = excluded.target,\n  default_sharing = excluded.default_sharing, reward_id = excluded.reward_id, window_start = excluded.window_start,\n  window_end = excluded.window_end, server_eligible = excluded.server_eligible, health_derived = excluded.health_derived\n  where public.achievement_definitions.version <= excluded.version;\n"
         return header + rows + update
     }
@@ -68,13 +72,26 @@ struct AchievementSeedTests {
         try Self.seed.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
-    @Test("Migration 0018 seeds exactly the final catalog, row for row")
+    @Test("Migration 0018 seeds exactly the base catalog, row for row")
     func seedMatchesCatalog() throws {
         let sql = try Self.finalSeedMigration
         #expect(sql.contains(Self.seed), "re-run with INIT_WRITE_ACHIEVEMENT_SEED to regenerate the seed block")
-        for definition in AchievementCatalog.definitions {
+        for definition in AchievementCatalog.baseDefinitions {
             #expect(sql.contains(Self.row(definition)), "\(definition.id) is seeded")
         }
+    }
+
+    @Test("Migration 0030 seeds the focus achievements, row for row")
+    func focusSeedMatchesCatalog() throws {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0 ..< 5 {
+            url.deleteLastPathComponent()
+        }
+        let sql = try String(contentsOf: url.appending(path: "supabase/migrations/0030_goal_matching_focus.sql"), encoding: .utf8)
+        for definition in AchievementCatalog.focusDefinitions {
+            #expect(sql.contains(Self.row(definition)), "\(definition.id) is seeded by 0030")
+        }
+        #expect(AchievementCatalog.focusDefinitions.count == 9)
     }
 
     @Test("Migration 0017 enables RLS on every achievement table and grants only select")

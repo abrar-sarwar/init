@@ -267,7 +267,8 @@ struct FocusEnvironmentPicker: View {
                                         ))
                                     .opacity(isOpen ? 1 : 0.5)
                                 Text(env.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                                Text(isOpen ? env.detail : "Earned with your friends").font(Typography.caption)
+                                Text(isOpen ? env.detail : (FocusRewards.requirement(for: env) ?? "Earned by focusing"))
+                                    .font(Typography.caption)
                                     .foregroundStyle(colors.textSecondary).lineLimit(2)
                             }
                         }

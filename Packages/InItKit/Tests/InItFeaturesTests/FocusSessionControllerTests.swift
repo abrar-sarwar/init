@@ -161,6 +161,58 @@ struct FocusSessionControllerTests {
         #expect(cb.active == nil)
     }
 
+    @Test("a 90-minute session unlocks Deep Work once, and the night scene with it; finishing again unlocks nothing new")
+    func deepWork() async {
+        let w = world()
+        let c = FocusSessionController(dependencies: w.deps)
+        await c.load()
+        #expect(!c.unlockedEnvironments.contains(.nightStudy))
+        c.plan = .deep(minutes: 90)
+        c.selectedGoalID = w.goal.id
+        await c.start()
+        w.time.advance(90 * 60)
+        await c.refresh()
+        #expect(c.completion?.unlocked.map(\.achievementID).contains(.deepWork) == true)
+        c.dismissCompletion()
+        await c.load()
+        #expect(c.unlockedEnvironments.contains(.nightStudy))
+        // A second 90-minute session does not unlock it again.
+        c.plan = .deep(minutes: 90)
+        await c.start()
+        w.time.advance(90 * 60 + 5)
+        await c.refresh()
+        #expect(c.completion?.unlocked.isEmpty == true)
+        let ledger = await w.deps.achievementLedger.ledger(for: w.deps.currentUserID)
+        let focusKeys = ledger.events.filter { $0.idempotencyKey.hasPrefix("focus:") }
+        #expect(focusKeys.count == 2, "each session is one focus event, however many paths report it")
+    }
+
+    @Test("a shared session unlocks Focus Together; a solo one never does")
+    func focusTogether() async throws {
+        var t = twoAccounts()
+        t.host.deps.friends = EmptyFriendsForTests()
+        let host = FocusSessionController(dependencies: t.host.deps)
+        await host.load()
+        host.plan = .shared(minutes: 10)
+        host.audience = .friends
+        await host.start()
+        let guest = FocusSessionController(dependencies: t.guest.deps)
+        await guest.load()
+        try await guest.join(#require(guest.joinable.first))
+        t.time.advance(10 * 60)
+        await guest.refresh()
+        await host.refresh()
+        #expect(guest.completion?.unlocked.map(\.achievementID).contains(.focusTogether) == true)
+        let solo = world()
+        let c = FocusSessionController(dependencies: solo.deps)
+        await c.load()
+        c.plan = .quick(minutes: 10)
+        await c.start()
+        solo.time.advance(10 * 60)
+        await c.refresh()
+        #expect(c.completion?.unlocked.map(\.achievementID).contains(.focusTogether) != true)
+    }
+
     // MARK: Rooms
 
     private func twoAccounts() -> (host: (deps: AppDependencies, goal: Goal, time: FakeTime), guest: (

@@ -20,6 +20,8 @@ public final class FocusSessionController {
         public let roomSeconds: TimeInterval?
         public let participantCount: Int
         public let endedEarly: Bool
+        /// Achievements this session unlocked, if any.
+        public let unlocked: [AchievementUnlock]
         /// Too short to keep (under a minute).
         public let wasTooShort: Bool
     }
@@ -36,6 +38,8 @@ public final class FocusSessionController {
     public private(set) var roomRoster: PodRoster?
     public private(set) var errorMessage: String?
     public private(set) var clockWasAdjusted = false
+    /// The environments this person has earned or started with.
+    public private(set) var unlockedEnvironments: Set<FocusEnvironment> = Set(FocusEnvironment.allCases.filter(\.isUnlockedByDefault))
     public var environment: FocusEnvironment = .cozyStudy
     public var selectedGoalID: GoalID?
     public var audience: FocusAudience = .solo
@@ -87,6 +91,8 @@ public final class FocusSessionController {
         }
         let records = await dependencies.focusHistory.records(for: me)
         stats = FocusStatsBuilder.stats(from: records, now: dependencies.dateProvider.now())
+        let earned = await dependencies.achievements.earned(for: me)
+        unlockedEnvironments = FocusRewards.unlocked(by: Set(earned.map(\.id)))
         if active == nil, let saved = dependencies.focusSessionStore.load(for: me) {
             active = saved
             environment = saved.environment
@@ -334,6 +340,9 @@ public final class FocusSessionController {
         )
         var goal: Goal?
         var status: CommitmentStatus?
+        // The id the achievement engine knows this session by: the progress entry's, when there is one (recording an entry already
+        // tells the engine about a timer session), so the same minutes are never counted twice.
+        var eventSessionID = record.id.uuidString
         if record.counts {
             await dependencies.focusHistory.save(record)
             if let goalID = session.goalID, let found = try? await dependencies.goals.goal(id: goalID), found.ownerID == me {
@@ -345,6 +354,7 @@ public final class FocusSessionController {
                 let service = CommitmentService(dependencies: dependencies)
                 // One entry per session: recording it again replaces it. A collective goal reads this same entry.
                 if await (try? service.record(entry, for: found)) != nil {
+                    eventSessionID = entry.id.description
                     goal = found
                     status = await service.status(for: found)
                     await dependencies.tracking.store.append(FocusSession(
@@ -354,10 +364,20 @@ public final class FocusSessionController {
                 }
             }
         }
+        var unlocked: [AchievementUnlock] = []
+        if record.counts {
+            unlocked = await publishAchievements(
+                record: record,
+                sessionID: eventSessionID,
+                goal: goal,
+                summary: summary,
+                companions: companions
+            )
+        }
         completion = Completion(
             record: record, goal: goal, goalStatus: status, roomSeconds: summary?.combinedSeconds,
             participantCount: (summary?.participants.filter { !hidden.contains($0.userID) }.count) ?? 1,
-            endedEarly: early && !snap.isFinished && !session.clock.plan.isOpenEnded, wasTooShort: !record.counts
+            endedEarly: early && !snap.isFinished && !session.clock.plan.isOpenEnded, unlocked: unlocked, wasTooShort: !record.counts
         )
         active = nil
         snapshot = nil
@@ -368,6 +388,30 @@ public final class FocusSessionController {
         await dependencies.focusNotifier?.cancelAll()
         let records = await dependencies.focusHistory.records(for: me)
         stats = FocusStatsBuilder.stats(from: records, now: dependencies.dateProvider.now())
+    }
+
+    /// Tells the achievement engine what the session was. Events carry minutes, an area and who was there, and stay on the
+    /// device; only unlocks are synced. Each event has a key from the session, so sending twice counts once.
+    private func publishAchievements(
+        record: FocusSessionRecord, sessionID: String, goal: Goal?, summary: FocusRoomSummary?, companions: [UserID]
+    ) async -> [AchievementUnlock] {
+        let day = DayKey(record.endedAt, calendar: .current)
+        let minutes = Int(record.focusedSeconds / 60)
+        let domain = goal.map { GoalFeatureExtractor.features(for: $0).domain } ?? .general
+        var wholeCircle = false
+        if case let .circle(circleID) = summary?.room.access, let manager = dependencies.circleManager, !companions.isEmpty {
+            let members = await Set(manager.members(of: circleID))
+            let present = Set(companions + [me])
+            wholeCircle = !members.isEmpty && members.isSubset(of: present)
+        }
+        let events: [AchievementEvent] = [
+            .focusSessionCompleted(sessionID: sessionID, minutes: minutes, at: record.endedAt, dayKey: day),
+            .focusSessionDetail(
+                sessionID: sessionID, minutes: minutes, at: record.endedAt, dayKey: day, domain: domain,
+                partners: companions, wholeCircle: wholeCircle
+            ),
+        ]
+        return await AchievementEventPublisher(dependencies: dependencies).publish(events)
     }
 
     public func dismissCompletion() {

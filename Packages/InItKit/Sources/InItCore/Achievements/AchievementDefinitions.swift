@@ -1,6 +1,15 @@
 import Foundation
 
 public extension AchievementID {
+    static let focusFiveHours = AchievementID("focus-five-hours")
+    static let deepWork = AchievementID("deep-work")
+    static let focusDays = AchievementID("focus-days")
+    static let academicComeback = AchievementID("academic-comeback")
+    static let focusTogether = AchievementID("focus-together")
+    static let studyBuddies = AchievementID("study-buddies")
+    static let lockedInTogether = AchievementID("locked-in-together")
+    static let wholePod = AchievementID("whole-pod")
+    static let libraryLegends = AchievementID("library-legends")
     static let lockedIn = AchievementID("locked-in")
     static let unstoppable = AchievementID("unstoppable")
     static let centuryClub = AchievementID("century-club")
@@ -50,7 +59,58 @@ public enum AchievementSeason {
 public extension AchievementCatalog {
     /// Every achievement, with the exact condition each one uses. The conditions are tested at the
     /// boundary (target - 1 does not unlock, target does) in `AchievementCatalogTests`.
-    static let definitions: [AchievementDefinition] = [
+    static let definitions: [AchievementDefinition] = baseDefinitions + focusDefinitions
+
+    /// Focus Mode 2.0: personal and shared focus milestones. Seeded by migration 0030. None of them ever takes anything away.
+    static let focusDefinitions: [AchievementDefinition] = [
+        AchievementDefinition(
+            id: .focusFiveHours, title: "Five Hours In", detail: "Focus for 5 hours in total.",
+            artworkID: "hourglass-pod", symbolName: "timer", category: .productivity, rarity: .common,
+            target: 300, rule: .sum(.focusMinutes), miloLine: "Five quiet hours."
+        ),
+        AchievementDefinition(
+            id: .deepWork, title: "Deep Work", detail: "Finish one focus session of 90 minutes or more.",
+            artworkID: "owl-book", symbolName: "moon.stars.fill", category: .productivity, rarity: .uncommon,
+            target: 1, rule: .count(.deepFocusSessions), miloLine: "Ninety minutes, undisturbed."
+        ),
+        AchievementDefinition(
+            id: .focusDays, title: "Showing Up to Focus", detail: "Focus on seven different days.",
+            artworkID: "vine-ladder", symbolName: "calendar", category: .productivity, rarity: .uncommon,
+            target: 7, rule: .count(.focusDays), miloLine: "Seven days of sitting down to it."
+        ),
+        AchievementDefinition(
+            id: .academicComeback, title: "Academic Comeback", detail: "Focus for 25 hours on study.",
+            artworkID: "owl-book", symbolName: "graduationcap.fill", category: .productivity, rarity: .rare,
+            target: 1500, rule: .sum(.studyFocusMinutes), miloLine: "Twenty-five hours of studying. Look at you."
+        ),
+        AchievementDefinition(
+            id: .focusTogether, title: "Focus Together", detail: "Finish your first focus session with a friend.",
+            artworkID: "pod-row", symbolName: "person.2.fill", category: .social, rarity: .common,
+            target: 1, rule: .count(.sharedFocusSessions), miloLine: "Better with company."
+        ),
+        AchievementDefinition(
+            id: .studyBuddies, title: "Study Buddies", detail: "Finish five focus sessions with the same friend.",
+            artworkID: "pod-row", symbolName: "book.pages", category: .social, rarity: .uncommon,
+            target: 5, rule: .partnerSessions, miloLine: "Five sessions side by side."
+        ),
+        AchievementDefinition(
+            id: .lockedInTogether, title: "Locked In Together", detail: "Focus for 10 hours with friends.",
+            artworkID: "hourglass-pod", symbolName: "lock.fill", category: .social, rarity: .rare,
+            target: 600, rule: .sum(.sharedFocusMinutes), miloLine: "Ten hours of quiet, together."
+        ),
+        AchievementDefinition(
+            id: .wholePod, title: "The Whole Pod", detail: "Finish a focus session with every circle member who joined it.",
+            artworkID: "pod-row", symbolName: "person.3.fill", category: .circle, rarity: .uncommon,
+            target: 1, rule: .count(.wholeCircleFocusSessions), miloLine: "Everyone in the pod, at once."
+        ),
+        AchievementDefinition(
+            id: .libraryLegends, title: "Library Legends", detail: "Study for 100 hours together with friends.",
+            artworkID: "owl-book", symbolName: "building.columns.fill", category: .social, rarity: .epic,
+            target: 6000, rule: .sum(.sharedStudyFocusMinutes), miloLine: "A hundred hours of studying, together."
+        ),
+    ]
+
+    static let baseDefinitions: [AchievementDefinition] = [
         // MARK: The original nine. Same ids; the rules now read events.
 
         // Unlocks when the first commitment is created.
