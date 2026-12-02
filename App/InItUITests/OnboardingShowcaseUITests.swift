@@ -119,7 +119,7 @@ final class OnboardingShowcaseUITests: XCTestCase {
         XCTAssertFalse(app.buttons["onboarding.back"].exists, "and no way back")
         UITestSupport.snap("57-show-ready", in: self)
         // The time-lapse: capture each milestone as the counter reaches it. It can't be tapped through.
-        let day = app.staticTexts["onboarding.ending.day"]
+        let day = app.descendants(matching: .any)["onboarding.ending.day"]
         XCTAssertTrue(day.waitForExistence(timeout: 12), "the time-lapse starts by itself")
         app.tap()
         XCTAssertFalse(app.buttons["onboarding.continue"].exists, "tapping does not skip it")
