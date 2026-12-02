@@ -15,6 +15,9 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
     public var shoesID: String
     public var backgroundID: String
     public var decorationID: String
+    /// Milo's signature leaf: `"firstLeaf"` once it is on him, `"none"` before. Looks saved before
+    /// this existed (version 1) had the leaf, so they decode as `"firstLeaf"` and keep it.
+    public var headLeafID: String
 
     public init(
         colorID: String = "matcha",
@@ -24,7 +27,8 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
         expressionID: String = "auto",
         shoesID: String = "none",
         backgroundID: String = "none",
-        decorationID: String = "none"
+        decorationID: String = "none",
+        headLeafID: String = "none"
     ) {
         self.colorID = colorID
         self.outfitID = outfitID
@@ -34,10 +38,11 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
         self.shoesID = shoesID
         self.backgroundID = backgroundID
         self.decorationID = decorationID
+        self.headLeafID = headLeafID
     }
 
     public static let `default` = MiloAppearance()
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     private enum CodingKeys: String, CodingKey {
         case version
@@ -49,6 +54,7 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
         case shoesID
         case backgroundID
         case decorationID
+        case headLeafID
     }
 
     /// Appearances saved before the wardrobe existed only carry colour, outfit and accessory.
@@ -56,7 +62,8 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // Looks saved before versions existed are version 1. A newer version is read as far as this
         // build understands it and written back as this build's version.
-        version = try min(c.decodeIfPresent(Int.self, forKey: .version) ?? 1, Self.currentVersion)
+        let storedVersion = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        version = min(storedVersion, Self.currentVersion)
         colorID = try c.decodeIfPresent(String.self, forKey: .colorID) ?? "matcha"
         outfitID = try c.decodeIfPresent(String.self, forKey: .outfitID) ?? "classic"
         accessoryID = try c.decodeIfPresent(String.self, forKey: .accessoryID) ?? "none"
@@ -65,6 +72,8 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
         shoesID = try c.decodeIfPresent(String.self, forKey: .shoesID) ?? "none"
         backgroundID = try c.decodeIfPresent(String.self, forKey: .backgroundID) ?? "none"
         decorationID = try c.decodeIfPresent(String.self, forKey: .decorationID) ?? "none"
+        // Everyone who had a look before the leaf became a reward still has theirs.
+        headLeafID = try c.decodeIfPresent(String.self, forKey: .headLeafID) ?? (storedVersion < 2 ? "firstLeaf" : "none")
     }
 
     public subscript(slot: CosmeticSlot) -> String {
@@ -78,6 +87,7 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
             case .shoes: shoesID
             case .background: backgroundID
             case .decoration: decorationID
+            case .headLeaf: headLeafID
             }
         }
         set {
@@ -90,6 +100,7 @@ public struct MiloAppearance: Sendable, Codable, Hashable {
             case .shoes: shoesID = newValue
             case .background: backgroundID = newValue
             case .decoration: decorationID = newValue
+            case .headLeaf: headLeafID = newValue
             }
         }
     }

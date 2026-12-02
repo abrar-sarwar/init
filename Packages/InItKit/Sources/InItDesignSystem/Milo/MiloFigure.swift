@@ -65,7 +65,7 @@ struct MiloFigure: View, Equatable {
 
     /// The tendril hides under anything worn on the head: a hat, or an outfit that comes with one.
     private var showsSprout: Bool {
-        guard style.hat == .none else { return false }
+        guard style.hasHeadLeaf, style.hat == .none else { return false }
         switch style.outfit {
         case .scholar, .sleepy, .explorer, .chef, .cowboy, .winter, .musician, .artist: return false
         default: return true

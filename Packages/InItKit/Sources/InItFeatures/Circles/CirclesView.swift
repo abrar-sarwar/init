@@ -57,7 +57,7 @@ public struct CirclesView: View {
                         }
                     }
                     if section == .mine {
-                        actions
+                        actions.tutorialTarget(.circleActions)
                         myCircles
                     } else {
                         CommunityDiscoveryView(

@@ -165,6 +165,15 @@ public final class OnboardingViewModel {
         }
     }
 
+    /// Debug builds only: UI tests that don't exercise the tour and the leaf reveal turn them off.
+    static var skipsTour: Bool {
+        #if DEBUG
+            ProcessInfo.processInfo.arguments.contains("--ui-test-no-tour")
+        #else
+            false
+        #endif
+    }
+
     #if DEBUG
         /// Developer Tools' scrubber holds the ending at this second. Debug builds only; nothing in
         /// a release build can set or read it.
@@ -994,6 +1003,16 @@ public final class OnboardingViewModel {
             calendar: dependencies.engine.calendar
         )
         do {
+            // The First Leaf is earned by finishing: recorded before the profile is saved, so a
+            // person is never left without it, and skipping the tour doesn't lose it.
+            // (UI tests that aren't about the tour launch with `--ui-test-no-tour` and skip both.)
+            if !Self.skipsTour {
+                await dependencies.achievements.record(
+                    [EarnedAchievement(achievementID: .firstLeaf, earnedAt: dependencies.dateProvider.now())],
+                    for: dependencies.currentUserID
+                )
+                TutorialProgressStore().markDue(for: dependencies.currentUserID)
+            }
             try await session.updateProfile(profile, keepingStoredMilo: false)
             await dependencies.onboardingDrafts.clear(for: dependencies.currentUserID)
             apply(engine.handle(.onboardingCompleted))

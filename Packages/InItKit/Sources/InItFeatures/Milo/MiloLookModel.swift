@@ -14,7 +14,8 @@ public extension MiloStyle {
             shoesID: appearance.shoesID,
             backgroundID: appearance.backgroundID,
             decorationID: appearance.decorationID,
-            expressionID: appearance.expressionID
+            expressionID: appearance.expressionID,
+            headLeafID: appearance.headLeafID
         )
     }
 }

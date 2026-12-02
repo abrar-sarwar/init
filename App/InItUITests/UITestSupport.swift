@@ -9,9 +9,14 @@ enum UITestSupport {
         return url
     }
 
-    static func launchFresh(extraArguments: [String] = []) -> XCUIApplication {
+    /// - Parameter showsTour: most tests aren't about the walkthrough and the leaf reveal that follow
+    ///   onboarding, which would cover the app they are testing, so they are turned off unless asked for.
+    static func launchFresh(extraArguments: [String] = [], showsTour: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "-AppleLanguages", "(en)"] + extraArguments
+        if !showsTour {
+            app.launchArguments.append("--ui-test-no-tour")
+        }
         app.launch()
         return app
     }

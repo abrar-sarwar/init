@@ -10,6 +10,8 @@ public enum CosmeticSlot: String, Sendable, Codable, CaseIterable, Identifiable 
     case shoes
     case background
     case decoration
+    /// Milo's signature leaf. New accounts start without it and earn it ("The First Leaf").
+    case headLeaf
 
     public var id: String {
         rawValue
@@ -25,6 +27,7 @@ public enum CosmeticSlot: String, Sendable, Codable, CaseIterable, Identifiable 
         case .shoes: "Shoes"
         case .background: "Backdrop"
         case .decoration: "Seasonal"
+        case .headLeaf: "Leaf"
         }
     }
 
@@ -38,6 +41,7 @@ public enum CosmeticSlot: String, Sendable, Codable, CaseIterable, Identifiable 
         case .shoes: "shoe"
         case .background: "photo"
         case .decoration: "snowflake"
+        case .headLeaf: "leaf"
         }
     }
 
@@ -47,7 +51,7 @@ public enum CosmeticSlot: String, Sendable, Codable, CaseIterable, Identifiable 
         case .bodyColor: "matcha"
         case .outfit: "classic"
         case .expression: "auto"
-        case .hat, .accessory, .shoes, .background, .decoration: "none"
+        case .hat, .accessory, .shoes, .background, .decoration, .headLeaf: "none"
         }
     }
 }
@@ -332,6 +336,9 @@ public extension CosmeticCatalog {
         CosmeticItem(.background, "stage", "Spotlight", unlock: .reward(description: "A reward from a featured challenge.")),
 
         // Seasonal decorations
+        // Milo's signature leaf: not on him at the start, earned with the first goals.
+        CosmeticItem(.headLeaf, "none", "No leaf"),
+        CosmeticItem(.headLeaf, "firstLeaf", "The First Leaf", unlock: .achievement(.firstLeaf)),
         CosmeticItem(.decoration, "none", "None"),
         CosmeticItem(.decoration, "confetti", "Confetti"),
         CosmeticItem(.decoration, "hearts", "Hearts"),

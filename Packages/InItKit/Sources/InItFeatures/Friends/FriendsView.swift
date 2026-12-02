@@ -182,6 +182,7 @@ public struct FriendsView: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 InItTextField("Search by username", text: $model.query, systemImage: "magnifyingglass", identifier: "friends.search")
                     .plainTextField()
+                    .tutorialTarget(.friendSearch)
                 NavigationLink { FindFriendsView(dependencies: dependencies) } label: {
                     Label("Find friends from contacts or an invite", systemImage: "person.crop.circle.badge.plus")
                         .font(Typography.bodyEmphasis)

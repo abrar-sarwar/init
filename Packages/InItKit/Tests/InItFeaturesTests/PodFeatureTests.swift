@@ -59,11 +59,11 @@ struct PodFeatureTests {
         let circles = LocalCircleRepository(store: store, seed: nil)
         let me = UserID(), owner = UserID(), friend = UserID()
         var mine = UserProfile(id: me, handle: "me", displayName: "Alex Rivera", onboardingCompletedAt: Date())
-        mine.miloAppearance = MiloAppearance(colorID: "peach", accessoryID: "headphones")
+        mine.miloAppearance = MiloAppearance(colorID: "peach", accessoryID: "headphones", headLeafID: "firstLeaf")
         var theirs = UserProfile(id: owner, handle: "jordan", displayName: "Jordan Lee", onboardingCompletedAt: Date())
-        theirs.miloAppearance = MiloAppearance(colorID: "sky", accessoryID: "glasses")
+        theirs.miloAppearance = MiloAppearance(colorID: "sky", accessoryID: "glasses", headLeafID: "firstLeaf")
         var third = UserProfile(id: friend, handle: "taylor", displayName: "Taylor Kim", onboardingCompletedAt: Date())
-        third.miloAppearance = MiloAppearance(colorID: "lilac", hatID: "beanie")
+        third.miloAppearance = MiloAppearance(colorID: "lilac", hatID: "beanie", headLeafID: "firstLeaf")
         let profiles = InMemoryProfileRepository(profiles: [mine, theirs, third])
         let goals = InMemoryGoalRepository()
         var deps = AppDependencies.preview
@@ -147,7 +147,7 @@ struct PodFeatureTests {
         let w = try await world()
         try await w.circles.join(circleID: w.circle.id, userID: w.me)
         var jordan = try await w.profiles.profile(for: w.owner)
-        jordan.miloAppearance = MiloAppearance(colorID: "butter", hatID: "cap")
+        jordan.miloAppearance = MiloAppearance(colorID: "butter", hatID: "cap", headLeafID: "firstLeaf")
         try await w.profiles.update(jordan)
         let updated = try await pod(w)
         #expect(updated.members().first { !$0.isViewer }?.style == MiloStyle(colorID: "butter", hatID: "cap"))
@@ -160,7 +160,12 @@ struct PodFeatureTests {
         let w = try await world()
         try await w.circles.join(circleID: w.circle.id, userID: w.me)
         var jordan = try await w.profiles.profile(for: w.owner)
-        jordan.miloAppearance = MiloAppearance(colorID: "sky", outfitID: "from-a-newer-build", hatID: "deleted-hat")
+        jordan.miloAppearance = MiloAppearance(
+            colorID: "sky",
+            outfitID: "from-a-newer-build",
+            hatID: "deleted-hat",
+            headLeafID: "firstLeaf"
+        )
         try await w.profiles.update(jordan)
         let safe = try await pod(w)
         #expect(safe.members().first { !$0.isViewer }?.style == MiloStyle(colorID: "sky"))

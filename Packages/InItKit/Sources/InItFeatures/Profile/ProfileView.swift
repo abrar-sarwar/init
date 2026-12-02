@@ -22,6 +22,7 @@ public struct ProfileView: View {
     @State private var clipCollection: ClipsFeedViewModel.Collection?
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
+    @Environment(\.replayTutorial) private var replayTutorial
 
     public init(viewModel: ProfileViewModel, dependencies: AppDependencies, session: SessionController? = nil) {
         _viewModel = State(initialValue: viewModel)
@@ -72,6 +73,7 @@ public struct ProfileView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showEditor = true } label: { Image(systemName: "pencil") }
+                        .tutorialTarget(.editProfile)
                         .accessibilityLabel("Edit profile")
                         .accessibilityIdentifier("profile.edit")
                 }
@@ -326,6 +328,12 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("profile.friends")
+                Divider().padding(.leading, Spacing.xxxl)
+                Button { replayTutorial() } label: {
+                    SettingsRow(systemImage: "sparkles", title: "Replay the tour", detail: "20 seconds")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.replayTutorial")
             }
             .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
