@@ -382,7 +382,8 @@ struct WrappedTests {
     @Test("A circle report is collective: blocked, deleted and non-sharing members add nothing")
     func circleExclusions() {
         let members = [
-            member(5, focus: 30), member(7, focus: 60), member(4, focus: 30), member(11),
+            member(5, focus: 30), member(7, focus: 60), member(4, focus: 30), member(11), member(3),
+            member(0, focus: 500), // counts as a member but did nothing countable: not "showed up", adds nothing
             member(100, focus: 999, hidden: true), member(200, deleted: true), member(300, shares: false),
         ]
         let report = CircleWrappedBuilder.report(
@@ -391,28 +392,30 @@ struct WrappedTests {
             calendar: calendar,
             now: reportNow
         )
-        #expect(report.stat("circle.completions")?.value == "27")
+        #expect(report.stat("circle.completions")?.value == "30")
         #expect(report.stat("circle.focus")?.value == "2h")
-        #expect(report.stat("circle.contributors")?.value == "4")
-        #expect(report.contributors == 4)
+        #expect(report.stat("circle.contributors")?.value == "5")
+        #expect(report.contributors == 5)
     }
 
     @Test("A member who hides their name still counts, and nothing in the report identifies anyone")
     func circleAnonymity() {
         let named = member(5), anonymous = member(9, hidesName: true), third = member(2)
         let report = CircleWrappedBuilder.report(
-            for: week, input: CircleWrappedInput(circleName: "Pod", members: [named, anonymous, third]), calendar: calendar, now: reportNow
+            for: week,
+            input: CircleWrappedInput(circleName: "Pod", members: [named, anonymous, third, member(1), member(1)]),
+            calendar: calendar, now: reportNow
         )
-        #expect(report.stat("circle.completions")?.value == "16")
+        #expect(report.stat("circle.completions")?.value == "18")
         let dump = String(describing: report)
         for id in [named.userID, anonymous.userID, third.userID] {
             #expect(!dump.contains(id.description))
         }
         // No individual's number stands alone as a stat.
-        #expect(!report.stats.contains { $0.value == "9" || $0.value == "5" })
+        #expect(!report.stats.contains { $0.id != "circle.contributors" && ($0.value == "9" || $0.value == "5") })
     }
 
-    @Test("With fewer than three contributors the totals that could point at one person are withheld")
+    @Test("With fewer than five contributors the totals that could point at one person are withheld")
     func circleMinimum() throws {
         let small = CircleWrappedBuilder.report(
             for: week, input: CircleWrappedInput(circleName: "Two", members: [member(5), member(6)]), calendar: calendar, now: reportNow
@@ -431,11 +434,24 @@ struct WrappedTests {
         #expect(withCommitment.stat("circle.groupCommitments")?.value == "1" && !withCommitment.isQuiet)
     }
 
+    @Test("Four members who showed up are still too few; five are enough")
+    func circleFiveMinimum() {
+        let four = CircleWrappedBuilder.report(
+            for: week, input: CircleWrappedInput(circleName: "Four", members: (1 ... 4).map { member($0) } + [member(0), member(0)]),
+            calendar: calendar, now: reportNow
+        )
+        #expect(four.stat("circle.completions") == nil && four.contributors == nil, "members with nothing countable don't make up the number")
+        let five = CircleWrappedBuilder.report(
+            for: week, input: CircleWrappedInput(circleName: "Five", members: (1 ... 5).map { member($0) }), calendar: calendar, now: reportNow
+        )
+        #expect(five.contributors == 5)
+    }
+
     @Test("Circle activity from members who do not count is not counted")
     func circleActivityFiltering() {
         let circleID = CircleID()
         let visible = member(1), blocked = member(1, hidden: true)
-        let members = [visible, member(1), member(1), blocked]
+        let members = [visible, member(1), member(1), member(1), member(1), blocked]
         let events = [
             CircleActivityEvent(
                 circleID: circleID,

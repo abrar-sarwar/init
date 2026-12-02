@@ -152,7 +152,7 @@ public enum WeightPlanIssue: Error, Sendable, Hashable, LocalizedError {
         case .goalNotBelowCurrent: "To lose weight, the goal needs to be below your current weight."
         case .goalNotAboveCurrent: "To gain weight, the goal needs to be above your current weight."
         case .goalBelowHealthyRange:
-            "That goal is below the range generally considered healthy for your height. Choose a higher one, or talk it through with a doctor."
+            "That target is lower than we can support here. A doctor or dietitian can help you choose one."
         case .alreadyBelowHealthyRange:
             "At your height and weight, losing more isn't something to set up here. Maintaining or gaining is available, and a doctor can help you decide."
         case .changeTooLarge:

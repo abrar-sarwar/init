@@ -28,7 +28,8 @@ import InItCore
         }
 
         public func requestAccess() async throws {
-            if case let .unavailable(reason) = await health.requestHealthAuthorization() {
+            // Step goals need steps only: not distance, workouts or sleep.
+            if case let .unavailable(reason) = await health.requestAuthorization(for: .healthSteps) {
                 throw TrackingError.readFailed(reason: reason)
             }
         }
