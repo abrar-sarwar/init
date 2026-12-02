@@ -94,7 +94,9 @@ struct TutorialOverlay: View {
         let bubbleWidth = min(size.width - 2 * Spacing.screenMargin, 320)
         let groupHeight: CGFloat = 150
         let target = spotlight
-        let below = target.map { size.height - $0.maxY >= groupHeight + 24 } ?? false
+        // Room below the spotlight stops at the tab bar, which Milo and his bubble must not cover.
+        let floor = frames[.tabBar]?.minY ?? size.height - insets.bottom
+        let below = target.map { floor - $0.maxY >= groupHeight + 24 } ?? false
         let centerY: CGFloat = if let target {
             below ? target.maxY + 16 + groupHeight / 2 : max(insets.top + 70 + groupHeight / 2, target.minY - 16 - groupHeight / 2)
         } else {
@@ -179,21 +181,36 @@ struct TutorialOverlay: View {
 /// covers everything beneath it, the overlay included.
 private struct TutorialLayer: ViewModifier {
     let coordinator: TutorialCoordinator?
+    /// The root layer steps aside while a sheet the tour opened shows its own, so there is only ever
+    /// one set of tour controls on screen (and for VoiceOver).
+    var isRoot = false
+
+    private var isShown: Bool {
+        guard let coordinator, coordinator.isActive else { return false }
+        if isRoot, coordinator.showsGoalEditor || coordinator.currentStep?.presentation == .friends {
+            return false
+        }
+        return true
+    }
 
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(TutorialTargetKey.self) { anchors in
-            GeometryReader { proxy in
-                if let coordinator, coordinator.isActive {
-                    TutorialOverlay(
-                        coordinator: coordinator,
-                        frames: anchors.mapValues { proxy[$0] },
-                        size: proxy.size,
-                        insets: proxy.safeAreaInsets
-                    )
-                    .transition(.opacity)
+            // The outer reader respects the safe area, so it knows the real insets (status bar, home
+            // indicator); the inner one covers the whole screen, which is what the spotlight uses.
+            GeometryReader { safe in
+                GeometryReader { screen in
+                    if let coordinator, isShown {
+                        TutorialOverlay(
+                            coordinator: coordinator,
+                            frames: anchors.mapValues { screen[$0] },
+                            size: screen.size,
+                            insets: safe.safeAreaInsets
+                        )
+                        .transition(.opacity)
+                    }
                 }
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
         }
     }
 }
@@ -209,7 +226,7 @@ private struct TutorialHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(TutorialLayer(coordinator: coordinator))
+            .modifier(TutorialLayer(coordinator: coordinator, isRoot: true))
             .onChange(of: coordinator?.currentStep?.tab) { _, tab in
                 if let tab, tab != selection {
                     selection = tab

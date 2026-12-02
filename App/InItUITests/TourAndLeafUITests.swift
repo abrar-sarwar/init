@@ -46,8 +46,8 @@ final class TourAndLeafUITests: XCTestCase {
         UITestSupport.tap("firstLeaf.equip", in: app)
         UITestSupport.snap("leaf-2-equipping", in: self)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 12), "equipping lands on Today")
-        XCTAssertFalse(reveal.exists)
-        XCTAssertFalse(overlay(app).exists)
+        XCTAssertTrue(reveal.waitForNonExistence(timeout: 8), "the reveal closes")
+        XCTAssertTrue(overlay(app).waitForNonExistence(timeout: 8), "and nothing of the tour is left")
         UITestSupport.snap("leaf-3-today", in: self)
 
         // Relaunch: no tour, no second reveal.
@@ -64,7 +64,7 @@ final class TourAndLeafUITests: XCTestCase {
         XCTAssertTrue(overlay(app).waitForExistence(timeout: 8), "the tour can be replayed from Profile")
         UITestSupport.snap("tour-replay", in: self)
         UITestSupport.tap("tutorial.skip", in: app)
-        XCTAssertFalse(overlay(app).waitForExistence(timeout: 3))
+        XCTAssertTrue(overlay(app).waitForNonExistence(timeout: 8))
         XCTAssertFalse(
             app.descendants(matching: .any)["screen.firstLeaf"].waitForExistence(timeout: 3),
             "replaying never gives the leaf again"

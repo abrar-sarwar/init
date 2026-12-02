@@ -283,10 +283,17 @@ enum UITestSupport {
         )
         XCTAssertTrue(everything["onboarding.milo.line"].exists, "Milo is on the Apple Health step", file: file, line: line)
         XCTAssertTrue(app.staticTexts["Less logging. More living."].exists, file: file, line: line)
-        for title in ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"] {
-            let labelled = everything.matching(NSPredicate(format: "label == %@", title)).firstMatch
-            XCTAssertTrue(labelled.exists, "missing Apple Health category \(title)", file: file, line: line)
-        }
+        // Only the readings the person's commitments could use are listed. When none could (everything
+        // is checked in by hand) the step says so and has nothing to connect.
+        let titles = ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"]
+        let listed = titles.filter { everything.matching(NSPredicate(format: "label == %@", $0)).firstMatch.exists }
+        let nothingToCount = everything["onboarding.health.nothingToCount"].exists
+        XCTAssertTrue(
+            nothingToCount != !listed.isEmpty,
+            "either the readings are listed or the step says there is nothing to count",
+            file: file,
+            line: line
+        )
         let connect = app.buttons["onboarding.health.connect"]
         XCTAssertTrue(connect.exists, file: file, line: line)
         XCTAssertEqual(connect.label, "Connect Apple Health", file: file, line: line)

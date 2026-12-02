@@ -17,6 +17,19 @@ public struct RootView: View {
     }
 
     public var body: some View {
+        #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--ui-test-ending-demo") {
+                // Debug builds only: opens the ending directly (for profiling and frame measurement).
+                EndingDemo()
+            } else {
+                content
+            }
+        #else
+            content
+        #endif
+    }
+
+    private var content: some View {
         Group {
             switch session.phase {
             case .loading:
@@ -106,3 +119,27 @@ private extension View {
         #endif
     }
 }
+
+#if DEBUG
+    /// The real ending on a disposable account, started at once. Debug builds only.
+    private struct EndingDemo: View {
+        @State private var preview: OnboardingPreview?
+        @Environment(\.colors) private var colors
+
+        var body: some View {
+            Group {
+                if let preview {
+                    OnboardingFlowView(preview: preview)
+                        .environment(\.dependencies, preview.dependencies)
+                } else {
+                    colors.background.ignoresSafeArea()
+                }
+            }
+            .task {
+                let fresh = OnboardingPreview(scene: .ready)
+                await fresh.start()
+                preview = fresh
+            }
+        }
+    }
+#endif

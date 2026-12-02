@@ -22,6 +22,9 @@ struct OnboardingEndingOverlay: View {
     @State private var lastMilestone = 0
     @State private var haptic: MiloHaptic?
     @State private var hapticCount = 0
+    #if DEBUG
+        @State private var frames = EndingFrameStats()
+    #endif
 
     /// How long the garden's own flourish plays before the time-lapse takes over.
     static func flourishDuration(reduceMotion: Bool) -> Double {
@@ -37,6 +40,16 @@ struct OnboardingEndingOverlay: View {
             // 30 frames a second is plenty for slow growth and a gentle sway, and halves the drawing work.
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active)) { context in
                 content(elapsed: viewModel.endingElapsed(now: context.date), now: context.date)
+                #if DEBUG
+                    .overlay(alignment: .bottomLeading) {
+                        // Debug builds only: lets a test read how steadily frames were delivered.
+                        let _ = frames.tick(context.date)
+                        Color.clear.frame(width: 1, height: 1)
+                            .accessibilityElement()
+                            .accessibilityLabel(frames.summary)
+                            .accessibilityIdentifier("ending.frameStats")
+                    }
+                #endif
             }
             .endingHaptics(haptic, count: hapticCount)
             // The ending's clock only runs while the app is in the foreground: leaving pauses it and
