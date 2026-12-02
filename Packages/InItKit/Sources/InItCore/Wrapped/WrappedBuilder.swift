@@ -501,11 +501,13 @@ public struct WrappedBuilder: Sendable {
             }
         }
         var stats: [WrappedStat] = []
-        func add(_ id: String, _ value: String, _ label: String, _ symbol: String) {
+        // Sleep is a personal-only source and body weight and nutrition stay on the device, so those three can
+        // be read by their owner but never put on a card.
+        func add(_ id: String, _ value: String, _ label: String, _ symbol: String, sensitivity: WrappedSensitivity = .healthDerived) {
             stats.append(WrappedStat(
                 id: id,
                 category: .health,
-                sensitivity: .healthDerived,
+                sensitivity: sensitivity,
                 value: value,
                 label: label,
                 symbolName: symbol
@@ -524,14 +526,14 @@ public struct WrappedBuilder: Sendable {
             add("health.mindful", WrappedCopy.duration(minutes: Int(mindful)), "of mindful time", "leaf.fill")
         }
         if let sleep = input.averageSleepHours, sleep > 0 {
-            add("health.sleep", String(format: "%.1f h", sleep), "average sleep", "moon.zzz.fill")
+            add("health.sleep", String(format: "%.1f h", sleep), "average sleep", "moon.zzz.fill", sensitivity: .privateOnly)
         }
         let meals = input.mealsLogged.filter(period.contains).count
         if meals > 0 {
-            add("health.meals", "\(meals)", "meals logged", "fork.knife")
+            add("health.meals", "\(meals)", "meals logged", "fork.knife", sensitivity: .privateOnly)
         }
         if let change = input.weightChangeKg, change != 0 {
-            add("health.weight", String(format: "%+.1f kg", change), "weight change", "scalemass.fill")
+            add("health.weight", String(format: "%+.1f kg", change), "weight change", "scalemass.fill", sensitivity: .privateOnly)
         }
         return stats
     }

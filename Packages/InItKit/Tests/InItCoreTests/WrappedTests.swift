@@ -219,7 +219,15 @@ struct WrappedTests {
         let result = report(WrappedInput(events: events, mealsLogged: [at(2026, 12, 2)], averageSleepHours: 7.4, weightChangeKg: -0.4))
         let health = result.stats.filter { $0.category == .health }
         #expect(Set(health.map(\.id)) == ["health.steps", "health.workouts", "health.sleep", "health.meals", "health.weight"])
-        #expect(health.allSatisfy { $0.sensitivity == .healthDerived && !$0.defaultIncluded })
+        let bodyAndSleep: Set<String> = ["health.sleep", "health.meals", "health.weight"]
+        #expect(health.filter { !bodyAndSleep.contains($0.id) }.allSatisfy { $0.sensitivity == .healthDerived && !$0.defaultIncluded })
+        // Sleep is a personal-only source; weight and nutrition stay on the device: none can be shared at all.
+        #expect(health.filter { bodyAndSleep.contains($0.id) }.allSatisfy { $0.sensitivity == .privateOnly && !$0.sensitivity.isShareable })
+        var forcedOn = ShareSelection(stats: result.stats)
+        for id in bodyAndSleep {
+            forcedOn.set(id, included: true)
+        }
+        #expect(forcedOn.included(from: result.stats).allSatisfy { !bodyAndSleep.contains($0.id) })
         let selection = ShareSelection(stats: result.stats)
         #expect(health.allSatisfy { !selection.isIncluded($0.id) })
         // Even a preference set with health listed does not turn them on.
