@@ -27,29 +27,14 @@ struct MeetMiloScene: View {
 
 struct NameScene: View {
     @Bindable var viewModel: OnboardingViewModel
-    #if canImport(PhotosUI) && os(iOS)
-        @State private var photoItem: PhotosPickerItem?
-    #endif
     @Environment(\.colors) private var colors
+    @FocusState private var focused: Bool
 
     var body: some View {
-        OnboardingPage("What should I call you?", subtitle: "Your name and username. You can change them later.") {
-            HStack(spacing: Spacing.lg) {
-                Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 68)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(viewModel.displayName.isEmpty ? "Your name" : viewModel.displayName)
-                        .font(Typography.headline)
-                        .foregroundStyle(viewModel.displayName.isEmpty ? colors.textTertiary : colors.textPrimary)
-                    Text(viewModel.handle.isEmpty ? "@username" : "@\(viewModel.handle)")
-                        .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    photoControls
-                }
-            }
-            InItTextField("Display name", text: $viewModel.displayName, systemImage: "person", identifier: "onboarding.displayName")
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                InItTextField("Username", text: $viewModel.handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
-                handleHint
-            }
+        OnboardingPage("What should I call you?", subtitle: "Just your first name is fine. You can change it later.") {
+            InItTextField("Your name", text: $viewModel.displayName, systemImage: "person", identifier: "onboarding.displayName")
+                .focused($focused)
+                .submitLabel(.continue)
             if let hint = viewModel.identityHint {
                 if hint.avatarURL != nil, viewModel.photoURL == nil {
                     Toggle("Use my \(hint.provider.displayName) photo", isOn: $viewModel.useProviderPhoto)
@@ -64,42 +49,42 @@ struct NameScene: View {
                 }
             }
         }
-        .task(id: viewModel.handle) { await viewModel.checkHandle() }
         .task(id: viewModel.displayName) {
             // React once typing pauses, not on every letter.
             try? await Task.sleep(for: .milliseconds(650))
             guard !Task.isCancelled else { return }
             viewModel.nameSettled()
         }
-        .onChange(of: viewModel.handle) { _, _ in viewModel.sanitizeHandle() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.scene.name")
     }
+}
 
-    @ViewBuilder private var photoControls: some View {
-        #if canImport(PhotosUI) && os(iOS)
+/// The username, on its own screen: checked as it is typed, so a taken or invalid one is caught
+/// before moving on. Nothing else is asked for here: no photo, no biography.
+struct UsernameScene: View {
+    @Bindable var viewModel: OnboardingViewModel
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        OnboardingPage("Pick a username", subtitle: "It's how friends find you. You can change it later.") {
             HStack(spacing: Spacing.md) {
-                PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                    Text(viewModel.photoURL == nil ? "Add a photo" : "Change photo").font(Typography.caption)
-                }
-                .accessibilityIdentifier("onboarding.photo.pick")
-                if viewModel.photoURL != nil {
-                    Button("Remove") { viewModel.removePhoto() }.font(Typography.caption)
-                }
-            }
-            .foregroundStyle(colors.accentStrong)
-            .padding(.top, Spacing.xxs)
-            .onChange(of: photoItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let jpeg = ImageDownscaler.jpegData(from: data, maxDimension: 512) {
-                        await viewModel.setPhoto(data: jpeg)
-                    }
-                    photoItem = nil
+                Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 56)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(viewModel.displayName).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    Text(viewModel.handle.isEmpty ? "@username" : "@\(viewModel.handle)")
+                        .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
                 }
             }
-        #endif
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                InItTextField("Username", text: $viewModel.handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
+                handleHint
+            }
+        }
+        .task(id: viewModel.handle) { await viewModel.checkHandle() }
+        .onChange(of: viewModel.handle) { _, _ in viewModel.sanitizeHandle() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.scene.username")
     }
 
     @ViewBuilder private var handleHint: some View {

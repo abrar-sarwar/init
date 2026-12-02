@@ -451,7 +451,8 @@
         var previewTitle: String {
             switch self {
             case .meetMilo: "Meet Milo"
-            case .name: "Personal introduction"
+            case .name: "Your name"
+            case .username: "Your username"
             case .interests: "Interests"
             case .firstGoal: "First goal"
             case .appleHealth: "Connect Apple Health"

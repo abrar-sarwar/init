@@ -48,6 +48,10 @@ struct OnboardingTests {
     /// Fills in a name and a username that passes the real availability check.
     private func identify(_ viewModel: OnboardingViewModel, name: String = "Alex Rivera", handle: String = "alex.r") async {
         viewModel.displayName = name
+        // The name and the username are separate screens: step from one to the other.
+        if viewModel.scene == .name {
+            await viewModel.advance()
+        }
         viewModel.handle = handle
         await viewModel.checkHandle()
     }
@@ -391,14 +395,23 @@ struct OnboardingTests {
         await viewModel.advance()
         #expect(viewModel.scene == .name)
         #expect(viewModel.line == "What should I call you?")
-        #expect(viewModel.handle == "alex.rivera", "username suggested from the sign-up email")
-        #expect(!viewModel.canContinue, "a name is needed, and the username hasn't been checked yet")
+        #expect(!viewModel.canContinue, "a name is needed")
 
-        await identify(viewModel)
-        #expect(viewModel.handleStatus == .available)
-        #expect(viewModel.line == "@alex.r is all yours.")
+        // The name is its own screen.
+        viewModel.displayName = "Alex Rivera"
         viewModel.nameSettled()
         #expect(viewModel.line == "Nice to meet you, Alex!")
+        #expect(viewModel.canContinue)
+        await viewModel.advance()
+
+        // And so is the username, checked live.
+        #expect(viewModel.scene == .username)
+        #expect(viewModel.handle == "alex.rivera", "username suggested from the sign-up email")
+        #expect(!viewModel.canContinue, "the username hasn't been checked yet")
+        viewModel.handle = "alex.r"
+        await viewModel.checkHandle()
+        #expect(viewModel.handleStatus == .available)
+        #expect(viewModel.line == "@alex.r is all yours.")
         await viewModel.advance()
 
         #expect(viewModel.scene == .interests)
@@ -482,7 +495,7 @@ struct OnboardingTests {
         #expect(!viewModel.canContinue)
         #expect(viewModel.line == MiloScript.usernameTaken)
         await viewModel.advance()
-        #expect(viewModel.scene == .name, "continuing is refused while the username is taken")
+        #expect(viewModel.scene == .username, "continuing is refused while the username is taken")
 
         await identify(viewModel, handle: "a")
         #expect(viewModel.handleStatus == .invalid)
@@ -628,7 +641,7 @@ struct OnboardingTests {
 
     @Test("Onboarding doesn't stop to customize Milo: Apple Health leads to the shared pod, and Milo starts as himself")
     func noCustomizeStep() async throws {
-        #expect(OnboardingScene.flow == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        #expect(OnboardingScene.flow == [.meetMilo, .name, .username, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
         let h = await harness()
         let viewModel = await model(h)
         try await reachAppleHealth(viewModel, category: .music)
@@ -675,9 +688,13 @@ struct OnboardingTests {
         await viewModel.advance()
         viewModel.toggleInterest(.music)
         viewModel.back()
+        #expect(viewModel.scene == .username)
+        #expect(viewModel.handle == "alex.r")
+        viewModel.back()
         #expect(viewModel.scene == .name)
         #expect(viewModel.displayName == "Alex Rivera")
         #expect(viewModel.handleStatus == .available)
+        await viewModel.advance()
         await viewModel.advance()
         #expect(viewModel.interests == [.music])
     }

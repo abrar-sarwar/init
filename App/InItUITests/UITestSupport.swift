@@ -352,6 +352,10 @@ enum UITestSupport {
         if let displayName {
             replaceText(displayName, in: app.textFields["onboarding.displayName"])
         }
+        dismissKeyboard(app)
+        shot("04-onboarding-name")
+        // The name and the username are separate screens.
+        proceed(to: "username")
         if let handle {
             replaceText(handle, in: app.textFields["onboarding.handle"])
         }
@@ -360,7 +364,7 @@ enum UITestSupport {
             app.descendants(matching: .any)["onboarding.handle.available"].waitForExistence(timeout: 6),
             "the username is confirmed available before continuing"
         )
-        shot("04-onboarding-name")
+        shot("04b-onboarding-username")
 
         // 3. Interests
         proceed(to: "interests")

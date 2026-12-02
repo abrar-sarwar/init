@@ -15,7 +15,10 @@ import Foundation
 /// skipped.
 public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiable {
     case meetMilo
+    /// "What should I call you?" Only the name; the username is the next scene.
     case name
+    /// "Pick a username": checked live for availability.
+    case username
     case interests
     case firstGoal
     case appleHealth
@@ -28,7 +31,17 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
     case participation
 
     /// The scenes people actually move through, in order.
-    public static let flow: [OnboardingScene] = [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready]
+    public static let flow: [OnboardingScene] = [
+        .meetMilo,
+        .name,
+        .username,
+        .interests,
+        .firstGoal,
+        .appleHealth,
+        .circles,
+        .friends,
+        .ready
+    ]
 
     public var id: String {
         rawValue
@@ -154,6 +167,8 @@ public enum MiloScript {
             ]
         case .name:
             [MiloReaction(line: "What should I call you?", cue: .curious)]
+        case .username:
+            [MiloReaction(line: "Now pick a username. It's how friends will find you.", cue: .happy)]
         case .interests:
             [MiloReaction(line: "What should we grow?", cue: .watching)]
         case .firstGoal:

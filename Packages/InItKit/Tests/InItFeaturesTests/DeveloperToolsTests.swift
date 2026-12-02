@@ -72,12 +72,13 @@ struct DeveloperToolsTests {
             await preview.start()
             await preview.model.advance()
             preview.model.displayName = "Replay Test"
+            await preview.model.advance() // the name, then the username
             preview.model.handle = "replay.test"
             await preview.model.checkHandle()
             await preview.model.advance()
-            preview.model.toggleInterest(.programming)
+            preview.model.toggleInterest(.music)
             await preview.model.advance()
-            try preview.model.choose(#require(preview.model.suggestions.first { $0.category == .programming }))
+            try preview.model.choose(#require(preview.model.suggestions.first { $0.category == .music }))
             await preview.model.advance()
             #expect(preview.model.scene == .appleHealth)
             #expect(preview.model.isHealthAuthorizationFixture)
@@ -92,6 +93,8 @@ struct DeveloperToolsTests {
             var visited = [later.model.scene]
             await later.model.advance()
             later.model.displayName = "Replay Later"
+            visited.append(later.model.scene)
+            await later.model.advance()
             later.model.handle = "replay.later"
             await later.model.checkHandle()
             visited.append(later.model.scene)
@@ -105,7 +108,10 @@ struct DeveloperToolsTests {
             #expect(later.model.continueTitle == "Maybe later")
             await later.model.advance()
             visited.append(later.model.scene)
-            #expect(visited == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles], "replay follows the normal sequence")
+            #expect(
+                visited == [.meetMilo, .name, .username, .interests, .firstGoal, .appleHealth, .circles],
+                "replay follows the normal sequence"
+            )
         }
 
         @Test("Replay never reaches the real Health store: its provider is the labelled stand-in in every simulated state")

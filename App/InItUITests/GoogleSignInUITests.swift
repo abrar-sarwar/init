@@ -21,8 +21,10 @@ final class GoogleSignInUITests: XCTestCase {
         let name = app.textFields["onboarding.displayName"]
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         XCTAssertEqual(name.value as? String, "Jordan Lee", "name prefilled from Google")
-        XCTAssertEqual(app.textFields["onboarding.handle"].value as? String, "jordan.lee", "username suggested from the email")
         XCTAssertTrue(app.descendants(matching: .any)["onboarding.signedInAs"].exists)
+        UITestSupport.tap("onboarding.continue", in: app)
+        XCTAssertTrue(UITestSupport.scene("username", in: app).waitForExistence(timeout: 6), "the username is its own screen")
+        XCTAssertEqual(app.textFields["onboarding.handle"].value as? String, "jordan.lee", "username suggested from the email")
         XCTAssertTrue(
             app.descendants(matching: .any)["onboarding.handle.available"].waitForExistence(timeout: 6),
             "the suggested username is checked before it can be used"

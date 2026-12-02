@@ -125,7 +125,7 @@ public struct OnboardingFlowView: View {
     private var gardenZoom: CGFloat {
         let compact = verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
         let base: CGFloat = switch viewModel.scene {
-        case .name, .interests, .firstGoal: 1.15
+        case .name, .username, .interests, .firstGoal: 1.15
         case .appleHealth, .meetMilo: 1.1
         case .friends: 1.18
         case .circles, .participation: 1
@@ -166,6 +166,7 @@ public struct OnboardingFlowView: View {
         switch viewModel.scene {
         case .meetMilo: MeetMiloScene(viewModel: viewModel)
         case .name: NameScene(viewModel: viewModel)
+        case .username: UsernameScene(viewModel: viewModel)
         case .interests: InterestsScene(viewModel: viewModel)
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
         case .appleHealth: healthScene

@@ -212,7 +212,8 @@ public final class OnboardingViewModel {
         // Apple Health never blocks: connecting is optional, and so is having Health at all.
         case .meetMilo, .appleHealth, .circles, .friends, .ready: true
         // The username must have passed a real availability check. "Checking" is not "available".
-        case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty && handleStatus == .available
+        case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty
+        case .username: handleStatus == .available
         case .interests: !interests.isEmpty
         // A first goal is encouraged, never required.
         case .firstGoal: true
@@ -596,19 +597,18 @@ public final class OnboardingViewModel {
     private var blockedReason: String {
         switch scene {
         case .name:
-            if displayName.trimmingCharacters(in: .whitespaces).isEmpty {
-                return "Tell me what to call you first."
-            }
-            return switch handleStatus {
+            "Tell me what to call you first."
+        case .username:
+            switch handleStatus {
             case .taken: MiloScript.usernameTaken
             case .invalid, .idle: MiloScript.usernameInvalid
             case .checking: MiloScript.usernameChecking
             case .unverifiable: MiloScript.usernameUnverifiable
             case .available: ""
             }
-        case .interests: return MiloScript.noInterests
-        case .participation: return "Pick whichever feels right. You can change it any time."
-        default: return ""
+        case .interests: MiloScript.noInterests
+        case .participation: "Pick whichever feels right. You can change it any time."
+        default: ""
         }
     }
 
@@ -662,7 +662,7 @@ public final class OnboardingViewModel {
 
     /// Milo comments on a username once, not on every re-check of the same one.
     private func report(_ event: OnboardingEvent, for candidate: String) {
-        guard scene == .name, lastCheckedHandle != "\(candidate)|\(handleStatus)" else { return }
+        guard scene == .username, lastCheckedHandle != "\(candidate)|\(handleStatus)" else { return }
         lastCheckedHandle = "\(candidate)|\(handleStatus)"
         apply(engine.handle(event))
     }

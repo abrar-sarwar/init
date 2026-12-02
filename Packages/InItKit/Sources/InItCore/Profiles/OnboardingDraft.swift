@@ -99,8 +99,11 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
 
     /// Resumes at the saved scene, or at the earliest one whose answer a later scene still needs.
     public var resumeScene: OnboardingScene {
-        if scene.index > OnboardingScene.name.index, !Self.hasIdentity(displayName: displayName, handle: handle) {
+        if scene.index > OnboardingScene.name.index, displayName.trimmingCharacters(in: .whitespaces).isEmpty {
             return .name
+        }
+        if scene.index > OnboardingScene.username.index, !UserProfile.isValidHandle(handle) {
+            return .username
         }
         if scene.index > OnboardingScene.interests.index, interests.isEmpty {
             return .interests

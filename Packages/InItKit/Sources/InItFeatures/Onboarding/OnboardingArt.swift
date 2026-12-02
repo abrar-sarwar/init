@@ -54,7 +54,7 @@ enum OnboardingArt {
     /// Where Milo stands in the garden in each scene, as a fraction of its width.
     static func miloX(for scene: OnboardingScene) -> CGFloat {
         switch scene {
-        case .meetMilo, .name: 0.36
+        case .meetMilo, .name, .username: 0.36
         case .interests, .firstGoal: 0.4
         case .appleHealth: 0.34
         case .circles, .participation, .friends: 0.3
