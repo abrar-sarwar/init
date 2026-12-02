@@ -3,7 +3,7 @@ import InItCore
 
 /// The reward inventory in the local file store. Survives relaunch; an earlier or later file shape
 /// is read with defaults (`decodeIfPresent`), never discarded.
-public actor LocalRewardInventoryStore: RewardInventoryStore {
+public actor LocalRewardInventoryStore: RewardInventoryStore, LocalDataWiping {
     struct Persisted: Codable, Sendable {
         var schemaVersion = 1
         var inventories: [String: RewardInventory] = [:]
@@ -40,6 +40,14 @@ public actor LocalRewardInventoryStore: RewardInventoryStore {
         }
         data = value
         return value
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        guard value.inventories[userID.description] != nil else { return }
+        value.inventories[userID.description] = nil
+        data = value
+        await store.save(value, key: Self.key)
     }
 
     public func inventory(for userID: UserID) async -> RewardInventory {

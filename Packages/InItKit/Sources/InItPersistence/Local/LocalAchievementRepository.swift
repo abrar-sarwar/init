@@ -3,7 +3,7 @@ import InItCore
 
 /// Earned achievements and owned cosmetics in the local development store.
 /// ⚠️ Development only: a real backend decides what has been earned; the client never does.
-public actor LocalAchievementRepository: AchievementRepository {
+public actor LocalAchievementRepository: AchievementRepository, LocalDataWiping {
     struct Persisted: Codable, Sendable {
         /// Bumped when the shape changes; older files are read with defaults, never discarded.
         var schemaVersion = 1
@@ -34,6 +34,13 @@ public actor LocalAchievementRepository: AchievementRepository {
     private func persist(_ value: Persisted) async {
         data = value
         await store.save(value, key: Self.key)
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        value.earned[userID.description] = nil
+        value.owned[userID.description] = nil
+        await persist(value)
     }
 
     public func earned(for userID: UserID) async -> [EarnedAchievement] {

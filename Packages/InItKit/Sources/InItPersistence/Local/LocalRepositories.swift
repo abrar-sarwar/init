@@ -3,7 +3,7 @@ import InItCore
 
 /// Development/offline data repositories persisted through `LocalStore`. Same contracts as the
 /// Supabase implementations, so every screen works identically with or without a backend.
-public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsProviding {
+public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsProviding, LocalDataWiping {
     struct Persisted: Codable, Sendable {
         var goals: [Goal] = []
         var entries: [ProgressEntry] = []
@@ -53,6 +53,26 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
         visible.entries = value.entries.filter(\.isShareable)
         await store.save(visible, key: "goals")
         await store.save(value.entries.filter { !$0.isShareable }, key: Self.healthKey, excludedFromBackup: true)
+    }
+
+    /// Removes the account's goals (archived ones too) and every check-in on them, HealthKit readings included.
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        let owned = Set(value.goals.filter { $0.ownerID == userID }.map(\.id))
+        guard !owned.isEmpty else { return }
+        value.goals.removeAll { owned.contains($0.id) }
+        value.entries.removeAll { owned.contains($0.goalID) }
+        await persist(value)
+    }
+
+    /// Removes only the check-ins a HealthKit read wrote on the account's goals; goals and hand-made check-ins stay.
+    public func wipeHealthEntries(for userID: UserID) async {
+        var value = await loaded()
+        let owned = Set(value.goals.filter { $0.ownerID == userID }.map(\.id))
+        let before = value.entries.count
+        value.entries.removeAll { owned.contains($0.goalID) && !$0.isShareable }
+        guard value.entries.count != before else { return }
+        await persist(value)
     }
 
     public func seedIfEmpty(goals: [Goal], entries: [ProgressEntry]) async {
@@ -116,6 +136,19 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
         var value = await loaded()
         value.entries.removeAll { $0.id == id }
         await persist(value)
+    }
+}
+
+/// Signing out clears the Health readings on an account's goals but keeps the goals themselves.
+public struct GoalHealthEntryWiper: LocalDataWiping {
+    private let goals: LocalGoalRepository
+
+    public init(goals: LocalGoalRepository) {
+        self.goals = goals
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        await goals.wipeHealthEntries(for: userID)
     }
 }
 

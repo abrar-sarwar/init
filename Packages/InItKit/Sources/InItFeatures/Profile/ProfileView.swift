@@ -346,7 +346,10 @@ public struct ProfileView: View {
                 .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete everything", role: .destructive) { Task { await session?.deleteAccount() } }
                 } message: {
-                    Text("Your goals, check-ins and profile on this device are removed. This can't be undone.")
+                    Text(
+                        "This removes the account's goals, check-ins, achievements, rewards, Health and location data, and reminders "
+                            + "from this device. Anything already stored on InIt's servers is not removed by this. This can't be undone."
+                    )
                 }
         }
     }

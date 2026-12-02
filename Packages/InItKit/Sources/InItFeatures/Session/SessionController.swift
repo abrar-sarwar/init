@@ -49,14 +49,17 @@ public final class SessionController {
         switch state {
         case .offline:
             await dependencies.reminders?.activate(for: dependencies.currentUserID)
+            await dependencies.tracking.store.bindAccount(dependencies.currentUserID)
             phase = .offline
             profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         case .signedOut:
             await dependencies.reminders?.activate(for: nil)
+            await dependencies.tracking.store.bindAccount(nil)
             profile = nil
             phase = .signedOut
         case let .signedIn(session):
             await dependencies.reminders?.activate(for: session.userID)
+            await dependencies.tracking.store.bindAccount(session.userID)
             profile = try? await dependencies.profiles.profile(for: session.userID)
             phase = (profile?.hasCompletedOnboarding ?? false) ? .ready(session) : .onboarding(session)
         }
@@ -120,16 +123,25 @@ public final class SessionController {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
+        let leaving = phase.session?.userID
         try? await dependencies.auth.signOut()
         dependencies.identityProviders.forEach { $0.signOut() }
+        if let leaving {
+            // Health readings, saved places and visits belong to the person, not to whoever signs in next.
+            await dependencies.dataWipers.wipeAfterSignOut(for: leaving)
+        }
         identityHint = nil
         errorMessage = nil
         await apply(.signedOut)
     }
 
     public func deleteAccount() async {
+        let leaving = phase.session?.userID
         do {
             try await dependencies.auth.deleteAccount()
+            if let leaving {
+                await dependencies.dataWipers.wipeAfterDeletion(for: leaving)
+            }
             await apply(.signedOut)
         } catch let error as AuthError {
             errorMessage = error.errorDescription

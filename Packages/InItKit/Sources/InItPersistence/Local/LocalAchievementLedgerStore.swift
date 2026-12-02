@@ -6,7 +6,7 @@ import InItCore
 ///
 /// Health totals live in these events, so this file stays on the device and is excluded from backups
 /// (the same rule as the tracking data it was derived from).
-public actor LocalAchievementLedgerStore: AchievementLedgerStore {
+public actor LocalAchievementLedgerStore: AchievementLedgerStore, LocalDataWiping {
     struct Persisted: Codable, Sendable {
         var schemaVersion = 1
         var ledgers: [String: AchievementLedger] = [:]
@@ -30,6 +30,14 @@ public actor LocalAchievementLedgerStore: AchievementLedgerStore {
         }
         data = value
         return value
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        var value = await loaded()
+        guard value.ledgers[userID.description] != nil else { return }
+        value.ledgers[userID.description] = nil
+        data = value
+        await store.save(value, key: Self.key, excludedFromBackup: true)
     }
 
     public func ledger(for userID: UserID) async -> AchievementLedger {
