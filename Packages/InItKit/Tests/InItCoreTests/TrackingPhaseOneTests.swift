@@ -759,7 +759,13 @@ struct RegistryRegressionTests {
             "SleepNight",
             "ActivityRingDay",
             "PersonalInsightTrend",
-            "NutritionHealthReading"
+            "NutritionHealthReading",
+            // Automatic group contributions (ADR 0021): only the derived day travels, through the existing contribute call.
+            "GroupContributionPlanner",
+            "GroupContributionOutbox",
+            "GroupCommitmentTrackingLink",
+            "ContributionZoneEra",
+            "PlannedContributionDay"
         ]
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
