@@ -100,6 +100,8 @@ public struct RoundIconButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.bold))
+            // The circle has a fixed size, so its glyph stops growing with the text size where it would no longer fit.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .foregroundStyle(isEnabled ? foreground : colors.textDisabled)
             .frame(width: diameter, height: diameter)
             .background(isEnabled ? background : colors.disabled, in: Circle())
