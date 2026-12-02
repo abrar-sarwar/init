@@ -101,3 +101,18 @@ Migrations in the RC: `0001`-`0029` with `0022` intentionally absent (the CLI do
 | iOS-only HealthKit tests | 8 pass on a simulator (earlier tip); not re-run on the final build |
 | SwiftLint | installed (0.65.1); reports a large baseline (identifier names, line length, a rule that disagrees with SwiftFormat); not a gate; policy files untouched |
 | Concurrency warnings | 83 Swift main-actor isolation warnings in the iOS device build (none in the macOS package build) |
+
+
+## `release/alpha-1`: the build installed on the owner's phone (2026-12-02)
+`release/accountability-rc1` (02078bd) is preserved untouched. `release/alpha-1` (worktree `~/dev/init-alpha`) is the same tree plus the two most recent
+UI/feature lines, merged at their committed tips so the owner can see the latest work:
+
+| Merged | Tip | Conflicts and resolution |
+|---|---|---|
+| feature/onboarding-v4 (visual redesign, Appearance setting, tour controls at the bottom) | e94e61b | `ProfileView`: kept the release candidate's device-stack split (`settingsRowsBottom`) and added V4's Appearance row to it. `TutorialOverlay`: V4's placement (controls band at the bottom) with the release candidate's design tokens; new token `Overlay.controlsBand` replaces V4's literal dark pill. |
+| feature/goal-matching-focus (Focus Mode 2.0, goal matching, migration 0030) | 1f410bb | `AppContainer`: kept both sets of wiring (focus rooms + Focus session store/history; goal discovery + group commitments). ADR renumbered 0021 -> 0030 (0021 is automatic group contributions). |
+
+Both were still being edited by their owner sessions (uncommitted work exists in their worktrees: only the committed tips are included). Verified: package build, lint, and targeted
+tests (container wiring, configuration, tour, focus, matching, schema contract: 152 tests). NOT run: the full package suite and any UI test on this branch.
+The local alpha backend applied all 30 migrations (0001-0029 and 0030). Installation-related changes: `scripts/alpha-backend.sh`, private-network HTTP in development builds,
+`NSLocalNetworkUsageDescription`, `docs/ALPHA_INSTALL.md`.
