@@ -1,7 +1,6 @@
 import Foundation
 import InItCore
 import Testing
-
 @testable import InItSupabase
 
 @Suite("Account deletion error mapping")

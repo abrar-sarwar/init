@@ -41,7 +41,9 @@ struct AccountDeletionSheet: View {
                     Button(viewModel.isDeleting ? "Deleting…" : "Delete my account") {
                         Task {
                             await viewModel.confirm()
-                            if viewModel.phase == .deleted { dismiss() }
+                            if viewModel.phase == .deleted {
+                                dismiss()
+                            }
                         }
                     }
                     .buttonStyle(.inIt(.destructive, fullWidth: true))

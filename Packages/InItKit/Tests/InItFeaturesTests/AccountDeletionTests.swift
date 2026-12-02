@@ -17,7 +17,9 @@ private actor Gate {
     private var continuation: CheckedContinuation<Void, Never>?
     private var isOpen = false
     func wait() async {
-        if isOpen { return }
+        if isOpen {
+            return
+        }
         await withCheckedContinuation { continuation = $0 }
     }
 
@@ -54,7 +56,9 @@ private struct FakeAuth: AuthRepository {
 
     func deleteAccount() async throws {
         await log.add("server-delete-called")
-        if let gate { await gate.wait() }
+        if let gate {
+            await gate.wait()
+        }
         if let failure {
             await log.add("server-delete-failed")
             throw failure
@@ -311,7 +315,17 @@ struct AccountDeletionTests {
     @Test("The confirmation says what goes, what others see, that it is final, and covers Apple and Google")
     func copy() {
         let deleted = AccountDeletionCopy.deletedForGood.joined(separator: " ").lowercased()
-        for word in ["profile", "goals", "check-ins", "achievements", "rewards", "friends", "circle", "health and location", "this device"] {
+        for word in [
+            "profile",
+            "goals",
+            "check-ins",
+            "achievements",
+            "rewards",
+            "friends",
+            "circle",
+            "health and location",
+            "this device"
+        ] {
             #expect(deleted.contains(word), "deleted list should mention \(word)")
         }
         let others = AccountDeletionCopy.whatOthersSee.joined(separator: " ").lowercased()

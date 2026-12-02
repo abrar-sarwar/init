@@ -68,14 +68,20 @@ public final class AccountDeletionViewModel {
     }
 
     public var errorMessage: String? {
-        if case let .failed(message) = phase { message } else { nil }
+        if case let .failed(message) = phase {
+            message
+        } else {
+            nil
+        }
     }
 
     /// `DELETE` in any case, or the username with or without the leading @.
     public static func matches(_ typed: String, handle: String?) -> Bool {
         let value = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !value.isEmpty else { return false }
-        if value == AccountDeletionCopy.phrase.lowercased() { return true }
+        if value == AccountDeletionCopy.phrase.lowercased() {
+            return true
+        }
         guard let handle, !handle.isEmpty else { return false }
         return value == handle.lowercased() || value == "@" + handle.lowercased()
     }

@@ -42,7 +42,10 @@ struct SupabaseSchemaContractTests {
     private static func createdTables(in sql: String) throws -> Set<String> {
         // Tables in a private schema (`init_account_deletion.*`) are not API tables: no API role has any access to the
         // schema, and `accountDeletionContract` checks that separately.
-        try Set(captures(#"create\s+table\s+(?!(?:if\s+not\s+exists\s+)?init_account_deletion\.)(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#, in: sql))
+        try Set(captures(
+            #"create\s+table\s+(?!(?:if\s+not\s+exists\s+)?init_account_deletion\.)(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#,
+            in: sql
+        ))
     }
 
     private static func rlsEnabledTables(in sql: String) throws -> Set<String> {
@@ -791,7 +794,8 @@ struct SupabaseSchemaContractTests {
     func accountDeletionForeignKeys() throws {
         let lower = try Self.deletionSQL().lowercased()
         #expect(lower.contains("circles_owner_id_fkey foreign key (owner_id) references auth.users (id) on delete restrict"))
-        #expect(lower.contains("group_challenges_creator_id_fkey foreign key (creator_id) references public.profiles (id) on delete restrict"))
+        #expect(lower
+            .contains("group_challenges_creator_id_fkey foreign key (creator_id) references public.profiles (id) on delete restrict"))
         // The handover happens first: owners by admin then tenure, creators by circle role then tenure.
         #expect(lower.contains("order by (m.role = 'admin') desc, m.created_at, m.user_id"))
         #expect(lower.contains("when 'owner' then 0 when 'admin' then 1 else 2 end"))
