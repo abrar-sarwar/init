@@ -253,3 +253,42 @@ Regressions that were ours (passed on main, failed on the merged branch), now fi
 - Review batch 1 turned off celebration for the history replay, which silenced the first goal made in onboarding
   (it is celebrated only through that replay). Restored; the 2-day window keeps old facts quiet.
 Re-run of the affected UI classes on the fixed tip: see the next section when finished.
+
+
+## Final state (coordinator, 2026-12-02)
+
+Branch `feature/healthkit-accountability`, worktree `~/dev/init-accountability`. Nothing merged to main, nothing pushed,
+nothing deployed; no migration applied to any hosted database.
+
+Verified by the coordinator on the final tip (06a10a9):
+- `make lint`: 0 of 466 files need formatting (SwiftLint is not installed; SwiftFormat only).
+- `make package-test`: all suites pass, 812 tests (core 476, features 220, design 52, persistence 30, supabase 16,
+  config 10, composition 8, plus 0 in the empty first target).
+- iOS-only HealthKit tests (`InItTrackingTests`, simulator): 8 tests pass.
+- SQL tests (workers, own throwaway Postgres, migrations 0001-0014 + 0016-0020): every file in supabase/tests passed.
+  The coordinator did not re-run them on the merged tree.
+- UI tests on the merged branch, each passing at least once after the fixes: Achievements, Challenge (2), CircleChat,
+  CirclesExplore (join), CircleIdentity (2), GoalEditor, GymGoalSetup (2), Rewards (2), Wrapped, Wardrobe, Milo,
+  TabNavigation, OnboardingShowcase (2, earlier tip), Dashboard (previews). 
+
+NOT verified on the final tip: the FULL UI suite. A full run was started at the final tip but the machine load
+average was 100-500 from other sessions (a single UI test takes ~2 minutes even at low load; most timed out),
+so it was stopped after 5 tests. Failing on pristine main already (not regressions): CirclesExplore create-circle,
+Dashboard "TodayFromEmptyToPopulated...", Tracking "AutomaticTrackingWithSampleData" (and Dashboard previews flaked).
+Not re-run on the final tip: AuthOnboarding, AppleHealthOnboarding, ChallengeTimer, Clips, DarkMode, DeveloperTools,
+GoogleSignIn, TwoAccount (passed or were unaffected on earlier tips; batches 1-3 and the Today/circle wiring came after).
+Re-run `make test` on a quiet machine before release.
+
+Not built / known gaps:
+- No create-group-commitment or invite UI (repositories and detail screen exist; nothing creates one in the app).
+- Nothing turns Health/tracking data into group-commitment contributions (needs SharingPolicy consent path).
+- Circle-challenge-completed Milo reaction has no emitter; circle achievements have no data source (gallery shows a
+  labelled placeholder); profile frames/banners are owned but not drawn on Profile; earned decorations are not offered in
+  the circle editor.
+- Server-side account deletion on Supabase is unimplemented (pre-existing); privacy policy URL, App Privacy labels and
+  App Store review notes are not done. PrivacyInfo.xcprivacy was added; its declarations need a human check.
+- Day One / seasonal achievement dates are provisional. Device-evaluated achievements and their cosmetic rewards remain
+  self-reported to the server by design (documented in docs/SECURITY.md).
+- Health: nothing here has run against real Health data on an iPhone (rings, insights, stand hours, mindful minutes,
+  workout kinds, nutrition per measure, observer queries, delayed sync). Camera and photo picker (circle identity) also
+  need a device.
