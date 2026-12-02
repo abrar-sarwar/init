@@ -127,3 +127,33 @@ declared); third-party SDKs (Supabase, Google Sign-In) bring their own manifests
 Connect must match this file and still need to be filled in by hand, with a privacy policy URL and in-app account
 deletion against the server.
 
+## Circle achievements (migration 0023)
+
+A circle's achievements (ADR 0020) are decided by the server from the circle's own `commitment_contributions`, never from
+what a client says. What makes them hard to forge, and what does not:
+
+- **Real activity only.** A member counts in a commitment only with kept days on three distinct days there; a commitment
+  counts only with two such members (three across the circle for "Everyone in" and the thirty-day run). A creator who
+  contributes alone, however many days, unlocks nothing. A day counts only after it is over in every time zone and only if it
+  began at least 24 hours after the commitment was created. A member at the per-day ceiling on three or more days is
+  ignored for that commitment. Blocked people (for whoever evaluates) and deleted accounts are ignored; paused and rest days
+  are neutral, never a miss.
+- **No client write path.** The tables are readable by circle members through RLS and writable by no API role. The only
+  writer is a `security definer` function (`search_path = ''`) bound to `auth.uid()` being a member, rate limited to 30 an
+  hour per person and circle, serialised per circle, idempotent. It is also run (throttled) after a contribution, inside a
+  sub-transaction so a failure never undoes the contribution.
+- **Once per circle.** `unique (circle_id, achievement_id)` and `unique (circle_id, reward_id)`: a circle's unlock and its
+  decoration cannot be duplicated, and creating many circles does not farm anything because each needs its own real
+  multi-member days. Only an owner or admin can apply a decoration, and a trigger refuses any write that puts an unowned
+  decoration on a pod.
+- **Nothing personal is stored.** Evidence is `{members, days, version}`; for "First one together" a commitment id. There is
+  no user id, amount, health value or name in the circle tables (rate-limit bookkeeping aside, which cascades with the
+  account), so deleting an account leaves the circle's achievements and its decorations as they were.
+- **Residual collusion risk.** Two accounts belonging to one person that both keep days in a circle can unlock the low rungs
+  (steady week, 25 days, first commitment); three can unlock the rest. The server cannot tell two accounts from two people,
+  and does not try to (no device or network fingerprinting). The cost is real days over weeks, and the rewards are two pod
+  decorations that are neither scarce nor sold. Anything scarcer or paid would need a different control (for example a
+  verified-identity requirement) and must not be attached to these achievements.
+- **Blocks are caller-relative.** Whether someone's days count depends on who evaluates (a block is between two people), so
+  the first evaluation that unlocks wins and, once unlocked, it is visible to every member. Nothing in the unlock row names the
+  blocked person.

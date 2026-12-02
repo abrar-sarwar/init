@@ -19,5 +19,6 @@
 | [0017](0017-group-commitments-and-circle-activity.md) | Group commitments run in three modes; a metric's sharing class decides what may be added or ranked |
 | [0018](0018-rewards-growth-and-milo-reactions.md) | Rewards come from one idempotent grant service; Milo's growth is derived and never decays; the server grants only what it can check |
 | [0019](0019-wrapped.md) | Wrapped is built on the device from local data; sensitivity classes and a preview gate decide what is shared |
+| [0020](0020-circle-achievements.md) | Circle achievements are decided on the server from a circle's own commitments, and are at least as hard to forge as personal ones |
 - [0013](0013-friends-presence-shared-focus-group-challenges.md) Friends, presence, shared focus and group challenges on the server
 - [0014](0014-circle-identity.md) Circle identity (picture) is separate from the living pod
