@@ -27,6 +27,8 @@ public struct TodayView: View {
     @State private var showLockIn = false
     @State private var showNotifications = false
     @State private var challengeReload = 0
+    /// Circles already shown by the richer summary card, so the plain card is not repeated for them.
+    @State private var summarisedCircles: Set<CircleID> = []
     @State private var animatingCostume = false
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
@@ -509,10 +511,17 @@ public struct TodayView: View {
     /// linked anything to yet. Each card opens that circle.
     @ViewBuilder private var circles: some View {
         let linked = Set(viewModel.contributions.map(\.circle.id))
-        let others = viewModel.circleMoments.filter { !linked.contains($0.circle.id) }
-        if !viewModel.contributions.isEmpty || !others.isEmpty {
+        let others = viewModel.circleMoments.filter { !linked.contains($0.circle.id) && !summarisedCircles.contains($0.circle.id) }
+        let allCircles = viewModel.contributions.map(\.circle) + viewModel.circleMoments.map(\.circle)
+        if !viewModel.contributions.isEmpty || !viewModel.circleMoments.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 SectionHeader("Your circles", subtitle: viewModel.contributions.isEmpty ? nil : "What your commitments add this week")
+                TodayCircleSummaries(
+                    dependencies: dependencies,
+                    circles: allCircles,
+                    reloadToken: viewModel.loadCount,
+                    onCovered: { summarisedCircles = $0 }
+                )
                 ForEach(viewModel.contributions) { contribution in
                     NavigationLink(value: contribution.circle) { ContributionCard(contribution: contribution) }
                         .buttonStyle(.plain)
