@@ -45,6 +45,26 @@ public extension RewardCatalog {
         )
     }
 
+    /// The owner's own view of what the server holds as worn. Items the server can verify (an achievement or a circle
+    /// achievement) are in the server's inventory by the time it accepted them (`set_profile_cosmetics`), so the stored
+    /// choice is shown on a new device or after an outage even though this device's inventory is empty or incomplete.
+    /// Items only this device can vouch for (Milo's growth) still need the local inventory.
+    func ownerVisible(_ cosmetics: ProfileCosmetics, owned: Set<String>) -> ProfileCosmetics {
+        sanitized(cosmetics, owned: owned.union(serverConfirmed(cosmetics)))
+    }
+
+    /// The ids in `cosmetics` that are known, of the right kind and verifiable by the server.
+    func serverConfirmed(_ cosmetics: ProfileCosmetics) -> Set<String> {
+        var ids: Set<String> = []
+        if let reward = frame(cosmetics.frameID), reward.isShownToOthers {
+            ids.insert(reward.id)
+        }
+        if let reward = banner(cosmetics.bannerID), reward.isShownToOthers {
+            ids.insert(reward.id)
+        }
+        return ids
+    }
+
     /// What another person may see. Only what the server can verify leaves the device (`isShownToOthers`: Milo's growth
     /// items stay private to the owner). An item earned from a Health-derived achievement is only shown while the
     /// person shares that achievement (`sharedAchievements`: those whose visibility is not private); the owner

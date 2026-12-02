@@ -37,7 +37,7 @@ public final class ProfileViewModel {
             // What is worn must still be owned; anything that is not is not drawn.
             let grants = dependencies.rewardGrants
             let owned = await grants.owned(for: dependencies.currentUserID)
-            profile.cosmetics = dependencies.rewardCatalog.sanitized(profile.cosmetics, owned: owned)
+            profile.cosmetics = dependencies.rewardCatalog.ownerVisible(profile.cosmetics, owned: owned)
             let profileRewardIDs = Set(dependencies.rewardCatalog.profileRewards.map(\.id))
             newProfileRewards = await grants.newRewardIDs(for: dependencies.currentUserID).intersection(profileRewardIDs).count
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)

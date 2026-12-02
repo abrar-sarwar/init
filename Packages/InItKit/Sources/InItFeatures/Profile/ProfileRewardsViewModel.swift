@@ -54,9 +54,11 @@ public final class ProfileRewardsViewModel {
         let user = dependencies.currentUserID
         let grants = dependencies.rewardGrants
         await grants.adoptLegacyOwnership(for: user, now: dependencies.dateProvider.now())
-        ownedRewardIDs = await grants.owned(for: user)
-        newRewardIDs = await grants.newRewardIDs(for: user).intersection(profileRewardIDs)
         let stored = try? await dependencies.profiles.profile(for: user)
+        // What the server holds as worn and can verify is owned (the server checked it when it was equipped), whatever this
+        // device's inventory knows: a second device or a fresh install shows it, and it is never cleared from here.
+        ownedRewardIDs = await grants.owned(for: user).union(catalog.serverConfirmed(stored?.cosmetics ?? .none))
+        newRewardIDs = await grants.newRewardIDs(for: user).intersection(profileRewardIDs)
         profile = stored
         let valid = catalog.sanitized(stored?.cosmetics ?? .none, owned: ownedRewardIDs)
         worn = valid
