@@ -73,7 +73,8 @@ final class GymGoalSetupUITests: XCTestCase {
         XCTAssertTrue(saved.waitForExistence(timeout: 8), "the saved goal is on Today")
         UITestSupport.snap("06-gym-goal-on-today", in: self)
 
-        // The goal's own screen says the same thing.
+        // The goal's own screen says the same thing. (A first-goal celebration may be covering Today.)
+        UITestSupport.dismissAchievementCelebrations(app, timeout: 3)
         saved.tap()
         XCTAssertTrue(everything["screen.goalDetail"].waitForExistence(timeout: 6))
         let tracked = app.staticTexts["Tracked with Apple Health"]

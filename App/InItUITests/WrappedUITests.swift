@@ -19,7 +19,6 @@ final class WrappedUITests: XCTestCase {
         app.swipeLeft()
         UITestSupport.snap("71-wrapped-story-next", in: self)
 
-        UITestSupport.tap("wrapped.kind", in: app)
         app.buttons["Month"].tap()
         UITestSupport.snap("72-wrapped-month", in: self)
         app.buttons["Week"].tap()

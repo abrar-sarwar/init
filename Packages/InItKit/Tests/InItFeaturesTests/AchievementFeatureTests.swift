@@ -1,9 +1,9 @@
 import Foundation
 import InItCore
-import InItFeatures
 import InItFixtures
 import InItPersistence
 import Testing
+@testable import InItFeatures
 
 @Suite("Achievements in the app: publishing, celebration, sync")
 @MainActor
@@ -317,5 +317,18 @@ struct AchievementFeatureTests {
         #expect(ledger.unlock(.firstPod) != nil)
         #expect(ledger.unlock(.dayOneCrew) != nil)
         #expect(ledger.unlock(.firstCircle) != nil)
+    }
+
+    @Test("Progress is worded in the unit a person thinks in: hours for focus, km for distance, plain counts otherwise")
+    func progressTextUnits() throws {
+        func text(_ id: AchievementID, progress: Int) throws -> String {
+            let definition = try #require(AchievementCatalog.definition(id))
+            return AchievementsViewModel.Row(definition: definition, unlock: nil, progress: progress, rewards: [], isFeatured: false)
+                .progressText
+        }
+        #expect(try text(.academicWeapon, progress: 0) == "0 of 100 hours")
+        #expect(try text(.lockedZone, progress: 90) == "1.5 of 10 hours")
+        #expect(try text(.theLongWay, progress: 12_500) == "12.5 of 100 km")
+        #expect(try text(.atPeace, progress: 40) == "40 of 100")
     }
 }

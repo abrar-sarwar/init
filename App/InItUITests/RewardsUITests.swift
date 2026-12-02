@@ -14,6 +14,7 @@ final class RewardsUITests: XCTestCase {
         // "First step" (no reward) first, then check in for "Showed up", which hands out the crown.
         UITestSupport.dismissAchievementCelebrations(app)
         UITestSupport.tap("today.quick.checkIn", in: app)
+        UITestSupport.snap("69-after-quick-check-in", in: self)
 
         let open = app.buttons["achievement.celebration.wardrobe"]
         XCTAssertTrue(open.waitForExistence(timeout: 10), "an unlock with a reward offers the wardrobe")

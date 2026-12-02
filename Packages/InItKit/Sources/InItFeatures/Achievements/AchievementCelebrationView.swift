@@ -83,7 +83,7 @@ public struct AchievementCelebrationOverlay: View {
                     .accessibilityIdentifier("achievement.celebration.dismiss")
                 HStack(spacing: Spacing.sm) {
                     if !celebration.rewardNames.isEmpty {
-                        Button("Open wardrobe") {
+                        Button("Wardrobe") {
                             openWardrobe()
                             dismiss()
                         }

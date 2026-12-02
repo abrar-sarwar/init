@@ -86,8 +86,20 @@ public final class AchievementsViewModel {
             isEarned ? .earned : .locked(progress: fraction)
         }
 
+        /// "37 of 100 hours": the count in the unit a person thinks in (hours, km), not the one it is stored in.
         public var progressText: String {
-            "\(min(progress, definition.target).formatted()) of \(definition.target.formatted())"
+            let current = min(progress, definition.target)
+            func scaled(_ value: Int, by divisor: Double) -> String {
+                (Double(value) / divisor).formatted(.number.precision(.fractionLength(0 ... 1)))
+            }
+            switch definition.rule {
+            case .sum(.focusMinutes):
+                return "\(scaled(current, by: 60)) of \(scaled(definition.target, by: 60)) hours"
+            case .sum(.distanceMeters):
+                return "\(scaled(current, by: 1000)) of \(scaled(definition.target, by: 1000)) km"
+            default:
+                return "\(current.formatted()) of \(definition.target.formatted())"
+            }
         }
     }
 
