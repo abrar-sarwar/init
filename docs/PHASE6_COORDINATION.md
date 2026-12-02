@@ -63,3 +63,17 @@ R1-F1 (legacy challenge path), F3 (docs), F6 (ceiling guard removed, day clamped
 pruning) and R2-H4 (commitments no longer in the legacy list, `respond_to_challenge(true)` refuses them), R2-M3 (weekly Together completes
 'First one together': every judged full week met), R2-L2 (`-1` documented as the 'throttled' answer) are fixed server-side with
 `supabase/tests/review_fixes.sql`; the Swift evaluator mirrors the rules. Client-side items stay with the client worker.
+
+## R3: root causes of the four UI tests that fail on pristine main (read-only analysis, 2026-12-02; NOT yet confirmed by a run)
+1. CirclesExploreUITests.testCreateCircleShowsInviteCodeAndAppearsInList: STALE TEST. Raw `app.buttons["circle.visibility.inviteOnly"].tap()` on a
+   control below the fold (offscreen SwiftUI scroll content is not in the accessibility tree). The id exists. Fix: `UITestSupport.tap(...)`.
+   The RC moved the section up so it probably passes there by luck; still harden.
+2. DashboardUITests.testTodayFromEmptyToPopulatedAndRearranged: UNDETERMINED by reading (not the quantity-goal theory: the goal is a weekly completion
+   goal 'Stretch'). Candidate: TodayViewModel.load() has no re-entrancy guard once loaded, so an older load can overwrite the summary after the check-in
+   (a PRODUCT race: serialise/coalesce loads with a generation counter). Needs one run with an attachment/log after the tap.
+3. DashboardUITests.testDeveloperPreviewsOfDashboardsAndCircles: FLAKY/STALE: ambiguous `navigationBars.buttons.element(boundBy: 0)` (RC already uses
+   `screen.developerTools`' BackButton) plus an unwaited `today.costume.wardrobe .exists`. Fix: wait for it, scroll to it.
+4. TrackingUITests.testAutomaticTrackingWithSampleData: STALE TEST. The Journey row uses `.accessibilityElement(children: .combine)` (1cb720f), so
+   `staticTexts["Sample data (development)"]` no longer matches; also never scrolls. Fix: query any element whose label CONTAINS the text, after scrolling.
+   Same on the RC (GoalDetailView has no diff).
+The full-suite worker must apply the test fixes, run each, and for #2 reproduce and fix the product race if it is real.
