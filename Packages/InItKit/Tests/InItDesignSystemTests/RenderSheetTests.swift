@@ -177,4 +177,26 @@ struct RenderSheetTests {
             }
         }
     }
+
+    @Test("Watering scene", .enabled(if: directory != nil))
+    func wateringSheet() {
+        Self.render("watering", scale: 2) {
+            VStack(spacing: 12) {
+                GardenView(
+                    state: GardenState(
+                        isPlanted: true,
+                        growth: 0.8,
+                        leaves: Self.leaves(4),
+                        peas: Self.peas(3),
+                        hasBud: true,
+                        hasSupport: true
+                    ),
+                    milo: .watering, miloX: 0.46, isWatering: true, zoom: 1.1, headroom: 8
+                )
+                .frame(width: 360)
+            }
+            .padding(16)
+            .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+        }
+    }
 }

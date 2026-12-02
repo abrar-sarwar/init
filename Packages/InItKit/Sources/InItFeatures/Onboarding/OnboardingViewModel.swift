@@ -460,7 +460,7 @@ public final class OnboardingViewModel {
         if next == .appleHealth {
             healthStatus = nil
             canConnectAppleHealth = false
-            useHealthForGoal = goal?.trackingSource.flatMap(TrackingSource.source)?.permission == .health
+            useHealthForGoal = goals.contains { $0.trackingSource.flatMap(TrackingSource.source)?.permission == .health }
         }
         if next == .firstGoal, let goal {
             line = "\(goal.title). That's a good place to start."
@@ -560,7 +560,21 @@ public final class OnboardingViewModel {
     }
 
     public var suggestedHealthSource: TrackingSource? {
-        suitableTrackingSources.first { $0.permission == .health }
+        goals.lazy.compactMap { self.healthSource(for: $0) }.first
+    }
+
+    /// The Apple Health reading that could count toward `goal`, when there is one and the goal is
+    /// private (health data is never attached to something shared).
+    private func healthSource(for goal: Goal) -> TrackingSource? {
+        guard goal.visibility == .private else { return nil }
+        return TrackingImporter.suitableSources(metric: goal.target.metric, category: goal.category)
+            .compactMap(TrackingSource.source)
+            .first { $0.permission == .health }
+    }
+
+    /// How many of the chosen commitments Apple Health could count automatically.
+    public var healthMatchCount: Int {
+        goals.filter { healthSource(for: $0) != nil }.count
     }
 
     public var canUseFocusTimer: Bool {
@@ -577,8 +591,9 @@ public final class OnboardingViewModel {
         }
     }
 
-    private func attachTracking(_ source: TrackingSourceID) async -> Bool {
-        guard var updated = goals.first else { return false }
+    private func attachTracking(_ source: TrackingSourceID, to id: GoalID? = nil) async -> Bool {
+        guard let index = goals.firstIndex(where: { id == nil || $0.id == id }) else { return false }
+        var updated = goals[index]
         if updated.trackingSource == source {
             return true
         }
@@ -587,7 +602,7 @@ public final class OnboardingViewModel {
         updated.trackingSince = dependencies.dateProvider.now()
         do {
             try await dependencies.goals.save(updated)
-            goals[0] = updated
+            goals[index] = updated
             return true
         } catch {
             errorMessage = "Couldn't update your goal. Manual check-ins are still available."
@@ -635,8 +650,13 @@ public final class OnboardingViewModel {
         let status = await coordinator.connectAppleHealth()
         healthStatus = status
         guard status == .requested else { return }
-        if useHealthForGoal, let source = suggestedHealthSource, await !attachTracking(source.id) {
-            return
+        if useHealthForGoal {
+            // Each commitment gets the reading that suits it; the others stay on manual check-ins.
+            for goal in goals {
+                if let source = healthSource(for: goal), await !attachTracking(source.id, to: goal.id) {
+                    return
+                }
+            }
         }
         answeredAppleHealth = true
         guard let next = scene.next else { return }
@@ -736,7 +756,8 @@ public final class OnboardingViewModel {
     /// idling: his attention is on what the person just grew. Elsewhere he is simply happy.
     private func updateMiloResting() {
         let watching = !interests.isEmpty && (scene == .interests || scene == .firstGoal)
-        animator.rest(in: watching ? .watching : .happy)
+        // On the Apple Health step Milo waters the tree he has been growing with the person.
+        animator.rest(in: scene == .appleHealth ? .watering : (watching ? .watching : .happy))
     }
 
     // MARK: First goal

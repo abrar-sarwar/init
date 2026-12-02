@@ -107,6 +107,39 @@ struct OnboardingTests {
         #expect(Set(viewModel.leafSlots.values).count == viewModel.interests.count)
     }
 
+    @Test("Apple Health is matched to every commitment it can count, and only those")
+    func healthMatchesEachCommitment() async throws {
+        let health = ScriptedAppleHealthProvider()
+        let h = await harness(health: health)
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.fitness)
+        viewModel.toggleInterest(.reading)
+        await viewModel.advance()
+        for id in ["gym", "move", "read"] {
+            try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == id }))
+            await viewModel.confirmGoal()
+        }
+        await viewModel.advance()
+        #expect(viewModel.scene == .appleHealth)
+        await viewModel.refreshHealthStatus()
+        #expect(viewModel.healthMatchCount >= 2, "the workout goals can be counted by Health")
+        #expect(viewModel.healthMatchCount < viewModel.goals.count, "reading cannot, and is not offered")
+        viewModel.useHealthForGoal = true
+        await viewModel.connectAppleHealth()
+        func source(_ title: String) -> TrackingSourceID? {
+            viewModel.goals.first { $0.title == title }?.trackingSource
+        }
+        #expect(source("Go to the gym consistently") != nil)
+        #expect(source("Move every day") != nil)
+        #expect(source("Read more") == nil, "a commitment Health can't count stays on manual check-ins")
+        // Saved for real, not only on screen.
+        let stored = try await h.dependencies.goals.goals(ownedBy: h.userID)
+        #expect(stored.filter { $0.trackingSource != nil }.count == viewModel.healthMatchCount)
+    }
+
     @Test("Apple Health asks once across resume and attaches a private source only after opt-in")
     func appleHealthOnboarding() async throws {
         let health = ScriptedAppleHealthProvider()

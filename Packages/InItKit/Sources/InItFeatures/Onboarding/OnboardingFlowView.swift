@@ -141,6 +141,7 @@ public struct OnboardingFlowView: View {
                 state: viewModel.garden,
                 milo: viewModel.animator.state,
                 miloX: OnboardingArt.miloX(for: viewModel.scene),
+                isWatering: viewModel.scene == .appleHealth,
                 isWide: viewModel.scene == .ready,
                 zoom: gardenZoom,
                 // Room above for Milo's bubble.
@@ -211,11 +212,16 @@ public struct OnboardingFlowView: View {
                         .accessibilityIdentifier("onboarding.health.previewScenario")
                 }
             #endif
-            if viewModel.canConnectAppleHealth, let source = viewModel.suggestedHealthSource {
-                Toggle("Use \(source.title.lowercased()) for my first goal", isOn: $viewModel.useHealthForGoal)
-                    .font(Typography.subheadline)
-                    .tint(colors.accentStrong)
-                    .accessibilityIdentifier("onboarding.health.useForGoal")
+            if viewModel.canConnectAppleHealth, viewModel.suggestedHealthSource != nil {
+                Toggle(
+                    viewModel.healthMatchCount == 1
+                        ? "Count my goal automatically"
+                        : "Count \(viewModel.healthMatchCount) of my goals automatically",
+                    isOn: $viewModel.useHealthForGoal
+                )
+                .font(Typography.subheadline)
+                .tint(colors.accentStrong)
+                .accessibilityIdentifier("onboarding.health.useForGoal")
             }
             if viewModel.canUseFocusTimer {
                 Button("Use a focus timer instead") { Task { await viewModel.chooseFocusTimer() } }

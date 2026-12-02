@@ -19,6 +19,8 @@ public struct GardenView: View {
     private let miloX: CGFloat
     /// Fades Milo out, for the moment before he walks in.
     private let showsMilo: Bool
+    /// Milo is watering the plant: a stream falls from his can to the roots and the plant stirs.
+    private let isWatering: Bool
     /// A slow zoom out at the very end, so the whole garden is in view.
     private let isWide: Bool
     private let zoom: CGFloat
@@ -39,6 +41,7 @@ public struct GardenView: View {
         miloStyle: MiloStyle? = nil,
         miloX: CGFloat = 0.3,
         showsMilo: Bool = true,
+        isWatering: Bool = false,
         isWide: Bool = false,
         zoom: CGFloat = 1,
         headroom: CGFloat = 8,
@@ -49,6 +52,7 @@ public struct GardenView: View {
         self.miloStyle = miloStyle
         self.miloX = miloX
         self.showsMilo = showsMilo
+        self.isWatering = isWatering
         self.isWide = isWide
         self.zoom = max(0.5, zoom)
         self.headroom = headroom
@@ -99,6 +103,18 @@ public struct GardenView: View {
                         .transition(.asymmetric(insertion: .scale(scale: 0.2, anchor: .bottom).combined(with: .opacity), removal: .opacity))
                 }
                 GardenPlant(state: state, k: k)
+                    // The plant stirs and stretches a little while it is watered.
+                    .scaleEffect(isWatering ? 1.025 : 1, anchor: UnitPoint(x: Self.root.x / Self.designSize.width, y: 0.86))
+                    .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
+                if isWatering, showsMilo {
+                    GardenWaterStream(
+                        from: CGPoint(x: miloX * Self.designSize.width + 44, y: Self.ground - 50),
+                        k: k,
+                        reduceMotion: reduceMotion
+                    )
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+                }
                 companions(k: k)
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
@@ -616,5 +632,40 @@ private struct GardenPea: View {
                 }
             }
             .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Watering
+
+/// Water falling from Milo's can to the roots: a short stream of drops, each on its own phase.
+/// Drawn on a 30 fps timeline, and still (a few drops hanging in the air) under Reduce Motion.
+private struct GardenWaterStream: View {
+    let from: CGPoint
+    let k: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate
+            Canvas { canvas, _ in
+                let fall = max(24, GardenView.ground - 4 - from.y)
+                for index in 0 ..< 7 {
+                    let phase = reduceMotion ? Double(index) / 7 : (t * 1.1 + Double(index) / 7).truncatingRemainder(dividingBy: 1)
+                    let y = from.y + fall * phase
+                    // The stream bends down and slightly toward the roots as it falls.
+                    let x = from.x + 6 * phase * phase + (index.isMultiple(of: 2) ? 1.5 : -1.5)
+                    let drop = CGRect(x: (x - 1.8) * k, y: y * k, width: 3.6 * k, height: 6 * k)
+                    canvas.fill(Path(ellipseIn: drop), with: .color(Color(red: 0.43, green: 0.65, blue: 0.79).opacity(0.9 - 0.4 * phase)))
+                }
+                // Where it lands: a small ring in the soil.
+                let ring = CGRect(x: (GardenView.root.x - 12) * k, y: (GardenView.ground - 3) * k, width: 24 * k, height: 5 * k)
+                canvas.stroke(
+                    Path(ellipseIn: ring),
+                    with: .color(Color(red: 0.43, green: 0.65, blue: 0.79).opacity(0.55)),
+                    lineWidth: 1.2 * k
+                )
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
