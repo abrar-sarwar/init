@@ -481,6 +481,10 @@ create table public.circle_reward_claim_runs (
 create index circle_reward_claim_runs_recent on public.circle_reward_claim_runs (circle_id, user_id, ran_at desc);
 alter table public.circle_reward_claim_runs enable row level security;
 revoke all on table public.circle_reward_claim_runs from public, anon, authenticated;
+-- Bookkeeping for the throttle: a person sees only their own rows, and nothing is writable by an API role (like 0023's runs).
+grant select on table public.circle_reward_claim_runs to authenticated;
+create policy "circle reward claim runs: own rows" on public.circle_reward_claim_runs for select to authenticated
+  using (user_id = (select auth.uid()));
 
 -- Replaces 0023's: a day above the ceiling is clamped to it (A3) and the hook prunes stale evaluation runs (A5).
 create or replace function public.record_commitment_contribution(challenge_ref uuid, for_day date, day_value numeric, day_completed boolean)
