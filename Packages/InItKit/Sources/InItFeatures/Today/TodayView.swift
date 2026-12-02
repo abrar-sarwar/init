@@ -86,13 +86,25 @@ public struct TodayView: View {
         }
     }
 
+    private var lobbyFriends: [FocusLobbyFriend] {
+        viewModel.activeFriends.map {
+            FocusLobbyFriend(
+                id: $0.profile.id,
+                name: $0.profile.displayName,
+                avatarURL: $0.profile.avatarURL,
+                isFocusing: $0.presence == .focusing
+            )
+        }
+    }
+
     @ViewBuilder
     private var lowerSections: some View {
-        FriendsRightNow(
-            friends: viewModel.activeFriends,
-            rooms: viewModel.joinableFocus,
-            ongoing: viewModel.ongoingFocus,
-            onLockIn: { showLockIn = true }
+        FocusPlaceCard(
+            friends: lobbyFriends,
+            hasRoomToJoin: !viewModel.joinableFocus.isEmpty,
+            isRunning: viewModel.ongoingFocus != nil,
+            environment: .cozyStudy,
+            onOpen: { showLockIn = true }
         )
         TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
         GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
@@ -197,7 +209,7 @@ public struct TodayView: View {
             TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
         })
         .sheet(isPresented: $showLockIn, onDismiss: { Task { await viewModel.load() } }, content: {
-            FocusHomeView(controller: FocusSessionController(dependencies: dependencies), dependencies: dependencies)
+            FocusHomeView(controller: FocusSessionController(dependencies: dependencies), dependencies: dependencies, friends: lobbyFriends)
         })
         .sheet(isPresented: $showNotifications, onDismiss: { Task { await viewModel.load() } }, content: {
             NotificationsView(viewModel: NotificationsViewModel(dependencies: dependencies), dependencies: dependencies)

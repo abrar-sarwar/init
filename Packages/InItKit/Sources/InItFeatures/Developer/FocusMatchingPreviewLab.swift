@@ -265,6 +265,7 @@
             case goalMatch
             case invitation
             case circleGround
+            case todayFocus
             case focusHome
             case activeSolo
             case environments
@@ -281,6 +282,7 @@
                 case .goalMatch: "Goal match discovery"
                 case .invitation: "Shared commitment invitation"
                 case .circleGround: "Circle: things we have in common"
+                case .todayFocus: "Today card: tap to enter Focus"
                 case .focusHome: "Focus Home"
                 case .activeSolo: "Active solo focus"
                 case .environments: "Environment selection"
@@ -362,6 +364,9 @@
                 let c = await FocusPreviewKit.commonGround()
                 return AnyView(ScrollView { CircleCommonGroundSection(circle: c.circle, dependencies: c.deps).padding(Spacing.screenMargin)
                 })
+            case .todayFocus:
+                let ledgerDeps = await FocusPreviewKit.baseDependencies(time: PreviewFocusTime())
+                return AnyView(TodayFocusPreview(dependencies: ledgerDeps))
             case .focusHome:
                 let c = await FocusPreviewKit.room(friendCount: 3, plan: .shared(minutes: 50), elapsedMinutes: 6, environment: .cozyStudy)
                 // The viewer hasn't joined: show the home with a friend's room open.
@@ -372,7 +377,7 @@
                 return AnyView(FocusHomeView(controller: home, dependencies: ledgerDeps, suggestions: [FocusSuggestion(
                     id: "s", headline: "Two friends are working on studying too.", detail: "Start a 50-minute studying session together?",
                     actionTitle: "Set up a room", plan: .shared(minutes: 50), roomTitle: "Studying session"
-                )]))
+                )], friends: previewLobbyFriends))
             case .activeSolo:
                 let c = await FocusPreviewKit.solo(plan: .quick(minutes: 25), elapsedMinutes: 8, environment: .cozyStudy)
                 return AnyView(FocusSessionView(controller: c) {})
@@ -415,3 +420,38 @@
         }
     }
 #endif
+
+/// Today's Focus card with sample friends; tapping it opens the Focus place, the way it does on Today.
+@MainActor
+private struct TodayFocusPreview: View {
+    let dependencies: AppDependencies
+    @State private var open = false
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            Text("Today").font(Typography.hero).foregroundStyle(colors.textPrimary)
+            FocusPlaceCard(
+                friends: previewLobbyFriends, hasRoomToJoin: true, isRunning: false,
+                environment: .cozyStudy, onOpen: { open = true }
+            )
+            Spacer()
+        }
+        .padding(Spacing.screenMargin)
+        .background(colors.background)
+        .accessibilityIdentifier("screen.todayFocus")
+        .fullScreenCoverOrSheet(isPresented: $open) {
+            FocusHomeView(
+                controller: FocusSessionController(dependencies: dependencies), dependencies: dependencies,
+                friends: previewLobbyFriends
+            )
+        }
+    }
+}
+
+/// Sample people for the Focus place: two focusing, one around.
+private let previewLobbyFriends: [FocusLobbyFriend] = [
+    FocusLobbyFriend(id: UserID(), name: "Maya Chen", isFocusing: true),
+    FocusLobbyFriend(id: UserID(), name: "Sam Ortiz", isFocusing: true),
+    FocusLobbyFriend(id: UserID(), name: "Priya Nair", isFocusing: false)
+]

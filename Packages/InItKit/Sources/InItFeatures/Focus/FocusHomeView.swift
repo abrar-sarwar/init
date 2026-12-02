@@ -16,6 +16,7 @@ public struct FocusHomeView: View {
     @Environment(\.colors) private var colors
     private let suggestions: [FocusSuggestion]
     private let dependencies: AppDependencies
+    private let lobbyFriends: [FocusLobbyFriend]
 
     enum PomodoroPreset: String, CaseIterable, Identifiable {
         case classic
@@ -34,7 +35,13 @@ public struct FocusHomeView: View {
         }
     }
 
-    public init(controller: FocusSessionController, dependencies: AppDependencies, suggestions: [FocusSuggestion] = []) {
+    public init(
+        controller: FocusSessionController,
+        dependencies: AppDependencies,
+        suggestions: [FocusSuggestion] = [],
+        friends: [FocusLobbyFriend] = []
+    ) {
+        lobbyFriends = friends
         _controller = State(initialValue: controller)
         self.dependencies = dependencies
         self.suggestions = suggestions
@@ -42,22 +49,15 @@ public struct FocusHomeView: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.lg) {
-                    hero
-                    if let running = controller.active {
-                        runningCard(running)
-                    } else {
-                        setup
-                    }
-                    friendsNow
-                    todayCard
-                    ForEach(suggestions.prefix(1)) { suggestionCard($0) }
+            Group {
+                if controller.active == nil {
+                    immersive
+                } else {
+                    classic
                 }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.xl)
             }
             .background(colors.background)
+            .modifier(HideNavigationBarWhenImmersive(hidden: controller.active == nil))
             .navigationTitle("Focus")
             .inlineTitle()
             .toolbar {
@@ -105,6 +105,144 @@ public struct FocusHomeView: View {
             }
         }
         .accessibilityIdentifier("screen.lockIn")
+    }
+
+    // MARK: Layouts
+
+    /// While a session is running the home is just a way back to it.
+    private var classic: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.lg) {
+                hero
+                if let running = controller.active {
+                    runningCard(running)
+                }
+                todayCard
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, Spacing.xl)
+        }
+    }
+
+    private var focusingFriends: [FocusLobbyFriend] {
+        lobbyFriends.filter(\.isFocusing)
+    }
+
+    /// The Focus place: a full-width room with Milo and whoever is already in it, and a panel to pick a mode and begin.
+    private var immersive: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .top) {
+                FocusLobbyScene(environment: controller.environment, friends: lobbyFriends, myState: .relaxed)
+                    .frame(height: proxy.size.height * 0.5 + proxy.safeAreaInsets.top)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
+                VStack(spacing: Spacing.sm) {
+                    topBar
+                    whoIsHere
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                panel(height: proxy.size.height)
+            }
+        }
+        .background(colors.background)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: Spacing.sm) {
+            overlayButton("xmark", label: "Close", id: "lockin.close") { dismiss() }
+            Spacer()
+            overlayButton(controller.environment.symbolName, label: "Scene", id: "focus.environment.open") { showEnvironments = true }
+            overlayButton("chart.bar", label: "Focus stats", id: "focus.stats.open") { showStats = true }
+        }
+    }
+
+    private func overlayButton(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(colors.textPrimary)
+                .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label).accessibilityIdentifier(id)
+    }
+
+    /// Avatars and one line about who is in the room right now; it says nothing when nobody is.
+    @ViewBuilder private var whoIsHere: some View {
+        if let sentence = lobbyFriends.focusingSentence {
+            HStack(spacing: Spacing.sm) {
+                HStack(spacing: -Spacing.sm) {
+                    ForEach(focusingFriends.prefix(4)) { friend in
+                        Avatar(initials: friend.initials, url: friend.avatarURL, size: 30)
+                            .overlay(Circle().strokeBorder(colors.background, lineWidth: 2))
+                    }
+                }
+                Text(sentence).font(Typography.footnote).foregroundStyle(colors.textPrimary)
+            }
+            .padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
+            .background(.ultraThinMaterial, in: Capsule())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("focus.whoIsHere")
+        }
+    }
+
+    private func panel(height: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                Capsule().fill(colors.border).frame(width: 36, height: 4).frame(maxWidth: .infinity)
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: Spacing.md) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("Ready to lock in?").font(Typography.title).foregroundStyle(colors.textPrimary)
+                            Text(controller.joinable
+                                .isEmpty ? "Pick a mode, then friends can join you." : "A room is open. Join it, or start your own.")
+                                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                        }
+                        joinBanner
+                        setup
+                        todayCard
+                        ForEach(suggestions.prefix(1)) { suggestionCard($0) }
+                    }
+                }
+            }
+            .padding(.horizontal, Spacing.screenMargin).padding(.top, Spacing.sm)
+            .frame(maxWidth: .infinity)
+            .frame(height: height * 0.56)
+            .background(
+                UnevenRoundedRectangle(topLeadingRadius: Radius.xl, topTrailingRadius: Radius.xl, style: .continuous)
+                    .fill(colors.background).ignoresSafeArea(edges: .bottom)
+            )
+        }
+    }
+
+    /// The first open room, as the biggest thing in the panel.
+    @ViewBuilder private var joinBanner: some View {
+        if let summary = controller.joinable.first {
+            Button {
+                Task {
+                    await controller.join(summary)
+                    showSession = controller.active != nil
+                }
+            } label: {
+                HStack(spacing: Spacing.sm) {
+                    Image(systemName: "person.2.fill")
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Join \(summary.room.title)").font(Typography.bodyEmphasis)
+                        Text("\(summary.presentCount) focusing · \(FocusStatsBuilder.duration(summary.combinedSeconds)) together")
+                            .font(Typography.caption)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.right")
+                }
+                .foregroundStyle(colors.textOnSelected)
+                .padding(Spacing.md)
+                .background(colors.selected, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lockin.join")
+        }
     }
 
     // MARK: Hero
@@ -382,5 +520,16 @@ struct FocusWeekBars: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+private struct HideNavigationBarWhenImmersive: ViewModifier {
+    let hidden: Bool
+    func body(content: Content) -> some View {
+        #if os(iOS)
+            content.toolbar(hidden ? .hidden : .automatic, for: .navigationBar)
+        #else
+            content
+        #endif
     }
 }

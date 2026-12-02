@@ -348,11 +348,11 @@ public struct FocusSceneView: View {
         switch count {
         case 0: return []
         case 1: return [(CGPoint(x: w * 0.5, y: h * 0.58), base * 1.15)]
-        case 2: return [(CGPoint(x: w * 0.34, y: h * 0.6), base), (CGPoint(x: w * 0.66, y: h * 0.6), base)]
+        case 2: return [(CGPoint(x: w * 0.34, y: h * 0.6), min(base, w * 0.3)), (CGPoint(x: w * 0.66, y: h * 0.6), min(base, w * 0.3))]
         case 3: return [
-                (CGPoint(x: w * 0.25, y: h * 0.6), base * 0.85),
-                (CGPoint(x: w * 0.5, y: h * 0.55), base * 0.85),
-                (CGPoint(x: w * 0.75, y: h * 0.6), base * 0.85)
+                (CGPoint(x: w * 0.25, y: h * 0.6), min(base * 0.85, w * 0.24)),
+                (CGPoint(x: w * 0.5, y: h * 0.55), min(base * 0.85, w * 0.24)),
+                (CGPoint(x: w * 0.75, y: h * 0.6), min(base * 0.85, w * 0.24))
             ]
         case 4: return (0 ..< 4).map { (
                 CGPoint(x: w * (0.18 + 0.213 * CGFloat($0)), y: h * ($0.isMultiple(of: 2) ? 0.6 : 0.55)),
@@ -385,8 +385,11 @@ public struct FocusSceneView: View {
                     seated: true
                 )
                 .position(spot.0)
+                .transition(.scale(scale: 0.2).combined(with: .opacity))
                 .accessibilityHidden(true)
             }
         }
+        // Someone arriving or leaving pops in or out; with Reduce Motion they just appear.
+        .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.3), value: milos.map(\.id))
     }
 }

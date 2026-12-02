@@ -33,6 +33,23 @@ final class FocusMatchingUITests: XCTestCase {
         XCTFail("missing \(id)")
     }
 
+    /// The new way in: Today's Focus card, then the immersive place with friends already seated.
+    func testTodayCardOpensImmersiveFocusPlace() {
+        tap("tab.profile")
+        tap("profile.developerTools")
+        tap("developer.focuslab")
+        tap("developer.focuslab.todayFocus")
+        XCTAssertTrue(app.descendants(matching: .any)["screen.todayFocus"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.5)
+        UITestSupport.snap("220-today-focus-card", in: self)
+        let card = app.staticTexts["Maya and Sam are focusing"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        card.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.lockIn"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 2)
+        UITestSupport.snap("221-immersive-focus-place", in: self)
+    }
+
     func testPreviewsOfEveryScreen() {
         tap("tab.profile")
         tap("profile.developerTools")
@@ -76,7 +93,9 @@ final class FocusMatchingUITests: XCTestCase {
     /// A real session on this device: start, pause, resume, finish; it is saved and the stats move.
     func testSoloFocusSessionInTheRunningApp() {
         tap("tab.today")
-        tap("today.lockIn")
+        let card = app.staticTexts["Maya and Sam are focusing"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        card.tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.lockIn"].waitForExistence(timeout: 20))
         UITestSupport.snap("210-focus-home-real", in: self)
         tap("lockin.length.45")
