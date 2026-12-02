@@ -449,6 +449,12 @@ public struct AppContainer: Sendable {
     private static func makeTracking(store: any TrackingStore, isDevelopment: Bool) -> TrackingServices {
         var services = TrackingServices(store: store, sampleProvider: isDevelopment ? SampleHealthTrackingProvider() : nil)
         #if DEBUG
+            // End-to-end flow only: a labelled stand-in for the HealthKit read (never in Release builds).
+            if let deviceHealth = UITestDeviceHealthProvider.fromLaunch() {
+                services.providers = [deviceHealth]
+                services.places = FixturePlaceSearch()
+                return services
+            }
             if ProcessInfo.processInfo.arguments.contains("--ui-test-apple-health") {
                 services.providers = [ScriptedAppleHealthProvider()]
                 services.places = FixturePlaceSearch()
