@@ -89,7 +89,8 @@ public struct WrappedStoryPage: View {
                                 .opacity(appeared ? 1 : 0)
                         }
                         Text(content.title)
-                            .font(content.titleIsMiloLine ? Typography.scriptLarge : (content.value == nil ? Typography.display : Typography.title2))
+                            .font(content.titleIsMiloLine ? Typography
+                                .scriptLarge : (content.value == nil ? Typography.display : Typography.title2))
                             .foregroundStyle(colors.navigationContent)
                             .fixedSize(horizontal: false, vertical: true)
                         if let detail = content.detail {

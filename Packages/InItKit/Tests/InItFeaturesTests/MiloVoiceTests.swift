@@ -9,7 +9,7 @@ struct MiloVoiceTests {
     private func report(isQuiet: Bool) -> WrappedReport {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         return WrappedReport(
-            period: WrappedPeriod(kind: .week, interval: DateInterval(start: start, duration: 7 * 86400)),
+            period: WrappedPeriod(kind: .week, interval: DateInterval(start: start, duration: 7 * 86_400)),
             periodLabel: "This week", headline: "Headline", subhead: "Subhead", miloLine: "Milo says hi.",
             stats: [], isQuiet: isQuiet
         )

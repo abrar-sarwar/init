@@ -353,3 +353,23 @@ edge runtime, analytics, vector and mailpit off). Nothing hosted was touched. Pr
 - **Not verified:** a hosted project (not touched by design); the iOS app against this stack (no simulators allowed); concurrency
   under real load; Storage object cleanup of deleted circles' avatars (the queue is filled, the service-side cleaner does not
   exist); email confirmation flows (confirmations are off locally); Sign in with Apple revocation.
+
+## Integration of onboarding (2026-12-02, merge of `feature/onboarding-redesign` at 7522ae5)
+The owner session declared 7522ae5 stable; exactly that commit was merged (not the later tip). The onboarding line is the newer
+approved line for its own files, so conflicts in the flow, garden, Milo figure and art, `AuthFlowView` (phone sign-in by SMS code),
+the tour layer and ADR 0015 took theirs; the RC's wiring, achievements, rewards, wardrobe and profile frames were kept. The list of
+conflicted files and the decision for each is in `docs/INTEGRATION_MATRIX.md` ("Conflict resolutions").
+- **First Leaf.** Their `CosmeticSlot.headLeaf`, `MiloAppearance.headLeafID` (old looks decode as `firstLeaf`, new ones as `none`),
+  `FirstLeaf`, `SessionController.claimFirstLeaf` and the reveal sit beside our rewards. It is a local-only wardrobe item: it is in
+  `CosmeticCatalog` (the wardrobe lists it, `sanitized` keeps it while owned, `shareable` passes it because it is not Health data),
+  but not in `RewardCatalog` (`RewardCatalog.localOnlySlots`), so it has no reward definition, no claim and no row in the server
+  seed (migrations 0018/0027); the seed pin test still compares the whole catalog, row for row. `.firstLeaf` stays in the legacy
+  `AchievementCatalog.all` only (no rule, no server row), which is why "the original nine" now excludes it.
+- **Apple Health in onboarding.** One rule: ask only for the readings the chosen commitments use, plus sleep only when the person
+  turns on the optional, explained Sleep row (off by default). Nothing chosen and Sleep off means no Health prompt. Mechanism:
+  `TrackingRegistry.onboardingHealthRequest` → `requestHealthAuthorization(for:)` → per-source `readTypes(for:)`; the fixed
+  `onboardingHealthSources` list is retired. See docs/TRACKING.md.
+- **Milo's voice.** `Typography.script*` (Chalkboard SE Bold) is the one place; Wrapped's outro and quiet-intro lines, the Wrapped share
+  card sign-off and the owned reward preview line now use it, as the bubbles already did.
+- **Not verified here:** no simulator or UI test was run (machine constraints). The onboarding branch's UI tests were merged
+  unrun against the RC; `UITestSupport` keeps both sets of helpers. Run the full UI suite on a quiet machine before shipping.

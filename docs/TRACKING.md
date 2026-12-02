@@ -27,15 +27,30 @@ ProgressionEngine (unchanged: never imports a device framework)
 
 ## Apple Health in onboarding
 
-Onboarding offers Apple Health once, to everyone, straight after the first commitment and before
-the shared pod introduction: welcome (Milo) → sign-in → introduction → interests → first goal and
-commitment → **Connect Apple Health** → shared pod → participation → ready. The step does not
-depend on interests, the goal's category, or whether a goal was made at all.
+Onboarding offers Apple Health once, straight after the first commitment and before the shared pod
+introduction: welcome (Milo) → sign-in → introduction → interests → first goal and commitment →
+**Apple Health** → shared pod → friends → ready. The step is always shown, but what it asks for is
+decided by what the person chose, by one rule:
 
-- "Connect Apple Health" makes one read-only request for everything `HealthKitTrackingProvider`
-  reads (steps, workouts and their duration, walking and running distance, sleep). Nothing is
-  written to Health, and connecting alone changes no goal: using a reading for the first goal is a
-  separate opt-in on the same screen, offered only when the goal is private and the reading fits.
+> The types requested are the union of the Health readings the chosen commitments use
+> (`TrackingRegistry.suitableSources` per commitment, the first Health source that fits it, private
+> commitments only), plus **sleep only** when the person turns on the optional Sleep row.
+
+- One mechanism: `OnboardingViewModel.healthSourcesToRequest` →
+  `TrackingRegistry.onboardingHealthRequest(commitmentSources:includeSleep:)` →
+  `AppleHealthAuthorizing.requestHealthAuthorization(for:)` → `HealthKitTrackingProvider.readTypes(for: [sources])`,
+  which is the union of the per-source `readTypes(for: source)` rules. (`TrackingRegistry.onboardingHealthSources`,
+  the old fixed five-reading list, is retired.) Optional personal insights are never part of a scoped request.
+- A person whose commitments Health cannot count (everything is checked in by hand), and who leaves
+  Sleep off, gets **no Health prompt**: the step says there is nothing to connect and moves on.
+- **Sleep is optional and explained.** The step has a "Sleep" switch, off by default, with one plain
+  sentence ("Let InIt read how long you slept, only if you want sleep goals to count by themselves.").
+  It is not shown when a chosen commitment is already a sleep commitment (sleep is then one of its
+  readings). Sleep stays available later from Tracking Settings; it is never implied by choosing
+  other commitments.
+- "Connect Apple Health" makes one read-only request for exactly those readings. Nothing is
+  written to Health, and connecting alone changes no goal: using the readings for the commitments is a
+  separate opt-in on the same screen, offered only when the commitment is private and a reading fits.
 - "Maybe later" continues. The goal stays on manual check-ins, and Tracking Settings can connect later.
 - Where Health can't be used the step still appears, says why, and offers "Continue".
 - The saved draft records only that the step was answered (`OnboardingDraft.answeredAppleHealth`),
@@ -187,10 +202,10 @@ visit as dishonesty.
 | Countdown from timestamps, relaunch survival, cancel, history, idempotent logging | `FocusTimerTests`, `TrackingFeatureTests`, `TrackingUITests` |
 | Sample-data sync end to end in the simulator | `TrackingUITests` |
 | `InItTracking` compiles against the iOS SDK | simulator build |
-| Apple Health step for every kind of first goal; Connect, "Maybe later", back, resume, unavailable | `OnboardingTests`, `DeveloperToolsTests`, `AppleHealthOnboardingUITests` |
+| Apple Health step for every kind of first goal; the request rule (chosen commitments + optional sleep, none when nothing is chosen); Connect, "Maybe later", back, resume, unavailable | `OnboardingTests`, `DeveloperToolsTests`, `AppleHealthOnboardingUITests` |
 | Rings, sleep consistency and trend (incl. DST and time zones), insights trend and opt-in, units, limits, sharing policy table, Codable migration, no raw uploads in `InItSupabase` | `TrackingPhaseOneTests` (package) |
 | Disabled source not read or requested, last-sync recording, card states and actions, editor bounds and units, nutrition per-measure API | `TrackingControlsTests` (package) |
-| Onboarding's single request equals the registry's onboarding sources' types; five nutrition types; per-measure types; ring and insight types; no respiratory rate | `HealthAuthorizationTests` (iOS simulator) |
+| A scoped request equals the union of the per-source types, no sleep unless named, insights never; five nutrition types; per-measure types; ring and insight types; no respiratory rate | `HealthAuthorizationTests` (iOS simulator) |
 
 ## ⚠️ Not verified: needs a real device
 
