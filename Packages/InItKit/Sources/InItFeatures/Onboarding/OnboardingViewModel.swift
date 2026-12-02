@@ -870,8 +870,8 @@ public final class OnboardingViewModel {
         // without this he keeps the thinking face through every scene that follows.
         animator.rest(in: .happy)
         var shaped = reply?.proposal.map(GoalSuggestion.init(proposal:)) ?? .custom(title: title, category: interests.first ?? .other)
-        // Their words, not ours.
-        shaped.title = title
+        // Their words, not ours, unless an amount in them would disagree with the target (see `adopting(words:)`).
+        shaped = shaped.adopting(words: title)
         choose(shaped)
     }
 

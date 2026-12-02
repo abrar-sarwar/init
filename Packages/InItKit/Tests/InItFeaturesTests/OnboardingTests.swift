@@ -82,6 +82,33 @@ struct OnboardingTests {
         await viewModel.advance() // Continue
     }
 
+    @Test("The words someone types and the target they are given agree: 'Walk 8000 steps a day' is tracked as 8,000 steps")
+    func typedAmountBecomesTheTarget() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.fitness)
+        await viewModel.advance()
+        viewModel.customGoalTitle = "Walk 8000 steps a day"
+        await viewModel.proposeCustomGoal()
+        #expect(viewModel.suggestion?.title == "Walk 8000 steps a day")
+        await viewModel.confirmGoal()
+        let stored = try await h.dependencies.goals.goals(ownedBy: h.userID)
+        let goal = try #require(stored.first)
+        #expect(goal.title == "Walk 8000 steps a day")
+        #expect(goal.target.value == 8000, "the target is the amount in the title, not Milo's own 6,000")
+        #expect(goal.target.cadence == .daily)
+
+        // An amount the plan cannot honour keeps Milo's own wording, which states what is tracked.
+        viewModel.changeGoal()
+        viewModel.customGoalTitle = "Run 5 km"
+        await viewModel.proposeCustomGoal()
+        let suggestion = try #require(viewModel.suggestion)
+        #expect(suggestion.title != "Run 5 km" && suggestion.title.contains("\(Int(suggestion.suggested))"))
+    }
+
     @Test("A leaf keeps its place while other interests come and go; a freed place is reused")
     func leavesKeepTheirPlace() async throws {
         let h = await harness()
