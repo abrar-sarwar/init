@@ -2,6 +2,10 @@
 -- Run via scripts/db-test.sh against a disposable local database after all migrations.
 -- Each check runs as the `authenticated` role with the given user's JWT subject.
 
+begin;
+
+-- Created inside the transaction so the rollback removes it: outside it, the helper (executable by PUBLIC) stayed behind
+-- in the public schema of whatever database the test ran on.
 create or replace function public._t(label text, uid uuid, stmt text, expect text)
 returns void language plpgsql as $$
 declare n int := 0; failed boolean := false;
@@ -19,8 +23,6 @@ begin
   if expect = 'denied' and (not failed and n > 0) then raise exception 'FAIL [%] expected denial but % rows changed', label, n; end if;
   raise notice 'pass: %', label;
 end $$;
-
-begin;
 
 insert into auth.users (id) values
   ('a1000000-0000-4000-8000-000000000001'), -- owner
