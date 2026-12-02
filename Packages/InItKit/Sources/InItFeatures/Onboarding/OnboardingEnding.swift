@@ -61,6 +61,7 @@ struct OnboardingEndingOverlay: View {
             ZStack {
                 LifetimeScene(
                     leaves: viewModel.garden.leaves,
+                    peas: viewModel.garden.peas,
                     age: age,
                     time: reduceMotion ? 0 : now.timeIntervalSinceReferenceDate,
                     style: viewModel.style,

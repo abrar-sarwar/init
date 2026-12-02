@@ -141,6 +141,16 @@ public struct TrackingCoordinator: Sendable {
         await health?.healthAuthorizationStatus() ?? .unavailable(reason: "Apple Health isn't available on this device.")
     }
 
+    /// Asks for Apple Health access for only the readings `sources` need (onboarding passes the sources
+    /// matched to the person's own commitments).
+    public func connectAppleHealth(for sources: [TrackingSourceID]) async -> TrackingAuthorization {
+        await services.healthAuthorizationGate.run {
+            let current = await healthAuthorizationStatus()
+            guard current.canAsk, let health else { return current }
+            return await health.requestHealthAuthorization(for: sources)
+        }
+    }
+
     public func connectAppleHealth() async -> TrackingAuthorization {
         await services.healthAuthorizationGate.run {
             let current = await healthAuthorizationStatus()

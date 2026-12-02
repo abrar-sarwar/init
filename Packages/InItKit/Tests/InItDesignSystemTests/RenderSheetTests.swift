@@ -200,4 +200,27 @@ struct RenderSheetTests {
             .background(Color(red: 0.98, green: 0.96, blue: 0.9))
         }
     }
+
+    @Test("Time-lapse with commitments", .enabled(if: directory != nil))
+    func timelapsePeas() {
+        let leaves = GardenState(leaves: (0 ..< 4).map { GardenState.Leaf(
+            id: "l\($0)",
+            tone: $0,
+            accent: GardenPalette.Accent.allCases[$0 % 6]
+        ) }).leaves
+        // Eight on one interest's leaf, two on another's.
+        let peas = (0 ..< 8).map { GardenState.Pea(id: "a\($0)", anchorSlot: 0, index: $0, accent: .sage) }
+            + (0 ..< 2).map { GardenState.Pea(id: "b\($0)", anchorSlot: 1, index: $0, accent: .sky) }
+        Self.render("timelapse-peas", scale: 1.5) {
+            HStack(spacing: 12) {
+                ForEach([0.0, 2, 6], id: \.self) { age in
+                    LifetimeScene(leaves: leaves, peas: peas, age: age, time: 0, style: nil, milo: .happy)
+                        .frame(width: 300, height: 560)
+                        .clipped()
+                }
+            }
+            .padding(12)
+            .background(Color(red: 0.98, green: 0.96, blue: 0.9))
+        }
+    }
 }

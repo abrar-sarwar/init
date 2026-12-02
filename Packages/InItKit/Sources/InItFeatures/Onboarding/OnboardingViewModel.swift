@@ -598,6 +598,13 @@ public final class OnboardingViewModel {
             .first { $0.permission == .health }
     }
 
+    /// The Health readings the person's commitments could use, once each, in order: what is asked
+    /// for, and nothing more.
+    public var healthSourcesToRequest: [TrackingSourceID] {
+        var seen = Set<TrackingSourceID>()
+        return goals.compactMap { healthSource(for: $0)?.id }.filter { seen.insert($0).inserted }
+    }
+
     /// How many of the chosen commitments Apple Health could count automatically.
     public var healthMatchCount: Int {
         goals.filter { healthSource(for: $0) != nil }.count
@@ -655,9 +662,10 @@ public final class OnboardingViewModel {
             : "\(reason) You can keep going: manual check-ins and the focus timer work without it."
     }
 
-    /// The Apple Health readings this build can use, in the order they are listed on screen.
+    /// The Apple Health readings the person's own commitments could use, in the order they are
+    /// listed on screen: only what would be asked for. Empty when everything is checked in by hand.
     public var healthCategories: [TrackingSource] {
-        TrackingSource.all.filter { $0.permission == .health }
+        healthSourcesToRequest.compactMap(TrackingSource.source)
     }
 
     public func refreshHealthStatus() async {
@@ -673,7 +681,17 @@ public final class OnboardingViewModel {
         errorMessage = nil
         defer { isWorking = false }
         let coordinator = TrackingCoordinator(dependencies: dependencies)
-        let status = await coordinator.connectAppleHealth()
+        // Only the readings the chosen commitments could use are asked for. With none (everything
+        // is checked in by hand) nothing is asked, and the step simply moves on.
+        let sources = healthSourcesToRequest
+        guard !sources.isEmpty else {
+            answeredAppleHealth = true
+            guard let next = scene.next else { return }
+            enter(next)
+            await saveDraft()
+            return
+        }
+        let status = await coordinator.connectAppleHealth(for: sources)
         healthStatus = status
         guard status == .requested else { return }
         if useHealthForGoal {

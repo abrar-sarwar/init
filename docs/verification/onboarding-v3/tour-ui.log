@@ -1,0 +1,58 @@
+Command line invocation:
+    /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project InIt.xcodeproj -scheme InIt-Development -destination "platform=iOS Simulator,id=E43CA74B-7DA2-4D8C-8134-46087005324F" -derivedDataPath build/DerivedData "-only-testing:InItUITests/TourAndLeafUITests" test
+
+Resolve Package Graph
+
+
+Resolved source packages:
+  swift-http-types: https://github.com/apple/swift-http-types.git @ 1.8.0
+  GoogleUtilities: https://github.com/google/GoogleUtilities.git @ 8.1.5
+  InteropForGoogle: https://github.com/google/interop-ios-for-google-sdks.git @ 101.0.0
+  Promises: https://github.com/google/promises.git @ 2.4.1
+  swift-crypto: https://github.com/apple/swift-crypto.git @ 4.5.2
+  Supabase: https://github.com/supabase/supabase-swift.git @ 2.55.8
+  AppAuth: https://github.com/openid/AppAuth-iOS.git @ 2.1.0
+  swift-issue-reporting: https://github.com/pointfreeco/swift-issue-reporting @ 2.1.2
+  swift-asn1: https://github.com/apple/swift-asn1.git @ 1.7.5
+  xctest-dynamic-overlay: https://github.com/pointfreeco/xctest-dynamic-overlay @ 1.13.1
+  swift-concurrency-extras: https://github.com/pointfreeco/swift-concurrency-extras @ 1.4.3
+  InItKit: /Users/oninactive/dev/init-onboarding/Packages/InItKit
+  GoogleSignIn: https://github.com/google/GoogleSignIn-iOS.git @ 9.2.0
+  GTMAppAuth: https://github.com/google/GTMAppAuth.git @ 5.0.0
+  AppCheck: https://github.com/google/app-check.git @ 11.3.2
+  GTMSessionFetcher: https://github.com/google/gtm-session-fetcher.git @ 3.5.0
+  swift-clocks: https://github.com/pointfreeco/swift-clocks @ 1.1.1
+
+2026-12-02 00:44:42.477 xcodebuild[30471:6849773] Writing error result bundle to /var/folders/k9/pmy4yvvx40v9g40rgtdqfjh00000gn/T/ResultBundle_2026-02-12_00-44-0042.xcresult
+xcodebuild: error: Unable to find a device matching the provided destination specifier:
+		{ platform:iOS Simulator, id:E43CA74B-7DA2-4D8C-8134-46087005324F }
+
+	The requested device could not be found because no available devices matched the request.
+
+	Destinations compatible with the "InIt-Development" scheme:
+		{ platform:macOS, arch:arm64, variant:Designed for [iPad,iPhone], id:00008142-001479993E6BC01C, name:My Mac }
+		{ platform:iOS, arch:arm64, id:00008130-000058C01A30001C, name:Abrar James }
+		{ platform:iOS, id:dvtdevice-DVTiPhonePlaceholder-iphoneos:placeholder, name:Any iOS Device }
+		{ platform:iOS Simulator, id:dvtdevice-DVTiOSDeviceSimulatorPlaceholder-iphonesimulator:placeholder, name:Any iOS Simulator Device }
+		{ platform:iOS Simulator, arch:arm64, id:5CD8AEE4-7A1E-47D5-9AB3-CD5BF87D7C74, OS:27.2, name:InIt Achievements }
+		{ platform:iOS Simulator, arch:arm64, id:0DFF7EF2-8B1E-4A69-B9FC-0132F31FAB0F, OS:27.2, name:InIt Coordinator }
+		{ platform:iOS Simulator, arch:arm64, id:BAAFBE98-BFA0-4403-953A-B8FE2A73C3C6, OS:27.2, name:InIt Coordinator 2 }
+		{ platform:iOS Simulator, arch:arm64, id:754CF3E0-060E-4800-9350-06C9181296AB, OS:27.2, name:InIt Handoff }
+		{ platform:iOS Simulator, arch:arm64, id:C3AD9EF6-A03E-4FE8-A9EC-F9B572DC0D62, OS:27.2, name:InIt Phase1 }
+		{ platform:iOS Simulator, arch:arm64, id:9EB059FD-17FD-493F-990F-2A03E1D5AF51, OS:27.2, name:InIt Social A }
+		{ platform:iOS Simulator, arch:arm64, id:52D7B0CB-4D93-4A9A-9A4A-55568E75E5EB, OS:27.2, name:InIt Wrapped }
+		{ platform:iOS Simulator, arch:arm64, id:711F7DAA-5D08-4226-B102-5A1B6F30C885, OS:27.2, name:iPad (A16) }
+		{ platform:iOS Simulator, arch:arm64, id:FDDA0766-F53D-4772-879D-2B2225CEB0CE, OS:27.2, name:iPad Air 11-inch (M4) }
+		{ platform:iOS Simulator, arch:arm64, id:C964C1D3-080B-46F1-B372-9FBABA3E9B37, OS:27.2, name:iPad Air 13-inch (M4) }
+		{ platform:iOS Simulator, arch:arm64, id:4392D618-346C-4635-A0B5-490374CF913D, OS:27.2, name:iPad Pro 11-inch (M5) }
+		{ platform:iOS Simulator, arch:arm64, id:1180540D-1270-4E24-A1D0-F17003BC5192, OS:27.2, name:iPad Pro 13-inch (M5) }
+		{ platform:iOS Simulator, arch:arm64, id:394E8E18-C25F-45FB-9861-2F3923D1ABE0, OS:27.2, name:iPad mini (A20 Pro) }
+		{ platform:iOS Simulator, arch:arm64, id:4A4717C7-09AE-4CB7-BF4C-56212603660D, OS:27.2, name:iPhone 17 }
+		{ platform:iOS Simulator, arch:arm64, id:333511D3-F62A-48FB-9538-9DB3445E6866, OS:27.2, name:iPhone 17e }
+		{ platform:iOS Simulator, arch:arm64, id:A4B6150E-4E44-4256-9FBF-D29702A3EF2B, OS:27.2, name:iPhone 18 Pro }
+		{ platform:iOS Simulator, arch:arm64, id:66565DE7-232E-4DEB-BE4D-5690A0154E67, OS:27.2, name:iPhone 18 Pro Max }
+		{ platform:iOS Simulator, arch:arm64, id:DC820102-89EF-4738-8767-96CA10129245, OS:27.2, name:iPhone Air }
+		{ platform:iOS Simulator, arch:arm64, id:871326A1-7AB6-432A-B19F-5CF2524CF6B4, OS:27.2, name:iPhone Duo }
+
+	Destinations incompatible with the "InIt-Development" scheme:
+		{ platform:macOS, arch:arm64e, id:00008142-001479993E6BC01C, name:My Mac, error:My Mac’s macOS platform doesn’t match InIt.app’s supported platforms. You can change InIt.app’s Base SDK or Supported Platforms to support My Mac. }

@@ -185,6 +185,14 @@ public struct OnboardingFlowView: View {
             "Less logging. More living.",
             subtitle: "Workouts, steps and sleep can count toward your goals by themselves. You choose what InIt can read, and checking in by hand always works."
         ) {
+            if viewModel.healthCategories.isEmpty {
+                // Nothing chosen can be counted by Health, so nothing is asked for.
+                Text(
+                    "None of your commitments can be counted by Apple Health, so there's nothing to connect. You can always check in by hand."
+                )
+                .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                .accessibilityIdentifier("onboarding.health.nothingToCount")
+            }
             if let notice = viewModel.healthNotice {
                 NoticeBanner(notice)
                     .accessibilityIdentifier("onboarding.health.unavailable")
@@ -280,7 +288,7 @@ public struct OnboardingFlowView: View {
                     }
                 }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
-                .disabled(viewModel.isWorking || !viewModel.canConnectAppleHealth)
+                .disabled(viewModel.isWorking || !viewModel.canConnectAppleHealth || viewModel.healthCategories.isEmpty)
                 .accessibilityHint(viewModel.isAppleHealthUnavailable ? "Apple Health can't be used on this device" : "")
                 .accessibilityIdentifier("onboarding.health.connect")
             }

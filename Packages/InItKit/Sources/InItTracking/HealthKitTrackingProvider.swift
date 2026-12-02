@@ -80,6 +80,42 @@ import InItCore
             ]
         }
 
+        /// The Health readings each tracking source needs, and no others.
+        static func readTypes(for sources: [TrackingSourceID]) -> Set<HKObjectType> {
+            var types = Set<HKObjectType>()
+            for source in sources {
+                switch source {
+                case .healthSteps: types.insert(HKQuantityType(.stepCount))
+                case .healthDistance: types.insert(HKQuantityType(.distanceWalkingRunning))
+                case .healthWorkouts, .healthWorkoutMinutes: types.insert(HKObjectType.workoutType())
+                case .healthSleep: types.insert(HKCategoryType(.sleepAnalysis))
+                default: break
+                }
+            }
+            return types
+        }
+
+        /// Asks only for what `sources` need. No Health source in the list means nothing is asked.
+        public func requestHealthAuthorization(for sources: [TrackingSourceID]) async -> TrackingAuthorization {
+            let types = Self.readTypes(for: sources)
+            guard !types.isEmpty else { return await healthAuthorizationStatus() }
+            return await authorizationGate.run {
+                guard HKHealthStore.isHealthDataAvailable() else {
+                    return .unavailable(reason: "Apple Health isn't available on this device.")
+                }
+                do {
+                    // `.unnecessary` means these readings were already asked about: don't ask again.
+                    if try await self.store.statusForAuthorizationRequest(toShare: [], read: types) == .unnecessary {
+                        return .requested
+                    }
+                    try await self.store.requestAuthorization(toShare: [], read: types)
+                    return .requested
+                } catch {
+                    return .unavailable(reason: "Couldn't request Apple Health access. You can try again in Tracking Settings.")
+                }
+            }
+        }
+
         public func healthAuthorizationStatus() async -> TrackingAuthorization {
             guard HKHealthStore.isHealthDataAvailable() else {
                 return .unavailable(reason: "Apple Health isn't available on this device.")

@@ -107,6 +107,46 @@ struct OnboardingTests {
         #expect(Set(viewModel.leafSlots.values).count == viewModel.interests.count)
     }
 
+    @Test("Only the readings the chosen commitments use are requested, and nothing for manual ones")
+    func healthRequestIsScoped() async throws {
+        func run(_ ids: [String]) async throws -> (requested: [[TrackingSourceID]], model: OnboardingViewModel) {
+            let health = ScriptedAppleHealthProvider()
+            let h = await harness(health: health)
+            let viewModel = await model(h)
+            await viewModel.advance()
+            await identify(viewModel)
+            await viewModel.advance()
+            viewModel.toggleInterest(.fitness)
+            viewModel.toggleInterest(.reading)
+            await viewModel.advance()
+            for id in ids {
+                try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == id }))
+                await viewModel.confirmGoal()
+            }
+            await viewModel.advance()
+            await viewModel.refreshHealthStatus()
+            viewModel.useHealthForGoal = true
+            await viewModel.connectAppleHealth()
+            return await (health.requestedSources, viewModel)
+        }
+        // Several tracked commitments: exactly their readings, once each.
+        let tracked = try await run(["gym", "move"])
+        #expect(tracked.requested == [[.healthWorkouts, .healthWorkoutMinutes]])
+        let asked = Set(tracked.requested.flatMap(\.self))
+        for unrelated in [TrackingSourceID.healthSteps, .healthDistance, .healthSleep] {
+            #expect(!asked.contains(unrelated), "\(unrelated) was not asked for")
+        }
+        // A commitment Health cannot count: nothing is requested, and onboarding moves on.
+        let manual = try await run(["read"])
+        #expect(manual.requested.isEmpty)
+        #expect(manual.model.scene == .circles)
+        #expect(manual.model.healthCategories.isEmpty)
+        #expect(manual.model.answeredAppleHealth)
+        // A mix: only the readings the tracked one needs.
+        let mixed = try await run(["read", "gym"])
+        #expect(mixed.requested == [[.healthWorkouts]])
+    }
+
     @Test("Apple Health is matched to every commitment it can count, and only those")
     func healthMatchesEachCommitment() async throws {
         let health = ScriptedAppleHealthProvider()
@@ -199,10 +239,12 @@ struct OnboardingTests {
         #expect(viewModel.canContinue, "the step never blocks")
         #expect(viewModel.canGoBack)
 
-        // The same five readings are listed for everyone, not only for goals that could use them.
-        #expect(viewModel.healthCategories.map(\.id) == [
-            .healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep,
-        ])
+        // Only the readings this commitment could use are listed, and would be asked for: none at all
+        // for something checked in by hand, and never the whole set.
+        let listed = viewModel.healthCategories.map(\.id)
+        #expect(listed == viewModel.healthSourcesToRequest)
+        #expect(listed.allSatisfy { TrackingSource.source($0)?.permission == .health })
+        #expect(listed.count < 5)
         await viewModel.refreshHealthStatus()
         #expect(viewModel.canConnectAppleHealth)
         #expect(viewModel.healthNotice == nil)
@@ -256,12 +298,20 @@ struct OnboardingTests {
         #expect(viewModel.scene == .appleHealth)
         await viewModel.refreshHealthStatus()
         #expect(viewModel.isHealthAuthorizationFixture, "package tests never touch the real Health store")
-        // One provider, hence one request, stands behind all five readings.
-        #expect(Set(health.sourceIDs) == Set(viewModel.healthCategories.map(\.id)))
+        let sources = viewModel.healthSourcesToRequest
+        #expect(Set(sources).isSubset(of: Set(health.sourceIDs)))
 
         await viewModel.connectAppleHealth()
-        #expect(await health.requestCount == 1)
-        #expect(viewModel.healthStatus == .requested)
+        if sources.isEmpty {
+            // Everything here is checked in by hand: Health is not asked about anything.
+            #expect(await health.requestCount == 0)
+            #expect(await health.requestedSources.isEmpty)
+        } else {
+            // One request, naming exactly the readings these commitments use.
+            #expect(await health.requestCount == 1)
+            #expect(await health.requestedSources == [sources])
+            #expect(viewModel.healthStatus == .requested)
+        }
         #expect(viewModel.scene == .circles)
         #expect(viewModel.answeredAppleHealth)
         #expect(viewModel.goal?.trackingSource == nil, "connecting alone changes no goal: that takes the separate opt-in")
@@ -273,7 +323,7 @@ struct OnboardingTests {
         await viewModel.refreshHealthStatus()
         await viewModel.connectAppleHealth()
         #expect(viewModel.scene == .circles)
-        #expect(await health.requestCount == 1)
+        #expect(await health.requestCount == (sources.isEmpty ? 0 : 1))
         viewModel.back()
         viewModel.back()
         #expect(viewModel.scene == .firstGoal, "and back again reaches the commitment")
@@ -318,7 +368,7 @@ struct OnboardingTests {
         for health in [nil, unsupported] as [ScriptedAppleHealthProvider?] {
             let h = await harness(health: health)
             let viewModel = await model(h)
-            try await reachAppleHealth(viewModel, category: .education)
+            try await reachAppleHealth(viewModel, category: .fitness)
             #expect(viewModel.scene == .appleHealth, "unsupported devices still show the step")
             await viewModel.refreshHealthStatus()
             #expect(viewModel.healthStatus == .unavailable(reason: "Apple Health isn't available on this device."))
@@ -328,7 +378,7 @@ struct OnboardingTests {
             #expect(notice.contains("Apple Health isn't available on this device."))
             #expect(notice.contains("manual check-ins"))
             #expect(viewModel.continueTitle == "Continue")
-            #expect(viewModel.healthCategories.count == 5, "what Health could offer is still described")
+            #expect(!viewModel.healthCategories.isEmpty, "what Health could offer for these commitments is still described")
 
             await viewModel.connectAppleHealth()
             #expect(viewModel.scene == .appleHealth, "Connect does nothing here")
@@ -386,7 +436,7 @@ struct OnboardingTests {
     }
 
     @Test("Apple Health failures and unsupported devices leave manual tracking available")
-    func appleHealthFailure() async {
+    func appleHealthFailure() async throws {
         let unavailable = TrackingAuthorization.unavailable(reason: "Health unavailable")
         for (initial, expectedCalls) in [(TrackingAuthorization.notDetermined, 1), (unavailable, 0)] {
             let health = ScriptedAppleHealthProvider(status: initial, result: unavailable)
@@ -397,6 +447,8 @@ struct OnboardingTests {
             await viewModel.advance()
             viewModel.toggleInterest(.fitness)
             await viewModel.advance()
+            try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == "gym" }))
+            await viewModel.confirmGoal()
             await viewModel.advance()
             await viewModel.refreshHealthStatus()
             await viewModel.connectAppleHealth()
@@ -761,6 +813,43 @@ struct OnboardingTests {
         #expect(Set(resumed.goals.map(\.id)) == Set(viewModel.goals.map(\.id)))
         let stored = try await h.dependencies.goals.goals(ownedBy: h.userID).filter { !$0.isArchived }
         #expect(stored.count == 3)
+    }
+
+    @Test("Eight commitments on one interest hang on the same leaf without overlapping")
+    func eightPeasOnOneLeaf() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.fitness)
+        await viewModel.advance()
+        for index in 0 ..< OnboardingViewModel.maximumCommitments {
+            viewModel.customGoalTitle = "Fitness habit \(index)"
+            await viewModel.proposeCustomGoal()
+            await viewModel.confirmGoal()
+        }
+        let peas = viewModel.garden.peas
+        #expect(peas.count == 8)
+        let leaf = try #require(viewModel.leafSlots[.fitness])
+        #expect(peas.allSatisfy { $0.anchorSlot == leaf }, "all beside the one fitness leaf")
+        #expect(Set(peas.map(\.index)) == Set(0 ..< 8), "each at its own spot")
+        // Their positions are pairwise at least a pea apart.
+        let spots = peas.map { GardenState.peaOffset(index: $0.index) }
+        for (i, a) in spots.enumerated() {
+            for b in spots.dropFirst(i + 1) {
+                #expect(((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot() >= 9)
+            }
+        }
+        // Taking one away leaves the seven others exactly where they were.
+        let before = Dictionary(uniqueKeysWithValues: peas.map { ($0.id, $0.index) })
+        let gone = try #require(viewModel.goals.dropFirst(3).first)
+        await viewModel.removeCommitment(gone.id)
+        let after = Dictionary(uniqueKeysWithValues: viewModel.garden.peas.map { ($0.id, $0.index) })
+        #expect(after.count == 7 && after[gone.id.description] == nil)
+        for (id, index) in after {
+            #expect(before[id] == index)
+        }
     }
 
     @Test("Onboarding takes at most eight commitments")

@@ -16,6 +16,8 @@ import SwiftUI
 /// This is an imagined future, not a prediction or anyone's real progress.
 public struct LifetimeScene: View {
     private let leaves: [GardenState.Leaf]
+    /// One pea per chosen commitment, hanging beside its interest's leaf, as in the garden.
+    private let peas: [GardenState.Pea]
     private let age: Double
     /// Seconds of motion for swaying and bobbing. Zero holds everything still (Reduce Motion).
     private let time: Double
@@ -24,12 +26,14 @@ public struct LifetimeScene: View {
 
     public init(
         leaves: [GardenState.Leaf],
+        peas: [GardenState.Pea] = [],
         age: Double,
         time: Double = 0,
         style: MiloStyle? = nil,
         milo: MiloAnimationState = .happy
     ) {
         self.leaves = leaves
+        self.peas = peas
         self.age = min(6, max(0, age))
         self.time = time
         self.style = style
@@ -41,7 +45,7 @@ public struct LifetimeScene: View {
             let camera = LifetimeCamera(age: age, size: proxy.size)
             ZStack(alignment: .topLeading) {
                 Canvas(rendersAsynchronously: false) { context, size in
-                    LifetimeRenderer(leaves: leaves, age: age, time: time, size: size).draw(into: &context)
+                    LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size).draw(into: &context)
                 }
                 // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
                 // the base of the tree, bigger than the rest.
@@ -352,6 +356,7 @@ enum LifetimeLayout {
 
 private struct LifetimeRenderer {
     let leaves: [GardenState.Leaf]
+    let peas: [GardenState.Pea]
     let age: Double
     let time: Double
     let size: CGSize
@@ -399,7 +404,7 @@ private struct LifetimeRenderer {
         var tree = world
         let s = CGFloat(L.treeScale(age: age))
         tree.scaleBy(x: s, y: s)
-        TreeArtist(age: age, time: time, leaves: leaves).drawHero(into: &tree)
+        TreeArtist(age: age, time: time, leaves: leaves, peas: peas).drawHero(into: &tree)
 
         drawGenerations(into: &world, generations: [0])
         drawMilos(into: &world, cam: cam, behindTree: false)
@@ -914,6 +919,7 @@ struct TreeArtist {
     let age: Double
     let time: Double
     let leaves: [GardenState.Leaf]
+    var peas: [GardenState.Pea] = []
     var detail: Detail = .hero
     var seed = 0
 
@@ -1122,6 +1128,41 @@ struct TreeArtist {
                 vein.addLine(to: pt(g.length * 0.78, 0))
                 context.stroke(vein, with: .color(leaf.accent.color.color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
             }
+        }
+
+        // The person's commitments: one pea each, on a stalk beside the leaf of its interest, at the
+        // same fixed spot as in the garden. At most eight spots per leaf, so this is a handful of
+        // circles and never a collection that grows.
+        for pea in peas {
+            let from: CGPoint
+            let side: Double
+            if let slot = pea.anchorSlot {
+                side = GardenState.leafSide(slot: slot)
+                let attach = LeafGeometry(slot: slot, side: side, crowd: leaves.count).attach
+                from = swayed(CGPoint(x: attach.x - GardenView.root.x, y: attach.y - GardenView.root.y))
+            } else {
+                side = 1
+                from = swayed(L.stemPoint(0.45))
+            }
+            let offset = GardenState.peaOffset(index: pea.index)
+            let center = CGPoint(x: from.x + side * offset.x, y: from.y + offset.y)
+            var stalk = Path()
+            stalk.move(to: from)
+            stalk.addLine(to: CGPoint(x: center.x, y: center.y - 4))
+            context.stroke(stalk, with: .color(GardenPalette.stem.color), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)),
+                with: .color(GardenPalette.leaves[2].color)
+            )
+            context.stroke(
+                Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)),
+                with: .color(GardenPalette.podShade.color),
+                lineWidth: 1
+            )
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - 2.8, y: center.y - 3.4, width: 3, height: 3)),
+                with: .color(.white.opacity(0.5))
+            )
         }
 
         // Pods on stalks from Day 30, hanging from sub-branches; more over the years.
