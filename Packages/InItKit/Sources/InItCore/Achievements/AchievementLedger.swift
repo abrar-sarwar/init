@@ -46,6 +46,12 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
     public private(set) var pendingSync: [PendingUnlockSync] = []
     /// Up to three achievements the person chose to feature on their profile.
     public var showcase: [String] = []
+    /// Idempotency keys of the social facts (circle membership, challenge results) the server has accepted,
+    /// so a refresh that replays history does not send them again.
+    public private(set) var sharedEventKeys: Set<String> = []
+    /// Fingerprint of the definitions the stored unlocks were last evaluated against. While neither the
+    /// events nor this change, re-evaluating can't produce anything new, so `apply` skips it.
+    public private(set) var evaluatedDefinitions = ""
 
     public init() {}
 
@@ -57,6 +63,8 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         case unseen
         case pendingSync
         case showcase
+        case sharedEventKeys
+        case evaluatedDefinitions
     }
 
     public init(from decoder: any Decoder) throws {
@@ -68,6 +76,8 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         unseen = try c.decodeIfPresent([String].self, forKey: .unseen) ?? []
         pendingSync = try c.decodeIfPresent([PendingUnlockSync].self, forKey: .pendingSync) ?? []
         showcase = try c.decodeIfPresent([String].self, forKey: .showcase) ?? []
+        sharedEventKeys = try c.decodeIfPresent(Set<String>.self, forKey: .sharedEventKeys) ?? []
+        evaluatedDefinitions = try c.decodeIfPresent(String.self, forKey: .evaluatedDefinitions) ?? ""
     }
 
     public static let maximumShowcase = 3
@@ -102,24 +112,66 @@ public struct AchievementLedger: Sendable, Codable, Equatable {
         now: Date,
         celebrate: (AchievementUnlock) -> Bool = { _ in true }
     ) -> [AchievementUnlock] {
-        var changed = false
+        applyReporting(incoming, definitions: definitions, now: now, celebrate: celebrate).unlocks
+    }
+
+    /// What `applyReporting` did.
+    public struct ApplyResult: Sendable, Equatable {
+        public var unlocks: [AchievementUnlock] = []
+        /// Idempotency keys of events that were not in the ledger before this call.
+        public var addedEventKeys: Set<String> = []
+        /// Whether anything in the ledger changed.
+        public var changed = false
+    }
+
+    /// `apply`, also reporting which events were new. Skips the evaluation of every definition when no
+    /// event was added or replaced and the definitions are the ones last evaluated.
+    public mutating func applyReporting(
+        _ incoming: [AchievementEvent],
+        definitions: [AchievementDefinition],
+        now: Date,
+        celebrate: (AchievementUnlock) -> Bool = { _ in true }
+    ) -> ApplyResult {
+        var result = ApplyResult()
         var index = Dictionary(events.enumerated().map { ($1.idempotencyKey, $0) }, uniquingKeysWith: { first, _ in first })
         for event in incoming {
             if let position = index[event.idempotencyKey] {
                 if events[position].isSuperseded(by: event) {
                     events[position] = event
-                    changed = true
+                    result.changed = true
                 }
             } else {
                 index[event.idempotencyKey] = events.count
                 events.append(event)
-                changed = true
+                result.addedEventKeys.insert(event.idempotencyKey)
+                result.changed = true
             }
         }
-        if changed {
+        if result.changed {
             events = AchievementEvaluator.ordered(events)
         }
-        return reevaluate(definitions: definitions, now: now, celebrate: celebrate)
+        let signature = Self.signature(of: definitions)
+        guard result.changed || signature != evaluatedDefinitions else { return result }
+        result.unlocks = reevaluate(definitions: definitions, now: now, celebrate: celebrate)
+        evaluatedDefinitions = signature
+        result.changed = true
+        return result
+    }
+
+    /// A stable fingerprint of the catalog (id, version and target of every definition).
+    static func signature(of definitions: [AchievementDefinition]) -> String {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for definition in definitions.sorted(by: { $0.id.rawValue < $1.id.rawValue }) {
+            for byte in "\(definition.id.rawValue)@\(definition.version)#\(definition.target);".utf8 {
+                hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211
+            }
+        }
+        return "\(definitions.count):\(String(hash, radix: 16))"
+    }
+
+    /// Records social facts the server accepted.
+    public mutating func markShared(_ keys: some Sequence<String>) {
+        sharedEventKeys.formUnion(keys)
     }
 
     /// Evaluates every definition against the events already held. Call after a catalog update.

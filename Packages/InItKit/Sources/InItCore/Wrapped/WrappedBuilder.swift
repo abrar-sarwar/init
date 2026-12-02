@@ -105,7 +105,17 @@ public struct WrappedBuilder: Sendable {
         func isGeneral(goalID: String) -> Bool {
             UUID(uuidString: goalID).flatMap { sourceOf[GoalID($0)] }.map { $0 == .general } ?? true
         }
-        let events = input.events.filter { period.contains($0.occurredAt) }
+        // A Health day total belongs to the calendar day it measures (its `dayKey`), whatever instant an
+        // older ledger dated it with (the day's end, i.e. the next midnight): the last day of a week or
+        // month stays in that week or month.
+        let firstDay = DayKey(period.interval.start, calendar: calendar)
+        let lastDay = DayKey(period.interval.end.addingTimeInterval(-1), calendar: calendar)
+        let events = input.events.filter { event in
+            if case let .healthDayTotal(_, dayKey, _) = event.payload {
+                return dayKey >= firstDay.rawValue && dayKey <= lastDay.rawValue
+            }
+            return period.contains(event.occurredAt)
+        }
 
         var stats: [WrappedStat] = []
         stats += commitmentStats(general: general, health: health, priv: priv)

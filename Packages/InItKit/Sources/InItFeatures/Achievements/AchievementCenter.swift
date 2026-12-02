@@ -40,7 +40,7 @@ struct AchievementHistory: Sendable {
             observations += await dependencies.tracking.store.events(source: source)
                 .filter { $0.healthOwnerID == nil || $0.healthOwnerID == userID }
         }
-        events += AchievementBackfill.trackingEvents(from: observations, calendar: calendar)
+        events += AchievementBackfill.trackingEvents(from: observations, calendar: calendar, now: now)
 
         // Milo's growth stages are published by `MiloGrowthCenter` from the ledger itself.
         return events
