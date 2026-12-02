@@ -73,7 +73,7 @@ targets:
         # refuses plain HTTP outside development.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSHealthShareUsageDescription: "InIt reads the Health data you choose for connected goals and private tracking. InIt never writes to Health, uses this data for ads, or shares it with circles or sponsors."
+        NSHealthShareUsageDescription: "InIt only reads Health: activity, workouts, sleep and mindful minutes for goals you connect, and, only if you turn them on, heart-rate trends, body measurements and nutrition. It never writes to Health or uses it for ads. A badge earned from it is shared only if you choose."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
         NSContactsUsageDescription: "InIt checks the contacts you choose against people who have opted in to be found, so you can add friends. Your address book is never stored or uploaded, and contacts are never messaged without you."
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
@@ -92,7 +92,7 @@ targets:
             CFBundleURLSchemes:
               - $(GOOGLE_REVERSED_CLIENT_ID)
         # Permission prompts. Each is requested only from an explicit action on a goal that uses it.
-        NSLocationWhenInUseUsageDescription: "InIt notices visits to gyms you saved so it can count them toward your goal. Places and visit times stay on this device."
+        NSLocationWhenInUseUsageDescription: "InIt notices visits to gyms you saved so it can count them toward your goal. Places and visit times stay on this device. If you share a gym goal with a group, only the day and a count are shared."
     settings:
       configs:
         Debug-Development:
