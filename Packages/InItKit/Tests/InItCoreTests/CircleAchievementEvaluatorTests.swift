@@ -495,7 +495,6 @@ struct CircleDerivationTests {
     }
 }
 
-
 @Suite("Circle achievements: 'Everyone in' tie-break, over-achievers, weekly Together")
 struct CircleReviewFixTests {
     typealias K = CircleTestKit
@@ -522,7 +521,14 @@ struct CircleReviewFixTests {
 
     @Test("A day at twelve times the target still counts: derived over-achievers are real members")
     func overAchiever() throws {
-        let commitment = try T.commitment(mode: .sideBySide, metric: T.steps, daily: 10, rest: 0, start: T.monday, end: T.monday.adding(days: 59))
+        let commitment = try T.commitment(
+            mode: .sideBySide,
+            metric: T.steps,
+            daily: 10,
+            rest: 0,
+            start: T.monday,
+            end: T.monday.adding(days: 59)
+        )
         let people = [T.person(T.ana, in: commitment), T.person(T.ben, in: commitment)]
         var items: [CommitmentContribution] = []
         for offset in 0 ..< 10 {
@@ -622,7 +628,8 @@ struct CircleReviewFixTests {
     @Test("Derived: a weekly Together commitment's totals come from the contributions, and a short week leaves it unfinished")
     func weeklyDerived() throws {
         let commitment = try T.commitment(
-            mode: .together, metric: T.steps, target: 100, period: .weekly, daily: 10, rest: 0, start: T.monday, end: T.monday.adding(days: 27)
+            mode: .together, metric: T.steps, target: 100, period: .weekly, daily: 10, rest: 0, start: T.monday,
+            end: T.monday.adding(days: 27)
         )
         let people = [T.person(T.ana, in: commitment), T.person(T.ben, in: commitment)]
         let at = MemberCalendar.startOfDay(T.monday.adding(days: 40), timeZoneID: "UTC").addingTimeInterval(9 * 3600)
@@ -655,9 +662,11 @@ struct WeeklyTogetherCompletionTests {
 
     @Test("Full weeks are whole Monday-to-Sunday weeks inside the window")
     func fullWeeks() {
-        #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 27)) == (0 ..< 4).map { monday.adding(days: 7 * $0) })
+        #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 27)) == (0 ..< 4)
+            .map { monday.adding(days: 7 * $0) })
         // Wednesday start: the first full week is the next Monday; a Saturday end drops the last week.
-        #expect(CommitmentEngine.fullWeekStarts(startDay: monday.adding(days: 2), endDay: monday.adding(days: 19)) == [monday.adding(days: 7)])
+        #expect(CommitmentEngine
+            .fullWeekStarts(startDay: monday.adding(days: 2), endDay: monday.adding(days: 19)) == [monday.adding(days: 7)])
         #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 5)).isEmpty)
         #expect(CommitmentEngine.fullWeekStarts(startDay: monday, endDay: monday.adding(days: 6)) == [monday])
     }
