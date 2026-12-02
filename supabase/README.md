@@ -33,6 +33,8 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | `migrations/0012_group_challenges.sql` | Challenges with friends: consent to join, one contribution per entry, no sensitive ranking. |
 | `migrations/0016_group_commitments.sql` | Group commitments (together, side by side, competitive) on the 0012 tables plus `commitment_contributions`, rest days, `tracking_source_classes`; circle activity events, reactions, encouragement, notification preferences, read marks. Ranking refused server-side for non-comparable metrics. **Not applied to any hosted database.** |
 | `migrations/0013_contact_discovery.sql` | Opt-in discovery by verified email or phone; transient, rate-limited matching that stores nothing. |
+| `migrations/0017_achievements.sql`, `0018_rewards.sql` | Achievement catalog, unlocks and Milo's reward inventory (`claim_reward`). |
+| `migrations/0019_authorization_hardening.sql` | Fixes from the authorization review: random hidden-name aliases, no direct reads of `challenge_members`, verified circle-wide feed events, achievement windows, rank-aware member removal, caps under concurrency. `tests/authorization_hardening.sql` reproduces each finding. |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
 asserts that every table enables RLS and has policies, that table grants are explicit and match
@@ -90,6 +92,22 @@ Helper functions (`is_circle_owner`, `is_circle_member`, `is_circle_admin`,
 `is_goal_shared_with_me`, `can_view_goal`, `circle_member_count`) are `security definer` so
 policies can consult membership without recursing. They only answer questions about the calling
 user.
+
+## Migration order hazard: 0015 is reserved
+
+Number `0015` is reserved by another worktree (circle identity) and is not in this branch, so the sequence
+here goes `0014`, `0016`, `0017`, `0018`, `0019`. If `0015` lands after later migrations have already been
+applied to a database, a plain `supabase db push` refuses because it sits before the latest applied version;
+use `supabase db push --include-all` to apply it out of order. Check that `0015` does not touch the objects
+`0016`+ replace (`circle_members`, circle helpers) before doing so, and never renumber an applied migration.
+
+## Running the SQL tests without the Supabase CLI
+
+Each file in `supabase/tests` is a self-contained script that rolls back. Against a throwaway Postgres
+(for example the `ghcr.io/supabase/postgres` image on an unused port, never a hosted database), apply
+`migrations/*.sql` in order with `psql -v ON_ERROR_STOP=1`, then run each test file the same way; a passing
+file prints `<name>: all checks passed`. A plain image's `auth.users` lacks `phone`, `email_confirmed_at`
+and `phone_confirmed_at`, which `0013` reads: add them first with `alter table` as the `supabase_admin` role.
 
 ## Applying the migration locally
 
