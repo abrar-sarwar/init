@@ -102,13 +102,15 @@ public struct GardenView: View {
                     GardenSupport(k: k)
                         .transition(.asymmetric(insertion: .scale(scale: 0.2, anchor: .bottom).combined(with: .opacity), removal: .opacity))
                 }
+                // Friends stand behind the plant, so its leaves are never covered by them.
+                GardenGathering(gathering: state.gathering, k: k)
                 GardenPlant(state: state, k: k)
                     // The plant stirs and stretches a little while it is watered.
                     .scaleEffect(isWatering ? 1.025 : 1, anchor: UnitPoint(x: Self.root.x / Self.designSize.width, y: 0.86))
                     .animation(reduceMotion ? nil : .spring(response: 0.9, dampingFraction: 0.5), value: isWatering)
                 if isWatering, showsMilo {
                     GardenWaterStream(
-                        from: CGPoint(x: miloX * Self.designSize.width + 70, y: Self.ground - 22),
+                        from: CGPoint(x: miloX * Self.designSize.width + 70, y: Self.ground - 36),
                         k: k,
                         reduceMotion: reduceMotion
                     )
@@ -116,7 +118,6 @@ public struct GardenView: View {
                     .accessibilityHidden(true)
                 }
                 companions(k: k)
-                GardenGathering(gathering: state.gathering, k: k)
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
                     MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
@@ -459,17 +460,22 @@ private struct GardenLeaf: View {
         GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
             .fill(tone)
             .overlay(
-                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
-                    .stroke(GardenPalette.stem.color, style: StrokeStyle(lineWidth: 1.2 * k, lineCap: .round, lineJoin: .round))
+                // The underside, seen along the lower edge: a deeper tone.
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k, part: .under)
+                    .fill(Color.black.opacity(0.22))
             )
             .overlay(
-                // The lit half of the blade, for a little form.
-                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k, half: true)
-                    .fill(Color.white.opacity(0.14))
+                // The upper surface catching the light.
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k, part: .upper)
+                    .fill(Color.white.opacity(0.16))
+            )
+            .overlay(
+                GardenLeafShape(geometry: geometry, unfurl: unfurl, k: k)
+                    .stroke(GardenPalette.stem.color.opacity(0.85), style: StrokeStyle(lineWidth: 1 * k, lineCap: .round, lineJoin: .round))
             )
             .overlay(
                 GardenLeafVein(geometry: geometry, unfurl: unfurl, k: k)
-                    .stroke(GardenPalette.stem.color.opacity(0.75), style: StrokeStyle(lineWidth: 1.1 * k, lineCap: .round))
+                    .stroke(GardenPalette.stem.color.opacity(0.7), style: StrokeStyle(lineWidth: 0.9 * k, lineCap: .round))
             )
             .allowsHitTesting(false)
             .onAppear {
@@ -501,12 +507,12 @@ struct LeafGeometry: Equatable {
         let variation = GardenState.leafVariation(slot: slot, side: side)
         let scale = crowd > 5 ? max(0.68, 1 - Double(crowd - 5) * 0.03) : 1
         // Degrees clockwise from straight up: the stem's heading, then out to the leaf's side.
-        let angle = (GardenPlant.heading(t) + side * (50 + variation.angle)) * .pi / 180
+        let angle = (GardenPlant.heading(t) + side * (64 + variation.angle)) * .pi / 180
         base = GardenPlant.point(t)
         direction = CGPoint(x: sin(angle), y: -cos(angle))
-        twig = 13 * scale
-        length = 37 * scale * variation.length
-        width = 17 * scale
+        twig = 15 * scale
+        length = 34 * scale * variation.length
+        width = 13 * scale
     }
 
     /// Where the branchlet ends and the leaf begins.
@@ -515,14 +521,132 @@ struct LeafGeometry: Equatable {
     }
 }
 
-/// The leaf's outline and its branchlet. `unfurl` first extends the branchlet (curving gently
-/// upward), then opens the blade from its end.
+/// The curved midrib of a leaf seen from the side, with the outline either side of it. The midrib
+/// arcs up and out from the branchlet and the tip droops a little, like a real leaf holding its own
+/// weight; the upper surface (toward the light) is fuller than the underside, which is what makes it
+/// read as a leaf seen edge-on instead of a flat shape stuck on the stem.
+struct LeafCurve {
+    let geometry: LeafGeometry
+    /// 0...1: how far the blade has opened.
+    let blade: CGFloat
+
+    /// A point along the midrib, 0 at the branchlet and 1 at the tip.
+    func mid(_ t: CGFloat) -> CGPoint {
+        let g = geometry
+        let l = g.length * blade
+        let d = g.direction
+        // The way "up" bends the leaf: perpendicular to its direction, toward the top of the screen.
+        let n = up
+        // A cubic from the attach point: out along `direction`, lifting in the middle, dropping at the end.
+        let p0 = g.attach
+        let p1 = CGPoint(x: p0.x + d.x * l * 0.33 + n.x * l * 0.2, y: p0.y + d.y * l * 0.33 + n.y * l * 0.2)
+        let p2 = CGPoint(x: p0.x + d.x * l * 0.7 + n.x * l * 0.2, y: p0.y + d.y * l * 0.7 + n.y * l * 0.2)
+        let p3 = CGPoint(x: p0.x + d.x * l * 0.98 + n.x * l * 0.04, y: p0.y + d.y * l * 0.98 + n.y * l * 0.04)
+        let u = 1 - t
+        return CGPoint(
+            x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+            y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y
+        )
+    }
+
+    /// The unit normal that points toward the top of the screen.
+    var up: CGPoint {
+        let d = geometry.direction
+        let a = CGPoint(x: -d.y, y: d.x)
+        return a.y <= 0 ? a : CGPoint(x: d.y, y: -d.x)
+    }
+
+    /// Half the width of the blade at `t`, on the upper (`+1`) or lower (`-1`) side.
+    func width(_ t: CGFloat, side: CGFloat) -> CGFloat {
+        let base = geometry.width * blade
+        let profile = sin(.pi * pow(t, 0.75))
+        return base * profile * (side > 0 ? 1.0 : 0.5)
+    }
+
+    func edge(_ t: CGFloat, side: CGFloat) -> CGPoint {
+        let m = mid(t)
+        let w = width(t, side: side)
+        return CGPoint(x: m.x + up.x * w * side, y: m.y + up.y * w * side)
+    }
+
+    static let steps = 12
+
+    func outline() -> Path {
+        var path = Path()
+        path.move(to: mid(0))
+        for i in 1 ... Self.steps {
+            path.addLine(to: edge(CGFloat(i) / CGFloat(Self.steps), side: 1))
+        }
+        for i in stride(from: Self.steps, through: 0, by: -1) {
+            path.addLine(to: edge(CGFloat(i) / CGFloat(Self.steps), side: -1))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    /// The upper surface only: the lit half.
+    func upperHalf() -> Path {
+        var path = Path()
+        path.move(to: mid(0))
+        for i in 1 ... Self.steps {
+            path.addLine(to: edge(CGFloat(i) / CGFloat(Self.steps), side: 1))
+        }
+        for i in stride(from: Self.steps, through: 0, by: -1) {
+            path.addLine(to: mid(CGFloat(i) / CGFloat(Self.steps)))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    /// The underside seen along the lower edge, darker.
+    func underside() -> Path {
+        var path = Path()
+        path.move(to: mid(0))
+        for i in 1 ... Self.steps {
+            path.addLine(to: mid(CGFloat(i) / CGFloat(Self.steps)))
+        }
+        for i in stride(from: Self.steps, through: 0, by: -1) {
+            path.addLine(to: edge(CGFloat(i) / CGFloat(Self.steps), side: -1))
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    func midrib() -> Path {
+        var path = Path()
+        path.move(to: mid(0.04))
+        for i in 1 ... Self.steps {
+            path.addLine(to: mid(0.04 + 0.86 * CGFloat(i) / CGFloat(Self.steps)))
+        }
+        return path
+    }
+
+    /// Side veins branching toward the upper edge.
+    func veins() -> Path {
+        var path = Path()
+        for t in [0.3, 0.52, 0.72] as [CGFloat] {
+            path.move(to: mid(t))
+            path.addLine(to: edge(min(0.95, t + 0.14), side: 1).blended(with: mid(min(0.95, t + 0.14)), 0.25))
+        }
+        return path
+    }
+}
+
+private extension CGPoint {
+    func blended(with other: CGPoint, _ fraction: CGFloat) -> CGPoint {
+        CGPoint(x: x + (other.x - x) * fraction, y: y + (other.y - y) * fraction)
+    }
+}
+
+/// The leaf's branchlet, then its blade. `unfurl` first extends the branchlet (curving gently upward),
+/// then opens the blade from its end.
 private struct GardenLeafShape: Shape {
     let geometry: LeafGeometry
     var unfurl: Double
     let k: CGFloat
-    /// Only the half of the blade on the left of its midrib.
-    var half = false
+    /// Which part of the blade to draw: the whole outline, the lit upper half or the darker underside.
+    enum Part { case whole, upper, under }
+    var part = Part.whole
 
     var animatableData: Double {
         get { unfurl }
@@ -536,6 +660,12 @@ private struct GardenLeafShape: Shape {
         func scaled(_ p: CGPoint) -> CGPoint {
             CGPoint(x: p.x * k, y: p.y * k)
         }
+        let transform = CGAffineTransform(scaleX: k, y: k)
+        if part != .whole {
+            guard blade > 0.01 else { return Path() }
+            let curve = LeafCurve(geometry: g, blade: blade)
+            return (part == .upper ? curve.upperHalf() : curve.underside()).applying(transform)
+        }
         // Along the branchlet: a quad curve from the stem to `attach`, drawn as far as it has grown.
         let end = CGPoint(x: g.base.x + (g.attach.x - g.base.x) * twigT, y: g.base.y + (g.attach.y - g.base.y) * twigT)
         let control = CGPoint(
@@ -546,26 +676,7 @@ private struct GardenLeafShape: Shape {
         path.move(to: scaled(g.base))
         path.addQuadCurve(to: scaled(end), control: scaled(control))
         guard blade > 0.01 else { return path }
-        func pt(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
-            // `across` is to the left of the direction of travel.
-            scaled(CGPoint(
-                x: g.attach.x + g.direction.x * along + g.direction.y * across,
-                y: g.attach.y + g.direction.y * along - g.direction.x * across
-            ))
-        }
-        let l = g.length * blade, w = g.width * blade
-        if half {
-            var lit = Path()
-            lit.move(to: scaled(g.attach))
-            lit.addQuadCurve(to: pt(l, 0), control: pt(l * 0.45, w))
-            lit.closeSubpath()
-            return lit
-        }
-        // A pointed blade, fullest a little past the middle, with a tip drawn out slightly.
-        path.move(to: scaled(g.attach))
-        path.addCurve(to: pt(l, 0), control1: pt(l * 0.25, w * 1.1), control2: pt(l * 0.75, w * 0.8))
-        path.addCurve(to: scaled(g.attach), control1: pt(l * 0.75, -w * 0.8), control2: pt(l * 0.25, -w * 1.1))
-        path.closeSubpath()
+        path.addPath(LeafCurve(geometry: g, blade: blade).outline().applying(transform))
         return path
     }
 }
@@ -581,27 +692,12 @@ private struct GardenLeafVein: Shape {
     }
 
     func path(in _: CGRect) -> Path {
-        let g = geometry
         let blade = CGFloat(max(0, (unfurl - 0.5) / 0.5))
-        var path = Path()
-        guard blade > 0.01 else { return path }
-        let a = g.attach
-        func point(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
-            CGPoint(
-                x: (a.x + g.direction.x * along + g.direction.y * across) * k,
-                y: (a.y + g.direction.y * along - g.direction.x * across) * k
-            )
-        }
-        let l = g.length * blade, w = g.width * blade
-        path.move(to: point(1.5, 0))
-        path.addLine(to: point(l * 0.88, 0))
-        for f in [0.34, 0.58] as [CGFloat] {
-            for sign in [1, -1] as [CGFloat] {
-                path.move(to: point(l * f, 0))
-                path.addLine(to: point(l * (f + 0.2), sign * w * 0.5))
-            }
-        }
-        return path
+        guard blade > 0.01 else { return Path() }
+        let curve = LeafCurve(geometry: geometry, blade: blade)
+        var path = curve.midrib()
+        path.addPath(curve.veins())
+        return path.applying(CGAffineTransform(scaleX: k, y: k))
     }
 }
 
@@ -798,7 +894,8 @@ private struct GardenWaterStream: View {
                     let phase = reduceMotion ? Double(index) / 7 : (t * 1.1 + Double(index) / 7).truncatingRemainder(dividingBy: 1)
                     let y = from.y + fall * phase
                     // The stream bends down and slightly toward the roots as it falls.
-                    let x = from.x + 6 * phase * phase + (index.isMultiple(of: 2) ? 1.5 : -1.5)
+                    // The stream leans toward the plant's roots as it falls, and lands there.
+                    let x = from.x + (GardenView.root.x - 2 - from.x) * phase * phase + (index.isMultiple(of: 2) ? 1.2 : -1.2)
                     let drop = CGRect(x: (x - 1.8) * k, y: y * k, width: 3.6 * k, height: 6 * k)
                     canvas.fill(Path(ellipseIn: drop), with: .color(Color(red: 0.43, green: 0.65, blue: 0.79).opacity(0.9 - 0.4 * phase)))
                 }
@@ -847,8 +944,7 @@ private struct GardenGathering: View {
             [
                 Visitor(id: "c0", x: 286, state: .watering, plotX: 326, delay: 0.1, size: 46, lift: 0),
                 Visitor(id: "c1", x: 32, state: .waving, plotX: nil, delay: 0.4, size: 46, lift: 0),
-                Visitor(id: "c2", x: 168, state: .happy, plotX: 150, delay: 0.7, size: 34, lift: 26),
-                Visitor(id: "c3", x: 252, state: .curious, plotX: 272, delay: 1.0, size: 34, lift: 24),
+                Visitor(id: "c2", x: 232, state: .happy, plotX: nil, delay: 0.7, size: 36, lift: 20),
             ]
         }
     }

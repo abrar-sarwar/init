@@ -120,7 +120,7 @@ public struct GardenState: Sendable, Hashable {
 
     /// Where along the stem (0 at the soil, 1 at the top) a slot sits. Depends on the slot alone.
     public static func leafPosition(slot: Int) -> Double {
-        min(0.95, 0.17 + 0.05 * Double(max(0, slot)))
+        min(0.95, 0.17 + 0.062 * Double(max(0, slot)))
     }
 
     /// Which side of the stem a slot is on: -1 left, +1 right. The first leaf grows on the left, the

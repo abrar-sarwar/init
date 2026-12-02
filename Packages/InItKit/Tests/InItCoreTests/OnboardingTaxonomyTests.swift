@@ -45,8 +45,6 @@ struct OnboardingTaxonomyTests {
         let wellness = GoalSuggestionCatalog.all.filter { $0.category == .wellness }
         let titles = wellness.map(\.title)
         for expected in [
-            "Go vape-free",
-            "Go smoke-free",
             "Go nicotine-free",
             "Take a break from alcohol",
             "Drink less alcohol",

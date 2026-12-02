@@ -31,7 +31,7 @@ struct NameScene: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        OnboardingPage("What should I call you?", subtitle: "Just your first name is fine. You can change it later.") {
+        OnboardingPage("What should I call you?", subtitle: "Just your first name is fine. You can change it later.", bottomAligned: true) {
             InItTextField("Your name", text: $viewModel.displayName, systemImage: "person", identifier: "onboarding.displayName")
                 .focused($focused)
                 .submitLabel(.continue)
@@ -67,7 +67,7 @@ struct UsernameScene: View {
     @Environment(\.colors) private var colors
 
     var body: some View {
-        OnboardingPage("Pick a username", subtitle: "It's how friends find you. You can change it later.") {
+        OnboardingPage("Pick a username", subtitle: "It's how friends find you. You can change it later.", bottomAligned: true) {
             // How friends will see you: updates as the username changes.
             HStack(spacing: Spacing.md) {
                 Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 56)
@@ -572,47 +572,6 @@ private struct CostumePreview: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("onboarding.goal.costume")
-    }
-}
-
-// MARK: - Friends
-
-/// "Who are you growing with?" Short and optional. Nothing asks for contacts until "Find my
-/// friends" is tapped, and nothing is ever sent to anyone from here.
-struct FriendsScene: View {
-    let viewModel: OnboardingViewModel
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        OnboardingPage(
-            "Who are you growing with?",
-            subtitle: viewModel.canFindFriends
-                ? "See which of your contacts are already on InIt. Only the ones you add are told."
-                : "Finding friends from your contacts isn't available right now. You can still add friends by username any time from Profile."
-        ) {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                if viewModel.canFindFriends {
-                    way(
-                        "Your address book isn't kept.",
-                        "Only emails and numbers are checked, once, to find who's here.",
-                        art: "relationships"
-                    )
-                }
-                way("Or bring them into a Circle", "with an invite code, any time from the Circles tab.", art: "personalProjects")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("onboarding.scene.friends")
-    }
-
-    private func way(_ title: String, _ detail: String, art: String) -> some View {
-        HStack(spacing: Spacing.md) {
-            InterestArt(art, size: 40)
-            (Text(title).font(Typography.bodyEmphasis).foregroundColor(colors.textPrimary) + Text(" ") + Text(detail).font(Typography.body)
-                .foregroundColor(colors.textSecondary))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

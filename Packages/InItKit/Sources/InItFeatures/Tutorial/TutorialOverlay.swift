@@ -257,7 +257,7 @@ private struct TutorialHost: ViewModifier {
                 .modifier(TutorialLayer(coordinator: coordinator))
             }
             .sheet(isPresented: .constant(coordinator?.currentStep?.presentation == .friends && coordinator?.isActive == true)) {
-                NavigationStack { FriendsView(dependencies: dependencies) }
+                NavigationStack { TutorialFriendsPreview() }
                     .allowsHitTesting(false)
                     .interactiveDismissDisabled()
                     .modifier(TutorialLayer(coordinator: coordinator))

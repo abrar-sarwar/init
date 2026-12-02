@@ -17,7 +17,6 @@ public struct OnboardingFlowView: View {
         private var previewHealth: PreviewHealthState?
     #endif
     @State private var showEditor = false
-    @State private var showFindFriends = false
     /// Where the garden's ground line is on screen, so the world behind it meets it.
     @State private var groundY: CGFloat?
     @Environment(\.colors) private var colors
@@ -85,17 +84,6 @@ public struct OnboardingFlowView: View {
             await viewModel.start()
         }
         .onChange(of: reduceMotion) { _, new in viewModel.animator.reduceMotion = new }
-        .sheet(isPresented: $showFindFriends) {
-            // The Contacts prompt can only come from inside this sheet, after "Find my friends".
-            NavigationStack {
-                FindFriendsView(dependencies: dependencies)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showFindFriends = false }.accessibilityIdentifier("onboarding.friends.done")
-                        }
-                    }
-            }
-        }
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(
                 dependencies: dependencies,
@@ -155,7 +143,9 @@ public struct OnboardingFlowView: View {
             GardenView(
                 state: viewModel.garden,
                 milo: viewModel.animator.state,
-                miloX: OnboardingArt.miloX(for: viewModel.scene),
+                miloX: viewModel.scene == .circles && viewModel.participation == .independently
+                    ? OnboardingArt.miloX(for: .appleHealth)
+                    : OnboardingArt.miloX(for: viewModel.scene),
                 isWatering: viewModel.scene == .appleHealth || (viewModel.scene == .circles && viewModel.participation == .independently),
                 isWide: viewModel.scene == .ready,
                 zoom: gardenZoom,
@@ -192,7 +182,7 @@ public struct OnboardingFlowView: View {
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
         case .appleHealth: healthScene
         case .circles, .participation: CirclesScene(viewModel: viewModel)
-        case .friends: FriendsScene(viewModel: viewModel)
+        case .friends: EmptyView()
         case .habit: EmptyView()
         case .ready: ReadyScene(viewModel: viewModel)
         }
@@ -283,18 +273,12 @@ public struct OnboardingFlowView: View {
     /// "Maybe later" under Connect. Where Health can't be used, moving on is the only choice.
     private var isQuietChoice: Bool {
         isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable && !viewModel.healthCategories.isEmpty)
-            || (viewModel.scene == .friends && viewModel.canFindFriends)
     }
 
     private var footer: some View {
         VStack(spacing: Spacing.sm) {
             if let message = viewModel.errorMessage {
                 NoticeBanner(message, kind: .error)
-            }
-            if viewModel.scene == .friends, viewModel.canFindFriends {
-                Button("Find my friends") { showFindFriends = true }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("onboarding.friends.find")
             }
             // With nothing to connect there is no Connect button at all, just a normal Continue.
             if viewModel.scene == .appleHealth, !viewModel.healthCategories.isEmpty {
@@ -372,43 +356,54 @@ struct OnboardingProgress: View {
 struct OnboardingPage<Content: View>: View {
     let title: String
     let subtitle: String?
+    /// Sits at the bottom of the screen, by the keyboard, so the garden above gets the room (the
+    /// name and username questions).
+    let bottomAligned: Bool
     @ViewBuilder let content: Content
     @Environment(\.colors) private var colors
 
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: String, subtitle: String? = nil, bottomAligned: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.subtitle = subtitle
+        self.bottomAligned = bottomAligned
         self.content = content()
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(title)
-                        .font(Typography.title)
-                        .tracking(Typography.tightTracking)
-                        .foregroundStyle(colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("onboarding.title")
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(Typography.subheadline)
-                            .foregroundStyle(colors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                content
+        GeometryReader { proxy in
+            ScrollView {
+                pageContent
+                    .frame(minHeight: proxy.size.height, alignment: bottomAligned ? .bottom : .top)
             }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.top, Spacing.sm)
-            .padding(.bottom, Spacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var pageContent: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text(title)
+                    .font(Typography.title)
+                    .tracking(Typography.tightTracking)
+                    .foregroundStyle(colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("onboarding.title")
+                if let subtitle {
+                    Text(subtitle)
+                        .font(Typography.subheadline)
+                        .foregroundStyle(colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            content
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.top, Spacing.sm)
+        .padding(.bottom, Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

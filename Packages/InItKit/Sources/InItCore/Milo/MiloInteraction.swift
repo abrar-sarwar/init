@@ -42,7 +42,6 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
         .firstGoal,
         .appleHealth,
         .circles,
-        .friends,
         .ready
     ]
 
@@ -52,7 +51,7 @@ public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiab
 
     /// Where the scene stands in the flow. A retired scene stands where it now lives.
     public var index: Int {
-        Self.flow.firstIndex(of: self == .participation ? .circles : self == .habit ? .ready : self) ?? 0
+        Self.flow.firstIndex(of: self == .participation ? .circles : (self == .habit || self == .friends) ? .ready : self) ?? 0
     }
 
     public var next: OnboardingScene? {

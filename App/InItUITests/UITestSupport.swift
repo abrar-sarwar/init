@@ -462,10 +462,6 @@ enum UITestSupport {
         tap("onboarding.participation.\(participation)", in: app)
         shot("12-onboarding-participation")
 
-        // 7. Who are you growing with?
-        proceed(to: "friends")
-        shot("12b-onboarding-friends")
-
         // 8. Ready
         proceed(to: "ready")
         shot("13-onboarding-ready")

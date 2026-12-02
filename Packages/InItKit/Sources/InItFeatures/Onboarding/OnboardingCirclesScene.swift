@@ -87,13 +87,16 @@ struct ParticipationArt: View {
         case .independently:
             MiloAvatarView(state: .happy, size: 46, style: style, animated: false, grounded: true)
         case .withFriends:
-            PodView(members: [OnboardingSamples.members[0], me, OnboardingSamples.members[1]], animated: false, width: 92)
+            // Two on the ground together. No pod, so nobody's feet hang out of anything.
+            HStack(spacing: -6) {
+                MiloAvatarView(state: .happy, size: 40, style: OnboardingSamples.members[0].style, animated: false, grounded: true)
+                MiloAvatarView(state: .happy, size: 40, style: style, animated: false, grounded: true)
+            }
         case .findCommunity:
-            VStack(spacing: -Spacing.sm) {
-                PodView(members: Array(OnboardingSamples.members.prefix(3)), style: .sky, animated: false, width: 66)
-                    .offset(x: -10)
-                PodView(members: [OnboardingSamples.members[2], me, OnboardingSamples.members[3]], style: .plum, animated: false, width: 66)
-                    .offset(x: 10)
+            HStack(spacing: -10) {
+                MiloAvatarView(state: .happy, size: 32, style: OnboardingSamples.members[1].style, animated: false, grounded: true)
+                MiloAvatarView(state: .happy, size: 36, style: style, animated: false, grounded: true)
+                MiloAvatarView(state: .happy, size: 32, style: OnboardingSamples.members[2].style, animated: false, grounded: true)
             }
         }
     }

@@ -53,31 +53,29 @@ struct FirstLeafRevealView: View {
     }
 
     /// Milo without the leaf, and the leaf: floating above him until it is put on.
+    ///
+    /// The leaf is an overlay on Milo himself, placed from the same numbers his own sprout uses
+    /// (`MiloFigure`: just right of centre, `0.56 * size` above it). It hovers straight above that spot,
+    /// then comes straight down onto it, so it never crosses his face and ends exactly where the real
+    /// leaf appears when his saved look takes over.
     private var stage: some View {
-        ZStack(alignment: .top) {
+        let rest = CGSize(width: miloSize * 0.09, height: -miloSize * 0.56)
+        return MiloAvatarView(
             // Milo bare, then with the leaf on once it has landed (his look is reloaded from the profile).
-            MiloAvatarView(
-                state: phase == .celebrating ? .celebrating : (phase == .equipping ? .happy : .curious),
-                size: miloSize,
-                style: bareStyle,
-                grounded: true
-            )
-            .padding(.top, 70)
+            state: phase == .celebrating ? .celebrating : (phase == .equipping ? .happy : .curious),
+            size: miloSize,
+            style: bareStyle,
+            grounded: true
+        )
+        .overlay {
             MiloHeadLeaf(size: miloSize)
-                .scaleEffect(leafLanded ? 1 : 1.5)
-                .offset(x: leafLanded ? miloSize * 0.06 : 0, y: leafY)
+                .scaleEffect(leafLanded ? 1 : 1.35)
+                .offset(x: rest.width, y: rest.height - (leafLanded ? 0 : (floatUp ? 62 : 50)))
                 .opacity(phase == .celebrating ? 0 : 1)
                 .accessibilityIdentifier("firstLeaf.leaf")
         }
+        .padding(.top, 70)
         .frame(height: miloSize + 90)
-    }
-
-    /// Where the leaf is: bobbing above Milo's head, then resting on it.
-    private var leafY: CGFloat {
-        if leafLanded {
-            return 70 - miloSize * 0.02
-        }
-        return floatUp ? 2 : 14
     }
 
     private var bareStyle: MiloStyle {

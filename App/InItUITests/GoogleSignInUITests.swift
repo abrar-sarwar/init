@@ -39,8 +39,6 @@ final class GoogleSignInUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.scene("circles", in: app).waitForExistence(timeout: 6))
         UITestSupport.tap("onboarding.participation.independently", in: app)
         UITestSupport.tap("onboarding.continue", in: app) // shared pod
-        XCTAssertTrue(UITestSupport.scene("friends", in: app).waitForExistence(timeout: 6))
-        UITestSupport.tap("onboarding.continue", in: app) // friends
         XCTAssertTrue(UITestSupport.scene("ready", in: app).waitForExistence(timeout: 6))
         UITestSupport.finishEnding(in: app) // ready (after the time-lapse)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
