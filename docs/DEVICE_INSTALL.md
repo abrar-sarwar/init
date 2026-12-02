@@ -254,9 +254,8 @@ Read-only; no network; never prints secret values or the device name. Checks, wi
   not inside `#if DEBUG`. They are inert unless that launch argument is passed, which nothing does on a phone; flagged for
   a human, not changed because moving them is a behaviour change.
 - **Still reachable in Release-Development:** development sample data seeded because `environment == .development` (section 6).
-- **Info.plist usage strings** (health read, photo library, contacts, location when-in-use, camera): present. Camera was
-  **missing** (the app presents `UIImagePickerController` with `sourceType = .camera`; iOS terminates a process that uses
-  the camera without the key) and was added in this change. `NSHealthUpdateUsageDescription` is deliberately absent: the app
+- **Info.plist usage strings** (health read, photo library, contacts, location when-in-use, camera): present. Camera is present (`NSCameraUsageDescription`: "Take a picture for your circle. Photos are cropped, resized and stripped of location data before they are saved."), matching the
+  `UIImagePickerController` `.camera` use in `CircleCropView`. `NSHealthUpdateUsageDescription` is deliberately absent: the app
   never writes to Health (`toShare: []`). No microphone key: no recording code. No `NSLocationAlwaysAndWhenInUse...`.
   Notifications are a runtime prompt with no plist key.
 - **`UIRequiredDeviceCapabilities`:** not set. Not required for iPhone and iOS 18; adding `healthkit` would only refuse installation on
@@ -294,7 +293,7 @@ Read-only; no network; never prints secret values or the device name. Checks, wi
 |---|---|
 | `make generate` succeeds, Release-Development settings as listed | done on this machine / verified |
 | Unsigned generic iOS device build of `InIt-Development` Release-Development compiles | see the exact command and result in the hand-off for this change; not a signed install |
-| Camera usage string added | done / verified in the generated Info.plist |
+| Camera usage string present in the built app's Info.plist | done / verified |
 | SwiftLint installed and run | done / verified (baseline in DEVELOPMENT_SETUP.md) |
 | Secrets file with real values, team id | owner action / unverified |
 | Developer Mode, Trust, signing succeeds, install | owner action / unverified |

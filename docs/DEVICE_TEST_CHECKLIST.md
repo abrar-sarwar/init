@@ -66,7 +66,7 @@ on the entry points in ADR 0017; if a screen is not reachable in the installed b
 
 | Area | Steps | Expected result | Why the simulator cannot prove it | Pass/fail/notes |
 |---|---|---|---|---|
-| Camera permission string | Circle picture editor: Take a photo (front camera). | Prompt reads: "InIt uses the camera only when you choose to take a photo for a circle picture. Nothing is recorded or uploaded until you confirm the photo." App does not crash. (Before this string existed iOS would terminate the app here.) | The simulator has no camera (`isSourceTypeAvailable(.camera)` is false), so this path was never run. | |
+| Camera permission string | Circle picture editor: Take a photo (front camera). | Prompt reads: "Take a picture for your circle. Photos are cropped, resized and stripped of location data before they are saved." App does not crash. | The simulator has no camera (`isSourceTypeAvailable(.camera)` is false), so this path was never run. | |
 | Camera denied | Deny, then try again. | Plain message; library choice still works. | Same. | |
 | Photo picker | Choose from the library. | System picker (no library permission prompt for `PhotosPicker`); crop and preview work. | Real photo library and Live Photos/HEIC. | |
 | EXIF / GPS stripped | Pick a geotagged photo, save the circle picture, then export the stored file (or inspect it on a Mac, `mdls`/`exiftool`) . | The saved JPEG has no EXIF, GPS, camera or timestamp metadata (redrawn bitmap, `CircleImagePipeline`); size is within the 2 MB bucket cap. | Needs a real geotagged HEIC from the camera roll. | |
