@@ -51,7 +51,7 @@ final class OnboardingShowcaseUITests: XCTestCase {
         UITestSupport.snap("47-show-interest-fitness-reacting", in: self)
         XCTAssertTrue(app.staticTexts["Getting stronger? I'm in."].waitForExistence(timeout: 3))
         XCTAssertTrue(garden.label.contains("with one leaf"), "one pick, one leaf: \(garden.label)")
-        for interest in ["reading", "music", "programming"] {
+        for interest in ["reading", "music", "creative"] {
             UITestSupport.tap("onboarding.interest.\(interest)", in: app)
         }
         XCTAssertTrue(app.buttons["onboarding.interest.music"].isSelected)

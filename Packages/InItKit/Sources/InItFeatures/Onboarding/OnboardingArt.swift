@@ -25,17 +25,17 @@ enum OnboardingArt {
 
     /// The interests the screen leads with. The rest are a tap away under "More to grow".
     static let featured: [GoalCategory] = [
-        .fitness, .reading, .education, .programming, .music, .creative, .hobby, .personalProjects, .career,
+        .fitness, .reading, .education, .music, .creative, .hobby, .personalProjects, .wellness, .sleep,
     ]
 
     static var more: [GoalCategory] {
-        GoalCategory.interestOptions.filter { !featured.contains($0) }
+        GoalCategory.onboardingOptions.filter { !featured.contains($0) }
     }
 
     /// A short label for the tile. Most interests keep their own name; a few read better here.
     static func label(_ category: GoalCategory) -> String {
         switch category {
-        case .hobby: "Cooking & hobbies"
+        case .hobby: "Cooking"
         case .personalProjects: "Side projects"
         case .habitReduction: "Habits"
         case .education: "Studying"

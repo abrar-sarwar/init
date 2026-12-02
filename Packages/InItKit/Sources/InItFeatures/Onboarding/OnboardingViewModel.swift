@@ -366,7 +366,9 @@ public final class OnboardingViewModel {
             handle = draft.handle
             useProviderPhoto = draft.useProviderPhoto
             photoURL = draft.photoURL
-            interests = draft.interests
+            // Interests onboarding no longer offers can't be shown or taken back, so a draft drops them;
+            // goals and profiles that already use those categories are not touched.
+            interests = draft.interests.filter { !GoalCategory.retiredFromOnboarding.contains($0) }
             answeredAppleHealth = draft.answeredAppleHealth
             appearance = dependencies.cosmetics.portable(draft.appearance)
             participation = draft.participation

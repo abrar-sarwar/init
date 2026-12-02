@@ -19,7 +19,7 @@ final class AppleHealthOnboardingUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         let stamp = UITestSupport.createAccount(app, test: self)
         UITestSupport.onboardToAppleHealth(
-            app, test: self, goalTitle: "Practice guitar scales", handle: "kai\(stamp)", interests: ["music", "programming"]
+            app, test: self, goalTitle: "Practice guitar scales", handle: "kai\(stamp)", interests: ["music", "creative"]
         )
         UITestSupport.snap("health-01-device-state", in: self)
 

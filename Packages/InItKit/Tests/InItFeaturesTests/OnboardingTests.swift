@@ -140,7 +140,7 @@ struct OnboardingTests {
     nonisolated static let firstCommitments: [(GoalCategory, String?)] = [
         (.fitness, nil),
         (.education, nil), // studying
-        (.programming, nil),
+        (.wellness, nil),
         (.music, nil),
         (.hobby, "Build a miniature greenhouse"), // a custom goal in the person's own words
     ]
