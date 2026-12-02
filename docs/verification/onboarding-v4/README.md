@@ -22,24 +22,23 @@ Package tests pass (`swift test`). UI tests passing on the final code: `Onboardi
 all on the iPhone 17 simulator. The Google sign-in test still fails at `profile.signOut` "never became hittable",
 the helper problem already fixed on the integration branch (`66ac1b1`, `3d0dbf1`).
 
-## Not done
+## Round 2 (after "make it not lag, and make the finale cinematic")
 
-- **Custom interest icon redesign.** The existing illustrated icons were kept (rounded, outlined, consistent
-  palette); they were not redrawn as a new set, and the selected-tile spring animation was not re-done.
-- **Milo rig audit** beyond the watering pose (limb attachment, per-state transitions, looking toward objects,
-  the new state-machine list). Not started.
-- **Pea sequence** (bud, face fading in, swing, sparkle), tap a pea to highlight its commitment, and the
-  walk-to-the-plant watering approach.
-- **Social scenes**: the circles and friends scenes are visually unchanged; the "your account on InIt's server"
-  wording was not revisited; the overlapping-text-during-transition investigation was not done.
-- **Day 365 finale**: the lighting is a warm wash on the existing fixed light illustration, which is a bright
-  scene after dark onboarding. Friends do not carry plants or watering cans, there are no butterflies, and the
-  camera zoom is the existing one. The scene is not re-lit as a dark garden.
-- **Tour on compact**: pause and Skip still overlap the app's header on the 375x667 screen.
-- **Performance**: the finale's late-frame rate is **not improved**: simulator median 33.3 ms (30 fps budget),
-  p95 66.7 ms, **30% late frames** (V3: 28%). The cost is the full tree and crowd being redrawn each frame; the
-  Time Profiler (V3 trace) points at `TreeArtist.drawHero`, `MiloFigure ==`/body and `fillLeaf`. The fix needed
-  is to cache the tree as an image layer and animate only sway and the crowd; not done. These are simulator
-  numbers (Mac CPU), not a device. The new environment layer was not profiled separately.
-- **Verification**: compact and Pro Max runs, Reduce Motion run, a V4 screen recording and a V4 Instruments
-  trace were not repeated for V4.
+| Item | State | Evidence |
+|---|---|---|
+| Whole-onboarding smoothness | Measured with a display-link probe (`--ui-test-frame-probe`, debug only, no UI test polling the app). iPhone 17 simulator, 60 Hz, late = frame gap over 25 ms: welcome 1.1%, name 1.1%, interests 0.4%, Apple Health watering 0.0%, circles 0.7% | `frame-probe` runs, README numbers |
+| Finale rendering | Drawing cost came from the tree and the crowd together (each alone was fine). Now three cached layers (back, tree, front) redrawn at unrelated steps and carried to the exact camera by a GPU transform, the tree sway a GPU rotation, text on its own 10 Hz clock. Measured the same way on the same simulator: **before 31-35% late frames (30 fps tick probe) -> 3%**; on the stricter 60 Hz probe **3.9-7.2% late, 0.5-1.1% over 50 ms** (the machine was shared with other builds, so it varies run to run) | `EndingFrameStats`, `FrameProbe`, `LifetimeProfile` (debug-only) |
+| Cinematic finale | No bubbles and no fact lines. Four short title cards ("Every adventure begins with a seed." / "Keep showing up." / "Bring your people along." / "Look how far you could go."), then "Your adventure starts today." and "Good things grow together." and I'm InIt. Quiet day counter, letterbox bars, vignette, title scrim, dark-to-dawn-to-golden light with soft rays at the end. Cards dissolve one at a time | `TimelapseTimelineTests.combinedStory`, `OnboardingShowcaseUITests` (pass), `ui-final1/57-final.png` |
+| Dark launch screen | Cold start no longer flashes white | `LaunchBackground` colour, project.yml |
+| Interest icons | New cohesive set for the 12 approved categories | `render/interest-art.png` |
+| Social scenes | Garden follows the choice: alone, friends, circle | `work/soc-*.png` |
+| Peas | Face fades in, gentle swing, sparkle | code, `work/pea1.png` |
+
+## Still not done or not verified
+
+- **Full UI suites on compact and Pro Max were not completed.** A run of all 36 tests on standard and compact was started and stopped by me partway (about 14 tests each): on standard all 14 passed; on compact 12 of 14 passed, with two failures not yet diagnosed (`ChallengeTimerUITests.testFocusTimerRunsOnDurationGoal`: a goal row outside the scroll area on the small screen; `CirclesExploreUITests.testCreateCircleShowsInviteCodeAndAppearsInList`: onboarding helper). The Pro Max (iPhone 18 Pro Max) simulator exists but no suite was run on it.
+- Targeted runs that pass on the final code (iPhone 17): `OnboardingShowcaseUITests` (both), `TourAndLeafUITests` full tour. Compact tour run passed before the last visual changes.
+- Reduce Motion was not re-run for V4; the Google sign-out helper issue is unchanged (fixed on the integration branch, not here).
+- Milo rig: only the watering pose was fixed; the other poses (carrying, planting, thinking) were not audited. Per-interest reactions already existed (flex, groove, focus, curious, sleepy, relaxed).
+- Finale: the picture is still the earlier illustration under new light; friends tend plants but the crowd is the old sprite system. No new V4 screen recording or Instruments trace.
+- Compact-device frame probe was not run (the compact simulator still has an older build).
