@@ -19,6 +19,13 @@ public struct OnboardingFlowView: View {
     @State private var showEditor = false
     /// Where the garden's ground line is on screen, so the world behind it meets it.
     @State private var groundY: CGFloat?
+    @State private var screenHeight: CGFloat = 900
+
+    /// How far the camera has lifted into the sky: all the way when the ending begins.
+    private var skyPan: CGFloat {
+        viewModel.scene == .ready && !reduceMotion ? screenHeight * 1.05 : 0
+    }
+
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -65,9 +72,14 @@ public struct OnboardingFlowView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // "I'm ready": the camera lifts away from the garden into the night sky above it, and the year
+        // begins up there before coming back down to the tree.
+        .offset(y: skyPan)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .background {
             ZStack {
                 colors.background
+                NightSky().equatable()
                 // The world behind the questions: one scene for the whole of onboarding, its light
                 // warming as the person gets further in.
                 OnboardingGardenScene(
@@ -75,9 +87,11 @@ public struct OnboardingFlowView: View {
                     horizon: 0.335,
                     horizonY: groundY
                 )
+                .offset(y: skyPan)
             }
             .ignoresSafeArea()
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: viewModel.scene == .ready)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: viewModel.scene)
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
@@ -424,3 +438,32 @@ struct OnboardingPage<Content: View>: View {
         OnboardingFlowView(session: SessionController(dependencies: .preview), dependencies: .preview).theme(.matcha)
     }
 #endif
+
+/// The night sky above the garden, with a scatter of stars: what the camera lifts into before the year
+/// begins. Drawn once.
+struct NightSky: View, Equatable {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    Gradient(colors: [Color(red: 0.03, green: 0.06, blue: 0.06), Color(red: 0.05, green: 0.1, blue: 0.08)]),
+                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)
+                )
+            )
+            var seed: UInt64 = 0x9E3779B9
+            func next() -> CGFloat {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return CGFloat((seed >> 33) % 10_000) / 10_000
+            }
+            for _ in 0 ..< 60 {
+                let x = next() * size.width, y = next() * size.height, r = 0.6 + next() * 1.3
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                    with: .color(.white.opacity(0.25 + 0.6 * Double(next())))
+                )
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

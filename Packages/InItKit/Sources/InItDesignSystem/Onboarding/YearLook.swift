@@ -145,6 +145,21 @@ struct YearLook: Equatable {
         RGB(Self.leafHex[abs(index) % 4]).mixed(leafTint, leafMix).color(opacity)
     }
 
+    /// A canopy fill with volume: lit at the top left, deeper underneath.
+    func canopy(_ index: Int, center: CGPoint, radius: CGFloat, opacity: Double) -> GraphicsContext.Shading {
+        let base = RGB(Self.leafHex[abs(index) % 4]).mixed(leafTint, leafMix)
+        return .radialGradient(
+            Gradient(colors: [
+                base.mixed(RGB(0xFFFFFF), 0.22).color(opacity),
+                base.color(opacity),
+                base.mixed(RGB(0x000000), 0.28).color(opacity)
+            ]),
+            center: CGPoint(x: center.x - radius * 0.35, y: center.y - radius * 0.4),
+            startRadius: 0,
+            endRadius: radius * 1.5
+        )
+    }
+
     /// Whether a leaf with this index has fallen (bare winter branches). Stable per leaf.
     func hasFallen(_ index: Int) -> Bool {
         guard bare > 0 else { return false }

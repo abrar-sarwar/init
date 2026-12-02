@@ -75,6 +75,8 @@ public struct LifetimeScene: View {
                 LifetimeLayerCanvas(layer: .front, leaves: leaves, peas: peas, age: frontAhead, time: frontTime)
                     .equatable()
                     .carried(from: frontAhead, to: age, size: proxy.size)
+                // Three friends walk to the tree, climb into it and become its first pod: a Circle.
+                PodGathering(age: age, camera: camera, reducedClock: reducedClock)
                 // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
                 // the base of the tree, bigger than the rest.
                 let size = camera.userMiloSize
@@ -144,12 +146,12 @@ struct LifetimeCamera {
         return min(byHeight, byWidth)
     }
 
-    /// Where the ground is on screen. It starts high, where the garden's ground was during
-    /// onboarding, and the camera tilts up over the first stretch of the year, so the ground sinks
-    /// toward the bottom and the sky the tree grows into opens up above.
+    /// Where the ground is on screen. The year opens up in the night sky the camera lifted into, and
+    /// the camera comes down over the first stretch of it, until the tree stands on the ground near the
+    /// bottom of the screen.
     var groundY: CGFloat {
-        let tilt = TimelapseTimeline.smooth(age / 1.8)
-        return size.height * (0.82 - 0.42 * (1 - tilt))
+        let descend = TimelapseTimeline.smooth(age / 1.1)
+        return size.height * (0.82 + 0.95 * (1 - descend))
     }
 
     var userMiloSize: CGFloat {
@@ -1114,26 +1116,29 @@ struct TreeArtist {
             let w = width * sin(Double.pi * pow(t, 0.75)) * (side > 0 ? 0.95 : 0.5)
             return CGPoint(x: m.x + up.x * w * side, y: m.y + up.y * w * side)
         }
-        let steps = length > 9 ? 7 : 4
+        let steps = 8
+        // A smooth line through points: quadratic curves through the midpoints, so no corners.
+        func smooth(_ points: [CGPoint], into path: inout Path) {
+            guard points.count > 1 else { return }
+            for i in 1 ..< points.count - 1 {
+                let m = CGPoint(x: (points[i].x + points[i + 1].x) / 2, y: (points[i].y + points[i + 1].y) / 2)
+                path.addQuadCurve(to: m, control: points[i])
+            }
+            path.addLine(to: points[points.count - 1])
+        }
+        let upper = (0 ... steps).map { edge(Double($0) / Double(steps), 1) }
+        let lower = (0 ... steps).map { edge(Double(steps - $0) / Double(steps), -1) }
         var blade = Path()
         blade.move(to: base)
-        for i in 1 ... steps {
-            blade.addLine(to: edge(Double(i) / Double(steps), 1))
-        }
-        for i in stride(from: steps, through: 0, by: -1) {
-            blade.addLine(to: edge(Double(i) / Double(steps), -1))
-        }
+        smooth(upper, into: &blade)
+        smooth(lower, into: &blade)
         blade.closeSubpath()
         context.fill(blade, with: .color(look.leaf(tone)))
         // The underside: a darker sliver along the lower edge.
         var under = Path()
         under.move(to: base)
-        for i in 1 ... steps {
-            under.addLine(to: mid(Double(i) / Double(steps)))
-        }
-        for i in stride(from: steps, through: 0, by: -1) {
-            under.addLine(to: edge(Double(i) / Double(steps), -1))
-        }
+        smooth((0 ... steps).map { mid(Double($0) / Double(steps)) }, into: &under)
+        smooth(lower, into: &under)
         under.closeSubpath()
         context.fill(under, with: .color(.black.opacity(0.2)))
         if length > 9 {
@@ -1232,22 +1237,16 @@ struct TreeArtist {
                 guard f > 0 else { continue }
                 let c = swayedCurve(L.branchCurve(b, growth: f))
                 // In winter the canopy thins to almost nothing, and snow settles on what is left.
-                let full = 1 - 0.85 * look.bare
+                let full = 1 - 0.95 * look.bare
                 let r = (15 + 9 * L.rnd(b.index + seed, 51)) * canopy * f * (1 + 0.4 * lush) * full
                 context.fill(
                     Path(ellipseIn: CGRect(x: c.end.x - r, y: c.end.y - r * 0.78, width: r * 2, height: r * 1.56)),
-                    with: .color(look.leaf(b.index + 1, opacity: 0.9 * full))
+                    with: look.canopy(b.index + 1, center: c.end, radius: r, opacity: 0.92 * full)
                 )
                 context.fill(
                     Path(ellipseIn: CGRect(x: c.end.x - r * 0.7, y: c.end.y - r * 0.9, width: r * 1.2, height: r * 0.9)),
                     with: .color(look.leaf(b.index + 2, opacity: 0.55 * full))
                 )
-                if look.snow > 0.02 {
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: c.end.x - r * 0.55, y: c.end.y - r * 0.62, width: r * 1.1, height: r * 0.3)),
-                        with: .color(.white.opacity(0.85 * look.snow))
-                    )
-                }
             }
             // The crown along the top of the stem fills in later, so the stem never reads as beads.
             let crown = L.grow(age, from: 3.4, over: 2)
@@ -1257,7 +1256,7 @@ struct TreeArtist {
                 let dx = (L.rnd(k + seed, 56) - 0.5) * 26 * crown
                 context.fill(
                     Path(ellipseIn: CGRect(x: p.x + dx - r, y: p.y - r * 0.8, width: r * 2, height: r * 1.6)),
-                    with: .color(look.leaf(k + 1, opacity: 0.92 * (1 - 0.8 * look.bare)))
+                    with: look.canopy(k + 1, center: CGPoint(x: p.x + dx, y: p.y), radius: r, opacity: 0.92 * (1 - 0.8 * look.bare))
                 )
             }
         }
@@ -1387,7 +1386,7 @@ struct TreeArtist {
             let sc = swayedCurve(L.subCurve(sub, parent: parent, growth: L.grow(age, from: sub.starts, over: 1.1)))
             let at = L.quad(sc, 0.7)
             let swing = time == 0 ? 0 : sin(time * 1.4 + Double(podIndex)) * 0.1
-            drawPod(&context, from: at, size: 11 * grown, swing: swing)
+            drawPod(&context, from: at, size: 14 * grown, swing: swing)
         }
 
         // Treehouses on branches, with the rope that holds them from Day 100.
@@ -1429,36 +1428,90 @@ struct TreeArtist {
     }
 
     /// A pea pod hanging from a thin stalk.
+    /// A pea pod hanging on its stalk: a plump, curved shell, shaded so it has volume, split open
+    /// along the top to show three round peas with little sleepy faces (the friends who became it),
+    /// and a tiny curled sepal where it meets the stalk.
     private func drawPod(_ context: inout GraphicsContext, from anchor: CGPoint, size: Double, swing: Double) {
         var pod = context
         pod.translateBy(x: anchor.x, y: anchor.y)
         pod.rotate(by: .radians(swing))
         var stalk = Path()
         stalk.move(to: .zero)
-        stalk.addLine(to: CGPoint(x: 0, y: size * 0.55))
-        pod.stroke(stalk, with: .color(color(0x4F7A33)), style: StrokeStyle(lineWidth: max(0.5, size * 0.07), lineCap: .round))
-        pod.translateBy(x: 0, y: size * 0.55)
-        pod.rotate(by: .radians(1.35))
-        let w = size * 1.8, h = size * 0.78
-        var path = Path()
-        path.move(to: CGPoint(x: 0, y: 0))
-        path.addCurve(
-            to: CGPoint(x: w, y: h * 0.1),
-            control1: CGPoint(x: w * 0.25, y: -h * 0.4),
-            control2: CGPoint(x: w * 0.75, y: -h * 0.4)
+        stalk.addQuadCurve(to: CGPoint(x: size * 0.1, y: size * 0.55), control: CGPoint(x: size * 0.18, y: size * 0.2))
+        pod.stroke(stalk, with: .color(color(0x4F7A33)), style: StrokeStyle(lineWidth: max(0.5, size * 0.08), lineCap: .round))
+        pod.translateBy(x: size * 0.1, y: size * 0.55)
+        pod.rotate(by: .radians(1.25))
+        let w = size * 2.0, h = size * 0.9
+        // The shell: fuller in the middle, pointed at the far end, curving like a real pod.
+        var shell = Path()
+        shell.move(to: CGPoint(x: 0, y: 0))
+        shell.addCurve(
+            to: CGPoint(x: w, y: h * 0.05),
+            control1: CGPoint(x: w * 0.2, y: -h * 0.62),
+            control2: CGPoint(x: w * 0.8, y: -h * 0.58)
         )
-        path.addCurve(to: CGPoint(x: 0, y: 0), control1: CGPoint(x: w * 0.85, y: h * 1.2), control2: CGPoint(x: w * 0.2, y: h * 1.1))
-        pod.fill(path, with: .color(color(0xC8DC7A)))
-        pod.stroke(path, with: .color(color(0x4F7A33)), lineWidth: 1.1)
-        if size > 5 {
+        shell.addCurve(to: CGPoint(x: 0, y: 0), control1: CGPoint(x: w * 0.82, y: h * 0.95), control2: CGPoint(x: w * 0.18, y: h * 0.9))
+        shell.closeSubpath()
+        pod.fill(
+            shell,
+            with: .linearGradient(
+                Gradient(colors: [look.leaf(2), look.leaf(0), look.leaf(1)]),
+                startPoint: CGPoint(x: w * 0.4, y: -h * 0.6),
+                endPoint: CGPoint(x: w * 0.6, y: h * 0.8)
+            )
+        )
+        // The split along the top, opening to show the peas.
+        var seam = Path()
+        seam.move(to: CGPoint(x: w * 0.1, y: -h * 0.12))
+        seam.addCurve(
+            to: CGPoint(x: w * 0.9, y: -h * 0.08),
+            control1: CGPoint(x: w * 0.3, y: -h * 0.5),
+            control2: CGPoint(x: w * 0.7, y: -h * 0.48)
+        )
+        seam.addCurve(
+            to: CGPoint(x: w * 0.1, y: -h * 0.12),
+            control1: CGPoint(x: w * 0.7, y: h * 0.12),
+            control2: CGPoint(x: w * 0.3, y: h * 0.12)
+        )
+        pod.fill(seam, with: .color(color(0x2F5A2A, 0.85)))
+        if size > 4 {
             for i in 0 ..< 3 {
-                let r = size * 0.19
+                let r = size * 0.21
+                let c = CGPoint(x: w * (0.28 + 0.22 * Double(i)), y: -h * 0.14)
+                let ball = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
                 pod.fill(
-                    Path(ellipseIn: CGRect(x: w * (0.25 + 0.25 * Double(i)) - r, y: h * 0.1 - r, width: r * 2, height: r * 2)),
-                    with: .color(color(0x5E9A3F))
+                    Path(ellipseIn: ball),
+                    with: .radialGradient(
+                        Gradient(colors: [color(0xB8E07A), color(0x7DB24A)]),
+                        center: CGPoint(x: c.x - r * 0.35, y: c.y - r * 0.35),
+                        startRadius: 0,
+                        endRadius: r * 1.3
+                    )
                 )
+                if size > 9 {
+                    // Sleepy faces: two closed eyes and a smile.
+                    for side in [-1.0, 1.0] {
+                        var eye = Path()
+                        eye.move(to: CGPoint(x: c.x + side * r * 0.38 - r * 0.16, y: c.y - r * 0.05))
+                        eye.addQuadCurve(
+                            to: CGPoint(x: c.x + side * r * 0.38 + r * 0.16, y: c.y - r * 0.05),
+                            control: CGPoint(x: c.x + side * r * 0.38, y: c.y + r * 0.12)
+                        )
+                        pod.stroke(eye, with: .color(GardenPalette.ink.color), lineWidth: max(0.4, r * 0.1))
+                    }
+                    var smile = Path()
+                    smile.move(to: CGPoint(x: c.x - r * 0.2, y: c.y + r * 0.3))
+                    smile.addQuadCurve(to: CGPoint(x: c.x + r * 0.2, y: c.y + r * 0.3), control: CGPoint(x: c.x, y: c.y + r * 0.5))
+                    pod.stroke(smile, with: .color(GardenPalette.ink.color), lineWidth: max(0.4, r * 0.1))
+                }
             }
         }
+        pod.stroke(shell, with: .color(color(0x3E6228)), lineWidth: max(0.6, size * 0.07))
+        // A small curled sepal where it hangs from the stalk.
+        var sepal = Path()
+        sepal.move(to: CGPoint(x: 0, y: 0))
+        sepal.addQuadCurve(to: CGPoint(x: size * 0.35, y: -size * 0.25), control: CGPoint(x: size * 0.05, y: -size * 0.35))
+        pod.stroke(sepal, with: .color(color(0x4F7A33)), style: StrokeStyle(lineWidth: max(0.5, size * 0.08), lineCap: .round))
     }
 }
 
@@ -1508,3 +1561,67 @@ struct TreeArtist {
         }
     }
 #endif
+
+/// Three peas walk together to the foot of the tree, hop up into it one after another and become
+/// the first pea pod as it grows there: friends turning into a Circle. Only on screen for that
+/// moment of the year, and the pod is drawn by the tree itself, at the same place.
+struct PodGathering: View {
+    let age: Double
+    let camera: LifetimeCamera
+    let reducedClock: Bool
+
+    typealias L = LifetimeLayout
+
+    /// Where the first pod hangs, in tree units (the same branch the tree's pod loop picks first).
+    static let podAnchor: CGPoint? = {
+        guard let sub = L.subBranches.first(where: { L.rnd($0.parent * 3 + $0.m, 61) > 0.55 }) else { return nil }
+        let parent = L.branchCurve(L.branches[sub.parent], growth: 1)
+        return L.quad(L.subCurve(sub, parent: parent, growth: 1), 0.7)
+    }()
+
+    private static let styles = [
+        MiloStyle(colorID: "peach", accessoryID: "glasses"),
+        MiloStyle(colorID: "lilac", hatID: "beanie"),
+        MiloStyle(colorID: "butter", accessoryID: "bow"),
+    ]
+
+    var body: some View {
+        if let anchor = Self.podAnchor, age > 1.5, age < 2.9 {
+            let treeScale = L.treeScale(age: age)
+            let target = camera.screen(x: Double(anchor.x) * treeScale, y: Double(anchor.y) * treeScale + 10)
+            let size = camera.userMiloSize * 0.5 * camera.scale
+            ForEach(0 ..< 3, id: \.self) { i in
+                let p = min(1, max(0, (age - 1.6 - 0.12 * Double(i)) / 0.95))
+                if p > 0, p < 1 {
+                    let walk = min(1, p / 0.5)
+                    let hop = max(0, (p - 0.5) / 0.5)
+                    // On the ground: in from the right, side by side, to the foot of the trunk.
+                    let groundStart = camera.screen(x: 150 + Double(i) * 22, y: 0)
+                    let trunkFoot = camera.screen(x: 14 + Double(i) * 10, y: 0)
+                    let onGround = CGPoint(
+                        x: groundStart.x + (trunkFoot.x - groundStart.x) * walk,
+                        y: groundStart.y - size * 0.45
+                    )
+                    // Then up in an arc into the branch, shrinking into the pod.
+                    let arc = sin(Double.pi * hop) * Double(size) * 1.4
+                    let point = CGPoint(
+                        x: onGround.x + (target.x - onGround.x) * hop,
+                        y: onGround.y + (target.y - onGround.y) * hop - arc
+                    )
+                    MiloAvatarView(
+                        state: hop > 0 ? .excited : .walking,
+                        size: size,
+                        style: Self.styles[i],
+                        animated: !reducedClock,
+                        seed: 40 + i,
+                        grounded: hop == 0
+                    )
+                    .scaleEffect(1 - 0.65 * hop)
+                    .opacity(hop > 0.8 ? (1 - hop) / 0.2 : 1)
+                    .position(point)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+}

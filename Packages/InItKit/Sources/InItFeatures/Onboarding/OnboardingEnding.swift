@@ -28,7 +28,7 @@ struct OnboardingEndingOverlay: View {
 
     /// How long the garden's own flourish plays before the time-lapse takes over.
     static func flourishDuration(reduceMotion: Bool) -> Double {
-        reduceMotion ? 0.3 : 0.4
+        reduceMotion ? 0.3 : 1.7
     }
 
     private var timeline: TimelapseTimeline {
@@ -74,7 +74,7 @@ struct OnboardingEndingOverlay: View {
     private func sceneLayer(elapsed: Double, now: Date) -> some View {
         let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
         let t = elapsed - flourish
-        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 1.8)
+        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.8)
         if t > -0.01 {
             let age = timeline.age(at: max(0, t))
             let showSecond = t >= timeline.secondMessageAt
@@ -224,7 +224,16 @@ struct OnboardingEndingOverlay: View {
     /// The day, big: a small "DAY" over a large number that rolls up steadily through the year.
     private func dayCounter(age: Double, milestone: Int) -> some View {
         let day = Int(TimelapseTimeline.day(atAge: age).rounded())
+        let season = TimelapseTimeline.season(atAge: age)
         return VStack(spacing: -4) {
+            // The season, in Milo's hand, changing with the light.
+            Text(season)
+                .font(Typography.scriptLarge)
+                .foregroundStyle(.white.opacity(0.92))
+                .id(season)
+                .transition(.opacity)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("onboarding.ending.season")
             Text("DAY")
                 .font(.system(size: 14, weight: .bold, design: .rounded))
                 .tracking(5)
@@ -238,8 +247,9 @@ struct OnboardingEndingOverlay: View {
                 .minimumScaleFactor(0.5)
         }
         .shadow(color: .black.opacity(0.4), radius: 10, y: 3)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: season)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(TimelapseTimeline.milestones[milestone].spoken)
+        .accessibilityLabel("\(season). \(TimelapseTimeline.milestones[milestone].spoken)")
         .accessibilityIdentifier("onboarding.ending.day")
     }
 

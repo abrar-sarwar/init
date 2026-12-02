@@ -107,6 +107,18 @@ public struct TimelapseTimeline: Sendable, Equatable {
         1 + 364 * min(1, max(0, age / 6))
     }
 
+    /// The season the world is in at `age`, matching what the picture shows (`YearLook`).
+    public static func season(atAge age: Double) -> String {
+        let p = min(1, max(0, age / 6))
+        switch p {
+        case ..<0.4: return "Spring"
+        case ..<0.56: return "Summer"
+        case ..<0.74: return "Autumn"
+        case ..<0.88: return "Winter"
+        default: return "Spring again"
+        }
+    }
+
     /// The counter's text: "Day 7", "Day 100", "Day 365".
     public static func dayText(atAge age: Double) -> String {
         let value = day(atAge: age).rounded()

@@ -369,29 +369,32 @@ private struct EmailAuthView: View {
         #endif
     }
 
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Namespace private var modeSpace
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.lg) {
+                // Milo, in the same garden as the welcome, saying hello.
+                HStack(alignment: .bottom, spacing: Spacing.sm) {
+                    MiloAvatarView(state: isSignUp ? .happy : .waving, size: 64, style: MiloStyle(headLeafID: "none"), grounded: true)
+                    SpeechBubble(isSignUp ? "Let's get you set up!" : "Welcome back! I missed you.", tail: .leading)
+                        .id(isSignUp)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .leading)))
+                }
+                .padding(.top, Spacing.md)
+
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(isSignUp ? "Create your account" : "Welcome back")
                         .font(Typography.display)
                         .foregroundStyle(colors.textPrimary)
+                        .contentTransition(.opacity)
                     Text(isSignUp ? "Your goals stay private until you choose to share them." : "Pick up right where you left off.")
                         .font(Typography.subheadline)
                         .foregroundStyle(colors.textSecondary)
                 }
-                .padding(.top, Spacing.lg)
 
-                HStack(spacing: Spacing.xs) {
-                    SelectableChip("Create account", isSelected: isSignUp) { isSignUp = true
-                        session.clearError()
-                    }
-                    .accessibilityIdentifier("auth.mode.signUp")
-                    SelectableChip("Sign in", isSelected: !isSignUp) { isSignUp = false
-                        session.clearError()
-                    }
-                    .accessibilityIdentifier("auth.mode.signIn")
-                }
+                modeSwitch
 
                 VStack(spacing: Spacing.md) {
                     if offersAutofill {
@@ -406,37 +409,86 @@ private struct EmailAuthView: View {
                     }
                     if isSignUp {
                         passwordRule
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
-
-                if let message = session.errorMessage {
-                    NoticeBanner(message, kind: .error)
-                }
-
-                Button {
-                    Task { isSignUp ? await session.signUp(email: email, password: password) : await session.signIn(
-                        email: email,
-                        password: password
-                    ) }
-                } label: {
-                    HStack {
-                        if session.isBusy {
-                            ProgressView().tint(colors.textOnAccent)
+                    if let message = session.errorMessage {
+                        NoticeBanner(message, kind: .error)
+                    }
+                    Button {
+                        Task { isSignUp ? await session.signUp(email: email, password: password) : await session.signIn(
+                            email: email,
+                            password: password
+                        ) }
+                    } label: {
+                        HStack {
+                            if session.isBusy {
+                                ProgressView().tint(colors.textOnAccent)
+                            }
+                            Text(isSignUp ? "Create account" : "Sign in")
                         }
-                        Text(isSignUp ? "Create account" : "Sign in")
                     }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .disabled(!canSubmit || session.isBusy)
+                    .accessibilityIdentifier("auth.submit")
                 }
-                .buttonStyle(.inIt(.primary, fullWidth: true))
-                .disabled(!canSubmit || session.isBusy)
-                .accessibilityIdentifier("auth.submit")
+                .padding(Spacing.lg)
+                .background(colors.surfaceElevated.opacity(0.94), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(
+                    colors.border,
+                    lineWidth: Size.hairline
+                ))
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+
+                Label("Private by default. Nothing is shared until you choose to.", systemImage: "lock.shield")
+                    .font(Typography.caption)
+                    .foregroundStyle(colors.textTertiary)
             }
             .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, Spacing.xl)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: isSignUp)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(colors.background)
+        .background {
+            ZStack {
+                colors.background
+                // The same living garden as the welcome, low behind the form.
+                OnboardingGardenScene(mood: 0.1, horizon: 0.215)
+                    .opacity(0.9)
+            }
+            .ignoresSafeArea()
+        }
         .inlineTitle()
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
+    }
+
+    /// Create account or sign in: one capsule, with the choice sliding between the two.
+    private var modeSwitch: some View {
+        HStack(spacing: 0) {
+            ForEach([true, false], id: \.self) { signUp in
+                Button {
+                    isSignUp = signUp
+                    session.clearError()
+                } label: {
+                    Text(signUp ? "Create account" : "Sign in")
+                        .font(Typography.bodyEmphasis)
+                        .foregroundStyle(isSignUp == signUp ? colors.textOnAccent : colors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if isSignUp == signUp {
+                                Capsule().fill(colors.accent).matchedGeometryEffect(id: "mode", in: modeSpace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSignUp == signUp ? [.isSelected] : [])
+                .accessibilityIdentifier(signUp ? "auth.mode.signUp" : "auth.mode.signIn")
+            }
+        }
+        .padding(4)
+        .background(colors.surface.opacity(0.9), in: Capsule())
+        .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
     }
 
     /// The password rule, answered as it is typed: what is needed, how far there is to go, then a tick.
