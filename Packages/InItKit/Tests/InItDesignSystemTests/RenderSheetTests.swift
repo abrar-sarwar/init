@@ -47,6 +47,10 @@ struct RenderSheetTests {
         }
     }
 
+    static func peas(_ count: Int) -> [GardenState.Pea] {
+        (0 ..< count).map { GardenState.Pea(id: "pea\($0)", slot: $0, accent: GardenPalette.Accent.allCases[$0 % 6]) }
+    }
+
     static func leaves(_ count: Int) -> [GardenState.Leaf] {
         (0 ..< count).map { GardenState.Leaf(id: "leaf\($0)", tone: $0, accent: GardenPalette.Accent.allCases[$0 % 6]) }
     }
@@ -87,6 +91,13 @@ struct RenderSheetTests {
                 hasPod: true
             ),
             .celebrating
+        ),
+        ("1 pea", GardenState(isPlanted: true, growth: 0.8, leaves: leaves(3), peas: peas(1), hasBud: true, hasSupport: true), .happy),
+        ("3 peas", GardenState(isPlanted: true, growth: 0.8, leaves: leaves(3), peas: peas(3), hasBud: true, hasSupport: true), .proud),
+        (
+            "6 peas (two pods)",
+            GardenState(isPlanted: true, growth: 0.9, leaves: leaves(5), peas: peas(6), hasBud: true, hasSupport: true),
+            .excited
         ),
         ("17 interests", GardenState(isPlanted: true, growth: GardenState.growth(forLeaves: 17), leaves: leaves(17)), .excited),
     ]

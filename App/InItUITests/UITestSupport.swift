@@ -388,7 +388,11 @@ enum UITestSupport {
             XCTAssertTrue(app.buttons["onboarding.goal.accept"].waitForExistence(timeout: 5), "Milo proposes a commitment")
             shot("07-onboarding-commitment")
             tap("onboarding.goal.accept", in: app)
-            XCTAssertTrue(scene("appleHealth", in: app).waitForExistence(timeout: 6), "accepting a commitment opens Apple Health")
+            XCTAssertTrue(
+                app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 6),
+                "accepting a commitment adds it to the list"
+            )
+            proceed(to: "appleHealth")
         } else {
             proceed(to: "appleHealth")
         }

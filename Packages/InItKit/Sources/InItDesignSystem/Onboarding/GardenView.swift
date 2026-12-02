@@ -176,6 +176,9 @@ public struct GardenView: View {
         if state.hasSupport {
             parts.append("a cane to climb")
         }
+        if !state.peas.isEmpty {
+            parts.append(state.peas.count == 1 ? "one pea for a commitment" : "\(state.peas.count) peas for commitments")
+        }
         if state.hasPod {
             parts.append("and a pea pod")
         }
@@ -314,7 +317,9 @@ struct GardenPlant: View {
                     .position(x: (Self.point(0.33).x + 10) * k, y: (Self.point(0.33).y - 10) * k)
                     .transition(.opacity)
             }
-            if state.hasPod {
+            if !state.peas.isEmpty {
+                GardenPeaPods(peas: state.peas, k: k)
+            } else if state.hasPod {
                 let attach = Self.point(0.62)
                 GardenPod(k: k)
                     .rotationEffect(.degrees(28), anchor: .topLeading)
@@ -545,5 +550,71 @@ private struct PeaPodOutline: Shape {
         path.addCurve(to: p(0, 0.25), control1: p(0.85, 1.15), control2: p(0.2, 1.1))
         path.closeSubpath()
         return path
+    }
+}
+
+// MARK: - Peas
+
+/// The commitments, as peas in pods on the vine. Four peas fit a pod; a second pod grows on the
+/// other side for the next four. Each pea is its own element keyed by its commitment, so it bounces
+/// in once, where it belongs, and nothing else moves when another is added or taken away.
+private struct GardenPeaPods: View {
+    let peas: [GardenState.Pea]
+    let k: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            pod(0, side: 1, along: 0.6)
+            if peas.contains(where: { $0.slot >= 4 }) {
+                pod(1, side: -1, along: 0.4)
+            }
+        }
+    }
+
+    private func pod(_ index: Int, side: Double, along: Double) -> some View {
+        let attach = GardenPlant.point(along)
+        let inPod = peas.filter { $0.slot / 4 == index }
+        return ZStack {
+            if !inPod.isEmpty {
+                PeaPodOutline().fill(GardenPalette.pod.color)
+                    .overlay(PeaPodOutline().stroke(GardenPalette.podShade.color, lineWidth: 1.5 * k))
+                    .frame(width: 62 * k, height: 26 * k)
+                    .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
+            }
+            ForEach(inPod) { pea in
+                GardenPea(pea: pea, k: k)
+                    .offset(x: (Double(pea.slot % 4) - 1.5) * 13 * k, y: CGFloat(pea.slot % 2 == 0 ? -3 : -1) * k)
+            }
+        }
+        .scaleEffect(x: side)
+        .rotationEffect(.degrees(side * 22), anchor: .center)
+        .position(x: (attach.x + side * 36) * k, y: (attach.y + 12) * k)
+    }
+}
+
+/// One pea: a round bead with a small highlight, bouncing in once when it first appears.
+private struct GardenPea: View {
+    let pea: GardenState.Pea
+    let k: CGFloat
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @State private var grown = false
+
+    var body: some View {
+        Circle()
+            .fill(GardenPalette.leaves[2].color)
+            .overlay(Circle().stroke(GardenPalette.podShade.color, lineWidth: 1 * k))
+            .overlay(alignment: .topLeading) {
+                Circle().fill(.white.opacity(0.45)).frame(width: 3 * k, height: 3 * k).offset(x: 2.5 * k, y: 2 * k)
+            }
+            .frame(width: 11 * k, height: 11 * k)
+            .scaleEffect(grown ? 1 : 0.05)
+            .onAppear {
+                if reduceMotion {
+                    grown = true
+                } else {
+                    withAnimation(.spring(response: 0.5, dampingFraction: 0.5)) { grown = true }
+                }
+            }
+            .accessibilityHidden(true)
     }
 }

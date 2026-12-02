@@ -57,7 +57,41 @@ public final class OnboardingViewModel {
     public private(set) var commitment: Double = 0
     public var customGoalTitle = ""
     /// The goal created in the first-goal scene. A real goal in the goal repository.
-    public private(set) var goal: Goal?
+    public private(set) var goals: [Goal] = [] {
+        didSet { reconcilePeaSlots() }
+    }
+
+    /// The first commitment (the one Apple Health tracking and older code paths refer to).
+    public var goal: Goal? {
+        goals.first
+    }
+
+    /// How many commitments onboarding takes: enough to start with, few enough to keep.
+    public static let maximumCommitments = 8
+
+    /// The place in the pod each commitment's pea sits. Like a leaf's slot it stays with the
+    /// commitment until it is removed, so adding or removing others never moves it.
+    public private(set) var peaSlots: [GoalID: Int] = [:]
+
+    /// The commitment being adjusted in the stepper, when it is one already added.
+    public private(set) var editingGoalID: GoalID?
+
+    private func reconcilePeaSlots() {
+        var slots = peaSlots.filter { entry in goals.contains { $0.id == entry.key } }
+        var taken = Set(slots.values)
+        for goal in goals where slots[goal.id] == nil {
+            var slot = 0
+            while taken.contains(slot) {
+                slot += 1
+            }
+            slots[goal.id] = slot
+            taken.insert(slot)
+        }
+        if slots != peaSlots {
+            peaSlots = slots
+        }
+    }
+
     /// The person asked to replace the goal they saved; the picker is open again until they
     /// confirm a replacement or decide to keep it.
     public private(set) var isChangingGoal = false
@@ -235,7 +269,7 @@ public final class OnboardingViewModel {
     public var continueTitle: String {
         switch scene {
         case .meetMilo: "Let's grow"
-        case .firstGoal: isChoosingCommitment ? "Sounds good" : (goal == nil ? "Skip for now" : "Continue")
+        case .firstGoal: isChoosingCommitment ? "Sounds good" : (goals.isEmpty ? "Skip for now" : "Continue")
         // "Later" only makes sense where there is something to connect to.
         case .appleHealth: isAppleHealthUnavailable ? "Continue" : "Maybe later"
         case .friends: "Maybe later"
@@ -262,7 +296,14 @@ public final class OnboardingViewModel {
         state.leaves = leaves
         state.growth = GardenState.growth(forSlots: state.leaves.map(\.slot))
         guard scene.index >= OnboardingScene.firstGoal.index else { return state }
-        if goal != nil {
+        state.peas = goals.map { goal in
+            GardenState.Pea(
+                id: goal.id.description,
+                slot: peaSlots[goal.id] ?? 0,
+                accent: OnboardingArt.accent(for: goal.category)
+            )
+        }
+        if !goals.isEmpty {
             state.hasBud = true
             state.growth = max(state.growth, 0.8)
             // A cane to climb: the commitment has a rhythm to it.
@@ -373,10 +414,18 @@ public final class OnboardingViewModel {
             answeredAppleHealth = draft.answeredAppleHealth
             appearance = dependencies.cosmetics.portable(draft.appearance)
             participation = draft.participation
-            if draft.scene.index >= OnboardingScene.firstGoal.index,
-               let saved = try? await dependencies.goals.goal(id: draft.goalID ?? firstGoalID),
-               saved.ownerID == dependencies.currentUserID {
-                goal = saved
+            if draft.scene.index >= OnboardingScene.firstGoal.index {
+                let ids = draft.goalIDs.isEmpty ? [draft.goalID ?? firstGoalID] : draft.goalIDs
+                var restored: [Goal] = []
+                for id in ids {
+                    // The same goals by id: resuming never makes a second copy of anything.
+                    if let saved = try? await dependencies.goals.goal(id: id),
+                       saved.ownerID == dependencies.currentUserID, !saved.isArchived,
+                       !restored.contains(where: { $0.id == saved.id }) {
+                        restored.append(saved)
+                    }
+                }
+                goals = restored
             }
             scene = draft.resumeScene.index < firstScene.index ? firstScene : draft.resumeScene
         }
@@ -427,7 +476,8 @@ public final class OnboardingViewModel {
             useProviderPhoto: useProviderPhoto,
             photoURL: photoURL,
             interests: interests,
-            goalID: goal?.id,
+            goalID: goals.first?.id,
+            goalIDs: goals.map(\.id),
             answeredAppleHealth: answeredAppleHealth,
             appearance: appearance,
             participation: participation,
@@ -480,8 +530,10 @@ public final class OnboardingViewModel {
     public func advance() async {
         guard !isWorking else { return }
         if isChoosingCommitment {
+            // "Sounds good" adds the commitment and returns to the list, so more can be added. The
+            // next press of the same button (now "Continue") moves on.
             await confirmGoal()
-            guard suggestion == nil, scene == .firstGoal else { return }
+            return
         }
         guard canContinue else {
             apply(engine.handle(.validationFailed(blockedReason)))
@@ -526,7 +578,7 @@ public final class OnboardingViewModel {
     }
 
     private func attachTracking(_ source: TrackingSourceID) async -> Bool {
-        guard var updated = goal else { return false }
+        guard var updated = goals.first else { return false }
         if updated.trackingSource == source {
             return true
         }
@@ -535,7 +587,7 @@ public final class OnboardingViewModel {
         updated.trackingSince = dependencies.dateProvider.now()
         do {
             try await dependencies.goals.save(updated)
-            goal = updated
+            goals[0] = updated
             return true
         } catch {
             errorMessage = "Couldn't update your goal. Manual check-ins are still available."
@@ -692,7 +744,33 @@ public final class OnboardingViewModel {
     public func choose(_ picked: GoalSuggestion) {
         suggestion = picked
         commitment = picked.suggested
+        // Picking something already added edits it instead of adding a second copy.
+        editingGoalID = goals.first { Self.sameCommitment($0.title, picked.title) }?.id
         apply(engine.handle(.commitmentSuggested(summary: picked.summary(for: picked.suggested))))
+    }
+
+    /// Titles compare without regard to case, spacing or punctuation, so "Read more" and "read  more."
+    /// are one commitment.
+    static func sameCommitment(_ a: String, _ b: String) -> Bool {
+        func key(_ s: String) -> String {
+            s.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        return key(a) == key(b) && !key(a).isEmpty
+    }
+
+    /// Ideas the person hasn't added yet.
+    public var unaddedSuggestions: [GoalSuggestion] {
+        suggestions.filter { idea in !goals.contains { Self.sameCommitment($0.title, idea.title) } }
+    }
+
+    /// The stable id for a commitment: the first keeps the id older builds used, the rest are derived
+    /// from the person and the commitment, so asking for the same one twice finds the same goal.
+    private func goalID(for suggestion: GoalSuggestion) -> GoalID {
+        if goals.isEmpty {
+            return firstGoalID
+        }
+        let key = suggestion.title.lowercased().filter { $0.isLetter || $0.isNumber }
+        return GoalID(StableID.uuid("onboarding.goal|\(dependencies.currentUserID.description)|\(key)"))
     }
 
     /// Shapes something the person typed. Asks Milo's provider for a proposal (the offline rules by
@@ -727,16 +805,24 @@ public final class OnboardingViewModel {
 
     public func clearSuggestion() {
         suggestion = nil
+        editingGoalID = nil
         apply(engine.handle(.goalCleared))
     }
 
-    /// Creates the goal for real. Changing your mind edits the same goal instead of leaving a stray one.
+    /// Creates the commitment for real. Confirming one that is already added edits it, so changing
+    /// your mind never leaves a stray goal, and resuming never makes a second one.
     public func confirmGoal() async {
         guard let suggestion, !isWorking else { return }
+        let id = editingGoalID ?? goals.first { Self.sameCommitment($0.title, suggestion.title) }?.id ?? goalID(for: suggestion)
+        let isNew = !goals.contains { $0.id == id }
+        if isNew, goals.count >= Self.maximumCommitments {
+            errorMessage = "That's plenty to start with. Remove one to add another."
+            apply(MiloReaction(cue: .curious, haptic: .warning))
+            return
+        }
         isWorking = true
         defer { isWorking = false }
         let owner = dependencies.currentUserID
-        let id = goal?.id ?? firstGoalID
         let existing = try? await dependencies.goals.goal(id: id)
         let candidate = Goal(
             id: id,
@@ -749,8 +835,9 @@ public final class OnboardingViewModel {
         )
         do {
             try await dependencies.goals.save(candidate)
-            goal = candidate
+            upsert(candidate)
             self.suggestion = nil
+            editingGoalID = nil
             isChangingGoal = false
             customGoalTitle = ""
             errorMessage = nil
@@ -762,28 +849,79 @@ public final class OnboardingViewModel {
         }
     }
 
+    private func upsert(_ goal: Goal) {
+        if let index = goals.firstIndex(where: { $0.id == goal.id }) {
+            goals[index] = goal
+        } else {
+            goals.append(goal)
+        }
+    }
+
     /// A goal made in the full editor counts just the same.
     public func adopt(_ saved: Goal) {
-        goal = saved
+        upsert(saved)
         suggestion = nil
+        editingGoalID = nil
         isChangingGoal = false
         apply(engine.handle(.goalSaved(title: saved.title)))
         Task { await saveDraft() }
     }
 
-    /// Lets the person pick again. The goal stays until they confirm a replacement.
+    /// Opens the picker to add another commitment. Everything already added stays.
     public func changeGoal() {
         suggestion = nil
+        editingGoalID = nil
         isChangingGoal = true
         apply(engine.handle(.goalCleared))
     }
 
-    /// Changed their mind about changing: the saved goal stands as it is.
+    /// Done adding: what is saved stands as it is.
     public func keepGoal() {
-        guard let goal else { return }
+        guard let goal = goals.last else { return }
         suggestion = nil
+        editingGoalID = nil
         isChangingGoal = false
         apply(engine.handle(.goalSaved(title: goal.title)))
+    }
+
+    /// Opens an added commitment in the stepper to change its amount or days.
+    public func editCommitment(_ id: GoalID) {
+        guard let goal = goals.first(where: { $0.id == id }) else { return }
+        let amount = goal.target.metric == .duration ? goal.target.value / 60 : goal.target.value
+        let known = GoalSuggestionCatalog.all.first { Self.sameCommitment($0.title, goal.title) }
+        suggestion = known ?? GoalSuggestion(
+            id: "edit-\(goal.id)",
+            title: goal.title,
+            category: goal.category,
+            metric: goal.target.metric,
+            cadence: goal.target.cadence,
+            options: GoalSuggestion.options(for: goal.target.metric, around: amount),
+            suggested: amount
+        )
+        commitment = amount
+        editingGoalID = id
+        isChangingGoal = false
+    }
+
+    /// Takes a commitment back. It was made during onboarding, so it is archived, not erased: a
+    /// goal is never deleted behind the person's back, and adding it again brings the same one back.
+    public func removeCommitment(_ id: GoalID) async {
+        guard var goal = goals.first(where: { $0.id == id }), !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
+        goal.isArchived = true
+        do {
+            try await dependencies.goals.save(goal)
+            goals.removeAll { $0.id == id }
+            if goals.isEmpty {
+                isChangingGoal = false
+            }
+            errorMessage = nil
+            apply(engine.handle(.goalCleared))
+            await saveDraft()
+        } catch {
+            errorMessage = "Couldn't remove that goal. Check your connection and try again."
+        }
     }
 
     // MARK: Participation

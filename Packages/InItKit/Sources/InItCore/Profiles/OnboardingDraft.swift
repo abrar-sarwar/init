@@ -18,6 +18,9 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
     /// The real goal created in the first-goal scene. It lives in the goal repository; this is only
     /// a pointer so the scene can show it again after a relaunch.
     public var goalID: GoalID?
+    /// Every commitment chosen so far, in order. Each is a real goal with a stable id, so resuming
+    /// finds the same goals rather than making new ones. `goalID` is the first, kept for older drafts.
+    public var goalIDs: [GoalID]
     /// The Apple Health step was shown and answered, either way. It records the tap, not what
     /// Health allowed: nothing about Health access or data is kept here.
     public var answeredAppleHealth: Bool
@@ -34,6 +37,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         photoURL: URL? = nil,
         interests: [GoalCategory] = [],
         goalID: GoalID? = nil,
+        goalIDs: [GoalID] = [],
         answeredAppleHealth: Bool = false,
         appearance: MiloAppearance = .default,
         participation: ParticipationPreference? = nil,
@@ -47,6 +51,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         self.photoURL = photoURL
         self.interests = interests
         self.goalID = goalID
+        self.goalIDs = goalIDs
         self.answeredAppleHealth = answeredAppleHealth
         self.appearance = appearance
         self.participation = participation
@@ -70,6 +75,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         case photoURL
         case interests
         case goalID
+        case goalIDs
         case answeredAppleHealth
         case appearance
         case participation
@@ -90,6 +96,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
         let rawInterests = try c.decodeIfPresent([String].self, forKey: .interests) ?? []
         interests = rawInterests.compactMap(GoalCategory.init(rawValue:))
         goalID = try c.decodeIfPresent(GoalID.self, forKey: .goalID)
+        goalIDs = (try? c.decodeIfPresent([GoalID].self, forKey: .goalIDs)) ?? []
         // Missing in drafts written before the step existed: they have not answered it.
         answeredAppleHealth = (try? c.decodeIfPresent(Bool.self, forKey: .answeredAppleHealth)) ?? false
         appearance = try c.decodeIfPresent(MiloAppearance.self, forKey: .appearance) ?? .default

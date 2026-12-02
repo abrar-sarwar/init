@@ -83,7 +83,19 @@ final class OnboardingShowcaseUITests: XCTestCase {
         }
         UITestSupport.snap("51-show-commitment-rhythm", in: self)
         UITestSupport.tap("onboarding.goal.accept", in: app)
-        XCTAssertTrue(UITestSupport.scene("appleHealth", in: app).waitForExistence(timeout: 6))
+        // Accepting adds the commitment and returns to the list, so more can be added.
+        XCTAssertTrue(app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 6), "the commitment is listed")
+        XCTAssertTrue(garden.label.contains("one pea"), "a commitment is a pea: \(garden.label)")
+        UITestSupport.snap("51b-show-commitment-added", in: self)
+        // A second commitment: another pea, the first one untouched.
+        let another = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'onboarding.goal.suggestion.'")).firstMatch
+        XCTAssertTrue(another.waitForExistence(timeout: 4))
+        another.tap()
+        UITestSupport.tap("onboarding.goal.accept", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["onboarding.goal.row.1"].waitForExistence(timeout: 6))
+        XCTAssertTrue(garden.label.contains("2 peas"), garden.label)
+        UITestSupport.snap("51c-show-two-commitments", in: self)
+        UITestSupport.proceed(to: "appleHealth", in: app)
         XCTAssertTrue(garden.label.contains("a bud at the top"), "the saved goal is a bud: \(garden.label)")
         UITestSupport.snap("52-show-apple-health", in: self)
         UITestSupport.tap("onboarding.back", in: app)

@@ -77,7 +77,9 @@ struct OnboardingTests {
             try viewModel.choose(#require(viewModel.suggestions.first { $0.category == category }))
         }
         #expect(viewModel.isChoosingCommitment, "the commitment is being configured")
-        await viewModel.advance()
+        await viewModel.advance() // "Sounds good": adds it and returns to the list
+        #expect(viewModel.goals.count == 1)
+        await viewModel.advance() // Continue
     }
 
     @Test("A leaf keeps its place while other interests come and go; a freed place is reused")
@@ -116,6 +118,7 @@ struct OnboardingTests {
         viewModel.toggleInterest(.fitness)
         await viewModel.advance()
         try viewModel.choose(#require(viewModel.suggestions.first { $0.id == "gym" }))
+        await viewModel.advance()
         await viewModel.advance()
         #expect(viewModel.scene == .appleHealth)
         let source = try #require(viewModel.suggestedHealthSource)
@@ -260,6 +263,7 @@ struct OnboardingTests {
         await viewModel.advance()
         visited.append(viewModel.scene)
         try viewModel.choose(#require(viewModel.suggestions.first { $0.category == .programming }))
+        await viewModel.advance()
         await viewModel.advance()
         visited.append(viewModel.scene)
         await viewModel.advance()
@@ -436,7 +440,10 @@ struct OnboardingTests {
         #expect(viewModel.commitmentSummary == "20 minutes a day")
         #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).isEmpty, "nothing is created until the person says yes")
         await viewModel.advance()
-        #expect(viewModel.scene == .appleHealth, "accepting the commitment opens Apple Health immediately")
+        #expect(viewModel.scene == .firstGoal, "accepting adds the commitment and returns to the list, so more can be added")
+        #expect(viewModel.continueTitle == "Continue")
+        await viewModel.advance()
+        #expect(viewModel.scene == .appleHealth, "Continue opens Apple Health")
         let goal = try #require(viewModel.goal)
         #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).map(\.id) == [goal.id], "the goal is in the real repository")
         #expect(goal.target == GoalTarget(metric: .duration, value: 20 * 60, cadence: .daily))
@@ -542,6 +549,7 @@ struct OnboardingTests {
         let gym = try #require(first.suggestions.first { $0.id == "gym" })
         first.choose(gym)
         await first.advance()
+        await first.advance()
         #expect(first.scene == .appleHealth)
         await first.advance() // Maybe later
         #expect(first.scene == .circles)
@@ -605,16 +613,94 @@ struct OnboardingTests {
         viewModel.keepGoal()
         #expect(!viewModel.isChangingGoal && viewModel.goal == original)
 
+        // Adding another keeps the first: commitments accumulate, each its own real goal.
         viewModel.changeGoal()
         viewModel.customGoalTitle = "learn how to play guitar"
         await viewModel.proposeCustomGoal()
         #expect(viewModel.suggestion?.title == "learn how to play guitar", "their words are kept as the title")
         await viewModel.confirmGoal()
-        #expect(!viewModel.isChangingGoal, "confirming the replacement closes the picker")
+        #expect(!viewModel.isChangingGoal, "confirming closes the picker")
         let stored = try await h.dependencies.goals.goals(ownedBy: h.userID)
-        #expect(stored.count == 1)
-        #expect(stored.first?.id == original.id)
-        #expect(stored.first?.title == "learn how to play guitar")
+        #expect(stored.count == 2)
+        #expect(viewModel.goal?.id == original.id, "the first stays the first")
+        #expect(Set(stored.map(\.title)) == [original.title, "learn how to play guitar"])
+
+        // Editing an existing commitment changes that goal, never a copy.
+        viewModel.editCommitment(original.id)
+        #expect(viewModel.editingGoalID == original.id)
+        viewModel.stepCommitment(1)
+        await viewModel.confirmGoal()
+        let afterEdit = try await h.dependencies.goals.goals(ownedBy: h.userID)
+        #expect(afterEdit.count == 2, "editing did not add a goal")
+        #expect(afterEdit.first { $0.id == original.id }?.target.value != original.target.value)
+    }
+
+    @Test("Several commitments: stable pea slots, no duplicates, removal leaves the others alone")
+    func multipleCommitments() async throws {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.reading)
+        viewModel.toggleInterest(.fitness)
+        await viewModel.advance()
+
+        func add(_ id: String) async throws {
+            try viewModel.choose(#require(GoalSuggestionCatalog.all.first { $0.id == id }))
+            await viewModel.confirmGoal()
+        }
+        try await add("read")
+        try await add("gym")
+        try await add("move")
+        #expect(viewModel.goals.count == 3)
+        let slots = viewModel.peaSlots
+        #expect(Set(slots.values) == [0, 1, 2])
+
+        // The same commitment twice is one goal.
+        try await add("gym")
+        #expect(viewModel.goals.count == 3, "adding the same commitment again edits it")
+        #expect(try await h.dependencies.goals.goals(ownedBy: h.userID).count == 3)
+        #expect(viewModel.peaSlots == slots, "nothing moved")
+
+        // Removing the middle one leaves the others exactly where they were.
+        let middle = try #require(viewModel.goals.first { $0.title == "Go to the gym consistently" })
+        await viewModel.removeCommitment(middle.id)
+        #expect(viewModel.goals.count == 2)
+        for goal in viewModel.goals {
+            #expect(viewModel.peaSlots[goal.id] == slots[goal.id], "\(goal.title) kept its pea")
+        }
+        #expect(viewModel.peaSlots[middle.id] == nil)
+        // It is archived, not erased, and adding it again takes the freed slot.
+        let archived = try await h.dependencies.goals.goal(id: middle.id)
+        #expect(archived.isArchived)
+        try await add("gym")
+        #expect(viewModel.goals.count == 3)
+        #expect(Set(viewModel.peaSlots.values) == [0, 1, 2], "the freed slot is reused")
+
+        // An interrupted onboarding comes back with the same goals, and a resume makes no copies.
+        let resumed = await model(h)
+        #expect(Set(resumed.goals.map(\.id)) == Set(viewModel.goals.map(\.id)))
+        let stored = try await h.dependencies.goals.goals(ownedBy: h.userID).filter { !$0.isArchived }
+        #expect(stored.count == 3)
+    }
+
+    @Test("Onboarding takes at most eight commitments")
+    func commitmentCap() async {
+        let h = await harness()
+        let viewModel = await model(h)
+        await viewModel.advance()
+        await identify(viewModel)
+        await viewModel.advance()
+        viewModel.toggleInterest(.reading)
+        await viewModel.advance()
+        for index in 0 ..< (OnboardingViewModel.maximumCommitments + 2) {
+            viewModel.customGoalTitle = "Habit number \(index)"
+            await viewModel.proposeCustomGoal()
+            await viewModel.confirmGoal()
+        }
+        #expect(viewModel.goals.count == OnboardingViewModel.maximumCommitments)
+        #expect(viewModel.errorMessage?.contains("plenty") == true)
     }
 
     @Test("Skipping the first goal is allowed; a failed save is reported and nothing is lost")

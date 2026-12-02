@@ -324,8 +324,6 @@ struct FirstGoalScene: View {
         Group {
             if let suggestion = viewModel.suggestion {
                 commitment(suggestion)
-            } else if let goal = viewModel.goal, !viewModel.isChangingGoal {
-                saved(goal)
             } else {
                 picker
             }
@@ -338,16 +336,13 @@ struct FirstGoalScene: View {
 
     /// A handful to start with, so typing your own is never a scroll away.
     private var shownSuggestions: [GoalSuggestion] {
-        showsAll ? viewModel.suggestions : Array(viewModel.suggestions.prefix(4))
+        showsAll ? viewModel.unaddedSuggestions : Array(viewModel.unaddedSuggestions.prefix(4))
     }
 
     private var picker: some View {
-        OnboardingPage("What's one thing you'd like to start?", subtitle: "Ideas from what you picked, or put it your own way.") {
-            if let goal = viewModel.goal {
-                // Picking again: the saved goal stays until a replacement is confirmed.
-                Button("Keep “\(goal.title)”") { viewModel.keepGoal() }
-                    .buttonStyle(.inItTertiary)
-                    .accessibilityIdentifier("onboarding.goal.keep")
+        OnboardingPage("What would you like to start?", subtitle: "Pick as many as you like. Each one grows a pea.") {
+            if !viewModel.goals.isEmpty {
+                added
             }
             VStack(spacing: 0) {
                 ForEach(shownSuggestions) { suggestion in
@@ -371,7 +366,7 @@ struct FirstGoalScene: View {
                     Rectangle().fill(colors.border).frame(height: Size.hairline).accessibilityHidden(true)
                 }
             }
-            if !showsAll, viewModel.suggestions.count > shownSuggestions.count {
+            if !showsAll, viewModel.unaddedSuggestions.count > shownSuggestions.count {
                 Button("More ideas") { showsAll = true }
                     .buttonStyle(.plain)
                     .font(Typography.footnote.weight(.semibold))
@@ -444,28 +439,43 @@ struct FirstGoalScene: View {
         }
     }
 
-    // MARK: Saved
+    // MARK: Added
 
-    private func saved(_ goal: Goal) -> some View {
-        OnboardingPage("Goal set.", subtitle: "Planted, with a cane to climb. It starts today.") {
-            HStack(spacing: Spacing.md) {
-                InterestArt(goal.category.rawValue, size: 46)
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                    Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
-                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+    /// What has been added so far: each a real goal and a pea in the garden. Tap one to change it,
+    /// or take it back. Nothing here is a mock-up.
+    private var added: some View {
+        VStack(spacing: Spacing.xs) {
+            ForEach(Array(viewModel.goals.enumerated()), id: \.element.id) { index, goal in
+                HStack(spacing: Spacing.md) {
+                    InterestArt(goal.category.rawValue, size: 40)
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
+                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button { viewModel.editCommitment(goal.id) } label: { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .accessibilityLabel("Change \(goal.title)")
+                        .accessibilityIdentifier("onboarding.goal.edit.\(index)")
+                    Button { Task { await viewModel.removeCommitment(goal.id) } } label: { Image(systemName: "xmark") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .disabled(viewModel.isWorking)
+                        .accessibilityLabel("Remove \(goal.title)")
+                        .accessibilityIdentifier("onboarding.goal.remove.\(index)")
                 }
-                Spacer(minLength: 0)
-                Button("Change") { viewModel.changeGoal() }
-                    .buttonStyle(.inItTertiary)
-                    .accessibilityIdentifier("onboarding.goal.change")
+                .padding(.vertical, Spacing.xs)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("onboarding.goal.row.\(index)")
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("onboarding.goal.saved")
             if let track = viewModel.costumeTrack {
                 CostumePreview(track: track)
             }
         }
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: viewModel.goals.map(\.id))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("onboarding.goal.saved")
     }
 }
 
@@ -605,19 +615,27 @@ struct ReadyScene: View {
 
     var body: some View {
         OnboardingPage("Look what we've grown.", subtitle: "Every big change starts with something small. Let's keep growing together.") {
-            if let goal = viewModel.goal {
-                HStack(spacing: Spacing.md) {
-                    InterestArt(goal.category.rawValue, size: 46)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("Your first goal").font(Typography.label).tracking(Typography.eyebrowTracking)
-                            .foregroundStyle(colors.textTertiary)
-                        Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                        Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self).joined(separator: " · "))
-                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            if !viewModel.goals.isEmpty {
+                // The peas in the pod, named: every commitment, not only the first.
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(viewModel.goals.count == 1 ? "Your commitment" : "Your commitments")
+                        .font(Typography.label).tracking(Typography.eyebrowTracking)
+                        .foregroundStyle(colors.textTertiary)
+                    ForEach(viewModel.goals) { goal in
+                        HStack(spacing: Spacing.md) {
+                            InterestArt(goal.category.rawValue, size: 36)
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                Text(goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                                Text([ProgressFormatter.target(goal), OnboardingArt.rhythmNote(goal)].compactMap(\.self)
+                                    .joined(separator: " · "))
+                                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
-                    Spacer(minLength: 0)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("onboarding.ready.goal")
             } else {
                 Text("No goal yet, and that's fine. Add one from Today whenever something comes to mind.")

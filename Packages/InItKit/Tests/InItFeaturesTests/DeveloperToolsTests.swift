@@ -82,6 +82,7 @@ struct DeveloperToolsTests {
             await preview.model.advance()
             try preview.model.choose(#require(preview.model.suggestions.first { $0.category == .music }))
             await preview.model.advance()
+            await preview.model.advance()
             #expect(preview.model.scene == .appleHealth)
             #expect(preview.model.isHealthAuthorizationFixture)
             await preview.model.refreshHealthStatus()

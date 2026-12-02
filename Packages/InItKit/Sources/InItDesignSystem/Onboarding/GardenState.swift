@@ -29,11 +29,27 @@ public struct GardenState: Sendable, Hashable {
         }
     }
 
+    /// One pea per commitment. Like a leaf it has an `id` (the goal's) and a fixed `slot`, so removing
+    /// one commitment never moves another's pea.
+    public struct Pea: Sendable, Hashable, Identifiable {
+        public let id: String
+        public let slot: Int
+        public let accent: GardenPalette.Accent
+
+        public init(id: String, slot: Int, accent: GardenPalette.Accent) {
+            self.id = id
+            self.slot = slot
+            self.accent = accent
+        }
+    }
+
     /// The seed is in the soil.
     public var isPlanted: Bool
     /// How far the stem has grown, 0 (nothing above ground) to 1 (full height).
     public var growth: Double
     public var leaves: [Leaf]
+    /// Commitments, as peas in pods on the vine.
+    public var peas: [Pea]
     /// A bud at the top: the first goal exists.
     public var hasBud: Bool
     /// A cane and twine for the vine to climb: the person chose how often they'll show up.
@@ -49,6 +65,7 @@ public struct GardenState: Sendable, Hashable {
         isPlanted: Bool = false,
         growth: Double = 0,
         leaves: [Leaf] = [],
+        peas: [Pea] = [],
         hasBud: Bool = false,
         hasSupport: Bool = false,
         companions: Int = 0,
@@ -58,6 +75,7 @@ public struct GardenState: Sendable, Hashable {
         self.isPlanted = isPlanted
         self.growth = min(1, max(0, growth))
         self.leaves = Self.assignSlots(leaves)
+        self.peas = peas
         self.hasBud = hasBud
         self.hasSupport = hasSupport
         self.companions = min(3, max(0, companions))
