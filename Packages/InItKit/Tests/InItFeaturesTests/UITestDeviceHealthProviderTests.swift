@@ -49,7 +49,10 @@
             let allowed = try #require(UITestDeviceHealthProvider.parse(#"{"steps":{"0":1}}"#, calendar: calendar))
             #expect(await allowed.healthAuthorizationStatus() == .requested)
             #expect(await allowed.availability(for: .healthSteps).isAvailable)
-            let asked = try #require(UITestDeviceHealthProvider.parse(#"{"steps":{"0":1},"authorization":"notDetermined"}"#, calendar: calendar))
+            let asked = try #require(UITestDeviceHealthProvider.parse(
+                #"{"steps":{"0":1},"authorization":"notDetermined"}"#,
+                calendar: calendar
+            ))
             #expect(await asked.healthAuthorizationStatus() == .notDetermined)
             _ = await asked.requestHealthAuthorization(for: [.healthSteps])
             #expect(await asked.healthAuthorizationStatus() == .requested)
@@ -73,7 +76,8 @@
 
         @Test func installsOnlyWithTheLaunchArgumentAndTheScript() {
             let script = #"{"steps":{"0":1}}"#
-            #expect(UITestDeviceHealthProvider.fromLaunch(arguments: [], environment: [UITestDeviceHealthProvider.environmentKey: script]) == nil)
+            #expect(UITestDeviceHealthProvider
+                .fromLaunch(arguments: [], environment: [UITestDeviceHealthProvider.environmentKey: script]) == nil)
             #expect(UITestDeviceHealthProvider.fromLaunch(arguments: ["--ui-test-device-health"], environment: [:]) == nil)
             #expect(UITestDeviceHealthProvider.fromLaunch(
                 arguments: ["--ui-test-device-health"], environment: [UITestDeviceHealthProvider.environmentKey: script]

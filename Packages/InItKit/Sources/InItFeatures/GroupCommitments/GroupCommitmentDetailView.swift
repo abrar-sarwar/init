@@ -46,6 +46,7 @@ public struct GroupCommitmentDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
         #endif
             .task { await model.load() }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("groupCommitment.detail")
     }
 

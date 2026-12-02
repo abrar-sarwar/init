@@ -43,6 +43,8 @@ struct CirclesInvitationsStrip: View {
             }
         }
         .task(id: reloadToken) { await model.load() }
+        // Contain, so the children keep their own identifiers (a bare container identifier replaces them all).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("circles.invitations")
     }
 }

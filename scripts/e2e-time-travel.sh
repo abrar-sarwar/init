@@ -35,7 +35,7 @@ begin;
 -- end_day stays: the commitment must still be open for the app's contributions to be accepted.
 update public.group_challenges set created_at = created_at - interval '$DAYS days', start_day = start_day - $DAYS where id = '$ID' and start_day is not null;
 update public.challenge_members set joined_at = joined_at - interval '$DAYS days' where challenge_id = '$ID';
-update public.circle_members set joined_at = joined_at - interval '$DAYS days'
+update public.circle_members set created_at = created_at - interval '$DAYS days'
   where circle_id = (select circle_id from public.group_challenges where id = '$ID');
 select 'HARNESS: commitment start_day=' || start_day || ' end_day=' || end_day || ' created_at=' || created_at as moved from public.group_challenges where id = '$ID';
 commit;
