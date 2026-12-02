@@ -300,3 +300,15 @@ Release-candidate branch `release/accountability-rc1` in `~/dev/init-rc`. See do
 Completion criterion (not yet met): create an account, onboard, join a circle with friends, create a shared commitment,
 contribute automatically, earn a shared achievement, unlock a reward, equip it, and see it across authorized accounts.
 Status of each item is tracked in the sections the workstreams append below.
+
+
+### Automatic group contributions (2026-12-02, branch worktree-auto-group-contributions)
+
+ADR 0021. `GroupContributionPlanner` (pure) derives the member's daily contributions from local tracking events;
+`GroupContributionSyncService` sends only changed days after each tracking sync, with a per-user persisted outbox, backoff,
+terminal refusals and purge on leave. Revisions need no new migration: `record_commitment_contribution` already upserts the
+member's own day (0016/0019); the seven-day revision window is a client rule. Automatic aggregate wins for linked sources;
+manual check-ins are for linked-manual only (`GroupContributionPrecedence`).
+Integration still to do after merge: set `TrackingServices.groupContributions` and create the service in `AppContainer` with the
+creation flow's `GroupCommitmentTrackingLinking` store; add `LocalGroupContributionOutboxStore` to `dataWipers.health`; have the
+manual check-in path call `GroupContributionPrecedence.allowsManual`. Verified with fakes only, no real HealthKit data.

@@ -10,6 +10,9 @@ public struct TrackingServices: Sendable {
     public var sampleProvider: (any TrackingProvider)?
     public var gymMonitor: (any GymAttendanceMonitoring)?
     public var places: (any PlaceSearching)?
+    /// Sends derived daily contributions for group commitments linked to a tracking source (ADR 0021). It runs
+    /// after every sync, inside the same gate. `nil` when the app was assembled without it.
+    public var groupContributions: (any GroupContributionSyncing)?
     /// One sync at a time for everyone sharing these services, so an older read can't overwrite a newer one.
     public let gate = SerialGate()
     let healthAuthorizationGate = SerialGate()
@@ -21,13 +24,15 @@ public struct TrackingServices: Sendable {
         providers: [any TrackingProvider] = [],
         sampleProvider: (any TrackingProvider)? = nil,
         gymMonitor: (any GymAttendanceMonitoring)? = nil,
-        places: (any PlaceSearching)? = nil
+        places: (any PlaceSearching)? = nil,
+        groupContributions: (any GroupContributionSyncing)? = nil
     ) {
         self.store = store
         self.providers = providers
         self.sampleProvider = sampleProvider
         self.gymMonitor = gymMonitor
         self.places = places
+        self.groupContributions = groupContributions
     }
 
     public func provider(for source: TrackingSourceID, sample: Bool) -> (any TrackingProvider)? {
@@ -132,6 +137,8 @@ public struct TrackingCoordinator: Sendable {
 
     public struct Report: Sendable, Hashable {
         public var recorded = 0
+        /// Days of group contributions sent to the server in this sync.
+        public var groupDaysSent = 0
         public var notes: [String] = []
         public var syncedAt: Date
     }
@@ -267,10 +274,41 @@ public struct TrackingCoordinator: Sendable {
     @discardableResult
     public func sync(alsoReading extra: Set<TrackingSourceID> = [], skipIfSyncedWithin: TimeInterval = 0) async -> Report {
         await services.gate.run {
-            let report = await performSync(skipIfSyncedWithin: skipIfSyncedWithin)
-            await readQuietly(extra.union(enabledInsights()), now: report.syncedAt, skipIfSyncedWithin: skipIfSyncedWithin)
+            var report = await performSync(skipIfSyncedWithin: skipIfSyncedWithin)
+            let linked = await services.groupContributions?.linkedSources() ?? []
+            await readQuietly(
+                extra.union(enabledInsights()).union(linked), now: report.syncedAt, skipIfSyncedWithin: skipIfSyncedWithin
+            )
+            await sendGroupContributions(into: &report, ignoringBackoff: skipIfSyncedWithin == 0, window: skipIfSyncedWithin)
             return report
         }
+    }
+
+    /// Hands the freshly read events to group commitments. Runs inside the sync gate, so it can't run twice at once.
+    private func sendGroupContributions(into report: inout Report, ignoringBackoff: Bool, window: TimeInterval) async {
+        guard let syncer = services.groupContributions else { return }
+        let coordinator = self
+        let result = await syncer.sync(
+            sourceState: { source in await coordinator.groupSourceState(source) },
+            ignoringBackoff: ignoringBackoff,
+            recentWindow: window
+        )
+        report.groupDaysSent = result.sent
+        report.notes.append(contentsOf: result.notes)
+    }
+
+    func groupSourceState(_ source: TrackingSourceID) async -> GroupContributionSourceState {
+        guard let status = await status(for: source) else { return .unavailable }
+        if !status.isEnabled {
+            return .turnedOff
+        }
+        if status.usingSampleData {
+            return .unavailable
+        }
+        if status.isActive {
+            return .ready
+        }
+        return status.needsSystemSettings || status.authorization.canAsk ? .accessOff : .unavailable
     }
 
     /// True when `source` read fine within `window` of `now` and nothing has told us it has more.
@@ -327,7 +365,8 @@ public struct TrackingCoordinator: Sendable {
                 defer { running.values.forEach { $0.cancel() } }
                 while !Task.isCancelled {
                     var wanted = Set<TrackingSourceID>()
-                    for source in await Set(coordinator.trackedGoals().compactMap(\.trackingSource)) {
+                    let linkedSources = await services.groupContributions?.linkedSources() ?? []
+                    for source in await Set(coordinator.trackedGoals().compactMap(\.trackingSource)).union(linkedSources) {
                         if await services.store.isSourceEnabled(source) {
                             wanted.insert(source)
                         }

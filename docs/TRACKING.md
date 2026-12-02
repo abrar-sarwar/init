@@ -225,6 +225,26 @@ Sample data proves the pipeline after the provider, nothing about the providers 
    month of readings, so check it after one. Never run on a real device.
 12. **Sleep consistency across a time-zone trip or DST change** on a real device's data.
 
+## Automatic group contributions (ADR 0021)
+
+A member can link one of their own sources to a group commitment (`GroupCommitmentTrackingLink`, on the device, never
+uploaded). After every `TrackingCoordinator.sync` (same triggers, same gate, same recent-sync window) the
+`GroupContributionSyncService` derives one number per local day from the local events, and sends only the days that changed
+since the server last acknowledged them. What leaves the phone: commitment, day, a number in the commitment's unit (or a tick
+for personal-only metrics), and a flag. Never readings, sample ids, device or source names, or times of day.
+
+- Missing data is not zero; revoked permission, a turned-off integration or sample data send nothing and keep what was sent.
+  The state appears as a line in the sync notes.
+- A late Health sync may revise a day up or down for seven days; older sent days are left alone.
+- Offline: queued with backoff (1 minute doubling to 6 hours); "Sync now" retries at once. A server refusal (for example a
+  block) stops sending for that commitment until the member's settings change.
+- Leaving a commitment stops and forgets the device-side outbox; the server keeps past contributions.
+- Precedence: a commitment linked to an automatic source is fed by the aggregate alone; manual check-ins are for commitments
+  linked by hand.
+- Manual check on a device: link steps to a commitment, walk, background and reopen, confirm the day arrives once, revise by
+  syncing Health later, switch Health access off in Settings and confirm nothing is sent. None of this has run against real
+  Health data.
+
 ## Unsupported here, said plainly in the UI
 
 - Core Motion is not used.
