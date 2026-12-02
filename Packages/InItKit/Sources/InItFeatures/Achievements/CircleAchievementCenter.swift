@@ -67,7 +67,11 @@ public struct CircleAchievementCenter: Sendable {
                 let granted = await dependencies.rewardGrants.grantCircleMemberRewards(
                     achievement: unlock.achievementID, circleID: state.circleID, for: viewer, now: now, quiet: !announce
                 )
-                earnedNames[unlock.id] = granted.compactMap { dependencies.rewardCatalog.definition($0.rewardID)?.name }
+                let freshNames = granted.compactMap { dependencies.rewardCatalog.definition($0.rewardID)?.name }
+                // Also what an earlier pass already granted but never got to announce.
+                let ownedNames = await dependencies.rewardGrants.ownedCircleMemberRewards(achievement: unlock.achievementID, for: viewer)
+                    .map(\.name)
+                earnedNames[unlock.id] = freshNames + ownedNames.filter { !freshNames.contains($0) }
             }
             for unlock in state.unlocks where !seen.contains(unlock.id) {
                 guard let definition = CircleAchievementCatalog.definition(unlock.achievementID) else { continue }

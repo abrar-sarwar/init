@@ -101,6 +101,19 @@ struct VerifiedProfileRewardGrantTests {
         #expect(await remote.circleClaims.count == 1, "an owned reward is not asked for again")
     }
 
+    @Test("The celebration can name a banner that an earlier pass already granted, and only for someone who owns it")
+    func ownedCircleMemberRewardsAreNamedEvenWhenGrantedEarlier() async {
+        let remote = FakeRewardRemote()
+        await remote.takePart(circleID: circle, achievementID: week.rawValue)
+        let (grants, _) = service(remote: remote)
+        #expect(await grants.ownedCircleMemberRewards(achievement: week, for: user).isEmpty, "nothing owned before the grant")
+        _ = await grants.grantCircleMemberRewards(achievement: week, circleID: circle, for: user, now: now)
+        // A later pass grants nothing new (the app was closed before the celebration), yet the banner is still owned.
+        #expect(await grants.grantCircleMemberRewards(achievement: week, circleID: circle, for: user, now: now).isEmpty)
+        #expect(await grants.ownedCircleMemberRewards(achievement: week, for: user).map(\.id) == ["profilebanner:steadyweek"])
+        #expect(await grants.ownedCircleMemberRewards(achievement: week, for: UserID(UUID())).isEmpty, "someone who took no part owns none")
+    }
+
     @Test("Never granted on the device's word: a refusal grants nothing, and neither does an unknown achievement")
     func serverMustAgree() async throws {
         let remote = FakeRewardRemote()

@@ -58,7 +58,7 @@ struct GroupCommitmentFeatureTests {
     }
 
     @Test("Counting by hand can be undone: the way back to automatic counting after a sign-out dropped the link")
-    func countAutomaticallyAgain() async throws {
+    func countAutomaticallyAgain() async {
         let deps = dependencies()
         let model = GroupCommitmentViewModel(commitmentID: DevelopmentFixtures.togetherStepsID, dependencies: deps, timeZoneID: "UTC")
         await model.load()
