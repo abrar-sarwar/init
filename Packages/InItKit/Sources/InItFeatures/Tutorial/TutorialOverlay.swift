@@ -106,17 +106,15 @@ struct TutorialOverlay: View {
         // Room below the spotlight stops at the tab bar, which Milo and his bubble must not cover.
         let floor = (frames[.tabBar]?.minY ?? size.height - insets.bottom) - Self.controlsBand
         let below = target.map { floor - $0.maxY >= groupHeight + Spacing.xl } ?? false
-        // And never under the pause and Skip controls at the top.
-        let controlsBottom = insets.top + Size.minimumTouchTarget + Spacing.lg
         let wanted: CGFloat = if let target {
             below
                 ? target.maxY + Spacing.lg + groupHeight / 2
-                : max(controlsBottom + groupHeight / 2, target.minY - Spacing.lg - groupHeight / 2)
+                : max(insets.top + Spacing.md + groupHeight / 2, target.minY - Spacing.lg - groupHeight / 2)
         } else {
             size.height * 0.42
         }
         // However it is placed, Milo and his bubble end above the pause and Skip row.
-        let centerY = min(wanted, floor - groupHeight / 2 - 8)
+        let centerY = min(wanted, floor - groupHeight / 2 - Spacing.sm)
         let centerX = min(
             max(target?.midX ?? size.width / 2, bubbleWidth / 2 + Spacing.screenMargin),
             size.width - bubbleWidth / 2 - Spacing.screenMargin
@@ -177,10 +175,10 @@ struct TutorialOverlay: View {
                     .accessibilityIdentifier("tutorial.skip")
             }
             .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(Color.black.opacity(0.35)))
+            .padding(.vertical, Spacing.xs)
+            .background(Capsule().fill(Overlay.controlsBand))
             .padding(.horizontal, Spacing.md)
-            .padding(.bottom, (frames[.tabBar].map { size.height - $0.minY } ?? insets.bottom) + 8)
+            .padding(.bottom, (frames[.tabBar].map { size.height - $0.minY } ?? insets.bottom) + Spacing.sm)
         }
     }
 

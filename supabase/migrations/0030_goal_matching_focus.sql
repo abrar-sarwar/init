@@ -1,4 +1,4 @@
--- Goal matching and Focus Mode 2.0 (ADR 0021). NOT applied to any hosted project.
+-- Goal matching and Focus Mode 2.0 (ADR 0030). NOT applied to any hosted project.
 -- Rollback: drop the three tables, the helper, the RPC, and delete the nine focus achievement rows.
 
 -- 1. Focus achievements ---------------------------------------------------------------------------

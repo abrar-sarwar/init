@@ -131,3 +131,27 @@ create screen says so and offers "Use an invite code").
   for private-network addresses in development builds; production builds require HTTPS.
 - The local publishable key is only valid for the stack on your Mac. Never put a service-role key anywhere in the app or repo.
 - Nothing in this repo has been pushed or merged into `main`.
+
+
+## Hosted mode (applied 2026-12-02 with the owner's approval)
+
+The owner approved applying the migrations to the hosted Supabase project **`init`** (ref `gsrjkyklwiviisdonncn`, region us-east-1; the CLI labels it
+"production"). What was done, in order:
+1. Read the remote migration history: `0001`-`0014` applied, nothing remote-only.
+2. `scripts/deploy-backend.sh` dry run: the 42 schema contract tests passed and exactly 14 migrations were pending (`0015`-`0021`, `0023`-`0025`, `0027`-`0030`;
+   `0022` is intentionally absent). No `drop table`/`drop column`/`truncate`: only replaced policies and a replaced trigger.
+3. A schema dump and a data dump were taken first and kept outside the repository (the database held one account and its presence/focus rows).
+4. `scripts/deploy-backend.sh --apply`: all 14 applied, exit 0; remote history is now `0001`-`0030`, none pending.
+5. Verified from a fresh schema dump of the hosted project: every new function and table is present, all 50 `public` tables have RLS, no
+   `SECURITY DEFINER` function lacks a fixed `search_path`; anonymous reads of `profiles` are refused (401); the auth health endpoint answers.
+   The hosted auth settings allow email sign-up with **no email confirmation** (`mailer_autoconfirm`), so a new account gets a session immediately.
+6. `Config/Secrets.Development.xcconfig` (gitignored) now holds `https://gsrjkyklwiviisdonncn.supabase.co`, the **publishable** key and the sync flags.
+
+Consequences:
+- The phone no longer needs your Mac: any network works, over HTTPS. The local backend (`scripts/alpha-backend.sh`) is only for offline work and can stay stopped.
+- Anything you do in the app now writes to the hosted project, including accounts, circles and messages. There is no staging copy.
+- Google sign-in is enabled on the server but the app has no Google client ids, so use email. Phone sign-in needs an SMS provider and is off.
+- Not done on the hosted project: Apple token revocation, cleanup of deleted circles' image files (documented blockers), Realtime, Storage uploads, backups beyond Supabase's own.
+- NOT verified against the hosted project: sign-up and the real flows. No test account was created there (it would add a real user and may send mail). The hosted schema was verified
+  by dump and by anonymous probes only; the full two-account checks ran against local stacks.
+- To go back to the Mac backend: `scripts/alpha-backend.sh start`, then `INIT_DEVELOPMENT_TEAM=<your team id> scripts/alpha-backend.sh xcconfig --force`, `make generate`, redeploy.

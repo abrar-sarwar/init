@@ -1,4 +1,4 @@
-# 0021 — Goal matching and Focus Mode 2.0 are built on what already exists
+# 0030 — Goal matching and Focus Mode 2.0 are built on what already exists
 
 Status: accepted. Migration 0030 is written and tested locally; it is not applied to any hosted project.
 
