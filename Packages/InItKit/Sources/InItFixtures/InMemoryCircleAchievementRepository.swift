@@ -52,6 +52,15 @@ public actor InMemoryCircleAchievementRepository: CircleAchievementRepository {
 
     private var book: Book
     private var hasLoaded = false
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = Book()
+        hasLoaded = false
+        runs = [:]
+    }
+
     private var runs: [String: [Date]] = [:]
     private let environment: CircleAchievementEnvironment
     private let load: @Sendable () async -> Book?

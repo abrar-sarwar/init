@@ -6,6 +6,13 @@ public actor LocalMessageRepository: MessageRepository, MessageInboxMetadataProv
     private let store: LocalStore
     private let membership: any CircleManaging
     private var messages: [CircleMessage]?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        messages = nil
+    }
+
     private let preferenceGate = SerialGate()
     private let seed: [CircleMessage]
     private var listeners: [CircleID: [UUID: AsyncStream<[CircleMessage]>.Continuation]] = [:]

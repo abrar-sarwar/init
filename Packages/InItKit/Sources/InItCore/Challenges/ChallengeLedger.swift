@@ -17,6 +17,13 @@ public actor ChallengeLedger: ChallengeRepository {
     public typealias AccessProvider = @Sendable (UserID, CircleID) async -> CircleAccess
 
     private var book: ChallengeBook?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     private let seed: ChallengeBook
     private let load: @Sendable () async -> ChallengeBook?
     private let save: @Sendable (ChallengeBook) async -> Void

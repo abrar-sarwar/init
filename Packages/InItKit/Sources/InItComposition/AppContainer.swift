@@ -84,12 +84,13 @@ public struct AppContainer: Sendable {
         blocks: any BlockRepository,
         commitments: any GroupCommitmentRepository,
         activity: any CircleActivityRepository,
+        cache: LocalCircleAchievementCache,
         isDevelopment: Bool
-    ) -> any CircleAchievementRepository {
+    ) -> (repository: any CircleAchievementRepository, local: InMemoryCircleAchievementRepository?) {
         if let remote {
-            return CachedCircleAchievementRepository(live: remote, cache: LocalCircleAchievementCache(store: store))
+            return (CachedCircleAchievementRepository(live: remote, cache: cache), nil)
         }
-        return InMemoryCircleAchievementRepository(
+        let local = InMemoryCircleAchievementRepository(
             seed: isDevelopment ? [DevelopmentFixtures.sampleCircleAchievementState()] : [],
             environment: CircleAchievementEnvironment(
                 circles: { user in await ((try? circles.circles(containing: user)) ?? []).map(\.id) },
@@ -119,6 +120,45 @@ public struct AppContainer: Sendable {
             load: { await store.load(InMemoryCircleAchievementRepository.Book.self, key: "circle-achievements") },
             save: { await store.save($0, key: "circle-achievements") }
         )
+        return (local, local)
+    }
+
+    /// The shared local worlds: removed as a whole when an account is deleted, with their in-memory copies, because they
+    /// can't be split per account on this device (see `LocalDataRegistry`).
+    private static func sharedWorldWipers(
+        store: LocalStore,
+        circles: LocalCircleRepository,
+        messages: LocalMessageRepository,
+        blocks: LocalBlockRepository,
+        challenges: ChallengeLedger,
+        sponsored: LocalSponsoredChallengeRepository,
+        collective: LocalCollectiveRepository,
+        focus: FocusLedger,
+        commitments: InMemoryGroupCommitmentRepository,
+        activity: InMemoryCircleActivityRepository,
+        circleAchievements: InMemoryCircleAchievementRepository?,
+        videos: LocalVideoRepository,
+        completions: LocalCompletionRepository
+    ) -> [any LocalDataWiping] {
+        [
+            LocalStoreKeyWiper(store: store, keys: { _ in ["completions"] }, discard: { await completions.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["circles"] }, discard: { await circles.discardCache() }),
+            LocalStoreKeyWiper(
+                store: store, keys: { _ in ["messages"] }, prefixes: { ["inbox-\($0.description)-"] },
+                discard: { await messages.discardCache() }
+            ),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["blocks"] }, discard: { await blocks.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["challenges"] }, discard: { await challenges.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["sponsored-challenges"] }, discard: { await sponsored.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["collective"] }, discard: { await collective.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["focus-rooms"] }, discard: { await focus.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["group-commitments"] }, discard: { await commitments.discardCache() }),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["circle-activity"] }, discard: { await activity.discardCache() }),
+            LocalStoreKeyWiper(
+                store: store, keys: { _ in ["circle-achievements"] }, discard: { await circleAchievements?.discardCache() }
+            ),
+            LocalStoreKeyWiper(store: store, keys: { _ in ["videos"] }, discard: { await videos.discardCache() }),
+        ]
     }
 
     public static func make(configuration: AppConfiguration, storeDirectory: URL? = nil) -> AppContainer {
@@ -133,6 +173,7 @@ public struct AppContainer: Sendable {
         )
         // Circle creation and joining publish achievement events through this wrapper (set up at the end).
         let achievementHook = AchievementPublishingHook()
+        var localProfiles: LocalProfileRepository?
         let profiles: any ProfileRepository
         let ledgerStore = LocalAchievementLedgerStore(store: store)
         let inventoryStore = LocalRewardInventoryStore(store: store)
@@ -202,12 +243,16 @@ public struct AppContainer: Sendable {
             } else {
                 // The project has not been given the profile-sync migration: signing in works, but
                 // the server could not return a full profile or check a username. Profiles stay here.
-                profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+                let local = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+                localProfiles = local
+                profiles = local
                 backendDescription = "Supabase auth · profiles on this device · \(supabase.url.host() ?? "unknown host")"
             }
         } else {
             auth = LocalAuthRepository(store: store)
-            profiles = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+            let local = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+            localProfiles = local
+            profiles = local
             backendDescription = "Local development store"
         }
 
@@ -215,6 +260,13 @@ public struct AppContainer: Sendable {
             store: store,
             goals: goals,
             seed: isDevelopment ? DevelopmentFixtures.sampleSponsoredChallenges(now: Date()) : []
+        )
+        let localMedia = LocalMediaRepository(store: store)
+        let localVideos = LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : [])
+        let localMessages = LocalMessageRepository(
+            store: store,
+            membership: circles,
+            seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
         )
         var wired = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
@@ -230,32 +282,29 @@ public struct AppContainer: Sendable {
                 build: configuration.buildNumber,
                 backendDescription: backendDescription
             ),
-            media: LocalMediaRepository(store: store),
-            videos: LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : []),
+            media: localMedia,
+            videos: localVideos,
             sponsoredChallenges: sponsored,
             circleManager: AchievementCircleManager(circles, hook: achievementHook),
             goalMaintenance: goals,
-            messages: LocalMessageRepository(
-                store: store,
-                membership: circles,
-                seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
-            )
+            messages: localMessages
         )
         wired.friends = friends
         // Without the backend, focus rooms live on this device and are solo: nobody else can be
         // shown as present, because nobody else's activity is known here.
-        wired.focusRooms = focusRooms ?? FocusLedger(
+        let localFocus = FocusLedger(
             access: { _, _ in FocusLedger.Access(isFriend: false, isCircleMember: false, isBlocked: false) },
             load: { await store.load(FocusBook.self, key: "focus-rooms") },
             save: { await store.save($0, key: "focus-rooms") }
         )
+        wired.focusRooms = focusRooms ?? localFocus
         let earnedStore = LocalAchievementRepository(store: store)
         wired.achievements = earnedStore
         wired.achievementLedger = ledgerStore
         wired.achievementSync = achievementSync
         wired.rewardInventory = inventoryStore
         wired.rewardRemote = rewardRemote
-        wired.challenges = ChallengeLedger(
+        let challengeLedger = ChallengeLedger(
             seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
             access: ChallengeLedger.access(from: circles),
             load: {
@@ -265,6 +314,7 @@ public struct AppContainer: Sendable {
             },
             save: { await store.save($0, key: "challenges") }
         )
+        wired.challenges = challengeLedger
         let trackingStore = LocalTrackingStore(store: store)
         wired.tracking = makeTracking(store: trackingStore, isDevelopment: isDevelopment)
         let onboardingDrafts = LocalOnboardingDraftStore(store: store)
@@ -290,13 +340,14 @@ public struct AppContainer: Sendable {
             now: { Date() },
             circleMembers: { await circles.members(of: $0) }
         )
-        wired.groupCommitments = groupCommitments ?? InMemoryGroupCommitmentRepository(
+        let localCommitments = InMemoryGroupCommitmentRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
             environment: commitmentWorld,
             load: { await store.load(GroupCommitmentBook.self, key: "group-commitments") },
             save: { await store.save($0, key: "group-commitments") }
         )
-        wired.circleActivity = circleActivity ?? InMemoryCircleActivityRepository(
+        wired.groupCommitments = groupCommitments ?? localCommitments
+        let localActivity = InMemoryCircleActivityRepository(
             seed: isDevelopment ? DevelopmentFixtures.sampleCircleActivityBook : CircleActivityBook(),
             environment: ActivityEnvironment(
                 isMember: { user, circleID in await circles.membership(of: user, in: circleID).isMember },
@@ -308,25 +359,34 @@ public struct AppContainer: Sendable {
             load: { await store.load(CircleActivityBook.self, key: "circle-activity") },
             save: { await store.save($0, key: "circle-activity") }
         )
-        wired.circleCelebrations = LocalCircleCelebrationStore(store: store)
-        wired.circleAchievements = makeCircleAchievements(
+        wired.circleActivity = circleActivity ?? localActivity
+        // Kept, not created inline: both are wiped with the rest of the account's data.
+        let circleCelebrations = LocalCircleCelebrationStore(store: store)
+        wired.circleCelebrations = circleCelebrations
+        let circleAchievementCache = LocalCircleAchievementCache(store: store)
+        let circleAchievementWiring = makeCircleAchievements(
             remote: circleAchievementsRemote, store: store, circles: circles, blocks: blockStore,
-            commitments: wired.groupCommitments, activity: wired.circleActivity, isDevelopment: isDevelopment
+            commitments: wired.groupCommitments, activity: wired.circleActivity, cache: circleAchievementCache,
+            isDevelopment: isDevelopment
         )
+        wired.circleAchievements = circleAchievementWiring.repository
+        let localCircleAchievements = circleAchievementWiring.local
         #if canImport(Contacts) && os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.contactBook = DeviceContactBook()
             }
         #endif
-        wired.collective = LocalCollectiveRepository(
+        let localCollective = LocalCollectiveRepository(
             store: store,
             seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil
         )
+        wired.collective = localCollective
         let nutritionStore = LocalNutritionRepository(store: store)
         let dashboardStore = LocalDashboardStore(store: store)
         wired.nutrition = nutritionStore
         wired.dashboards = dashboardStore
-        wired.completions = LocalCompletionRepository(store: store)
+        let localCompletions = LocalCompletionRepository(store: store)
+        wired.completions = localCompletions
         #if os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
@@ -343,6 +403,12 @@ public struct AppContainer: Sendable {
         wired.healthRecords = healthRecordsStore
         wired.rewards = rewardStore
         wired.wrapped = WrappedServices(preferences: wrappedStore)
+        let sharedWorlds = sharedWorldWipers(
+            store: store, circles: circles, messages: localMessages, blocks: localBlocks, challenges: challengeLedger,
+            sponsored: sponsored, collective: localCollective, focus: localFocus, commitments: localCommitments,
+            activity: localActivity, circleAchievements: localCircleAchievements, videos: localVideos,
+            completions: localCompletions
+        )
         wired.dataWipers = LocalDataWipers(
             health: [
                 trackingStore,
@@ -353,12 +419,22 @@ public struct AppContainer: Sendable {
                 GoalHealthEntryWiper(goals: goals)
             ],
             account: [
+                // Timers are found through the account's goals, so this runs before the goals are removed.
+                ClosureDataWiper { user in
+                    let owned = await ((try? goals.goals(ownedBy: user)) ?? []).map(\.id)
+                    UserDefaultsFocusTimerStore().removeTimers(for: owned)
+                },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
+                circleAchievementCache, circleCelebrations, localMedia,
+                TutorialProgressStore(),
+                PresenceDeviceWiper(),
                 ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
+                ClosureDataWiper { await store.remove(key: "profile-cosmetics-\($0.description)") },
                 ClosureDataWiper { await onboardingDrafts.clear(for: $0) },
                 ClosureDataWiper { _ in UserDefaultsSavedIdeas.clear() },
-            ]
+            ] + sharedWorlds + (localProfiles.map { [$0 as any LocalDataWiping] } ?? [])
         )
+        wired.deletionMarker = UserDefaultsAccountDeletionMarker()
         #if os(iOS)
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.wrapped.readyScheduler = LocalWrappedReadyScheduler()

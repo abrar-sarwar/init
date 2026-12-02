@@ -52,7 +52,7 @@ public struct TutorialProgress: Codable, Equatable, Sendable {
     }
 }
 
-public struct TutorialProgressStore: @unchecked Sendable {
+public struct TutorialProgressStore: LocalDataWiping, @unchecked Sendable {
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -61,6 +61,10 @@ public struct TutorialProgressStore: @unchecked Sendable {
 
     private func key(_ user: UserID) -> String {
         "tutorial.progress.\(user.description)"
+    }
+
+    public func wipeLocalData(for userID: UserID) async {
+        defaults.removeObject(forKey: key(userID))
     }
 
     public func load(for user: UserID) -> TutorialProgress? {

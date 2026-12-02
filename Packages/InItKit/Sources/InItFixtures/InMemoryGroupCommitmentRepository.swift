@@ -52,6 +52,13 @@ public struct CommitmentEnvironment: Sendable {
 /// accounts. Storage is injected as two closures (memory, JSON file), as `ChallengeLedger` does.
 public actor InMemoryGroupCommitmentRepository: GroupCommitmentRepository {
     private var book: GroupCommitmentBook?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     private let seed: GroupCommitmentBook
     private let environment: CommitmentEnvironment
     private let load: @Sendable () async -> GroupCommitmentBook?

@@ -54,6 +54,13 @@ public struct ActivityEnvironment: Sendable {
 /// per person per event per kind, daily caps, opt-outs, blocked people hidden, read marks per person.
 public actor InMemoryCircleActivityRepository: CircleActivityRepository {
     private var book: CircleActivityBook?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     private let seed: CircleActivityBook
     private let environment: ActivityEnvironment
     private let load: @Sendable () async -> CircleActivityBook?

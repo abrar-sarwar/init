@@ -9,6 +9,12 @@ public actor LocalCollectiveRepository: CollectiveRepository {
     private let seed: CollectiveBook?
     private var book: CollectiveBook?
 
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     /// - Parameter seed: labelled sample data used when nothing has been stored yet (development only).
     public init(store: LocalStore, seed: CollectiveBook? = nil) {
         self.store = store

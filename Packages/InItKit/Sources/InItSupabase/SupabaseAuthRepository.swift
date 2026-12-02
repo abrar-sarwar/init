@@ -72,14 +72,19 @@ public struct SupabaseAuthRepository: AuthRepository {
     /// SDK's own stored session, and only after the server has confirmed. The caller wipes the rest.
     public func deleteAccount() async throws {
         let userID: UserID
+        let api: PostgrestClient
         do {
             userID = try await UserID(client.auth.session.user.id)
+            api = try await SupabaseRPC(client: client, configuration: configuration).database(userID)
         } catch {
             throw Self.deletionError(error, signedOutIsKnown: true)
         }
         do {
-            // True when this call deleted the account, false when a retry found it already gone. Both are done.
-            _ = try await SupabaseRPC(client: client, configuration: configuration).flag("delete_my_account", [:], viewer: userID)
+            // True when this call deleted the account, false when a retry found it already gone. Both are done. The
+            // session is NOT checked afterwards: deleting the account is what ends it, so a check would report
+            // "signed out" for a deletion that succeeded.
+            let params: [String: RPCValue] = [:]
+            let _: Bool = try await api.rpc("delete_my_account", params: params).execute().value
         } catch {
             throw Self.deletionError(error, signedOutIsKnown: false)
         }
@@ -90,12 +95,27 @@ public struct SupabaseAuthRepository: AuthRepository {
         try? await client.auth.signOut(scope: .local)
     }
 
+    /// - Parameter signedOutIsKnown: `true` while looking up the session, before anything was sent (so "unauthorized" means
+    ///   nothing was deleted); `false` once the request was sent, where an "unauthorized" answer means the account is
+    ///   probably gone (`probablyDeleted`) rather than that the person was signed out.
     static func deletionError(_ error: any Error, signedOutIsKnown: Bool) -> AccountDeletionError {
         if (error as NSError).domain == NSURLErrorDomain {
             return .offline
         }
-        if case RepositoryError.unauthorized = error {
-            return .notSignedIn
+        let unauthorized: Bool = {
+            if case RepositoryError.unauthorized = error {
+                return true
+            }
+            if let postgrest = error as? PostgrestError, let code = postgrest.code {
+                return code.hasPrefix("PGRST30") || code == "401"
+            }
+            if let http = error as? HTTPError {
+                return http.response.statusCode == 401
+            }
+            return false
+        }()
+        if unauthorized {
+            return signedOutIsKnown ? .notSignedIn : .probablyDeleted
         }
         if signedOutIsKnown, String(describing: error).lowercased().contains("session") {
             return .notSignedIn

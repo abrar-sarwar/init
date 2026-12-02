@@ -50,6 +50,8 @@ public final class AccountDeletionViewModel {
 
     public var typed = ""
     public private(set) var phase: Phase = .confirming
+    /// Said after a deletion that couldn't be confirmed but whose device wipe went ahead.
+    public private(set) var note: String?
     public let handle: String?
     private let perform: @MainActor () async -> AccountDeletionOutcome
 
@@ -91,6 +93,9 @@ public final class AccountDeletionViewModel {
         phase = .deleting
         switch await perform() {
         case .deleted: phase = .deleted
+        case let .deletedUnconfirmed(text):
+            note = text
+            phase = .deleted
         case let .failed(message): phase = .failed(message)
         case .ignored: phase = .confirming
         }

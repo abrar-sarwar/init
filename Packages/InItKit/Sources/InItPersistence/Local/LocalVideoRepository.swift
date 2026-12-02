@@ -22,6 +22,12 @@ public actor LocalVideoRepository: VideoRepository {
     private let seed: [VideoPost]
     private var data: Persisted?
 
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        data = nil
+    }
+
     public init(store: LocalStore, seed: [VideoPost] = []) {
         self.store = store
         self.seed = seed

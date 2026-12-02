@@ -46,7 +46,27 @@ public final class SessionController {
 
     public func refresh() async {
         let state = await dependencies.auth.currentState()
+        await finishInterruptedDeletions(given: state)
         await apply(state)
+    }
+
+    /// A deletion that was started on this device but never finished here: the server may have removed the account
+    /// while the answer was lost. With no session for that account any more (or another account signed in), the same
+    /// wipe as after a confirmed deletion runs now. If the account is still signed in nothing was deleted: the mark just goes.
+    private func finishInterruptedDeletions(given state: AuthState) async {
+        let marker = dependencies.deletionMarker
+        for user in await marker.pending() {
+            var stillSignedIn = false
+            switch state {
+            case let .signedIn(session): stillSignedIn = session.userID == user
+            case .offline: stillSignedIn = true
+            case .signedOut: break
+            }
+            if !stillSignedIn {
+                await dependencies.dataWipers.wipeAfterDeletion(for: user)
+            }
+            await marker.clear(user)
+        }
     }
 
     private func apply(_ state: AuthState) async {
@@ -62,6 +82,8 @@ public final class SessionController {
             profile = nil
             phase = .signedOut
         case let .signedIn(session):
+            // Being able to sign in proves the account exists: an unfinished deletion mark for it no longer applies.
+            await dependencies.deletionMarker.clear(session.userID)
             await dependencies.reminders?.activate(for: session.userID)
             await dependencies.tracking.store.bindAccount(session.userID)
             profile = try? await dependencies.profiles.profile(for: session.userID)
@@ -140,6 +162,8 @@ public final class SessionController {
         try? await dependencies.auth.signOut()
         dependencies.identityProviders.forEach { $0.signOut() }
         if let leaving {
+            // Signing out after a deletion that failed is a choice to keep the account: no wipe is owed.
+            await dependencies.deletionMarker.clear(leaving)
             // Health readings, saved places and visits belong to the person, not to whoever signs in next.
             await dependencies.dataWipers.wipeAfterSignOut(for: leaving)
         }
@@ -160,25 +184,49 @@ public final class SessionController {
         isBusy = true
         defer { isBusy = false }
         let leaving = phase.session?.userID
+        let marker = dependencies.deletionMarker
+        // Written BEFORE the server is asked: if the server deletes the account but the answer is lost, the next launch
+        // still knows this device owes a wipe for that account.
+        if let leaving {
+            await marker.markPending(leaving)
+        }
         do {
             try await dependencies.auth.deleteAccount()
+        } catch AccountDeletionError.probablyDeleted {
+            // The request was sent and the server then no longer recognised the account: treat it as deleted.
+            await finishDeletion(of: leaving)
+            let note = AccountDeletionError.probablyDeleted.errorDescription ?? ""
+            errorMessage = note // the welcome screen carries the note
+            return .deletedUnconfirmed(note)
         } catch let error as AccountDeletionError {
+            // Offline can still hide a deletion that went through, so that mark stays for the next launch to settle.
+            // A refusal or a failure that never reached the account is final: nothing was deleted, the mark goes.
+            if error != .offline, let leaving {
+                await marker.clear(leaving)
+            }
             return .failed(error.errorDescription ?? AccountDeletionError.failed.errorDescription ?? "")
         } catch {
+            if let leaving {
+                await marker.clear(leaving)
+            }
             return .failed(AccountDeletionError.failed.errorDescription ?? "")
         }
-        // The server confirmed. From here on nothing can bring the account back, so remove what this device holds:
-        // goals, check-ins, achievements, rewards, Health and location data, onboarding draft, Wrapped choices,
-        // Milo's look, and (through `apply`) reminders and the tracking binding.
+        await finishDeletion(of: leaving)
+        return .deleted
+    }
+
+    /// The server confirmed (or the account is as good as gone). From here nothing can bring the account back, so remove
+    /// what this device holds, clear the mark and go to the welcome screen.
+    private func finishDeletion(of leaving: UserID?) async {
         dependencies.identityProviders.forEach { $0.signOut() }
         if let leaving {
             await dependencies.dataWipers.wipeAfterDeletion(for: leaving)
+            await dependencies.deletionMarker.clear(leaving)
         }
         identityHint = nil
         errorMessage = nil
         landingTab = nil
         await apply(.signedOut)
-        return .deleted
     }
 
     /// Show the new commitment on Today immediately after onboarding.
@@ -263,6 +311,9 @@ public final class SessionController {
 /// What happened to a request to delete the account. `failed` carries the final wording for the person.
 public enum AccountDeletionOutcome: Sendable, Equatable {
     case deleted
+    /// The account is almost certainly deleted (the server stopped recognising it after the request was sent). The device
+    /// was wiped like after a confirmed deletion; the text explains it.
+    case deletedUnconfirmed(String)
     case failed(String)
     /// Another sign-in, sign-out or deletion was already running.
     case ignored

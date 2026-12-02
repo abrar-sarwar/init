@@ -24,6 +24,13 @@ public actor LocalCircleRepository: CircleManaging, CircleMembershipObserving {
     private var membershipObservations: [UUID: MembershipObservation] = [:]
     private let store: LocalStore
     private var data: Persisted?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        data = nil
+    }
+
     private let seed: (circles: [Circle], memberships: [(CircleID, UserID, CircleMembershipRole)])?
 
     /// - Parameter seed: applied once, synchronously with the first load, when the store is empty.

@@ -129,6 +129,8 @@ public struct AppDependencies: Sendable {
     public var rewards: any RewardRepository = InMemoryRewardRepository()
     /// The device-local stores to clear on sign-out (Health and location data) and on account deletion (everything).
     public var dataWipers = LocalDataWipers()
+    /// Marks a deletion as started (before the server is asked), so a deletion whose answer was lost is still finished.
+    public var deletionMarker: any AccountDeletionMarking = InMemoryAccountDeletionMarker()
     /// Which outfit each kind of goal counts toward.
     public var costumes: CostumeTrackCatalog = .standard
     /// Wrapped: device-local sharing preferences and the optional "your week is ready" notification (ADR 0019).

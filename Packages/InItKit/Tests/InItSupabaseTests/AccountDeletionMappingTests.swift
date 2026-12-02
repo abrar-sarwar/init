@@ -20,6 +20,7 @@ struct AccountDeletionMappingTests {
 
     @Test("Someone else's session is unauthorized, not a failure to retry")
     func unauthorized() {
-        #expect(SupabaseAuthRepository.deletionError(RepositoryError.unauthorized, signedOutIsKnown: false) == .notSignedIn)
+        #expect(SupabaseAuthRepository.deletionError(RepositoryError.unauthorized, signedOutIsKnown: false) == .probablyDeleted)
+        #expect(SupabaseAuthRepository.deletionError(RepositoryError.unauthorized, signedOutIsKnown: true) == .notSignedIn)
     }
 }
