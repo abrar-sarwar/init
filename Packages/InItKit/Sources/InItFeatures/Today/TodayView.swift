@@ -41,70 +41,82 @@ public struct TodayView: View {
         self.dependencies = dependencies
     }
 
+    /// Split out and type-erased: the whole screen as one nested generic type overflows the 1 MB main
+    /// thread stack on a physical iPhone while resolving its metadata (the simulator has 8 MB).
+    @ViewBuilder
+    private func loadedContent(_ items: [GoalProgressItem]) -> some View {
+        summaryCard
+        if !viewModel.week.isEmpty {
+            WeekStrip(
+                days: viewModel.week,
+                selected: viewModel.selectedDay,
+                isCurrentWeek: viewModel.isShowingCurrentWeek,
+                onSelect: { day in
+                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+                        viewModel.select(day.isToday ? nil : day.date)
+                    }
+                },
+                onShift: { weeks in viewModel.shiftWeek(by: weeks) }
+            )
+        }
+        if viewModel.selectedDay != nil {
+            // Another day: what it held, in place of today's actions.
+            dayPlan
+        } else {
+            quickActions
+            if !items.isEmpty {
+                commitments
+                completed
+            }
+            if let costume = viewModel.costumeCelebration {
+                costumeUnlock(costume)
+            }
+            dashboard
+            if items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
+                NavigationLink {
+                    WeightTrackingView(dependencies: dependencies)
+                } label: {
+                    Label("Weight history", systemImage: "chart.xyaxis.line")
+                        .font(Typography.bodyEmphasis)
+                        .frame(minHeight: Size.minimumTouchTarget)
+                }
+                .accessibilityIdentifier("today.weight")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var lowerSections: some View {
+        FriendsRightNow(
+            friends: viewModel.activeFriends,
+            rooms: viewModel.joinableFocus,
+            ongoing: viewModel.ongoingFocus,
+            onLockIn: { showLockIn = true }
+        )
+        GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
+        circles
+        recentActivity
+        if !viewModel.items.isEmpty {
+            recapLink
+        }
+        ChallengeListSection(
+            "Your challenges",
+            subtitle: "Progress you log on a goal you brought counts here too",
+            source: .joined,
+            dependencies: dependencies,
+            reloadToken: challengeReload + viewModel.loadCount
+        )
+    }
+
     public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.lg) {
                     header
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
-                        summaryCard
-                        if !viewModel.week.isEmpty {
-                            WeekStrip(
-                                days: viewModel.week,
-                                selected: viewModel.selectedDay,
-                                isCurrentWeek: viewModel.isShowingCurrentWeek,
-                                onSelect: { day in
-                                    withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
-                                        viewModel.select(day.isToday ? nil : day.date)
-                                    }
-                                },
-                                onShift: { weeks in viewModel.shiftWeek(by: weeks) }
-                            )
-                        }
-                        if viewModel.selectedDay != nil {
-                            // Another day: what it held, in place of today's actions.
-                            dayPlan
-                        } else {
-                            quickActions
-                            if !items.isEmpty {
-                                commitments
-                                completed
-                            }
-                            if let costume = viewModel.costumeCelebration {
-                                costumeUnlock(costume)
-                            }
-                            dashboard
-                            if items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
-                                NavigationLink {
-                                    WeightTrackingView(dependencies: dependencies)
-                                } label: {
-                                    Label("Weight history", systemImage: "chart.xyaxis.line")
-                                        .font(Typography.bodyEmphasis)
-                                        .frame(minHeight: Size.minimumTouchTarget)
-                                }
-                                .accessibilityIdentifier("today.weight")
-                            }
-                        }
+                        AnyView(loadedContent(items))
                     }
-                    FriendsRightNow(
-                        friends: viewModel.activeFriends,
-                        rooms: viewModel.joinableFocus,
-                        ongoing: viewModel.ongoingFocus,
-                        onLockIn: { showLockIn = true }
-                    )
-                    GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
-                    circles
-                    recentActivity
-                    if !viewModel.items.isEmpty {
-                        recapLink
-                    }
-                    ChallengeListSection(
-                        "Your challenges",
-                        subtitle: "Progress you log on a goal you brought counts here too",
-                        source: .joined,
-                        dependencies: dependencies,
-                        reloadToken: challengeReload + viewModel.loadCount
-                    )
+                    AnyView(lowerSections)
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.tabBarClearance)
