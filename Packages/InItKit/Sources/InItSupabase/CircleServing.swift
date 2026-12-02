@@ -83,7 +83,13 @@ struct CircleWrite: Encodable, Equatable, Sendable {
     var ownerFields: Bool
 
     private enum Keys: String, CodingKey {
-        case id, name, tagline, about, rules, visibility, initials
+        case id
+        case name
+        case tagline
+        case about
+        case rules
+        case visibility
+        case initials
         case ownerId = "owner_id"
         case memberLimit = "member_limit"
         case focusCategories = "focus_categories"

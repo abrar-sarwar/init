@@ -9,8 +9,13 @@ import Testing
 final class ViewerBox: @unchecked Sendable {
     private let lock = NSLock()
     private var user: UserID?
-    var current: UserID? { lock.withLock { user } }
-    func set(_ value: UserID?) { lock.withLock { user = value } }
+    var current: UserID? {
+        lock.withLock { user }
+    }
+
+    func set(_ value: UserID?) {
+        lock.withLock { user = value }
+    }
 }
 
 /// One circle repository under test and the way to act as a person.
@@ -18,7 +23,9 @@ struct CircleRig: Sendable {
     enum Kind: String, CaseIterable, Sendable, CustomTestStringConvertible {
         case local = "LocalCircleRepository"
         case supabase = "SupabaseCircleRepository (simulated server)"
-        var testDescription: String { rawValue }
+        var testDescription: String {
+            rawValue
+        }
     }
 
     let kind: Kind
@@ -55,7 +62,10 @@ struct CircleRig: Sendable {
 struct CircleRepositoryConformanceTests {
     private let owner = UserID(), alice = UserID(), bob = UserID(), cam = UserID()
 
-    @Test("Creating makes the creator the owner; the owner reads the code, nobody else does, ordinary reads never carry it", arguments: CircleRig.Kind.allCases)
+    @Test(
+        "Creating makes the creator the owner; the owner reads the code, nobody else does, ordinary reads never carry it",
+        arguments: CircleRig.Kind.allCases
+    )
     func creation(_ kind: CircleRig.Kind) async throws {
         let rig = CircleRig.make(kind)
         let circle = Circle(name: "Crew", visibility: .inviteOnly, ownerID: owner)
@@ -81,7 +91,10 @@ struct CircleRepositoryConformanceTests {
         #expect(try await rig.as(cam).circles(containing: cam).isEmpty)
     }
 
-    @Test("Redeeming a code joins once, is idempotent, and fails the same way for wrong and unusable codes", arguments: CircleRig.Kind.allCases)
+    @Test(
+        "Redeeming a code joins once, is idempotent, and fails the same way for wrong and unusable codes",
+        arguments: CircleRig.Kind.allCases
+    )
     func redeeming(_ kind: CircleRig.Kind) async throws {
         let rig = CircleRig.make(kind)
         let invite = Circle(name: "Invite", visibility: .inviteOnly, ownerID: owner)
@@ -101,7 +114,10 @@ struct CircleRepositoryConformanceTests {
         await #expect(throws: CircleError.invalidCode) { _ = try await rig.as(bob).redeemInvite(code: "", userID: bob) }
         // Request-only and private circles never admit by code; the failure is the same as for an unknown code.
         if kind == .local {
-            await #expect(throws: CircleError.invalidCode) { _ = try await rig.as(bob).redeemInvite(code: requestOnly.inviteCode, userID: bob) }
+            await #expect(throws: CircleError.invalidCode) { _ = try await rig.as(bob).redeemInvite(
+                code: requestOnly.inviteCode,
+                userID: bob
+            ) }
         } else if let server = rig.server {
             for id in [requestOnly.id, hidden.id] {
                 let secret = try #require(await server.code(of: id.rawValue))
@@ -142,18 +158,31 @@ struct CircleRepositoryConformanceTests {
         try await rig.as(alice).requestToJoin(circleID: circle.id, userID: alice)
         try await rig.as(bob).requestToJoin(circleID: circle.id, userID: bob)
         #expect(await rig.as(alice).membership(of: alice, in: circle.id) == .requested)
-        #expect(Set(await rig.as(owner).pendingRequests(for: circle.id, requestedBy: owner)) == [alice, bob])
+        #expect(await Set(rig.as(owner).pendingRequests(for: circle.id, requestedBy: owner)) == [alice, bob])
         #expect(await rig.as(alice).pendingRequests(for: circle.id, requestedBy: alice).isEmpty)
-        await #expect(throws: CircleError.notAllowed) { try await rig.as(alice).resolveRequest(circleID: circle.id, userID: alice, approve: true, by: alice) }
+        await #expect(throws: CircleError.notAllowed) { try await rig.as(alice).resolveRequest(
+            circleID: circle.id,
+            userID: alice,
+            approve: true,
+            by: alice
+        ) }
         try await rig.as(owner).resolveRequest(circleID: circle.id, userID: alice, approve: true, by: owner)
         try await rig.as(owner).resolveRequest(circleID: circle.id, userID: bob, approve: false, by: owner)
         #expect(await rig.as(alice).membership(of: alice, in: circle.id) == .member(.member))
         #expect(await rig.as(bob).membership(of: bob, in: circle.id) == .notMember)
-        await #expect(throws: CircleError.noSuchRequest) { try await rig.as(owner).resolveRequest(circleID: circle.id, userID: bob, approve: true, by: owner) }
+        await #expect(throws: CircleError.noSuchRequest) { try await rig.as(owner).resolveRequest(
+            circleID: circle.id,
+            userID: bob,
+            approve: true,
+            by: owner
+        ) }
         #expect(await rig.as(owner).pendingRequests(for: circle.id, requestedBy: owner).isEmpty)
     }
 
-    @Test("Open circles are joined directly (and again is a no-op); discovery lists open and request-only only", arguments: CircleRig.Kind.allCases)
+    @Test(
+        "Open circles are joined directly (and again is a no-op); discovery lists open and request-only only",
+        arguments: CircleRig.Kind.allCases
+    )
     func openAndDiscovery(_ kind: CircleRig.Kind) async throws {
         let rig = CircleRig.make(kind)
         let open = Circle(name: "Open", visibility: .public, ownerID: owner)
@@ -163,7 +192,7 @@ struct CircleRepositoryConformanceTests {
         for c in [open, ask, invite, hidden] {
             try await rig.as(owner).create(c, ownerID: owner)
         }
-        #expect(Set(try await rig.as(cam).discoverableCircles().map(\.name)) == ["Open", "Ask"])
+        #expect(try await Set(rig.as(cam).discoverableCircles().map(\.name)) == ["Open", "Ask"])
         #expect(try await rig.as(cam).discoverableCircles().allSatisfy { $0.inviteCode.isEmpty })
         try await rig.as(alice).join(circleID: open.id, userID: alice)
         try await rig.as(alice).join(circleID: open.id, userID: alice)
@@ -173,7 +202,10 @@ struct CircleRepositoryConformanceTests {
         await #expect(throws: (any Error).self) { _ = try await rig.as(cam).circle(id: UUID().circleID) }
     }
 
-    @Test("Leaving and removing: owners cannot leave, members can, only owner and admins remove, never an owner", arguments: CircleRig.Kind.allCases)
+    @Test(
+        "Leaving and removing: owners cannot leave, members can, only owner and admins remove, never an owner",
+        arguments: CircleRig.Kind.allCases
+    )
     func leavingAndRemoving(_ kind: CircleRig.Kind) async throws {
         let rig = CircleRig.make(kind)
         let circle = Circle(name: "Crew", visibility: .public, ownerID: owner)
@@ -187,7 +219,8 @@ struct CircleRepositoryConformanceTests {
         #expect(try await rig.as(alice).circles(containing: alice).isEmpty)
         await #expect(throws: CircleError.notAllowed) { try await rig.as(bob).removeMember(circleID: circle.id, userID: cam, by: bob) }
         try await rig.as(owner).removeMember(circleID: circle.id, userID: bob, by: owner)
-        #expect(await rig.as(owner).members(of: circle.id).sorted { $0.description < $1.description } == [owner, cam].sorted { $0.description < $1.description })
+        #expect(await rig.as(owner).members(of: circle.id).sorted { $0.description < $1.description } == [owner, cam]
+            .sorted { $0.description < $1.description })
         // Nobody removes the owner: refused on the server, ignored on the device; either way the owner stays.
         try? await rig.as(owner).removeMember(circleID: circle.id, userID: owner, by: owner)
         try? await rig.as(cam).removeMember(circleID: circle.id, userID: owner, by: cam)
@@ -200,7 +233,9 @@ struct CircleRepositoryConformanceTests {
         let circle = Circle(name: "Handover", visibility: .public, ownerID: owner)
         try await rig.as(owner).create(circle, ownerID: owner)
         try await rig.as(alice).join(circleID: circle.id, userID: alice)
-        await #expect(throws: CircleError.notAllowed) { try await rig.as(alice).transferOwnership(circleID: circle.id, to: alice, by: alice) }
+        await #expect(throws: CircleError.notAllowed) {
+            try await rig.as(alice).transferOwnership(circleID: circle.id, to: alice, by: alice)
+        }
         await #expect(throws: CircleError.notAllowed) { try await rig.as(owner).transferOwnership(circleID: circle.id, to: cam, by: owner) }
         try await rig.as(owner).transferOwnership(circleID: circle.id, to: alice, by: owner)
         #expect(await rig.as(alice).membership(of: alice, in: circle.id) == .member(.owner))
@@ -227,7 +262,10 @@ struct CircleRepositoryConformanceTests {
         #expect(try await rig.as(alice).circle(id: circle.id).tagline == nil, "clearing a field clears it")
     }
 
-    @Test("Membership changes are observed: not a member, then a member after redeeming, then not after leaving", arguments: CircleRig.Kind.allCases)
+    @Test(
+        "Membership changes are observed: not a member, then a member after redeeming, then not after leaving",
+        arguments: CircleRig.Kind.allCases
+    )
     func observation(_ kind: CircleRig.Kind) async throws {
         let rig = CircleRig.make(kind)
         let circle = Circle(name: "Watched", visibility: .inviteOnly, ownerID: owner)
@@ -244,5 +282,7 @@ struct CircleRepositoryConformanceTests {
 }
 
 private extension UUID {
-    var circleID: CircleID { CircleID(self) }
+    var circleID: CircleID {
+        CircleID(self)
+    }
 }

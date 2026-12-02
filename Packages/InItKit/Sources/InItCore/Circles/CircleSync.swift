@@ -46,11 +46,26 @@ public struct CircleSource: CircleManaging, CircleMembershipObserving {
         observer = source
     }
 
-    public func circles(containing userID: UserID) async throws -> [Circle] { try await manager.circles(containing: userID) }
-    public func discoverableCircles() async throws -> [Circle] { try await manager.discoverableCircles() }
-    public func circle(id: CircleID) async throws -> Circle { try await manager.circle(id: id) }
-    public func create(_ circle: Circle, ownerID: UserID) async throws { try await manager.create(circle, ownerID: ownerID) }
-    public func update(_ circle: Circle, by actor: UserID) async throws { try await manager.update(circle, by: actor) }
+    public func circles(containing userID: UserID) async throws -> [Circle] {
+        try await manager.circles(containing: userID)
+    }
+
+    public func discoverableCircles() async throws -> [Circle] {
+        try await manager.discoverableCircles()
+    }
+
+    public func circle(id: CircleID) async throws -> Circle {
+        try await manager.circle(id: id)
+    }
+
+    public func create(_ circle: Circle, ownerID: UserID) async throws {
+        try await manager.create(circle, ownerID: ownerID)
+    }
+
+    public func update(_ circle: Circle, by actor: UserID) async throws {
+        try await manager.update(circle, by: actor)
+    }
+
     public func inviteCode(for circleID: CircleID, requestedBy userID: UserID) async -> String? {
         await manager.inviteCode(for: circleID, requestedBy: userID)
     }
@@ -59,8 +74,14 @@ public struct CircleSource: CircleManaging, CircleMembershipObserving {
         await manager.membership(of: userID, in: circleID)
     }
 
-    public func members(of circleID: CircleID) async -> [UserID] { await manager.members(of: circleID) }
-    public func join(circleID: CircleID, userID: UserID) async throws { try await manager.join(circleID: circleID, userID: userID) }
+    public func members(of circleID: CircleID) async -> [UserID] {
+        await manager.members(of: circleID)
+    }
+
+    public func join(circleID: CircleID, userID: UserID) async throws {
+        try await manager.join(circleID: circleID, userID: userID)
+    }
+
     public func requestToJoin(circleID: CircleID, userID: UserID) async throws {
         try await manager.requestToJoin(circleID: circleID, userID: userID)
     }
@@ -77,7 +98,10 @@ public struct CircleSource: CircleManaging, CircleMembershipObserving {
         try await manager.redeemInvite(code: code, userID: userID)
     }
 
-    public func leave(circleID: CircleID, userID: UserID) async throws { try await manager.leave(circleID: circleID, userID: userID) }
+    public func leave(circleID: CircleID, userID: UserID) async throws {
+        try await manager.leave(circleID: circleID, userID: userID)
+    }
+
     public func removeMember(circleID: CircleID, userID: UserID, by actor: UserID) async throws {
         try await manager.removeMember(circleID: circleID, userID: userID, by: actor)
     }

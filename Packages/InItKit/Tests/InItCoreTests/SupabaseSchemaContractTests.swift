@@ -900,7 +900,8 @@ struct SupabaseSchemaContractTests {
             "an unknown code fails with null", "the code of a request-only circle fails exactly like an unknown one", "the limit held",
             "someone who blocked the owner cannot redeem", "approving admits the person", "the owner cannot leave without a transfer",
             "an admin cannot remove the owner", "the old code no longer works", "the ninth failed guess in ten minutes is refused",
-            "a local circle is adopted under its own id", "deleting an owner hands the circle over", "discovery lists public and request-only circles only",
+            "a local circle is adopted under its own id", "deleting an owner hands the circle over",
+            "discovery lists public and request-only circles only",
             "a person owns at most 50 circles", "SECURITY DEFINER with an empty search_path",
         ] {
             #expect(sql.contains(needle), "the SQL test should check: \(needle)")

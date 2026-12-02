@@ -224,7 +224,7 @@ public struct AppContainer: Sendable {
                 // one. Circles this person made on this device before are uploaded once (same ids). Offline copy per account.
                 circleRemote = SupabaseCircleRepository(
                     client: client, configuration: supabase, snapshots: circleSnapshots,
-                    localCircles: { user in ((try? await circles.circles(containing: user)) ?? []).filter { $0.ownerID == user } }
+                    localCircles: { user in await ((try? circles.circles(containing: user)) ?? []).filter { $0.ownerID == user } }
                 )
                 // Needs migration 0017; gated with the other server-side social features.
                 achievementSync = SupabaseAchievementRepository(client: client, configuration: supabase)

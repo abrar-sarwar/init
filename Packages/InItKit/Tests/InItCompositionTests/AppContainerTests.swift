@@ -190,7 +190,8 @@ struct CircleWiringTests {
     @Test("A backend without the social migrations keeps circles local")
     func backendWithoutSocialSync() throws {
         #expect(try container(backend).dependencies.circlesSyncedWithServer == false)
-        #expect(try container(backend.merging([ConfigurationKey.supabaseProfileSync: "YES"]) { $1 }).dependencies.circlesSyncedWithServer == false)
+        #expect(try container(backend.merging([ConfigurationKey.supabaseProfileSync: "YES"]) { $1 }).dependencies
+            .circlesSyncedWithServer == false)
     }
 
     @Test("Backend with friends sync on: circles are the server-backed repository, and every consumer reads that one source")

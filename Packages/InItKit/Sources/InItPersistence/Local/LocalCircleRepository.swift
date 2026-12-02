@@ -262,8 +262,12 @@ public actor LocalCircleRepository: CircleManaging, CircleMembershipObserving {
         }
         value.circles[index].ownerID = newOwner
         for i in value.memberships.indices where value.memberships[i].circleID == circleID {
-            if value.memberships[i].userID == newOwner { value.memberships[i].role = .owner }
-            if value.memberships[i].userID == actor { value.memberships[i].role = .admin }
+            if value.memberships[i].userID == newOwner {
+                value.memberships[i].role = .owner
+            }
+            if value.memberships[i].userID == actor {
+                value.memberships[i].role = .admin
+            }
         }
         await persist(value)
     }

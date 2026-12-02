@@ -34,7 +34,7 @@ struct SupabaseCircleRepositoryTests {
           "leaderboard_enabled":true,"created_at":"2026-12-02T10:00:00.25+00:00","my_role":"admin","my_request_pending":false}]
         """
         let rows = try PostgrestCircleServer.decoder().decode([CircleCardRow].self, from: Data(json.utf8))
-        let circle = SupabaseCircleRepository.circle(from: try #require(rows.first))
+        let circle = try SupabaseCircleRepository.circle(from: #require(rows.first))
         #expect(circle.visibility == .requestOnly && circle.memberCount == 3 && circle.memberLimit == 10)
         #expect(circle.focusCategories == [.personalProjects, .fitness], "unknown categories are skipped")
         #expect(circle.inviteCode.isEmpty)
@@ -50,7 +50,7 @@ struct SupabaseCircleRepositoryTests {
         circle.themeID = "Not Valid!"
         circle.podDecorationID = "fireflies"
         circle.isOfficial = true
-        circle.identity = CircleIdentity.image(url: URL(string: "file:///tmp/x.jpg")!)
+        circle.identity = try CircleIdentity.image(url: #require(URL(string: "file:///tmp/x.jpg")))
         let ownerWrite = SupabaseCircleRepository.write(circle, ownerFields: true, forCreation: true)
         let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ownerWrite)) as? [String: Any])
         #expect(object["tagline"] is NSNull, "nil clears the field")
@@ -64,7 +64,17 @@ struct SupabaseCircleRepositoryTests {
 
         let adminWrite = SupabaseCircleRepository.write(circle, ownerFields: false, forCreation: false)
         let admin = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(adminWrite)) as? [String: Any])
-        #expect(Set(admin.keys) == ["name", "tagline", "identity_kind", "avatar_path", "emblem_id", "background_color_id", "foreground_color_id", "pattern_id", "initials"])
+        #expect(Set(admin.keys) == [
+            "name",
+            "tagline",
+            "identity_kind",
+            "avatar_path",
+            "emblem_id",
+            "background_color_id",
+            "foreground_color_id",
+            "pattern_id",
+            "initials"
+        ])
     }
 
     @Test("Adoption sends every parameter of adopt_local_circle, null when empty")
@@ -250,13 +260,18 @@ struct SupabaseCircleRepositoryTests {
                 var seen: [CircleMembershipStatus] = []
                 for await status in stream {
                     seen.append(status)
-                    if seen.count == 2 { break }
+                    if seen.count == 2 {
+                        break
+                    }
                 }
                 return seen
             }
             try await Task.sleep(for: .milliseconds(60))
             let attemptsWhileOffline = await server.calls.filter { $0 == "detail" }.count
-            #expect(attemptsWhileOffline >= 1 && attemptsWhileOffline < 12, "failures slow the poll down (\(attemptsWhileOffline) tries in 60 ms)")
+            #expect(
+                attemptsWhileOffline >= 1 && attemptsWhileOffline < 12,
+                "failures slow the poll down (\(attemptsWhileOffline) tries in 60 ms)"
+            )
             await server.setOffline(false)
             try await Task.sleep(for: .milliseconds(150))
             try await repo.join(circleID: circle.id, userID: alice)

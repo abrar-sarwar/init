@@ -177,7 +177,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
 
     /// The server's raised messages and SQLSTATEs (0029) as the errors the screens already know.
     static func mapped(_ error: any Error) -> any Error {
-        if error is CancellationError || error is CircleError || error is RepositoryError { return error }
+        if error is CancellationError || error is CircleError || error is RepositoryError {
+            return error
+        }
         if let error = error as? CircleServerError {
             switch error.message {
             case "circle_full": return CircleError.full
@@ -196,16 +198,22 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             default: return RepositoryError.unavailable(reason: "The circle service refused the request (\(error.code ?? "unknown")).")
             }
         }
-        if error is URLError { return RepositoryError.unavailable(reason: "No connection. Circles open from what this device last saw.") }
+        if error is URLError {
+            return RepositoryError.unavailable(reason: "No connection. Circles open from what this device last saw.")
+        }
         return error
     }
 
     // MARK: Snapshot
 
     private func snapshot(_ viewer: UserID) async -> CircleSnapshot {
-        if let held = memory[viewer] { return held }
+        if let held = memory[viewer] {
+            return held
+        }
         let loaded = await snapshots.load(viewer: viewer)
-        if let held = memory[viewer] { return held }
+        if let held = memory[viewer] {
+            return held
+        }
         memory[viewer] = loaded
         return loaded
     }
@@ -238,7 +246,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             }
             return circles
         } catch {
-            if Self.isOffline(error) { return await snapshot(userID).mine }
+            if Self.isOffline(error) {
+                return await snapshot(userID).mine
+            }
             throw Self.mapped(error)
         }
     }
@@ -250,7 +260,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             await commit(me) { $0.discoverable = circles }
             return circles
         } catch {
-            if Self.isOffline(error) { return await snapshot(me).discoverable }
+            if Self.isOffline(error) {
+                return await snapshot(me).discoverable
+            }
             throw Self.mapped(error)
         }
     }
@@ -263,10 +275,22 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             guard let row = try await server.detail(id.rawValue, viewer: me) else { throw RepositoryError.notFound }
             let circle = Self.circle(from: row)
             await commit(me) { value in
-                if let index = value.mine.firstIndex(where: { $0.id == id }) { value.mine[index] = circle }
-                if let index = value.discoverable.firstIndex(where: { $0.id == id }) { value.discoverable[index] = circle }
-                if let role = Self.role(row.myRole) { value.roles[id.description] = role } else { value.roles[id.description] = nil }
-                if row.myRequestPending { value.requested.insert(id.description) } else { value.requested.remove(id.description) }
+                if let index = value.mine.firstIndex(where: { $0.id == id }) {
+                    value.mine[index] = circle
+                }
+                if let index = value.discoverable.firstIndex(where: { $0.id == id }) {
+                    value.discoverable[index] = circle
+                }
+                if let role = Self.role(row.myRole) {
+                    value.roles[id.description] = role
+                } else {
+                    value.roles[id.description] = nil
+                }
+                if row.myRequestPending {
+                    value.requested.insert(id.description)
+                } else {
+                    value.requested.remove(id.description)
+                }
             }
             return circle
         } catch {
@@ -286,7 +310,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             await commit(userID) { $0.inviteCodes[circleID.description] = code }
             return code
         } catch {
-            if Self.isOffline(error) { return await snapshot(userID).inviteCodes[circleID.description] }
+            if Self.isOffline(error) {
+                return await snapshot(userID).inviteCodes[circleID.description]
+            }
             return nil
         }
     }
@@ -363,10 +389,14 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             let me = currentViewer() ?? userID
             let value = await snapshot(me)
             if userID == me {
-                if let role = value.roles[circleID.description] { return .member(role) }
+                if let role = value.roles[circleID.description] {
+                    return .member(role)
+                }
                 return value.requested.contains(circleID.description) ? .requested : .notMember
             }
-            if let entry = value.members[circleID.description]?.first(where: { $0.userID == userID }) { return .member(entry.role) }
+            if let entry = value.members[circleID.description]?.first(where: { $0.userID == userID }) {
+                return .member(entry.role)
+            }
             return .notMember
         }
     }
@@ -375,11 +405,15 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
         let me = try viewer()
         if userID == me {
             guard let row = try await server.detail(circleID.rawValue, viewer: me) else { return .notMember }
-            if let role = Self.role(row.myRole) { return .member(role) }
+            if let role = Self.role(row.myRole) {
+                return .member(role)
+            }
             return row.myRequestPending ? .requested : .notMember
         }
         let rows = try await server.members(circleID.rawValue, viewer: me)
-        if let row = rows.first(where: { $0.userId == userID.rawValue }), let role = Self.role(row.memberRole) { return .member(role) }
+        if let row = rows.first(where: { $0.userId == userID.rawValue }), let role = Self.role(row.memberRole) {
+            return .member(role)
+        }
         return .notMember
     }
 
@@ -393,7 +427,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             await commit(me) { $0.members[circleID.description] = entries }
             return entries.map(\.userID)
         } catch {
-            if Self.isOffline(error) { return await snapshot(me).members[circleID.description]?.map(\.userID) ?? [] }
+            if Self.isOffline(error) {
+                return await snapshot(me).members[circleID.description]?.map(\.userID) ?? []
+            }
             return []
         }
     }
@@ -472,7 +508,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
         }
         await commit(actor) { value in
             value.roles[circleID.description] = .admin
-            if let index = value.mine.firstIndex(where: { $0.id == circleID }) { value.mine[index].ownerID = newOwner }
+            if let index = value.mine.firstIndex(where: { $0.id == circleID }) {
+                value.mine[index].ownerID = newOwner
+            }
         }
     }
 
@@ -500,7 +538,9 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
                 break
             }
         }
-        if !done.isEmpty { await commit(userID) { $0.adopted.formUnion(done) } }
+        if !done.isEmpty {
+            await commit(userID) { $0.adopted.formUnion(done) }
+        }
     }
 
     // MARK: CircleMembershipObserving
@@ -515,7 +555,7 @@ public actor SupabaseCircleRepository: CircleManaging, CircleMembershipObserving
             var wait = base
             while !Task.isCancelled {
                 guard let self else { break }
-                if let status = try? await self.fetchMembership(of: userID, in: circleID) {
+                if let status = try? await fetchMembership(of: userID, in: circleID) {
                     wait = base
                     if status != last {
                         last = status
