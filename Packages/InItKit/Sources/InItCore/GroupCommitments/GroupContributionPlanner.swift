@@ -183,6 +183,8 @@ public enum GroupContributionPlanner {
             CommitmentContribution.maxValue,
             max(commitment.dailyTarget, participation.settings.individualDailyTarget ?? 0) * 10
         )
+        // Completion-only outside a shared total: the amount is never needed, so it is never sent (a kept day still counts).
+        let tickOnly = participation.settings.sharing == .completionOnly && commitment.mode != .together
         let totals = dayTotals(
             events: input.events, source: source, unitLabel: commitment.metric.unitLabel, eras: eras, fallbackZone: memberZone
         )
@@ -193,11 +195,12 @@ public enum GroupContributionPlanner {
             let rounded = (total * 1000).rounded() / 1000
             guard rounded > 0 else { continue }
             let completed = rounded >= target
-            if personalOnly {
+            if personalOnly || tickOnly {
                 // Never the number, and never a day that fell short: only that the day was kept.
                 guard completed else { continue }
                 days.append(PlannedContributionDay(day: day, value: 0, completed: true))
             } else {
+                // `cap` is the storage cap, not a verdict: a day above it is stored at the cap and still counts in full.
                 days.append(PlannedContributionDay(day: day, value: min(rounded, cap), completed: completed))
             }
         }

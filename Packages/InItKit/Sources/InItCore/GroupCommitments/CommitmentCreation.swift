@@ -91,7 +91,8 @@ public struct CommitmentKind: Identifiable, Sendable, Hashable {
     )
     public static let sleep = CommitmentKind(
         id: "sleep", title: "Sleep", symbolName: "bed.double", category: .sleep, source: .healthSleep, tags: [.sleep],
-        unitLabel: "nights", defaultDailyTarget: 1, step: 1, automaticDescription: "Ticks itself when you sleep enough."
+        unitLabel: "hours", defaultDailyTarget: 7, step: 0.5,
+        automaticDescription: "Counts a night when you sleep at least your target hours. Only done or not done is shared."
     )
     public static let reading = CommitmentKind(
         id: "reading", title: "Reading", symbolName: "book", category: .reading, source: nil,
