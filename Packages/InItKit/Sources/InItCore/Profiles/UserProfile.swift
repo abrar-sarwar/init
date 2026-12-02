@@ -40,6 +40,10 @@ public struct UserProfile: Identifiable, Sendable, Codable, Hashable {
     /// Whether this person's Milo is shown to other people (on their profile and in shared pods).
     /// `nil` means the default, which is shown. Their own Milo is always visible to themselves.
     public var showsMiloToOthers: Bool?
+    /// Reward ids of the profile frame and banner this person wears (`profileframe:leaf`). `nil` is none.
+    /// Older stored profiles have neither key and decode as none.
+    public var equippedFrameID: String?
+    public var equippedBannerID: String?
     public let joinedAt: Date
 
     public init(
@@ -70,6 +74,15 @@ public struct UserProfile: Identifiable, Sendable, Codable, Hashable {
 
     public var hasCompletedOnboarding: Bool {
         onboardingCompletedAt != nil
+    }
+
+    /// The frame and banner as one value.
+    public var cosmetics: ProfileCosmetics {
+        get { ProfileCosmetics(frameID: equippedFrameID, bannerID: equippedBannerID) }
+        set {
+            equippedFrameID = newValue.frameID
+            equippedBannerID = newValue.bannerID
+        }
     }
 
     /// True unless the person turned their Milo's visibility off.

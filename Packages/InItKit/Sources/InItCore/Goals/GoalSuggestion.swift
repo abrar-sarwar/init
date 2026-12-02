@@ -192,6 +192,17 @@ public enum GoalSuggestionCatalog {
         minutes("meditate", "Take a quiet moment", .wellness, 10),
         daily("screens", "Spend less time on my phone", .habitReduction),
         daily("recovery", "Take it one day at a time", .recovery),
+        // Wellness commitments to stop or cut back. The goal model measures what you reach, not a
+        // ceiling, so each is a daily check-in ("did today go the way I wanted"): the person decides
+        // what that means for them. Plain wording, no promises and no shame.
+        daily("vape-free", "Go vape-free", .wellness),
+        daily("smoke-free", "Go smoke-free", .wellness),
+        daily("nicotine-free", "Go nicotine-free", .wellness),
+        daily("alcohol-break", "Take a break from alcohol", .wellness),
+        // Counted in the direction the goal model measures: alcohol-free days reached each week.
+        weekly("alcohol-less", "Drink less alcohol", .wellness, unit: "alcohol-free days", 3),
+        daily("screen-time", "Cut back on screen time", .wellness),
+        daily("routine", "Build a healthier routine", .wellness),
         weekly("call", "Call someone I care about", .relationships, unit: "calls", 1),
     ]
 

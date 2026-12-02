@@ -18,10 +18,6 @@ public struct OnboardingFlowView: View {
     #endif
     @State private var showEditor = false
     @State private var showFindFriends = false
-    /// The bubble's height and the band's width, measured, so the garden leaves exactly enough room
-    /// above Milo for whatever he's saying, at any text size.
-    @State private var bubbleHeight: CGFloat = 0
-    @State private var bandWidth: CGFloat = 0
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -52,7 +48,10 @@ public struct OnboardingFlowView: View {
                 stage
                     .id(viewModel.scene)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
-                footer
+                // The ending has no footer: its one button appears only when the time-lapse is over.
+                if viewModel.scene != .ready {
+                    footer
+                }
             } else {
                 Spacer()
             }
@@ -60,6 +59,11 @@ public struct OnboardingFlowView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(colors.background.ignoresSafeArea())
         .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.scene)
+        .overlay {
+            if viewModel.scene == .ready, viewModel.isLoaded {
+                OnboardingEndingOverlay(viewModel: viewModel)
+            }
+        }
         .environment(\.miloStyle, viewModel.style)
         .miloHaptic(viewModel.haptic?.value, trigger: viewModel.haptic?.count ?? 0)
         .task {
@@ -121,9 +125,9 @@ public struct OnboardingFlowView: View {
     private var gardenZoom: CGFloat {
         let compact = verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
         let base: CGFloat = switch viewModel.scene {
-        case .name, .interests, .firstGoal: 1.15
+        case .name, .username, .interests, .firstGoal: 1.15
         case .appleHealth, .meetMilo: 1.1
-        case .friends: 1.18
+        case .friends, .habit: 1.18
         case .circles, .participation: 1
         // The ending gives the garden the stage.
         case .ready: 1.25
@@ -137,10 +141,11 @@ public struct OnboardingFlowView: View {
                 state: viewModel.garden,
                 milo: viewModel.animator.state,
                 miloX: OnboardingArt.miloX(for: viewModel.scene),
+                isWatering: viewModel.scene == .appleHealth,
                 isWide: viewModel.scene == .ready,
                 zoom: gardenZoom,
                 // Room above for Milo's bubble.
-                headroom: bubbleHeadroom,
+                headroom: viewModel.line.isEmpty ? 8 : 58,
                 featuresMilo: viewModel.scene == .ready
             )
             .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
@@ -148,38 +153,27 @@ public struct OnboardingFlowView: View {
             if !viewModel.line.isEmpty {
                 SpeechBubble(viewModel.line, tail: .bottom)
                     .frame(maxWidth: 290, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bubbleHeight = $0 }
                     .id(viewModel.line)
                     .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
                     .padding(.leading, Spacing.screenMargin)
                     .accessibilityIdentifier("onboarding.milo.line")
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bandWidth = $0 }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.line)
         .animation(Motion.scene(reduceMotion: reduceMotion), value: gardenZoom)
-    }
-
-    /// The bubble's measured height, turned into the garden's design units (which depend on how
-    /// wide the band is and how closely it's framed), plus a little air. Never less than the two
-    /// lines most of Milo's lines take, so the garden doesn't jump while a bubble is measured.
-    private var bubbleHeadroom: CGFloat {
-        guard !viewModel.line.isEmpty else { return 8 }
-        guard bandWidth > 0, bubbleHeight > 0 else { return 58 }
-        let pointsPerUnit = bandWidth / (GardenView.designSize.width / gardenZoom)
-        return max(58, bubbleHeight / pointsPerUnit + 10)
     }
 
     @ViewBuilder private var stage: some View {
         switch viewModel.scene {
         case .meetMilo: MeetMiloScene(viewModel: viewModel)
         case .name: NameScene(viewModel: viewModel)
+        case .username: UsernameScene(viewModel: viewModel)
         case .interests: InterestsScene(viewModel: viewModel)
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
         case .appleHealth: healthScene
         case .circles, .participation: CirclesScene(viewModel: viewModel)
         case .friends: FriendsScene(viewModel: viewModel)
+        case .habit: HabitScene()
         case .ready: ReadyScene(viewModel: viewModel)
         }
     }
@@ -189,8 +183,16 @@ public struct OnboardingFlowView: View {
     private var healthScene: some View {
         OnboardingPage(
             "Less logging. More living.",
-            subtitle: "Workouts, steps and sleep can count toward your goals by themselves. You choose what InIt can read, and checking in by hand always works."
+            subtitle: "Workouts and steps can count toward your goals by themselves. InIt asks only for what your commitments use, and checking in by hand always works."
         ) {
+            if viewModel.healthCategories.isEmpty {
+                // Nothing chosen can be counted by Health, so nothing is asked for.
+                Text(
+                    "None of your commitments can be counted by Apple Health, so there's nothing to connect. You can always check in by hand."
+                )
+                .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                .accessibilityIdentifier("onboarding.health.nothingToCount")
+            }
             if let notice = viewModel.healthNotice {
                 NoticeBanner(notice)
                     .accessibilityIdentifier("onboarding.health.unavailable")
@@ -206,6 +208,18 @@ public struct OnboardingFlowView: View {
                 }
             }
             .opacity(viewModel.isAppleHealthUnavailable ? 0.55 : 1)
+            if viewModel.offersOptionalSleep, viewModel.canConnectAppleHealth {
+                // Optional and off: sleep is only read when this is turned on.
+                Toggle(isOn: $viewModel.wantsSleep) {
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
+                        Text("Sleep").font(Typography.subheadline).foregroundStyle(colors.textPrimary)
+                        Text("Let InIt read how long you slept, only if you want sleep goals to count by themselves.")
+                            .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                    }
+                }
+                .tint(colors.accentStrong)
+                .accessibilityIdentifier("onboarding.health.sleepOption")
+            }
             Text("Read-only. Never used for ads, and never shared unless you choose to.")
                 .font(Typography.caption).foregroundStyle(colors.textTertiary)
             if viewModel.isHealthAuthorizationFixture {
@@ -218,11 +232,16 @@ public struct OnboardingFlowView: View {
                         .accessibilityIdentifier("onboarding.health.previewScenario")
                 }
             #endif
-            if viewModel.canConnectAppleHealth, let source = viewModel.suggestedHealthSource {
-                Toggle("Use \(source.title.lowercased()) for my first goal", isOn: $viewModel.useHealthForGoal)
-                    .font(Typography.subheadline)
-                    .tint(colors.accentStrong)
-                    .accessibilityIdentifier("onboarding.health.useForGoal")
+            if viewModel.canConnectAppleHealth, viewModel.suggestedHealthSource != nil {
+                Toggle(
+                    viewModel.healthMatchCount == 1
+                        ? "Count my goal automatically"
+                        : "Count \(viewModel.healthMatchCount) of my goals automatically",
+                    isOn: $viewModel.useHealthForGoal
+                )
+                .font(Typography.subheadline)
+                .tint(colors.accentStrong)
+                .accessibilityIdentifier("onboarding.health.useForGoal")
             }
             if viewModel.canUseFocusTimer {
                 Button("Use a focus timer instead") { Task { await viewModel.chooseFocusTimer() } }
@@ -281,7 +300,7 @@ public struct OnboardingFlowView: View {
                     }
                 }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
-                .disabled(viewModel.isWorking || !viewModel.canConnectAppleHealth)
+                .disabled(viewModel.isWorking || !viewModel.canConnectAppleHealth || viewModel.healthCategories.isEmpty)
                 .accessibilityHint(viewModel.isAppleHealthUnavailable ? "Apple Health can't be used on this device" : "")
                 .accessibilityIdentifier("onboarding.health.connect")
             }

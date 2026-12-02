@@ -600,6 +600,7 @@ public struct CircleDetailView: View {
             )
         case .activity:
             CircleGroupCommitmentsSection(circleID: viewModel.circle.id, dependencies: dependencies)
+            CircleAchievementsStrip(circle: viewModel.circle, dependencies: dependencies)
             CircleOverviewActivitySection(viewModel: viewModel, onShow: { tab = $0 }) {
                 showRecap = true
             }
@@ -637,16 +638,20 @@ struct MemberMilo: View {
     let profile: UserProfile?
     var size: CGFloat = Size.miloRow
     var state: MiloAnimationState = .happy
+    /// Draw the frame this person wears around their Milo (rows and leaderboards). Off where a picture is drawn beside it.
+    var framed = true
     @Environment(\.dependencies) private var dependencies
 
     var body: some View {
         let shown = (profile?.sharesMilo ?? true) || profile?.id == dependencies.currentUserID
-        MiloAvatarView(
-            state: state,
-            size: size,
-            style: MiloStyle(dependencies.cosmetics.portable(shown ? profile?.miloAppearance : nil)),
-            animated: false
-        )
+        ProfileFrameView(rewardID: framed ? profile?.equippedFrameID : nil, size: size) { inner in
+            MiloAvatarView(
+                state: state,
+                size: inner,
+                style: MiloStyle(dependencies.cosmetics.portable(shown ? profile?.miloAppearance : nil)),
+                animated: false
+            )
+        }
         .accessibilityHidden(true)
     }
 }

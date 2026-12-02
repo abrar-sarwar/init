@@ -40,7 +40,12 @@ struct SupabaseSchemaContractTests {
     }
 
     private static func createdTables(in sql: String) throws -> Set<String> {
-        try Set(captures(#"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#, in: sql))
+        // Tables in a private schema (`init_account_deletion.*`) are not API tables: no API role has any access to the
+        // schema, and `accountDeletionContract` checks that separately.
+        try Set(captures(
+            #"create\s+table\s+(?!(?:if\s+not\s+exists\s+)?init_account_deletion\.)(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#,
+            in: sql
+        ))
     }
 
     private static func rlsEnabledTables(in sql: String) throws -> Set<String> {
@@ -413,9 +418,14 @@ struct SupabaseSchemaContractTests {
             in: sql
         )
         #expect(projections.count == views.count)
+        // Since 0024 the projection also carries the worn frame and banner, only through the guard that checks the viewer
+        // is authorised, the item is still owned and it is not a private health-derived one (supabase/tests/profile_cosmetics.sql).
+        let base = "p.id, p.handle, p.display_name, p.bio, p.avatar_url, p.banner_url"
+        let guarded = base + ", init_authorization.visible_cosmetic(p.id, p.equipped_frame_id) as equipped_frame_id"
+            + ", init_authorization.visible_cosmetic(p.id, p.equipped_banner_id) as equipped_banner_id"
         for projection in projections {
-            let columns = projection.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            #expect(columns == ["p.id", "p.handle", "p.display_name", "p.bio", "p.avatar_url", "p.banner_url"])
+            let normalized = projection.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            #expect(normalized == base || normalized == guarded, "unexpected public projection: \(normalized)")
         }
         // A stored look is bounded, so a profile row can't be used to park arbitrary data.
         #expect(sql.contains("octet_length(milo_appearance::text) <= 2048"))
@@ -743,6 +753,73 @@ struct SupabaseSchemaContractTests {
         #expect(sql.contains("rank_me <= rank_target"))
     }
 
+    private static func deletionSQL() throws -> String {
+        try String(contentsOf: migrationURL.deletingLastPathComponent().appending(path: "0025_account_deletion.sql"), encoding: .utf8)
+    }
+
+    @Test("0025: delete_my_account is bound to the caller, pinned, closed to public and anon, open to signed-in people")
+    func accountDeletionFunction() throws {
+        let sql = try Self.deletionSQL()
+        let lower = sql.lowercased()
+        let definition = try #require(lower.range(of: "create or replace function public.delete_my_account()"))
+        let body = String(lower[definition.lowerBound...])
+        #expect(body.contains("returns boolean"))
+        #expect(body.contains("security definer"))
+        #expect(body.contains("set search_path = ''"))
+        // No parameters: nobody can name another person. The identity is the JWT's.
+        #expect(body.contains("me uuid := (select auth.uid())"))
+        #expect(body.contains("if me is null then"))
+        #expect(body.contains("raise exception 'not authenticated'"))
+        #expect(body.contains("delete from auth.users where id = me"))
+        #expect(body.contains("revoke execute on function public.delete_my_account() from public, anon;"))
+        #expect(body.contains("grant execute on function public.delete_my_account() to authenticated;"))
+        #expect(!lower.contains("grant execute on function public.delete_my_account() to public"))
+        #expect(!lower.contains("to anon"))
+        #expect(!lower.contains("service_role"))
+    }
+
+    @Test("0025: every helper is a pinned definer closed to every API role, and the queue has no API access")
+    func accountDeletionHelpers() throws {
+        let sql = try Self.deletionSQL()
+        let lower = sql.lowercased()
+        let helpers = try Self.captures(#"create or replace function (init_account_deletion\.[a-z_]+)\("#, in: sql)
+        #expect(Set(helpers) == ["init_account_deletion.prepare", "init_account_deletion.before_user_delete"])
+        for name in helpers {
+            #expect(lower.contains("revoke execute on function \(name)("), "\(name) must be closed to API roles")
+        }
+        #expect(lower.components(separatedBy: "security definer").count - 1 >= 3)
+        #expect(lower.components(separatedBy: "set search_path = ''").count - 1 >= 3)
+        #expect(lower.contains("revoke all on schema init_account_deletion from public, anon, authenticated;"))
+        #expect(lower.contains("revoke all on init_account_deletion.storage_cleanup_queue from public, anon, authenticated;"))
+        #expect(lower.contains("alter table init_account_deletion.storage_cleanup_queue enable row level security;"))
+        #expect(lower.contains("before delete on auth.users"))
+    }
+
+    @Test("0025: an owner or creator can no longer cascade into other people's circle or commitment")
+    func accountDeletionForeignKeys() throws {
+        let lower = try Self.deletionSQL().lowercased()
+        #expect(lower.contains("circles_owner_id_fkey foreign key (owner_id) references auth.users (id) on delete restrict"))
+        #expect(lower
+            .contains("group_challenges_creator_id_fkey foreign key (creator_id) references public.profiles (id) on delete restrict"))
+        // The handover happens first: owners by admin then tenure, creators by circle role then tenure.
+        #expect(lower.contains("order by (m.role = 'admin') desc, m.created_at, m.user_id"))
+        #expect(lower.contains("when 'owner' then 0 when 'admin' then 1 else 2 end"))
+    }
+
+    @Test("0025: a SQL test covers deletion, handover, anonymisation, sessions and authorization")
+    func accountDeletionHasSQLTest() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "tests/account_deletion.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        for needle in [
+            "FK scan", "column scan", "O1 should pass to the admin", "O3 should pass to the longest-standing member",
+            "G1 should pass to the new circle owner", "G3 survived", "refresh tokens survived", "anon executed delete_my_account",
+            "unauthenticated", "second call", "decided_by should be cleared", "carry no personal identifier",
+        ] {
+            #expect(sql.contains(needle), "the SQL test should check: \(needle)")
+        }
+    }
+
     @Test("0019: a SQL test reproduces each finding")
     func hardeningHasSQLTest() throws {
         let url = Self.migrationURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -750,6 +827,84 @@ struct SupabaseSchemaContractTests {
         let sql = try String(contentsOf: url, encoding: .utf8)
         for finding in ["H1", "H2a", "H2b", "M1", "M2", "M3", "M4", "M5", "M6", "L1", "L2", "L3", "L5", "L6", "L7"] {
             #expect(sql.contains("'\(finding) "), "the SQL test checks \(finding)")
+        }
+    }
+
+    // MARK: 0021 group commitment invitations
+
+    @Test("0021: creating is for circle members, ranking needs an admin, the circle is invited, and the functions are locked")
+    func invitationsMigration() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().appending(path: "0021_group_commitment_invitations.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        #expect(sql.contains("if not public.is_circle_member(commitment_circle) then return false; end if;"))
+        #expect(sql.contains("if mode_kind = 'competitive' and not public.is_circle_admin(commitment_circle) then return false; end if;"))
+        #expect(sql.contains("insert into public.challenge_invitations"))
+        #expect(sql.contains("not init_authorization.is_blocked_with(m.user_id)"))
+        #expect(sql.contains("ranking is refused for this metric"), "the ranking refusal is kept")
+        #expect(sql.contains("interval '1 day'") && sql.contains(">= 5"), "a per-day cap on starting commitments")
+        let starts = try sql.matches(of: Regex(#"(?m)^create (?:or replace )?function "#)).map(\.range.lowerBound)
+        #expect(starts.count == 2)
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : sql.endIndex
+            let block = String(sql[start ..< end])
+            #expect(block.contains("security definer") && block.contains("set search_path = ''"))
+        }
+        let grantsToOpenRoles = try Regex(#"grant\s[^;]*\sto\s+[^;]*\b(public|anon)\b"#).ignoresCase()
+        #expect(sql.firstMatch(of: grantsToOpenRoles) == nil)
+        #expect(sql.contains("revoke execute on function public.list_my_commitment_invitations() from public, anon, authenticated;"))
+        #expect(sql.contains("grant execute on function public.list_my_commitment_invitations() to authenticated;"))
+    }
+
+    // MARK: 0029 shared circles
+
+    @Test("0029: codes are unambiguous and server-made, redeem is uniform and rate limited, nothing is open to public or anon")
+    func sharedCircles() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().appending(path: "0029_shared_circles.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        let lower = sql.lowercased()
+        // The alphabet the schema accepts and the one the app uses for its own codes have no 0, O, 1 or I.
+        #expect(sql.contains("[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}"))
+        #expect(sql.contains("'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'"))
+        #expect(Circle.makeInviteCode().allSatisfy { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains($0) })
+        #expect(lower.contains("raise exception 'rate_limited'") && lower.contains(">= 8"))
+        // Every function is a pinned definer; grants never name public or anon.
+        let starts = try sql.matches(of: Regex(#"(?m)^create (?:or replace )?function "#)).map(\.range.lowerBound)
+        #expect(starts.count >= 20)
+        for (index, start) in starts.enumerated() {
+            let end = index + 1 < starts.count ? starts[index + 1] : sql.endIndex
+            let block = String(sql[start ..< end])
+            let header = String(block.prefix(600))
+            let isGuardTrigger = header.contains("guard_circle_shared_fields")
+            #expect(block.contains("set search_path = ''"), "pinned search_path: \(header.prefix(80))")
+            #expect(block.contains("security definer") || isGuardTrigger, "definer: \(header.prefix(80))")
+        }
+        let grantsToOpenRoles = try Regex(#"grant\s[^;]*\sto\s+[^;]*\b(public|anon)\b"#).ignoresCase()
+        #expect(sql.firstMatch(of: grantsToOpenRoles) == nil)
+        // The card type that discovery and detail return has no code column, and the code table has no write grant.
+        let card = try #require(lower.range(of: "create type public.circle_card as ("))
+        let cardBody = String(lower[card.upperBound...].prefix(while: { $0 != ";" }))
+        #expect(!cardBody.contains("code") && !cardBody.contains("invite"))
+        #expect(lower.contains("grant select on table public.circle_invites to authenticated;"))
+        #expect(!lower.contains("on table public.circle_invites to authenticated;\ngrant insert"))
+        // Admission goes through one trigger, and no new write policy was added to circle_members.
+        #expect(lower.contains("create trigger circle_members_enforce_admission"))
+        #expect(!lower.contains("create policy \"circle_members"))
+    }
+
+    @Test("0029: a SQL test covers each rule")
+    func sharedCirclesHaveSQLTest() throws {
+        let url = Self.migrationURL.deletingLastPathComponent().deletingLastPathComponent().appending(path: "tests/shared_circles.sql")
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        for needle in [
+            "creating a circle makes the creator its owner member", "a stranger cannot read the code", "redeeming again is a no-op",
+            "an unknown code fails with null", "the code of a request-only circle fails exactly like an unknown one", "the limit held",
+            "someone who blocked the owner cannot redeem", "approving admits the person", "the owner cannot leave without a transfer",
+            "an admin cannot remove the owner", "the old code no longer works", "the ninth failed guess in ten minutes is refused",
+            "a local circle is adopted under its own id", "deleting an owner hands the circle over",
+            "discovery lists public and request-only circles only",
+            "a person owns at most 50 circles", "SECURITY DEFINER with an empty search_path",
+        ] {
+            #expect(sql.contains(needle), "the SQL test should check: \(needle)")
         }
     }
 }

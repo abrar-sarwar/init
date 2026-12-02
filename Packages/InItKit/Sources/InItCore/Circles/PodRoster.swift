@@ -149,7 +149,9 @@ public extension CosmeticCatalog {
     /// missing appearance is the default Milo. Ownership is *not* re-checked here: whether someone
     /// is allowed to wear a piece is enforced when they save it, on their side.
     func portable(_ appearance: MiloAppearance?) -> MiloAppearance {
-        guard let appearance else { return .default }
+        // Someone who never chose a look is Milo as he always was, leaf included: only a new account
+        // starts bare, and it has a look saved when onboarding finishes.
+        guard let appearance else { return MiloAppearance(headLeafID: FirstLeaf.reward.id) }
         var result = MiloAppearance()
         for slot in CosmeticSlot.allCases {
             let id = appearance[slot]

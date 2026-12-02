@@ -206,27 +206,16 @@ public struct AchievementsView: View {
 
     private var circleSection: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Circle achievements")
-            if viewModel.circleAchievements.isEmpty {
-                ComingSoonCard(
-                    systemImage: "person.3.fill",
-                    title: "Milestones your circles earn together",
-                    detail: "When a circle reaches something as a group, it will be shown here. Nothing is counted yet."
-                )
+            SectionHeader("Circle achievements", subtitle: "What your circles earn together")
+            if viewModel.circleSections.isEmpty {
+                Card(padding: Spacing.md) {
+                    Text("Join or start a circle to earn milestones together. They show up here.")
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                }
+                .accessibilityIdentifier("achievements.circles.empty")
             } else {
-                LazyVGrid(columns: columns, spacing: Spacing.lg) {
-                    ForEach(viewModel.circleAchievements) { entry in
-                        VStack(spacing: Spacing.xs) {
-                            AchievementBadgeView(
-                                artworkID: entry.artworkID, rarity: entry.rarity.badge,
-                                state: entry
-                                    .earnedAt == nil ? .locked(progress: Double(entry.progress) / Double(max(entry.target, 1))) : .earned,
-                                size: 76
-                            )
-                            Text(entry.title).font(Typography.caption).foregroundStyle(colors.textPrimary).multilineTextAlignment(.center)
-                            Text(entry.circleName).font(Typography.label).foregroundStyle(colors.textTertiary)
-                        }
-                    }
+                ForEach(viewModel.circleSections) { section in
+                    CircleAchievementSectionCard(section: section)
                 }
             }
         }

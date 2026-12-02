@@ -183,6 +183,8 @@ public actor ScriptedAppleHealthProvider: AppleHealthAuthorizing {
     public nonisolated let sourceIDs = TrackingSource.all.filter { $0.permission == .health }.map(\.id)
     public nonisolated let isFixture = true
     public private(set) var requestCount = 0
+    /// The sources each scoped request named, in order, so tests can see what was asked for.
+    public private(set) var requestedSources: [[TrackingSourceID]] = []
     private var status: TrackingAuthorization
     private let result: TrackingAuthorization
     private let sampleProvider: SampleHealthTrackingProvider?
@@ -207,6 +209,12 @@ public actor ScriptedAppleHealthProvider: AppleHealthAuthorizing {
             status = result
         }
         return result
+    }
+
+    public func requestHealthAuthorization(for sources: [TrackingSourceID]) async -> TrackingAuthorization {
+        requestedSources.append(sources)
+        guard !sources.isEmpty else { return status }
+        return await requestHealthAuthorization()
     }
 
     public func availability(for source: TrackingSourceID) async -> TrackingAvailability {

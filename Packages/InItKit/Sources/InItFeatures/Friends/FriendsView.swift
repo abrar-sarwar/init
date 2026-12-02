@@ -182,6 +182,7 @@ public struct FriendsView: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 InItTextField("Search by username", text: $model.query, systemImage: "magnifyingglass", identifier: "friends.search")
                     .plainTextField()
+                    .tutorialTarget(.friendSearch)
                 NavigationLink { FindFriendsView(dependencies: dependencies) } label: {
                     Label("Find friends from contacts or an invite", systemImage: "person.crop.circle.badge.plus")
                         .font(Typography.bodyEmphasis)
@@ -320,12 +321,15 @@ struct FriendAvatar: View {
 
     var body: some View {
         let letters = person.displayName.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
-        Avatar(initials: letters.isEmpty ? "?" : letters, url: person.avatarURL, size: Size.minimumTouchTarget)
-            .overlay(alignment: .bottomTrailing) {
-                if let presence {
-                    PresenceDot(presence)
-                }
+        FramedAvatar(
+            initials: letters.isEmpty ? "?" : letters, url: person.avatarURL, size: Size.minimumTouchTarget,
+            frameID: person.equippedFrameID
+        )
+        .overlay(alignment: .bottomTrailing) {
+            if let presence {
+                PresenceDot(presence)
             }
+        }
     }
 }
 
@@ -348,6 +352,12 @@ struct FriendProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.lg) {
+                // The banner they wear, when the server said this viewer may see it (accepted friends only).
+                if ProfileBannerStyle(rewardID: person.equippedBannerID) != nil {
+                    ProfileBannerView(rewardID: person.equippedBannerID, height: 110)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                        .accessibilityIdentifier("friend.banner")
+                }
                 HStack(spacing: Spacing.md) {
                     FriendAvatar(person: person, presence: status == .friends ? presence : nil)
                     VStack(alignment: .leading, spacing: Spacing.xxs) {

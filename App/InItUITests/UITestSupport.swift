@@ -9,9 +9,14 @@ enum UITestSupport {
         return url
     }
 
-    static func launchFresh(extraArguments: [String] = []) -> XCUIApplication {
+    /// - Parameter showsTour: most tests aren't about the walkthrough and the leaf reveal that follow
+    ///   onboarding, which would cover the app they are testing, so they are turned off unless asked for.
+    static func launchFresh(extraArguments: [String] = [], showsTour: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["--reset-local-store", "--ui-test-local-backend", "-AppleLanguages", "(en)"] + extraArguments
+        if !showsTour {
+            app.launchArguments.append("--ui-test-no-tour")
+        }
         app.launch()
         return app
     }
@@ -75,6 +80,19 @@ enum UITestSupport {
             _ = dismiss.waitForNonExistence(timeout: 2)
             guardCount += 1
         }
+    }
+
+    /// The ending is a mandatory time-lapse: "I'm InIt" does not exist until it is over (about
+    /// 17 seconds), and nothing on screen can end it early.
+    static func finishEnding(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons["onboarding.continue"]
+        XCTAssertTrue(
+            button.waitForExistence(timeout: 45),
+            "the ending's button appears when the time-lapse finishes",
+            file: file,
+            line: line
+        )
+        button.tap()
     }
 
     static func tap(_ id: String, in app: XCUIApplication, timeout: TimeInterval = 8) {
@@ -303,10 +321,17 @@ enum UITestSupport {
         )
         XCTAssertTrue(everything["onboarding.milo.line"].exists, "Milo is on the Apple Health step", file: file, line: line)
         XCTAssertTrue(app.staticTexts["Less logging. More living."].exists, file: file, line: line)
-        for title in ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"] {
-            let labelled = everything.matching(NSPredicate(format: "label == %@", title)).firstMatch
-            XCTAssertTrue(labelled.exists, "missing Apple Health category \(title)", file: file, line: line)
-        }
+        // Only the readings the person's commitments could use are listed. When none could (everything
+        // is checked in by hand) the step says so and has nothing to connect.
+        let titles = ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"]
+        let listed = titles.filter { everything.matching(NSPredicate(format: "label == %@", $0)).firstMatch.exists }
+        let nothingToCount = everything["onboarding.health.nothingToCount"].exists
+        XCTAssertTrue(
+            nothingToCount != !listed.isEmpty,
+            "either the readings are listed or the step says there is nothing to count",
+            file: file,
+            line: line
+        )
         let connect = app.buttons["onboarding.health.connect"]
         XCTAssertTrue(connect.exists, file: file, line: line)
         XCTAssertEqual(connect.label, "Connect Apple Health", file: file, line: line)
@@ -381,6 +406,10 @@ enum UITestSupport {
         if let displayName {
             replaceText(displayName, in: app.textFields["onboarding.displayName"])
         }
+        dismissKeyboard(app)
+        shot("04-onboarding-name")
+        // The name and the username are separate screens.
+        proceed(to: "username")
         if let handle {
             replaceText(handle, in: app.textFields["onboarding.handle"])
         }
@@ -389,7 +418,7 @@ enum UITestSupport {
             app.descendants(matching: .any)["onboarding.handle.available"].waitForExistence(timeout: 6),
             "the username is confirmed available before continuing"
         )
-        shot("04-onboarding-name")
+        shot("04b-onboarding-username")
 
         // 3. Interests
         proceed(to: "interests")
@@ -413,7 +442,11 @@ enum UITestSupport {
             XCTAssertTrue(app.buttons["onboarding.goal.accept"].waitForExistence(timeout: 5), "Milo proposes a commitment")
             shot("07-onboarding-commitment")
             tap("onboarding.goal.accept", in: app)
-            XCTAssertTrue(scene("appleHealth", in: app).waitForExistence(timeout: 6), "accepting a commitment opens Apple Health")
+            XCTAssertTrue(
+                app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 6),
+                "accepting a commitment adds it to the list"
+            )
+            proceed(to: "appleHealth")
         } else {
             proceed(to: "appleHealth")
         }
@@ -467,9 +500,11 @@ enum UITestSupport {
         shot("12b-onboarding-friends")
 
         // 8. Ready
+        proceed(to: "habit")
+        shot("12c-onboarding-habit")
         proceed(to: "ready")
         shot("13-onboarding-ready")
-        tap("onboarding.continue", in: app)
+        UITestSupport.finishEnding(in: app)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10), "the app opens after onboarding")
     }
 }

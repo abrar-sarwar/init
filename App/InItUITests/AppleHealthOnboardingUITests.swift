@@ -8,7 +8,7 @@ final class AppleHealthOnboardingUITests: XCTestCase {
     func testUnifiedAppleHealthStepWithDevelopmentFixture() {
         continueAfterFailure = false
         let app = UITestSupport.launchFresh(extraArguments: ["--ui-test-apple-health"])
-        UITestSupport.createAccountAndOnboard(app, test: self, screenshots: true)
+        UITestSupport.createAccountAndOnboard(app, test: self, goalTitle: "Run most mornings", screenshots: true)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).exists)
     }
 
@@ -19,7 +19,7 @@ final class AppleHealthOnboardingUITests: XCTestCase {
         let app = UITestSupport.launchFresh()
         let stamp = UITestSupport.createAccount(app, test: self)
         UITestSupport.onboardToAppleHealth(
-            app, test: self, goalTitle: "Practice guitar scales", handle: "kai\(stamp)", interests: ["music", "programming"]
+            app, test: self, goalTitle: "Run most mornings", handle: "kai\(stamp)", interests: ["fitness"]
         )
         UITestSupport.snap("health-01-device-state", in: self)
 
@@ -43,6 +43,6 @@ final class AppleHealthOnboardingUITests: XCTestCase {
         UITestSupport.assertAppleHealthStep(in: app)
 
         UITestSupport.finishOnboarding(app, test: self)
-        XCTAssertTrue(app.staticTexts["Practice guitar scales"].waitForExistence(timeout: 6), "the goal stays, on manual check-ins")
+        XCTAssertTrue(app.staticTexts["Run most mornings"].waitForExistence(timeout: 6), "the goal stays, on manual check-ins")
     }
 }

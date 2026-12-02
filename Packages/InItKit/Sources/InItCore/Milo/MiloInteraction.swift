@@ -15,20 +15,36 @@ import Foundation
 /// skipped.
 public enum OnboardingScene: String, Sendable, Codable, CaseIterable, Identifiable {
     case meetMilo
+    /// "What should I call you?" Only the name; the username is the next scene.
     case name
+    /// "Pick a username": checked live for availability.
+    case username
     case interests
     case firstGoal
     case appleHealth
     case circles
     /// "Who are you growing with?": optional, and never asks for contacts on its own.
     case friends
+    /// "Great things take time": a short, honest note about how long habits take, before the ending.
+    case habit
     case ready
     /// How someone wants to grow is now chosen inside `circles`. Kept so an onboarding saved by an
     /// earlier build still loads; it resumes at `circles`.
     case participation
 
     /// The scenes people actually move through, in order.
-    public static let flow: [OnboardingScene] = [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready]
+    public static let flow: [OnboardingScene] = [
+        .meetMilo,
+        .name,
+        .username,
+        .interests,
+        .firstGoal,
+        .appleHealth,
+        .circles,
+        .friends,
+        .habit,
+        .ready
+    ]
 
     public var id: String {
         rawValue
@@ -77,7 +93,11 @@ public enum MiloCue: String, Sendable, Codable, CaseIterable {
 
 public enum MiloHaptic: String, Sendable, Codable {
     case selection
+    /// A gentle thud for growth the person can see (a bud opening, the plant getting taller).
+    case soft
     case light
+    case medium
+    case heavy
     case success
     case warning
 }
@@ -150,6 +170,8 @@ public enum MiloScript {
             ]
         case .name:
             [MiloReaction(line: "What should I call you?", cue: .curious)]
+        case .username:
+            [MiloReaction(line: "Now pick a username. It's how friends will find you.", cue: .happy)]
         case .interests:
             [MiloReaction(line: "What should we grow?", cue: .watching)]
         case .firstGoal:
@@ -163,6 +185,8 @@ public enum MiloScript {
             ]
         case .friends:
             [MiloReaction(line: "Know someone you'd like to grow with?", cue: .curious)]
+        case .habit:
+            [MiloReaction(line: "Great things take time.", cue: .sitting)]
         case .ready:
             [
                 MiloReaction(line: "Look what we've started.", cue: .watching),
@@ -245,7 +269,8 @@ public struct MiloInteractionEngine: Sendable, Hashable {
         case .music, .creative: .grooving
         case .programming, .technology, .education, .career, .personalProjects: .focused
         case .reading: .curious
-        case .sleep, .wellness, .recovery: .relaxed
+        case .sleep, .recovery: .sleepy
+        case .wellness: .relaxed
         case .finance, .habitReduction: .thinking
         case .hobby, .relationships, .other: .excited
         }
@@ -304,7 +329,7 @@ public struct MiloInteractionEngine: Sendable, Hashable {
         case let .interestDeselected(_, total):
             return total == 0
                 ? MiloReaction(line: MiloScript.noInterests, cue: .curious, haptic: .selection)
-                : MiloReaction(line: MiloScript.interestRemoved, cue: .relaxed, haptic: .selection)
+                : MiloReaction(line: MiloScript.interestRemoved, cue: .curious, haptic: .selection)
 
         case let .goalSelected(title):
             return MiloReaction(

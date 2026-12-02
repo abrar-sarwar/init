@@ -57,6 +57,22 @@ public extension DevelopmentFixtures {
         ]
     }
 
+    static let focusInvitationID = GroupCommitmentID(UUID(uuidString: "40000000-0000-4000-8000-000000000005")!)
+
+    /// A together commitment the sample user has been invited to but has not answered. Kept out of
+    /// `sampleGroupCommitments` so counts of the joined ones stay what they were.
+    static var sampleInvitedCommitment: GroupCommitment {
+        let monday = commitmentToday.weekStart
+        // swiftlint:disable:next force_try
+        return try! GroupCommitment(
+            id: focusInvitationID, circleID: commitmentCircle.id, creatorID: sampleMemberIDs[0], title: "Focus hour together",
+            mode: .together, metric: CommitmentMetric(source: .focusTimer, category: .personalProjects, unitLabel: "minutes"),
+            sharedTarget: 600, targetPeriod: .weekly, dailyTarget: 25, restDaysPerWeek: 1, startDay: monday,
+            endDay: monday.adding(days: 27),
+            createdAt: referenceDate.addingTimeInterval(-3600)
+        )
+    }
+
     private static func participation(
         _ id: GroupCommitmentID, _ user: UserID, sharing: SharingDetail = .completionOnly, consent: Bool = false, hidesName: Bool = false
     ) -> CommitmentParticipation {
@@ -103,7 +119,15 @@ public extension DevelopmentFixtures {
                 add(sideBySideReadingID, user, day: day, value: 0, completed: true)
             }
         }
-        return GroupCommitmentBook(commitments: sampleGroupCommitments, participations: participations, contributions: contributions)
+        // One invitation waiting for the sample user, started by another member of the circle.
+        participations.append(participation(focusInvitationID, sampleMemberIDs[0]))
+        participations.append(CommitmentParticipation(
+            commitmentID: focusInvitationID, userID: currentUserID, state: .invited,
+            settings: ParticipationSettings(timeZoneID: "UTC"), joinedAt: referenceDate.addingTimeInterval(-3600)
+        ))
+        return GroupCommitmentBook(
+            commitments: sampleGroupCommitments + [sampleInvitedCommitment], participations: participations, contributions: contributions
+        )
     }
 
     /// A few feed entries, oldest to newest, with a reaction or two.
@@ -159,7 +183,8 @@ public extension DevelopmentFixtures {
             hidden: { _ in [] },
             name: { names[$0] },
             areFriends: { _, _ in false },
-            now: { referenceDate }
+            now: { referenceDate },
+            circleMembers: { circle in circle == circleID ? Array(members) : [] }
         )
     }
 

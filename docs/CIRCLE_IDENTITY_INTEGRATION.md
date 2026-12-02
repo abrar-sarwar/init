@@ -41,11 +41,11 @@ New files: `InItCore/Circles/CircleIdentity.swift`, `InItDesignSystem/Circle/Cir
 - Do not change the global Milo character here; the art-direction task is separate.
 
 ## Known gaps
-- Circles are device-local in the app (`LocalCircleRepository`); there is no Supabase circle
-  repository yet, so no in-app cross-device sync or realtime for pictures. When that repository is
-  written it must read `identity_kind/avatar_path/...`, sign image URLs (private bucket), and
-  subscribe to `circles` changes. The new `avatar_path` file name is unique per upload, so caches
-  invalidate naturally.
+- Circles are shared through the server since migration 0029 (`SupabaseCircleRepository`, ADR 0029) whenever the backend and friends
+  sync are configured; `LocalCircleRepository` remains for no-backend and development. The server carries `identity_kind`,
+  `emblem_id`, the colours, pattern and initials, but a circle PHOTO stays on the device: a circle with a photo is sent as the
+  default emblem until the app drives the 0015 `circle-avatars` upload (sign image URLs, private bucket). Realtime for pictures is
+  not built; a changed picture shows on the next read.
 - Local `LocalCircleRepository.update` lets admins edit all fields (unchanged); the server is stricter.
 
 ## Physical-device checklist (camera cannot be tested in the simulator)

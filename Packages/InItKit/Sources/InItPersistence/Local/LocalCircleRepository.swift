@@ -24,6 +24,13 @@ public actor LocalCircleRepository: CircleManaging, CircleMembershipObserving {
     private var membershipObservations: [UUID: MembershipObservation] = [:]
     private let store: LocalStore
     private var data: Persisted?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        data = nil
+    }
+
     private let seed: (circles: [Circle], memberships: [(CircleID, UserID, CircleMembershipRole)])?
 
     /// - Parameter seed: applied once, synchronously with the first load, when the store is empty.
@@ -244,6 +251,24 @@ public actor LocalCircleRepository: CircleManaging, CircleMembershipObserving {
         guard Self.isAdmin(value, actor, circleID) else { throw CircleError.notAllowed }
         value.memberships.removeAll { $0.circleID == circleID && $0.userID == userID && $0.role != .owner }
         Self.recount(&value, circleID: circleID)
+        await persist(value)
+    }
+
+    public func transferOwnership(circleID: CircleID, to newOwner: UserID, by actor: UserID) async throws {
+        var value = await loaded()
+        guard let index = value.circles.firstIndex(where: { $0.id == circleID }) else { throw RepositoryError.notFound }
+        guard Self.role(value, actor, circleID) == .owner, newOwner != actor, Self.role(value, newOwner, circleID) != nil else {
+            throw CircleError.notAllowed
+        }
+        value.circles[index].ownerID = newOwner
+        for i in value.memberships.indices where value.memberships[i].circleID == circleID {
+            if value.memberships[i].userID == newOwner {
+                value.memberships[i].role = .owner
+            }
+            if value.memberships[i].userID == actor {
+                value.memberships[i].role = .admin
+            }
+        }
         await persist(value)
     }
 

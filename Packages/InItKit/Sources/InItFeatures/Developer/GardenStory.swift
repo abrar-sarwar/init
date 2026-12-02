@@ -21,7 +21,7 @@
 
         var state: GardenState {
             func leaves(_ categories: [GoalCategory]) -> [GardenState.Leaf] {
-                categories.map(OnboardingArt.leaf(for:))
+                categories.map { OnboardingArt.leaf(for: $0) }
             }
             let four = leaves(Self.sampleInterests)
             switch self {

@@ -14,6 +14,8 @@ public final class ProfileViewModel {
     }
 
     public private(set) var state: LoadState<Content> = .idle
+    /// Frames and banners earned and not yet opened, for a dot on the "Frames & banners" row.
+    public private(set) var newProfileRewards = 0
     public let buildInfo: BuildInfo
     private let dependencies: AppDependencies
 
@@ -31,7 +33,13 @@ public final class ProfileViewModel {
             state = .loading
         }
         do {
-            let profile = try await dependencies.profiles.profile(for: dependencies.currentUserID)
+            var profile = try await dependencies.profiles.profile(for: dependencies.currentUserID)
+            // What is worn must still be owned; anything that is not is not drawn.
+            let grants = dependencies.rewardGrants
+            let owned = await grants.owned(for: dependencies.currentUserID)
+            profile.cosmetics = dependencies.rewardCatalog.ownerVisible(profile.cosmetics, owned: owned)
+            let profileRewardIDs = Set(dependencies.rewardCatalog.profileRewards.map(\.id))
+            newProfileRewards = await grants.newRewardIDs(for: dependencies.currentUserID).intersection(profileRewardIDs).count
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
             let circles = try await dependencies.circles.circles(containing: dependencies.currentUserID)
             let auth = await dependencies.auth.currentState()

@@ -51,6 +51,12 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
         let recordedAt: Date
     }
 
+    struct InvitationRow: Decodable {
+        let id: UUID
+        let invitedByID: UUID?
+        let invitedByName: String?
+    }
+
     private struct RoleRow: Decodable {
         let role: String
     }
@@ -140,6 +146,30 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
         return rows.compactMap(Self.commitment(from:))
     }
 
+    public func overviews(viewer: UserID, circleID: CircleID?) async throws -> [CommitmentOverview] {
+        let rows: [CommitmentRow] = try await rpc.rows(
+            "list_group_commitments", ["for_circle": .uuid(circleID?.rawValue)], viewer: viewer
+        )
+        // Who asked comes from a second read; without it the card still shows, just without a name.
+        let invitations: [InvitationRow] = await (try? rpc.rows("list_my_commitment_invitations", [:], viewer: viewer)) ?? []
+        let askers = Dictionary(invitations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return rows.compactMap { row in
+            guard let commitment = Self.commitment(from: row) else { return nil }
+            let state = row.myState.flatMap(ParticipationState.init(rawValue:))
+            let asker = askers[row.id]
+            return CommitmentOverview(
+                commitment: commitment, viewerState: state,
+                invitedBy: asker?.invitedByID.map(UserID.init), invitedByName: asker?.invitedByName
+            )
+        }
+    }
+
+    public func decline(_ id: GroupCommitmentID, viewer: UserID) async throws {
+        try await require(rpc.flag("respond_to_challenge", [
+            "challenge_ref": .string(id.rawValue.uuidString), "accept": .bool(false),
+        ], viewer: viewer), .invalidTransition)
+    }
+
     public func snapshot(_ id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentSnapshot {
         let all: [CommitmentRow] = try await rpc.rows("list_group_commitments", ["for_circle": .null], viewer: viewer)
         guard let row = all.first(where: { $0.id == id.rawValue }), let commitment = Self.commitment(from: row) else {
@@ -180,6 +210,12 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
             },
             names: names, viewerRole: role, hidden: [], aggregateTotal: total
         )
+    }
+
+    public func participation(in id: GroupCommitmentID, viewer: UserID) async throws -> CommitmentParticipation? {
+        let ref: [String: RPCValue] = ["challenge_ref": .string(id.rawValue.uuidString)]
+        let participants: [ParticipantRow] = try await rpc.rows("list_commitment_participants", ref, viewer: viewer)
+        return participants.first { $0.userID == viewer.rawValue }.flatMap { Self.participation(from: $0, commitmentID: id) }
     }
 
     // MARK: Changing
@@ -274,3 +310,8 @@ public struct SupabaseGroupCommitmentRepository: GroupCommitmentRepository {
         ], viewer: viewer), .invalidValue)
     }
 }
+
+// `record_commitment_contribution` answers only true or false: it gives no reason, and `false` also covers moments that
+// pass (a day the server does not count yet near midnight, the per-day cap). So `false` stays `.invalidValue`, which
+// the automatic feed treats as "skip this day and retry later"; standing problems (left, removed, ended) are found
+// from the participation read, never guessed from this answer.

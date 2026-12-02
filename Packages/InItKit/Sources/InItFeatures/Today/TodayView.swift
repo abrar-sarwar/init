@@ -73,7 +73,7 @@ public struct TodayView: View {
         } else {
             quickActions
             if !items.isEmpty {
-                commitments
+                commitments.tutorialTarget(.todayCommitments)
                 completed
             }
             if let costume = viewModel.costumeCelebration {
@@ -108,6 +108,11 @@ public struct TodayView: View {
     private var lowerSections: some View {
         TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
         GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
+        GroupCommitmentsTodaySection(
+            dependencies: dependencies,
+            reloadToken: viewModel.loadCount == 0 ? GroupCommitmentsTodaySection.waitingForToday
+                : viewModel.loadCount + viewModel.groupSyncCount + challengeReload
+        )
         circles
         recentActivity
         if !viewModel.items.isEmpty {
@@ -238,6 +243,7 @@ public struct TodayView: View {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) { viewModel.settleReaction() }
         }
         .miloHaptic(viewModel.reaction?.haptic, trigger: viewModel.reactionCount)
+        .onDisappear { viewModel.cancelGroupSync() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
     }
@@ -350,6 +356,7 @@ public struct TodayView: View {
     private var quickActions: some View {
         HStack(spacing: Spacing.sm) {
             QuickAction(title: "New goal", systemImage: "plus", isPrimary: true) { showEditor = true }
+                .tutorialTarget(.newGoal)
                 .accessibilityIdentifier("today.newGoal")
             if viewModel.open.count == 1, let only = viewModel.open.first {
                 QuickAction(title: "Check in", systemImage: "checkmark") { checkIn(only.goal) }

@@ -69,3 +69,45 @@ only tilt or bob the whole body. The product brief asked for a continuous, memor
 - **Design sheets:** `INIT_RENDER_DIR=… swift test --filter 'RenderSheetTests|MiloRenderTests'`
   renders the character sheet, the interest illustrations, the garden story and the wardrobe
   gallery for review.
+
+## Addendum: stable leaves and the time-lapse ending (2026-12-01)
+
+### Leaf placement bug and fix
+Leaves used to take their side and height from their index in the array (`index % 2`, spread over
+`count`), and were drawn by rotating a pre-drawn leaf and then mirroring it with `scaleEffect(y:)`
+applied *after* the rotation. Two consequences: adding or removing an interest moved every other
+leaf and flipped its side, and mirroring in screen space made left-hand leaves point downwards.
+Now a leaf owns a **slot** (`GardenState.Leaf.slot`, held by `OnboardingViewModel.leafSlots`): the
+slot alone decides height, side, a small deterministic angle/length variation, and the leaf is
+drawn from explicit geometry (`LeafGeometry`) with no mirroring. A freed slot is reused, so
+deselect/reselect never duplicates or moves another leaf. Leaves unfurl with a spring after their twig
+extends; Reduce Motion shows them at once.
+
+### The ending
+- `OnboardingScene.ready` is now the flourish (friends gathered, "Look what we've grown."), then
+  `OnboardingEndingOverlay` takes the screen: a time-lapse from Day 1 to Day 1,000,000,000 of the
+  same tree (`LifetimeScene`, one `Canvas`; distant Milos are flat sprites), then "Big things grow
+  from small beginnings." / "Your journey starts today." and "I'm InIt".
+- Mandatory: no skip, no back, nothing underneath is reachable, and the button does not exist until
+  the end. The clock is `OnboardingViewModel.endingStart`, so interruptions resume by time.
+- `TimelapseTimeline` is pure (pacing, day counter, haptic times). Reduce Motion gets a shorter
+  sequence of still pictures, no sway, floating leaves or bobbing.
+- Haptics are decided in `OnboardingHaptics` and played from single pulses; none while the counter climbs.
+- This is an imagined future, labelled by its own copy; nothing in it is the person's real progress.
+- **Milo's speech is Chalkboard SE Bold again** (`Typography.script*`, one place), superseding the
+  rounded-system-font decision above after the owner's later request. Only Milo's dialogue uses it;
+  questions, answers, buttons and navigation stay in the system face. The custom sizes track Dynamic
+  Type (`relativeTo:`); checked at Accessibility 3 in the bubble with no clipping.
+
+### Leaf pairs, the finale, and the foreground-active clock (2026-12-01, later)
+- Every interest grows a **node with a branchlet and a leaf on each side** (`GardenState.leafSides`),
+  not one leaf on alternating sides.
+- The billion-day finale is a pea-tree ecosystem: tapered branches with sub-branches and leaf
+  clusters, pods on stalks, treehouses on ropes, three generations of smaller trees, garden beds,
+  huts, clouds, and a crowd placed once without overlap. The camera is width-aware so the person's
+  Milo is never cropped.
+- **The ending's clock counts foreground time only** (`OnboardingViewModel.endingElapsed`,
+  `endingSceneActivity`). Backgrounding pauses it, so it cannot be skipped; haptics are edges of
+  that clock and are never replayed.
+- Developer Tools (DEBUG only) can hold the ending at named moments (Jump menu, scrubber) for
+  review. Verified absent from the Release-Production binary.

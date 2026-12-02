@@ -7,7 +7,7 @@ Inspected 2026-12-02 01:10 EST with `git worktree list`, `git log`, `git merge-t
 | feature/healthkit-accountability (init-accountability) | e5af7a6 | idle | the base | base |
 | feature/circle-identity (init-circles) | 847f8f3 | idle, committed | +1 test-only commit over what was merged | merged, no conflicts |
 | deploy/iphone-dev (init-deploy) | 87ba04a | idle | device deploy scripts, DEPLOYMENT.md, TodayView/ProfileView split so the screen fits a physical iPhone's 1 MB main-thread stack | merged. Conflicts: TodayView (kept their `loadedContent` split, dropped the dead celebration card), TwoAccountUITests (kept ours: newer, has tests 08/09) |
-| feature/onboarding-redesign (init-onboarding) | 81ee7cc and moving | LIVE (committing, 8 dirty files) | 14 commits ahead, 174 files, 19 predicted conflicts (add/add of the garden and Milo-figure snapshot files, OnboardingScenes/FlowView/ViewModel, AuthFlowView, UITestSupport, MiloInteraction, tests, ADR 0015) | merge a fixed commit; the onboarding line is authoritative for its own files; re-apply the accountability changes on top; re-merge if it moves |
+| feature/onboarding-redesign (init-onboarding) | 7522ae5 (declared stable; the live branch may be later) | merged | 15 commits ahead of the merge base, 176 files, 22 conflicts | MERGED at exactly 7522ae5; the onboarding line is authoritative for its own files; accountability changes kept on top. Anything the owner session commits after 7522ae5 is not in the RC and needs a re-merge |
 | feature/init-integration (/private/tmp/init-integration) | 3d0dbf1 | idle | already contained | none |
 | main (init) | db74579 | idle | already contained | none |
 | feature/liquid-glass, feature/pea-pod-redesign, feature/product-expansion, feature/social-focus-challenges, feature/health-goals-milo-costumes, recovered/01-01-schema | old | stale snapshots | folded into main earlier | not used |
@@ -30,3 +30,74 @@ Inspected 2026-12-02 01:10 EST with `git worktree list`, `git log`, `git merge-t
 | W5 | Supabase account deletion | 0025 |
 | W6 | fresh and upgrade migration chain, SQL security tests, two-account tests | none |
 | W7 | iPhone readiness: signing, entitlements, Supabase and Google config, device checklist; SwiftLint | none |
+
+## Conflict resolutions (merge of onboarding, final merged hash 7522ae5)
+`git merge 7522ae5` into `release/accountability-rc1` (4809b93). 22 files conflicted. Policy: onboarding wins for its own files; the RC's
+wiring and features are kept on top. Merge commit `5ba4011`.
+
+| File | Kind | Resolution |
+|---|---|---|
+| App/InItUITests/OnboardingShowcaseUITests.swift | add/add | theirs |
+| App/InItUITests/GoogleSignInUITests.swift | content | theirs (their flow: welcome doors, phone sign-in, ending) |
+| App/InItUITests/UITestSupport.swift | content | both: their `finishEnding`, scene helpers and Health-step assertion (readings listed or "nothing to connect"), plus our `clearAchievementCelebration`, `dismissAchievementCelebrations`, tap/tab clearing a celebration first and `onboard(dismissCelebrations:)` |
+| Packages/InItKit/Sources/InItComposition/AppContainer.swift | content | both: our `SupabaseAuthRepository(client:configuration:)` and all RC wiring, their `phoneAuth = supabaseAuth` |
+| Packages/InItKit/Sources/InItCore/Milo/MiloInteraction.swift | content | theirs (scenes incl. `username` and `habit`, flow, haptics, `.sleepy` cue); their First Leaf pieces in the other core files merged cleanly |
+| Packages/InItKit/Sources/InItDesignSystem/Milo/MiloFigure.swift | add/add | theirs |
+| Packages/InItKit/Sources/InItDesignSystem/Onboarding/GardenState.swift | add/add | theirs |
+| Packages/InItKit/Sources/InItDesignSystem/Onboarding/GardenView.swift | add/add | theirs |
+| Packages/InItKit/Sources/InItFeatures/Auth/AuthFlowView.swift | content | theirs (phone sign-in by SMS code) |
+| Packages/InItKit/Sources/InItFeatures/Developer/DeveloperToolsView.swift | content | theirs (garden preview, `.habit` title) |
+| Packages/InItKit/Sources/InItFeatures/Developer/GardenStory.swift | add/add | theirs |
+| Packages/InItKit/Sources/InItFeatures/Onboarding/OnboardingArt.swift | add/add | theirs |
+| Packages/InItKit/Sources/InItFeatures/Onboarding/OnboardingFlowView.swift | content | theirs, then the optional Sleep row and the rewritten Health subtitle (see docs/TRACKING.md) |
+| Packages/InItKit/Sources/InItFeatures/Onboarding/OnboardingScenes.swift | content | theirs |
+| Packages/InItKit/Sources/InItFeatures/Onboarding/OnboardingViewModel.swift | content | theirs, then `wantsSleep`, `offersOptionalSleep` and `healthSourcesToRequest` via `TrackingRegistry.onboardingHealthRequest` |
+| Packages/InItKit/Sources/InItFeatures/Profile/ProfileView.swift | content | ours (the split `settingsRowsTop/Bottom` that keeps the physical-device stack small) plus their "Replay the tour" row, moved into `settingsRowsBottom` |
+| Packages/InItKit/Sources/InItFeatures/Today/TodayView.swift | content | ours (`loadedContent` split) plus their two `tutorialTarget` marks |
+| Packages/InItKit/Tests/InItCoreTests/MiloInteractionTests.swift | content | theirs (new flow, `.curious` cue on removing an interest) |
+| Packages/InItKit/Tests/InItDesignSystemTests/RenderSheetTests.swift | add/add | theirs |
+| Packages/InItKit/Tests/InItFeaturesTests/OnboardingTests.swift | content | theirs; Health tests extended (see below) |
+| docs/adr/0015-onboarding-garden-and-milo-character.md | add/add | theirs (the RC's own 0015 was the circle-identity migration number; no ADR 0015 existed in the RC) |
+| docs/adr/README.md | content | one table with unique numbers 0001-0024 (0013 and 0014 were listed as bullets, now table rows); 0015 is onboarding's, 0016-0024 ours |
+
+Follow-up edits that were not textual conflicts: the First Leaf is a local-only cosmetic (`RewardCatalog.localOnlySlots`), so reward tests and
+the "original nine achievements" test exclude it, and a test pins that rule; `project.yml` merged without a conflict (one Camera and one Health
+usage string, no duplicates). Anything committed on the onboarding branch after 7522ae5 is not included.
+
+
+## Branches seen after the RC was cut (2026-12-02)
+| Branch | Based on | Decision |
+|---|---|---|
+| feature/goal-matching-focus (~/dev/init-focus, migration 0030) | an older RC commit (ff3a410) | NOT merged into rc1: the owner asked this phase to avoid unrelated features, and it touches TodayView, the achievement engine/definitions, AppDependencies/AppContainer, Goal and the goal editor, which have all moved. Suggested: rebase onto the RC tip after the RC is reported and review it as its own change. It must keep FocusHomeView inside the Today `loadedContent`/`lowerSections` split (1 MB device main-thread stack). |
+| feature/onboarding-redesign after 7522ae5 | | a larger visual redesign is queued by its owner; rc1 stays on 7522ae5 (approved look, green theme, Chalkboard SE Bold Milo voice). |
+
+
+## Final status of the release candidate (2026-12-02)
+Branch `release/accountability-rc1` in `~/dev/init-rc` (tip recorded in `git log`; last full verification at `c860287`, later commits are documentation only).
+
+| Stream | Where it came from | State |
+|---|---|---|
+| Phases 1-5 (tracking, circles/group modes, achievements, Milo rewards, Wrapped) | feature/healthkit-accountability e5af7a6 | merged |
+| circle identity | feature/circle-identity 847f8f3 | merged |
+| device deploy scripts + Today/Profile split for the device stack | deploy/iphone-dev 87ba04a | merged |
+| onboarding V3 (garden, tour, First Leaf, phone sign-in, Chalkboard SE Bold Milo voice) | feature/onboarding-redesign 7522ae5 (final stable 47c9464 has identical source, docs only) | merged at 7522ae5 |
+| group commitment create/invite flow (0021), automatic contributions, circle achievements (0023), profile frames/banners (0024), account deletion (0025), verifiable profile rewards (0027), review fixes (0028), shared circles (0029), device docs/SwiftLint | worker branches | merged |
+| end-to-end flow tests and fixes, test seam for Health | w9-e2e-flow, w11-e2e-shared-circles | merged |
+| LAN dev backend for the owner's phone, scripts/alpha-backend.sh | this branch | merged |
+| goal matching + focus (migration 0030) | feature/goal-matching-focus (~/dev/init-focus) | NOT merged: outside this phase's scope; rebase onto the RC to review it separately |
+| onboarding V4 (visual redesign) | feature/onboarding-v4 (owner session, not started) | NOT merged |
+| Old stale snapshots (liquid-glass, pea-pod-redesign, product-expansion, social-focus, health-goals, recovered/*) | | not used |
+| Worker worktrees under `~/dev/init/.claude/worktrees/*` (branches `worktree-*`, `fix-*`, `w6`..`w11`) | | merged work only; safe to delete when you no longer need the history |
+
+Migrations in the RC: `0001`-`0029` with `0022` intentionally absent (the CLI does not need a contiguous sequence). `0030` belongs to the unmerged focus branch.
+
+## Unverified tests and existing failures (alpha scope: the full UI regression suite is deferred)
+| Item | Status |
+|---|---|
+| Full UI suite on the final build | **not run.** Only these classes were run (all passing in their final runs): AccountabilityFlowUITests (flow + tours), Achievements, Challenge, CircleChat, CircleIdentity, CirclesExplore (join), GoalEditor, GymGoalSetup, Rewards, Wrapped, Wardrobe, Milo, TabNavigation, OnboardingShowcase (earlier tip), Dashboard (previews), the onboarding tour/leaf/Health tests (by their owner on 7522ae5). |
+| Not run on the final build | AuthOnboarding, AppleHealthOnboarding, ChallengeTimer, Clips, DarkMode, DeveloperTools, GoogleSignIn, TwoAccount, Tracking (2), Dashboard (check-in), CirclesExplore (create) and anything added by other sessions |
+| Fails on pristine main (analysed, not fixed here) | CirclesExploreUITests.testCreateCircle... (stale: raw tap below the fold), DashboardUITests.testTodayFromEmptyToPopulatedAndRearranged (undetermined by reading: possible Today `load()` reload race = product), DashboardUITests.testDeveloperPreviewsOfDashboardsAndCircles (flaky/stale), TrackingUITests.testAutomaticTrackingWithSampleData (stale: combined accessibility label). Details in docs/PHASE6_COORDINATION.md |
+| Failed in the last flow run | AccountabilityFlowUITests.test09: Alex's first device did not present the circle celebration ('shown once') although the unlock existed and appeared on a fresh device; cause not found |
+| iOS-only HealthKit tests | 8 pass on a simulator (earlier tip); not re-run on the final build |
+| SwiftLint | installed (0.65.1); reports a large baseline (identifier names, line length, a rule that disagrees with SwiftFormat); not a gate; policy files untouched |
+| Concurrency warnings | 83 Swift main-actor isolation warnings in the iOS device build (none in the macOS package build) |

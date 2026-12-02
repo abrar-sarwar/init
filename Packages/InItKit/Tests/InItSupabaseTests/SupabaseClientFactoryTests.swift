@@ -17,7 +17,7 @@ struct SupabaseClientFactoryTests {
     @Test("Auth repository reports signed out when no session is stored")
     func signedOut() async throws {
         let config = try SupabaseConfiguration(url: #require(URL(string: "https://example.supabase.co")), anonKey: "sb_publishable_test")
-        let repo = SupabaseAuthRepository(client: SupabaseClientFactory.makeClient(config))
+        let repo = SupabaseAuthRepository(client: SupabaseClientFactory.makeClient(config), configuration: config)
         let state = await repo.currentState()
         #expect(state == .signedOut)
     }

@@ -10,7 +10,7 @@ help: ## Show this help
 
 bootstrap: ## Install tooling via Homebrew (XcodeGen, SwiftFormat, SwiftLint*)
 	brew bundle --file=Brewfile || true
-	@command -v swiftlint >/dev/null || echo "⚠️  SwiftLint needs a full Xcode install (brew formula requirement)."
+	@command -v swiftlint >/dev/null || echo "⚠️  SwiftLint missing. Install with 'brew install swiftlint' (needs a full Xcode install)."
 
 generate: ## Generate InIt.xcodeproj from project.yml
 	xcodegen generate --spec project.yml
@@ -29,8 +29,13 @@ package-build: ## Build Packages/InItKit with SwiftPM (works without Xcode)
 package-test: ## Test Packages/InItKit with SwiftPM (works without Xcode)
 	scripts/package-test.sh test
 
-lint: ## SwiftLint + SwiftFormat (lint mode)
-	@command -v swiftlint >/dev/null && swiftlint lint --quiet || echo "⚠️  swiftlint not installed; skipping"
+lint: ## SwiftLint (when installed) + SwiftFormat (lint mode)
+	@if command -v swiftlint >/dev/null; then \
+		echo "swiftlint $$(swiftlint --version)"; \
+		swiftlint lint --quiet --reporter summary || echo "⚠️  swiftlint reported violations (known baseline, see docs/DEVELOPMENT_SETUP.md); not failing make lint"; \
+	else \
+		echo "⚠️  swiftlint not installed; skipping (brew install swiftlint)"; \
+	fi
 	swiftformat --lint .
 
 format: ## Apply SwiftFormat

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Build, sign, install and launch InIt on the connected iPhone. Keeps app data (installs over).
 # Usage: scripts/deploy-iphone.sh [--skip-tests] [DEVICE_UDID]
+# This installs a DEVELOPMENT build (environment development: sample data, Developer Tools) on the owner's own iPhone,
+# on purpose. It is never for TestFlight or the App Store: it uses `build`, not `archive`, and a development build that is
+# archived refuses to start. Distribution is the InIt-Production scheme.
 # Requires Config/Secrets.Development.xcconfig (gitignored) with Supabase URL/anon key and DEVELOPMENT_TEAM.
 set -euo pipefail
 cd "$(dirname "$0")/.."

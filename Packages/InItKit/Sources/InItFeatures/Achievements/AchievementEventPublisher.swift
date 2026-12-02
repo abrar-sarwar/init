@@ -18,7 +18,7 @@ enum AchievementPipeline {
 /// into the ledger, records what unlocked, hands out the free cosmetics that go with it, and queues
 /// the unlock for the server. No screen decides anything: views only show what the ledger says.
 public struct AchievementEventPublisher: Sendable {
-    private let dependencies: AppDependencies
+    let dependencies: AppDependencies
     /// An unlock older than this when it is noticed (history replayed on a new install) is recorded
     /// quietly instead of being queued as a celebration.
     static let celebrationWindow: TimeInterval = 2 * 86_400

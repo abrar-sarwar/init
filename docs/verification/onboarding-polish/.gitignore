@@ -1,0 +1,5 @@
+# Verification artifacts are large binaries and logs: kept locally in this folder, not in git.
+*.mp4
+*.log
+*.png
+recording/frames/

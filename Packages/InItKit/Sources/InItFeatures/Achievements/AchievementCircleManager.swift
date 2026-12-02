@@ -96,6 +96,10 @@ public struct AchievementCircleManager<Base: CircleManaging & CircleMembershipOb
         await base.members(of: circleID)
     }
 
+    public func transferOwnership(circleID: CircleID, to newOwner: UserID, by actor: UserID) async throws {
+        try await base.transferOwnership(circleID: circleID, to: newOwner, by: actor)
+    }
+
     public func requestToJoin(circleID: CircleID, userID: UserID) async throws {
         try await base.requestToJoin(circleID: circleID, userID: userID)
     }

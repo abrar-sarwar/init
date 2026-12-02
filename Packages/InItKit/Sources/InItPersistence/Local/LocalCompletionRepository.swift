@@ -11,6 +11,12 @@ public actor LocalCompletionRepository: CompletionRepository {
     private let store: LocalStore
     private var book: CompletionBook?
 
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     public init(store: LocalStore) {
         self.store = store
     }

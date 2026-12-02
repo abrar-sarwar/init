@@ -8,6 +8,9 @@ public enum ConfigurationError: Error, Sendable, Hashable, CustomStringConvertib
     case productionRequiresBackend
     /// The key in the bundle has privileged (service-role / secret) shape. Refuse to run.
     case privilegedKeyDetected
+    /// A development-environment build (DevelopmentFixtures, Developer Tools) was ARCHIVED, which is how a build gets to
+    /// TestFlight or the App Store. It refuses to start: a distribution build is the Production environment.
+    case developmentBuildArchived
 
     public var description: String {
         switch self {
@@ -16,6 +19,9 @@ public enum ConfigurationError: Error, Sendable, Hashable, CustomStringConvertib
         case let .invalidURL(raw): "Invalid Supabase URL \(raw)."
         case .productionRequiresBackend: "Production builds require Supabase configuration."
         case .privilegedKeyDetected: "A privileged Supabase key was found in the app bundle. Remove it immediately."
+        case .developmentBuildArchived:
+            "This is a development build (sample data and Developer Tools) that was archived for distribution. "
+                + "It will not start. Archive the InIt-Production scheme instead."
         }
     }
 }
@@ -32,6 +38,8 @@ public enum ConfigurationKey {
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
     public static let buildNumber = "CFBundleVersion"
+    /// The Xcode build action recorded in Info.plist (`$(ACTION)`): `build` for a normal build, `install` for an archive.
+    public static let buildAction = "InItBuildAction"
 }
 
 /// Reads configuration from a dictionary of plain values (normally `Bundle.main.infoDictionary`).
@@ -60,6 +68,9 @@ public struct ConfigurationLoader: Sendable {
             throw ConfigurationError.invalidEnvironment(environmentRaw)
         }
 
+        if environment == .development, trimmed(ConfigurationKey.buildAction) == "install" {
+            throw ConfigurationError.developmentBuildArchived
+        }
         let supabase = try loadSupabase(environment: environment)
         if environment == .production, supabase == nil {
             throw ConfigurationError.productionRequiresBackend
@@ -95,7 +106,7 @@ public struct ConfigurationLoader: Sendable {
             throw ConfigurationError.missingKey(ConfigurationKey.supabaseAnonKey)
         case let (urlRaw?, keyRaw?):
             guard let url = URL(string: urlRaw), let scheme = url.scheme, url.host() != nil,
-                  scheme == "https" || (environment == .development && scheme == "http" && Self.isLoopback(url)) else {
+                  scheme == "https" || (environment == .development && scheme == "http" && Self.isLocalNetwork(url)) else {
                 throw ConfigurationError.invalidURL(urlRaw)
             }
             if KeyInspector.looksPrivileged(keyRaw) {
@@ -112,10 +123,22 @@ public struct ConfigurationLoader: Sendable {
         }
     }
 
-    /// A Supabase stack running on this Mac (`supabase start`), reachable from the simulator. The
-    /// only place plain HTTP is accepted, and only in development builds.
-    static func isLoopback(_ url: URL) -> Bool {
-        ["127.0.0.1", "localhost", "::1"].contains(url.host() ?? "")
+    /// A Supabase stack running on this Mac (`supabase start`): reachable from the simulator through the loopback
+    /// address, and from the owner's own iPhone on the same Wi-Fi through the Mac's private-network address or its
+    /// `.local` name. The only place plain HTTP is accepted, and only in development builds (iOS itself only allows
+    /// it for local networking: `NSAllowsLocalNetworking`). A public host is never accepted over HTTP.
+    static func isLocalNetwork(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        if ["127.0.0.1", "localhost", "::1"].contains(host) || host.hasSuffix(".local") {
+            return true
+        }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { Int($0) }
+        guard parts.count == 4, host.split(separator: ".").count == 4, parts.allSatisfy({ (0 ... 255).contains($0) }) else { return false }
+        switch (parts[0], parts[1]) {
+        case (10, _), (192, 168), (169, 254), (127, _): return true // private, link-local, loopback ranges
+        case (172, 16 ... 31): return true
+        default: return false
+        }
     }
 
     private func require(_ key: String) throws -> String {

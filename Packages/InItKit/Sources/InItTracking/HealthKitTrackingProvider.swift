@@ -162,6 +162,34 @@ import InItCore
             ]
         }
 
+        /// The Health readings these sources need, and no others: the per-source rules of
+        /// `readTypes(for:)`, united. Optional personal insights are never part of a scoped request.
+        static func readTypes(for sources: [TrackingSourceID]) -> Set<HKObjectType> {
+            sources.filter { !TrackingRegistry.isOptIn($0) }
+                .reduce(into: Set<HKObjectType>()) { $0.formUnion(Self.readTypes(for: $1) ?? []) }
+        }
+
+        /// Asks only for what `sources` need. No Health source in the list means nothing is asked.
+        public func requestHealthAuthorization(for sources: [TrackingSourceID]) async -> TrackingAuthorization {
+            let types = Self.readTypes(for: sources)
+            guard !types.isEmpty else { return await healthAuthorizationStatus() }
+            return await authorizationGate.run {
+                guard HKHealthStore.isHealthDataAvailable() else {
+                    return .unavailable(reason: "Apple Health isn't available on this device.")
+                }
+                do {
+                    // `.unnecessary` means these readings were already asked about: don't ask again.
+                    if try await self.store.statusForAuthorizationRequest(toShare: [], read: types) == .unnecessary {
+                        return .requested
+                    }
+                    try await self.store.requestAuthorization(toShare: [], read: types)
+                    return .requested
+                } catch {
+                    return .unavailable(reason: "Couldn't request Apple Health access. You can try again in Tracking Settings.")
+                }
+            }
+        }
+
         public func healthAuthorizationStatus() async -> TrackingAuthorization {
             guard HKHealthStore.isHealthDataAvailable() else {
                 return .unavailable(reason: "Apple Health isn't available on this device.")

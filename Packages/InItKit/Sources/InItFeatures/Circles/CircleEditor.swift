@@ -58,9 +58,22 @@ public final class CircleEditorViewModel {
 
     /// Whether this person may change the circle's identity. New circles: always (they own it).
     public private(set) var canEditIdentity = true
+    /// Decorations this circle earned (`"fireflies"`), read from its achievements. The others of that kind are not offered.
+    public private(set) var ownedDecorationIDs: Set<String> = []
+
+    /// What the pod may wear: everything free, plus what the circle earned (and what it already wears).
+    public var availableDecorations: [MiloStyle.Decoration] {
+        MiloStyle.Decoration.allCases.filter {
+            !CircleAchievementCatalog.earnedDecorationIDs.contains($0.rawValue) || ownedDecorationIDs.contains($0.rawValue)
+                || $0.rawValue == existing?.podDecorationID
+        }
+    }
 
     public func refreshPermissions() async {
         guard let existing, let manager = dependencies.circleManager else { return }
+        if let state = try? await dependencies.circleAchievements.states(viewer: dependencies.currentUserID, circleID: existing.id).first {
+            ownedDecorationIDs = Set(state.ownedRewardIDs.map { String($0.drop(while: { $0 != ":" }).dropFirst()) })
+        }
         if case let .member(role) = await manager.membership(of: dependencies.currentUserID, in: existing.id) {
             canEditIdentity = role == .owner || role == .admin
         } else {
@@ -239,6 +252,9 @@ public struct CircleEditorView: View {
                         ForEach(CircleVisibility.allCases, id: \.self) { option in
                             visibilityRow(option)
                         }
+                        if viewModel.visibility == .private {
+                            privateHint
+                        }
                     }
                 }
                 DisclosureGroup(isExpanded: $showMore) {
@@ -338,6 +354,23 @@ public struct CircleEditorView: View {
         .padding(.top, Spacing.sm)
     }
 
+    /// A private circle has no invite code, and friends can't join it by themselves. Said once, plainly, with the one tap
+    /// that fixes it, so nobody finishes creating a circle and then looks for a code that doesn't exist.
+    private var privateHint: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text("A private circle has no invite code, so friends can't join it. Want to invite friends?")
+                .font(Typography.caption)
+                .foregroundStyle(colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { viewModel.visibility = .inviteOnly } label: { Label("Use an invite code", systemImage: "link") }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("circle.visibility.useInviteCode")
+        }
+        .padding(.top, Spacing.xs)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("circle.privateHint")
+    }
+
     private func visibilityRow(_ option: CircleVisibility) -> some View {
         Button { viewModel.visibility = option } label: {
             HStack(spacing: Spacing.md) {
@@ -423,7 +456,7 @@ public struct CircleEditorView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.sm) {
-                    ForEach(MiloStyle.Decoration.allCases) { decoration in
+                    ForEach(viewModel.availableDecorations) { decoration in
                         let id: String? = decoration == .none ? nil : decoration.rawValue
                         SelectableChip(
                             decoration == .none ? "No decoration" : decoration.rawValue.capitalized,

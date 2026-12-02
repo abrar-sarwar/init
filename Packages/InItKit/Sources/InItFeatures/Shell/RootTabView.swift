@@ -27,10 +27,20 @@ public struct RootTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let session: SessionController?
+    private let tutorial: TutorialCoordinator?
+    private let onReplayTutorial: @MainActor () -> Void
 
-    public init(dependencies: AppDependencies, session: SessionController? = nil, initialTab: AppTab = .today) {
+    init(
+        dependencies: AppDependencies,
+        session: SessionController? = nil,
+        initialTab: AppTab = .today,
+        tutorial: TutorialCoordinator? = nil,
+        onReplayTutorial: @escaping @MainActor () -> Void = {}
+    ) {
         self.dependencies = dependencies
         self.session = session
+        self.tutorial = tutorial
+        self.onReplayTutorial = onReplayTutorial
         _selection = State(initialValue: initialTab)
         _visited = State(initialValue: [initialTab])
         _today = State(initialValue: TodayViewModel(dependencies: dependencies))
@@ -70,6 +80,7 @@ public struct RootTabView: View {
         .overlay(alignment: .bottom) {
             if barVisible {
                 FloatingTabBar(items: Self.items, selection: $selection)
+                    .tutorialTarget(.tabBar)
                     .padding(.bottom, Spacing.xs)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     // Content dissolves into the page behind the bar instead of peeking out below it.
@@ -113,6 +124,8 @@ public struct RootTabView: View {
         .environment(\.miloStyle, miloLook.style)
         .environment(miloLook)
         .environment(\.selectTab) { tab in selection = tab }
+        .environment(\.replayTutorial, onReplayTutorial)
+        .tutorialHost(tutorial, selection: $selection, dependencies: dependencies)
         .task { await miloLook.load() }
         .task {
             // While the app is open, new Health data refreshes Today on its own.

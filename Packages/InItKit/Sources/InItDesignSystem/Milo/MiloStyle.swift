@@ -220,6 +220,9 @@ public struct MiloStyle: Sendable, Hashable {
     public var shoes: Shoes
     public var backdrop: Backdrop
     public var decoration: Decoration
+    /// Milo's signature leaf. A Milo drawn without an account (a friend in an illustration) has it;
+    /// a new account's Milo does not until he earns it.
+    public var hasHeadLeaf: Bool
     /// The face Milo wears when nothing in particular is happening. `nil` = let the app decide.
     public var resting: MiloAnimationState?
 
@@ -231,7 +234,8 @@ public struct MiloStyle: Sendable, Hashable {
         shoesID: String = "none",
         backgroundID: String = "none",
         decorationID: String = "none",
-        expressionID: String = "auto"
+        expressionID: String = "auto",
+        headLeafID: String = "firstLeaf"
     ) {
         body = Self.bodyColors.first { $0.id == colorID } ?? Self.bodyColors[0]
         outfit = Outfit(rawValue: outfitID) ?? .classic
@@ -240,6 +244,7 @@ public struct MiloStyle: Sendable, Hashable {
         shoes = Shoes(rawValue: shoesID) ?? .none
         backdrop = Backdrop(rawValue: backgroundID) ?? .none
         decoration = Decoration(rawValue: decorationID) ?? .none
+        hasHeadLeaf = headLeafID == "firstLeaf"
         resting = MiloAnimationState(rawValue: expressionID)
     }
 

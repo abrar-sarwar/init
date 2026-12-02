@@ -93,11 +93,24 @@ public enum TrackingRegistry {
         !isOptIn(source)
     }
 
-    /// What onboarding's single, up-front Health request covers. Everything else is asked for later,
-    /// per commitment, so nobody is asked about the whole of Health at sign-up.
-    public static let onboardingHealthSources: [TrackingSourceID] = [
-        .healthSteps, .healthWorkouts, .healthWorkoutMinutes, .healthDistance, .healthSleep,
-    ]
+    /// The one Health reading onboarding offers as its own, optional switch: sleep. It is never part of
+    /// the request unless a chosen commitment is a sleep commitment or the person turns the switch on.
+    public static let onboardingOptionalHealthSource: TrackingSourceID = .healthSleep
+
+    /// What onboarding asks Apple Health for, and nothing else: the readings the chosen commitments
+    /// use (`commitmentSources`: each commitment's Health source from `suitableSources`), once each,
+    /// in order, plus sleep only when `includeSleep` (the person turned the optional Sleep row on).
+    /// Optional personal insights are never part of it. Empty means no Health prompt at all.
+    public static func onboardingHealthRequest(
+        commitmentSources: [TrackingSourceID],
+        includeSleep: Bool
+    ) -> [TrackingSourceID] {
+        var seen = Set<TrackingSourceID>()
+        let wanted = commitmentSources + (includeSleep ? [onboardingOptionalHealthSource] : [])
+        return wanted.filter { source in
+            TrackingSource.source(source)?.permission == .health && !isOptIn(source) && seen.insert(source).inserted
+        }
+    }
 
     public static func isCompetitiveEligible(_ source: TrackingSourceID) -> Bool {
         sharing(of: source) == .competitiveEligible

@@ -27,15 +27,30 @@ ProgressionEngine (unchanged: never imports a device framework)
 
 ## Apple Health in onboarding
 
-Onboarding offers Apple Health once, to everyone, straight after the first commitment and before
-the shared pod introduction: welcome (Milo) → sign-in → introduction → interests → first goal and
-commitment → **Connect Apple Health** → shared pod → participation → ready. The step does not
-depend on interests, the goal's category, or whether a goal was made at all.
+Onboarding offers Apple Health once, straight after the first commitment and before the shared pod
+introduction: welcome (Milo) → sign-in → introduction → interests → first goal and commitment →
+**Apple Health** → shared pod → friends → ready. The step is always shown, but what it asks for is
+decided by what the person chose, by one rule:
 
-- "Connect Apple Health" makes one read-only request for everything `HealthKitTrackingProvider`
-  reads (steps, workouts and their duration, walking and running distance, sleep). Nothing is
-  written to Health, and connecting alone changes no goal: using a reading for the first goal is a
-  separate opt-in on the same screen, offered only when the goal is private and the reading fits.
+> The types requested are the union of the Health readings the chosen commitments use
+> (`TrackingRegistry.suitableSources` per commitment, the first Health source that fits it, private
+> commitments only), plus **sleep only** when the person turns on the optional Sleep row.
+
+- One mechanism: `OnboardingViewModel.healthSourcesToRequest` →
+  `TrackingRegistry.onboardingHealthRequest(commitmentSources:includeSleep:)` →
+  `AppleHealthAuthorizing.requestHealthAuthorization(for:)` → `HealthKitTrackingProvider.readTypes(for: [sources])`,
+  which is the union of the per-source `readTypes(for: source)` rules. (`TrackingRegistry.onboardingHealthSources`,
+  the old fixed five-reading list, is retired.) Optional personal insights are never part of a scoped request.
+- A person whose commitments Health cannot count (everything is checked in by hand), and who leaves
+  Sleep off, gets **no Health prompt**: the step says there is nothing to connect and moves on.
+- **Sleep is optional and explained.** The step has a "Sleep" switch, off by default, with one plain
+  sentence ("Let InIt read how long you slept, only if you want sleep goals to count by themselves.").
+  It is not shown when a chosen commitment is already a sleep commitment (sleep is then one of its
+  readings). Sleep stays available later from Tracking Settings; it is never implied by choosing
+  other commitments.
+- "Connect Apple Health" makes one read-only request for exactly those readings. Nothing is
+  written to Health, and connecting alone changes no goal: using the readings for the commitments is a
+  separate opt-in on the same screen, offered only when the commitment is private and a reading fits.
 - "Maybe later" continues. The goal stays on manual check-ins, and Tracking Settings can connect later.
 - Where Health can't be used the step still appears, says why, and offers "Continue".
 - The saved draft records only that the step was answered (`OnboardingDraft.answeredAppleHealth`),
@@ -187,10 +202,10 @@ visit as dishonesty.
 | Countdown from timestamps, relaunch survival, cancel, history, idempotent logging | `FocusTimerTests`, `TrackingFeatureTests`, `TrackingUITests` |
 | Sample-data sync end to end in the simulator | `TrackingUITests` |
 | `InItTracking` compiles against the iOS SDK | simulator build |
-| Apple Health step for every kind of first goal; Connect, "Maybe later", back, resume, unavailable | `OnboardingTests`, `DeveloperToolsTests`, `AppleHealthOnboardingUITests` |
+| Apple Health step for every kind of first goal; the request rule (chosen commitments + optional sleep, none when nothing is chosen); Connect, "Maybe later", back, resume, unavailable | `OnboardingTests`, `DeveloperToolsTests`, `AppleHealthOnboardingUITests` |
 | Rings, sleep consistency and trend (incl. DST and time zones), insights trend and opt-in, units, limits, sharing policy table, Codable migration, no raw uploads in `InItSupabase` | `TrackingPhaseOneTests` (package) |
 | Disabled source not read or requested, last-sync recording, card states and actions, editor bounds and units, nutrition per-measure API | `TrackingControlsTests` (package) |
-| Onboarding's single request equals the registry's onboarding sources' types; five nutrition types; per-measure types; ring and insight types; no respiratory rate | `HealthAuthorizationTests` (iOS simulator) |
+| A scoped request equals the union of the per-source types, no sleep unless named, insights never; five nutrition types; per-measure types; ring and insight types; no respiratory rate | `HealthAuthorizationTests` (iOS simulator) |
 
 ## ⚠️ Not verified: needs a real device
 
@@ -224,6 +239,34 @@ Sample data proves the pipeline after the provider, nothing about the providers 
 11. **Insights.** Switch one on and confirm the system sheet lists only that type. The trend needs a
    month of readings, so check it after one. Never run on a real device.
 12. **Sleep consistency across a time-zone trip or DST change** on a real device's data.
+
+## Automatic group contributions (ADR 0021)
+
+A member can link one of their own sources to a group commitment (`GroupCommitmentTrackingLink`, on the device, never
+uploaded). After every `TrackingCoordinator.sync` (same triggers, same gate, same recent-sync window) the
+`GroupContributionSyncService` derives one number per local day from the local events, and sends only the days that changed
+since the server last acknowledged them. What leaves the phone: commitment, day, a number in the commitment's unit (or a tick
+for personal-only metrics), and a flag. Never readings, sample ids, device or source names, or times of day.
+
+- Missing data is not zero; revoked permission, a turned-off integration or sample data send nothing and keep what was sent.
+  The state appears as a line in the sync notes.
+- A late Health sync may revise a day up or down for seven days; older sent days are left alone.
+- Offline: queued with backoff (1 minute doubling to 6 hours); "Sync now" retries at once. A failed read of the commitments
+  records a retry-after too, so opening Today repeatedly does not retry. A refusal about the member's standing (a block, left,
+  removed, ended, no consent) stops sending for that commitment until the member's settings change; the server's plain
+  "false" for one day is skipped and retried later without suspending anything.
+- Today never waits for this: the send starts after first paint, in the background, and is cancelled when Today leaves.
+- "By itself" asks for that source's own access when chosen and falls back to by hand if it is not granted. If access is
+  later withdrawn, the commitment and Today's row say "Apple Health isn't connected, so nothing is counted yet." (Connect, or
+  Count it myself) and the hand check-in works meanwhile.
+- Sleep commitments are counted in hours (default 7): a night counts when it reaches the threshold, and only done or not is
+  shared. A member who shares "completion only" in side-by-side or competitive commitments sends no amount at all.
+- Leaving a commitment stops and forgets the device-side outbox; the server keeps past contributions.
+- Precedence: a commitment linked to an automatic source is fed by the aggregate alone; manual check-ins are for commitments
+  linked by hand.
+- Manual check on a device: link steps to a commitment, walk, background and reopen, confirm the day arrives once, revise by
+  syncing Health later, switch Health access off in Settings and confirm nothing is sent. None of this has run against real
+  Health data.
 
 ## Unsupported here, said plainly in the UI
 

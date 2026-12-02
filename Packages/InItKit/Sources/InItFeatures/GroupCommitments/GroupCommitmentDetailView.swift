@@ -14,6 +14,8 @@ public struct GroupCommitmentDetailView: View {
     @State private var consent = false
     @State private var confirmEnd = false
     @State private var confirmLeave = false
+    @State private var countsAutomatically = true
+    @State private var amountText = ""
     @Environment(\.colors) private var colors
 
     public init(commitmentID: GroupCommitmentID, dependencies: AppDependencies) {
@@ -44,6 +46,7 @@ public struct GroupCommitmentDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
         #endif
             .task { await model.load() }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("groupCommitment.detail")
     }
 
@@ -51,6 +54,14 @@ public struct GroupCommitmentDetailView: View {
     private func content(_ detail: GroupCommitmentDetail) -> some View {
         header(detail)
         hero(detail)
+        if detail.isOpenForViewerToday, detail.automaticIsNotReady {
+            notReadyCard(detail)
+        }
+        if detail.canCheckInByHand {
+            checkInCard(detail)
+        } else if detail.isOpenForViewerToday {
+            automaticCard
+        }
         if detail.commitment.mode == .competitive {
             rankingSection(detail)
         }
@@ -74,7 +85,8 @@ public struct GroupCommitmentDetailView: View {
         let zone = detail.viewerParticipation?.timeZoneID ?? TimeZone.current.identifier
         return VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(commitment.title).font(Typography.title2).foregroundStyle(colors.textPrimary)
-            HStack(spacing: Spacing.sm) {
+            // Wraps instead of running off the screen at large text sizes (which pushed the whole page past its margins).
+            FlowLayout(spacing: Spacing.sm) {
                 Chip(commitment.mode.title, systemImage: commitment.mode.challengeKind.symbolName, tone: .accent)
                 Chip(GroupCommitmentFormatter.timeLine(commitment, now: detail.now, timeZoneID: zone), tone: .neutral)
             }
@@ -198,16 +210,32 @@ public struct GroupCommitmentDetailView: View {
             if detail.canJoin {
                 Card {
                     VStack(alignment: .leading, spacing: Spacing.md) {
+                        Text(CommitmentInvitationCopy.ask(commitment)).font(Typography.callout)
+                        Text(CommitmentInvitationCopy.sharing(commitment)).font(Typography.caption).foregroundStyle(colors.textSecondary)
                         sharingPicker(commitment)
                         if commitment.competitiveMetric != nil {
                             Toggle("Include me in the ranking", isOn: $consent).font(Typography.body)
                             Text("Ranking shows your amounts to the group.").font(Typography.caption).foregroundStyle(colors.textSecondary)
                         }
+                        CountingChoice(
+                            description: CommitmentKind.matching(commitment)?.automaticDescription,
+                            automatic: $countsAutomatically
+                        )
                         Button(detail.viewerState == .left ? "Rejoin" : "Join") {
-                            Task { await model.join(sharing: sharing, competitiveConsent: consent) }
+                            Task {
+                                await model.join(
+                                    sharing: sharing, competitiveConsent: consent,
+                                    automaticSource: countsAutomatically ? CommitmentKind.matching(commitment)?.automaticSource : nil
+                                )
+                            }
                         }
                         .buttonStyle(.inIt(.primary, fullWidth: true))
                         .accessibilityIdentifier("groupCommitment.join")
+                        if detail.viewerState == .invited {
+                            Button("Not now") { Task { await model.decline() } }
+                                .buttonStyle(.inIt(.tertiary, fullWidth: true))
+                                .accessibilityIdentifier("groupCommitment.decline")
+                        }
                     }
                 }
             } else if detail.viewerState == .removed {
@@ -226,6 +254,9 @@ public struct GroupCommitmentDetailView: View {
                             get: { detail.viewerParticipation?.hidesName ?? false },
                             set: { value in Task { await model.setHidesName(value) } }
                         ))
+                        if commitment.mode == .sideBySide, commitment.metric.sharing != .personalOnly {
+                            individualTarget(detail)
+                        }
                         HStack(spacing: Spacing.sm) {
                             Button(detail.viewerState == .paused ? "Resume" : "Pause") {
                                 Task { await model.setPaused(detail.viewerState != .paused) }
@@ -248,6 +279,107 @@ public struct GroupCommitmentDetailView: View {
         .onAppear {
             sharing = detail.viewerParticipation?.settings.sharing ?? .completionOnly
             consent = detail.viewerParticipation?.settings.competitiveConsent ?? false
+        }
+    }
+
+    /// Said plainly when this commitment is counted from the person's own tracking: there is nothing to tap.
+    private var automaticCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Label(GroupCountingCopy.countedForYou, systemImage: "leaf.fill").font(Typography.headline)
+                Text("Your tracking adds to this by itself. Prefer to say when you did it?")
+                    .font(Typography.callout).foregroundStyle(colors.textSecondary)
+                Button("Count it myself") { Task { await model.countByHand() } }
+                    .buttonStyle(.inIt(.secondary, fullWidth: true))
+                    .accessibilityIdentifier("commitment.countByHand")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("commitment.automaticCard")
+    }
+
+    /// The source behind "by itself" isn't ready: said plainly, with a way to fix it and a way around it. The hand
+    /// check-in below stays available.
+    private func notReadyCard(_ detail: GroupCommitmentDetail) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text(detail.notReadyLine ?? "").font(Typography.callout).foregroundStyle(colors.textPrimary)
+                HStack(spacing: Spacing.sm) {
+                    Button("Connect") { Task { await model.connectSource() } }
+                        .buttonStyle(.inIt(.primary))
+                        .accessibilityIdentifier("commitment.connectSource")
+                    Button("Count it myself") { Task { await model.countByHand() } }
+                        .buttonStyle(.inIt(.secondary))
+                        .accessibilityIdentifier("commitment.countByHand")
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("commitment.sourceNotReady")
+    }
+
+    /// Today's check-in for someone counting by hand: one tap, or a different amount.
+    private func checkInCard(_ detail: GroupCommitmentDetail) -> some View {
+        let commitment = detail.commitment
+        let tickOnly = commitment.metric.sharing == .personalOnly
+        let target = detail.viewerDailyTarget
+        return Card(style: detail.keptToday ? .selected : .plain) {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                if detail.keptToday {
+                    Label("Counted for today", systemImage: "checkmark.circle.fill").font(Typography.headline)
+                } else {
+                    Text("Today")
+                        .font(Typography.label).foregroundStyle(colors.textSecondary)
+                    Button(tickOnly ? "I kept it today" :
+                        "Done: \(GroupCommitmentFormatter.amount(target, unit: commitment.metric.unitLabel))") {
+                            Task { await model.checkIn() }
+                        }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .disabled(model.isWorking)
+                        .accessibilityIdentifier("groupCommitment.checkIn")
+                }
+                if CommitmentKind.matching(commitment)?.automaticSource != nil {
+                    Button("Count it for me") { Task { await model.countAutomatically() } }
+                        .buttonStyle(.inIt(.secondary, fullWidth: true))
+                        .disabled(model.isWorking)
+                        .accessibilityIdentifier("commitment.countAutomatically")
+                }
+                if !tickOnly {
+                    HStack(spacing: Spacing.sm) {
+                        InItTextField(detail.keptToday ? "Add more" : "Or a different amount", text: $amountText)
+                        #if os(iOS)
+                            .keyboardType(.decimalPad)
+                        #endif
+                        Button("Log") {
+                            let value = Double(amountText.replacingOccurrences(of: ",", with: "."))
+                            amountText = ""
+                            Task { await model.checkIn(amount: value) }
+                        }
+                        .buttonStyle(.inIt(.tertiary))
+                        .disabled(Double(amountText.replacingOccurrences(of: ",", with: ".")) == nil || model.isWorking)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("groupCommitment.today")
+    }
+
+    private func individualTarget(_ detail: GroupCommitmentDetail) -> some View {
+        let unit = detail.commitment.metric.unitLabel
+        let current = detail.viewerParticipation?.settings.individualDailyTarget ?? detail.commitment.dailyTarget
+        let step = max(1, (detail.commitment.dailyTarget / 8).rounded())
+        return HStack {
+            Stepper(
+                "My daily target: \(GroupCommitmentFormatter.amount(current, unit: unit))",
+                onIncrement: { Task { await model.setIndividualTarget(current + step) } },
+                onDecrement: {
+                    if current - step > 0 {
+                        Task { await model.setIndividualTarget(current - step) }
+                    }
+                }
+            )
+            .font(Typography.body)
         }
     }
 

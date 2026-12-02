@@ -157,8 +157,19 @@ struct MessagesView: View {
     private func loadDirect() async {
         guard let repository = dependencies.directMessages else { return }
         let hidden = await dependencies.blocks.hidden(from: dependencies.currentUserID)
-        directConversations = await ((try? repository.conversations(viewer: dependencies.currentUserID)) ?? [])
+        let visible = await ((try? repository.conversations(viewer: dependencies.currentUserID)) ?? [])
             .filter { !hidden.contains($0.other.id) }
+        // The conversation list knows a name and a handle; the server tells this viewer a friend's frame separately.
+        let worn = await Dictionary(
+            uniqueKeysWithValues: ((try? dependencies.profiles.profiles(for: visible.map(\.other.id))) ?? []).map { ($0.id, $0) }
+        )
+        directConversations = visible.map { conversation in
+            guard let profile = worn[conversation.other.id] else { return conversation }
+            return DirectConversation(
+                id: conversation.id, other: conversation.other.wearing(profile), lastBody: conversation.lastBody,
+                lastAt: conversation.lastAt, lastFromViewer: conversation.lastFromViewer
+            )
+        }
     }
 
     var body: some View {

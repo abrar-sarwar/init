@@ -106,8 +106,18 @@ public enum GoalCategory: String, CaseIterable, Sendable, Codable, Identifiable 
         }
     }
 
-    /// Categories offered as interests during onboarding (everything except the catch-all).
+    /// Categories offered as interests everywhere in the app (everything except the catch-all).
     public static var interestOptions: [GoalCategory] {
         allCases.filter { $0 != .other }
+    }
+
+    /// Categories no longer offered on the onboarding "What do you want to grow?" screen. They stay
+    /// in the model: goals, profiles and drafts that already use them are untouched, and the
+    /// profile editor and circles still list them.
+    public static let retiredFromOnboarding: Set<GoalCategory> = [.finance, .programming, .recovery, .career, .technology]
+
+    /// What the onboarding interest screen offers.
+    public static var onboardingOptions: [GoalCategory] {
+        interestOptions.filter { !retiredFromOnboarding.contains($0) }
     }
 }

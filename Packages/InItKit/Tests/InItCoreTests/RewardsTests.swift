@@ -18,9 +18,18 @@ struct RewardCatalogTests {
         }
     }
 
+    @Test("The First Leaf is a local-only reward: in the wardrobe catalog, not in the reward catalog or the server seed")
+    func firstLeafIsLocalOnly() {
+        #expect(RewardCatalog.localOnlySlots == [.headLeaf])
+        #expect(cosmetics.item(.headLeaf, "firstLeaf") != nil)
+        #expect(catalog.definition(for: FirstLeaf.reward) == nil)
+        #expect(!catalog.definitions.contains { $0.kind == .wardrobe(.headLeaf) })
+        #expect(AchievementCatalog.definition(.firstLeaf) == nil, "no rule evaluates it and the server has no row for it")
+    }
+
     @Test("Every earnable cosmetic has a reward, and every wardrobe reward is a real catalog item")
     func cosmeticsAndRewardsAgree() {
-        for item in cosmetics.items where !item.isDefault && item.unlock != .free {
+        for item in cosmetics.items where !item.isDefault && item.unlock != .free && !RewardCatalog.localOnlySlots.contains(item.slot) {
             #expect(catalog.definition(for: item.ref) != nil, "\(item.ref) has no reward definition")
         }
         for definition in catalog.definitions {
@@ -234,10 +243,13 @@ struct RewardGrantTests {
 
     @Test("A server outage leaves a server-checkable reward ungranted, and a later retry grants it")
     func outageThenRetry() async {
-        let remote = FakeRewardRemote(holding: ["pod-power"], failFirst: 1)
+        let remote = FakeRewardRemote(holding: ["pod-power"], failFirst: 2)
         let (grants, _, _) = service(remote: remote)
         #expect(await grants.grant([.achievementUnlocked(.podPower)], for: user, now: now).isEmpty)
-        #expect(await grants.grant([.achievementUnlocked(.podPower)], for: user, now: now).map(\.rewardID) == ["accessory:podpin"])
+        #expect(await grants.grant([.achievementUnlocked(.podPower)], for: user, now: now).map(\.rewardID) == [
+            "accessory:podpin",
+            "profilebanner:podpower"
+        ])
     }
 
     @Test("A device-evaluated reward is granted offline, and the server being down does not block it")
@@ -252,7 +264,7 @@ struct RewardGrantTests {
     func noSpamSources() {
         for definition in RewardCatalog.standard.definitions {
             switch definition.source {
-            case .achievement, .consistency, .milestone, .seasonal, .campaign: break
+            case .achievement, .circleAchievement, .consistency, .milestone, .seasonal, .campaign: break
             }
         }
         // The event type has exactly the four honest sources.

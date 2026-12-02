@@ -1,4 +1,5 @@
 import Foundation
+import InItConfiguration
 import InItCore
 import Supabase
 
@@ -6,9 +7,11 @@ import Supabase
 /// Tokens are never logged or surfaced.
 public struct SupabaseAuthRepository: AuthRepository {
     private let client: SupabaseClient
+    private let configuration: SupabaseConfiguration
 
-    public init(client: SupabaseClient) {
+    public init(client: SupabaseClient, configuration: SupabaseConfiguration) {
         self.client = client
+        self.configuration = configuration
     }
 
     public func currentState() async -> AuthState {
@@ -64,9 +67,60 @@ public struct SupabaseAuthRepository: AuthRepository {
         try await client.auth.signOut()
     }
 
+    /// Deletes the signed-in account on the server (`delete_my_account`, migration 0025), then ends every session.
+    /// The server call is the only step that can fail the operation; nothing local is touched here beyond the
+    /// SDK's own stored session, and only after the server has confirmed. The caller wipes the rest.
     public func deleteAccount() async throws {
-        // Deletion requires a privileged server-side function (Phase 01 task 01-17). Never attempted from the client.
-        throw InItCore.AuthError.unavailable(reason: "Account deletion is handled by the server and is not available yet.")
+        let userID: UserID
+        let api: PostgrestClient
+        do {
+            userID = try await UserID(client.auth.session.user.id)
+            api = try await SupabaseRPC(client: client, configuration: configuration).database(userID)
+        } catch {
+            throw Self.deletionError(error, signedOutIsKnown: true)
+        }
+        do {
+            // True when this call deleted the account, false when a retry found it already gone. Both are done. The
+            // session is NOT checked afterwards: deleting the account is what ends it, so a check would report
+            // "signed out" for a deletion that succeeded.
+            let params: [String: RPCValue] = [:]
+            let _: Bool = try await api.rpc("delete_my_account", params: params).execute().value
+        } catch {
+            throw Self.deletionError(error, signedOutIsKnown: false)
+        }
+        // Best effort: the account no longer exists, so its tokens are already dead. A global sign-out asks the
+        // server to end any other session too; the local one then clears the SDK's stored (Keychain) session even
+        // when that request cannot be made.
+        try? await client.auth.signOut(scope: .global)
+        try? await client.auth.signOut(scope: .local)
+    }
+
+    /// - Parameter signedOutIsKnown: `true` while looking up the session, before anything was sent (so "unauthorized" means
+    ///   nothing was deleted); `false` once the request was sent, where an "unauthorized" answer means the account is
+    ///   probably gone (`probablyDeleted`) rather than that the person was signed out.
+    static func deletionError(_ error: any Error, signedOutIsKnown: Bool) -> AccountDeletionError {
+        if (error as NSError).domain == NSURLErrorDomain {
+            return .offline
+        }
+        let unauthorized: Bool = {
+            if case RepositoryError.unauthorized = error {
+                return true
+            }
+            if let postgrest = error as? PostgrestError, let code = postgrest.code {
+                return code.hasPrefix("PGRST30") || code == "401"
+            }
+            if let http = error as? HTTPError {
+                return http.response.statusCode == 401
+            }
+            return false
+        }()
+        if unauthorized {
+            return signedOutIsKnown ? .notSignedIn : .probablyDeleted
+        }
+        if signedOutIsKnown, String(describing: error).lowercased().contains("session") {
+            return .notSignedIn
+        }
+        return .failed
     }
 
     private static func map(_ session: Session) -> AuthSession {
@@ -82,5 +136,52 @@ public struct SupabaseAuthRepository: AuthRepository {
             return .invalidCredentials
         }
         return .unavailable(reason: "The sign-in service returned an error.")
+    }
+}
+
+// MARK: - Phone (SMS one-time code)
+
+extension SupabaseAuthRepository: PhoneAuthenticating {
+    /// Asks Supabase Auth to text a one-time code. Requires a phone provider (Twilio, MessageBird,
+    /// Vonage or TextLocal) to be configured for the project: see docs/PHONE_AUTH_SETUP.md.
+    public func requestCode(for number: PhoneNumber) async throws {
+        do {
+            try await client.auth.signInWithOTP(phone: number.e164, shouldCreateUser: true)
+        } catch {
+            throw Self.phoneError(error)
+        }
+    }
+
+    public func verify(code: String, for number: PhoneNumber) async throws -> AuthSession {
+        do {
+            let response = try await client.auth.verifyOTP(phone: number.e164, token: code, type: .sms)
+            guard let session = response.session else { throw PhoneAuthError.unavailable }
+            return Self.map(session)
+        } catch let error as PhoneAuthError {
+            throw error
+        } catch {
+            throw Self.phoneError(error)
+        }
+    }
+
+    /// The service's wording is read only to choose a message; it is never shown or logged.
+    static func phoneError(_ error: any Error) -> PhoneAuthError {
+        let text = String(describing: error).lowercased()
+        if text.contains("rate limit") || text.contains("too many") || text.contains("over_sms_send_rate_limit") || text.contains("429") {
+            return .tooManyRequests(retryAfter: nil)
+        }
+        if text.contains("expired") {
+            return .expiredCode
+        }
+        if text.contains("invalid") && (text.contains("token") || text.contains("otp") || text.contains("code")) {
+            return .invalidCode
+        }
+        if text.contains("invalid") && text.contains("phone") {
+            return .invalidNumber
+        }
+        if text.contains("provider") || text.contains("sms") && text.contains("disabled") || text.contains("unsupported phone provider") {
+            return .notConfigured
+        }
+        return .unavailable
     }
 }

@@ -81,6 +81,11 @@ public struct CircleActivityEvent: Identifiable, Sendable, Codable, Hashable {
         self.achievementID = achievementID.map { String($0.prefix(64)) }
     }
 
+    /// A circle's own achievement (`circle-...`). About the circle, never about one person.
+    public var isCircleAchievement: Bool {
+        kind == .achievementUnlocked && actorID == nil && achievementID?.hasPrefix("circle-") == true
+    }
+
     static func cleaned(_ text: String?) -> String? {
         guard let text else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,6 +141,14 @@ public struct CircleActivityEvent: Identifiable, Sendable, Codable, Hashable {
         Self(
             circleID: circleID, kind: .achievementUnlocked, actorID: member,
             idempotencyKey: "achievement|\(achievementID)|\(member)", occurredAt: at, title: title, achievementID: achievementID
+        )
+    }
+
+    /// A circle earned an achievement. Carries the achievement's id and title only: no member, no count.
+    public static func circleAchievementUnlocked(circleID: CircleID, achievementID: String, title: String, at: Date) -> Self {
+        Self(
+            circleID: circleID, kind: .achievementUnlocked, actorID: nil,
+            idempotencyKey: "circle-achievement|\(achievementID)", occurredAt: at, title: title, achievementID: achievementID
         )
     }
 

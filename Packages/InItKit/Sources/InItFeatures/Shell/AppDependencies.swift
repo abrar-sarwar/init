@@ -32,10 +32,16 @@ public struct BuildInfo: Sendable, Hashable {
 /// Everything the presentation layer needs, behind protocols. Assembled by `InItComposition`.
 public struct AppDependencies: Sendable {
     public var currentUserID: UserID
+    /// Whether this device's reward inventory is known to be complete for a person this session (see `RewardInventoryTrust`).
+    public var rewardInventoryTrust = RewardInventoryTrust()
+    /// True when circles live on the server (two accounts can share one); false when they are on this device only.
+    public var circlesSyncedWithServer = false
     public var goals: any GoalRepository
     public var circles: any CircleRepository
     public var profiles: any ProfileRepository
     public var auth: any AuthRepository
+    /// Sign-in by SMS code. `nil` where there is no sign-in service to send one (local development).
+    public var phoneAuth: (any PhoneAuthenticating)?
     public var milo: any MiloGuidanceProviding
     public var dateProvider: any DateProviding
     public var engine: ProgressionEngine
@@ -62,6 +68,9 @@ public struct AppDependencies: Sendable {
     public var directMessages: (any DirectMessageRepository)?
     /// Group commitments: together, side by side, competitive (ADR 0017). On the device alone when there is no backend.
     public var groupCommitments: any GroupCommitmentRepository = InMemoryGroupCommitmentRepository()
+    /// Which of the person's own tracking sources feeds each group commitment on this device (`nil`: by hand).
+    /// Device-local and never uploaded; the server only sees derived daily contributions.
+    public var groupTrackingLinks: any GroupCommitmentTrackingLinking = InMemoryGroupCommitmentTrackingLinks()
     /// Circle activity: events, reactions, encouragement, notification preferences, unread counts.
     public var circleActivity: any CircleActivityRepository = InMemoryCircleActivityRepository()
     /// The device's address book. `nil` where Contacts isn't available.
@@ -82,6 +91,12 @@ public struct AppDependencies: Sendable {
     public var achievementLedger: any AchievementLedgerStore = InMemoryAchievementLedgerStore()
     /// Sends unlock ids (never events or health values) to the server and reads them back. `nil` without the backend.
     public var achievementSync: (any AchievementRemoteSyncing)?
+    /// What circles have earned together (ADR 0023): decided on the server from the circle's own commitments, cached for offline.
+    /// When each circle was last asked about (memory only), so evaluations are spent where something happened.
+    public var circleEvaluations = CircleEvaluationLedger()
+    public var circleAchievements: any CircleAchievementRepository = InMemoryCircleAchievementRepository()
+    /// Which circle unlocks this person has been shown, so each is celebrated once.
+    public var circleCelebrations: any CircleCelebrationStoring = InMemoryCircleCelebrationStore()
     /// What the person owns from the reward system (achievements, consistency, growth, seasons). Local.
     public var rewardInventory: any RewardInventoryStore = InMemoryRewardInventoryStore()
     /// Confirms achievement-sourced rewards against the server's own records. `nil` without the backend.
@@ -120,6 +135,8 @@ public struct AppDependencies: Sendable {
     public var rewards: any RewardRepository = InMemoryRewardRepository()
     /// The device-local stores to clear on sign-out (Health and location data) and on account deletion (everything).
     public var dataWipers = LocalDataWipers()
+    /// Marks a deletion as started (before the server is asked), so a deletion whose answer was lost is still finished.
+    public var deletionMarker: any AccountDeletionMarking = InMemoryAccountDeletionMarker()
     /// Which outfit each kind of goal counts toward.
     public var costumes: CostumeTrackCatalog = .standard
     /// Wrapped: device-local sharing preferences and the optional "your week is ready" notification (ADR 0019).
@@ -204,6 +221,13 @@ public struct AppDependencies: Sendable {
         )
         deps.circleActivity = InMemoryCircleActivityRepository(
             seed: DevelopmentFixtures.sampleCircleActivityBook, environment: DevelopmentFixtures.activityEnvironment
+        )
+        deps.circleAchievements = InMemoryCircleAchievementRepository(
+            seed: [DevelopmentFixtures.sampleCircleAchievementState()],
+            environment: CircleAchievementEnvironment(
+                circles: { _ in DevelopmentFixtures.memberCircles.map(\.id) }, role: { _, _ in .owner },
+                now: { DevelopmentFixtures.referenceDate }
+            )
         )
         return deps
     }

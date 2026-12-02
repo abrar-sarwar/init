@@ -57,6 +57,19 @@ struct GroupCommitmentFeatureTests {
         #expect(ranking.count == 2 && ranking.first?.rank == 1)
     }
 
+    @Test("Counting by hand can be undone: the way back to automatic counting after a sign-out dropped the link")
+    func countAutomaticallyAgain() async {
+        let deps = dependencies()
+        let model = GroupCommitmentViewModel(commitmentID: DevelopmentFixtures.togetherStepsID, dependencies: deps, timeZoneID: "UTC")
+        await model.load()
+        await model.countByHand()
+        #expect(await deps.groupTrackingLinks.link(for: DevelopmentFixtures.togetherStepsID, user: viewer)?.source == nil)
+        #expect(model.state.value?.countsByHand == true)
+        await model.countAutomatically()
+        #expect(await deps.groupTrackingLinks.link(for: DevelopmentFixtures.togetherStepsID, user: viewer)?.source == .healthSteps)
+        #expect(model.state.value?.countsByHand == false)
+    }
+
     @Test("Pause, rest day, sharing, leave and rejoin go through the store and refresh the screen")
     func controls() async {
         let deps = dependencies()

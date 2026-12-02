@@ -16,6 +16,7 @@ public struct CirclesView: View {
     @State private var discovery: ExploreViewModel
     @State private var section: Section
     @State private var challengeReload = 0
+    @State private var commitmentReload = 0
     @State private var showCreate = false
     @State private var path = NavigationPath()
     @State private var showJoin = false
@@ -58,7 +59,7 @@ public struct CirclesView: View {
                         }
                     }
                     if section == .mine {
-                        actions
+                        actions.tutorialTarget(.circleActions)
                         myCircles
                     } else {
                         CommunityDiscoveryView(
@@ -117,7 +118,7 @@ public struct CirclesView: View {
             } }
             Button("Cancel", role: .cancel) { code = "" }
         } message: {
-            Text("Ask a friend for their circle's 6-character code.")
+            Text("Ask a friend for their circle's 10-character code.")
         }
         .alert(
             "Couldn't join",
@@ -135,6 +136,15 @@ public struct CirclesView: View {
     }
 
     private var myCircles: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            CirclesInvitationsStrip(
+                dependencies: dependencies, reloadToken: commitmentReload + challengeReload, onAnswered: { commitmentReload += 1 }
+            )
+            circleList
+        }
+    }
+
+    private var circleList: some View {
         LoadStateView(viewModel.circles, retry: viewModel.load) { circles in
             if circles.isEmpty {
                 EmptyState(
@@ -146,23 +156,37 @@ public struct CirclesView: View {
             } else {
                 LazyVStack(spacing: Spacing.md) {
                     ForEach(circles) { circle in
-                        NavigationLink(value: circle) {
-                            CirclePodCard(
-                                circle: circle,
-                                pod: viewModel.pods[circle.id],
-                                caption: viewModel.activeChallenges[circle.id].map { "Challenge: \($0.title)" } ?? circle.messageOfTheDay
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            NavigationLink(value: circle) {
+                                CirclePodCard(
+                                    circle: circle,
+                                    pod: viewModel.pods[circle.id],
+                                    caption: viewModel.activeChallenges[circle.id].map { "Challenge: \($0.title)" } ?? circle
+                                        .messageOfTheDay
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
+                            CircleCommitmentProgress(
+                                circleID: circle.id,
+                                dependencies: dependencies,
+                                reloadToken: commitmentReload + challengeReload
                             )
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("circles.row.\(circle.id.rawValue.uuidString)")
                     }
                 }
             }
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var actions: some View {
-        HStack(spacing: Spacing.sm) {
+        // At accessibility text sizes the two buttons stack, so neither label is broken across lines.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Spacing.sm))
+        return layout {
             Button { showCreate = true } label: { Label("Create", systemImage: "plus") }
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .accessibilityIdentifier("circles.create")

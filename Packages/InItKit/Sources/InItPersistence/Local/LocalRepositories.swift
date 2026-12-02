@@ -152,9 +152,16 @@ public struct GoalHealthEntryWiper: LocalDataWiping {
     }
 }
 
-public actor LocalProfileRepository: ProfileRepository {
+public actor LocalProfileRepository: ProfileRepository, LocalDataWiping {
     private let store: LocalStore
     private var profiles: [UserProfile]?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        profiles = nil
+    }
+
     private let seed: [UserProfile]
 
     public init(store: LocalStore, seed: [UserProfile] = []) {
@@ -181,6 +188,12 @@ public actor LocalProfileRepository: ProfileRepository {
     private func persist(_ value: [UserProfile]) async {
         profiles = value
         await store.save(value, key: "profiles")
+    }
+
+    /// Removes this account's profile; other accounts' profiles stay.
+    public func wipeLocalData(for userID: UserID) async {
+        let kept = await loaded().filter { $0.id != userID }
+        await persist(kept)
     }
 
     public func profile(for userID: UserID) async throws -> UserProfile {

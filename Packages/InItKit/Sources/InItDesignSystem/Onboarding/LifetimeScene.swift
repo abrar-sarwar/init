@@ -1,0 +1,1251 @@
+import SwiftUI
+
+/// The world of the onboarding time-lapse, drawn as one `Canvas` from a single number: `age`.
+///
+/// It is the same tree the person grew in onboarding. The stem is the garden's stem, and the leaves
+/// their interests grew sit on the same slots (`LeafGeometry`); everything after that is added to
+/// it: pairs of branches along the stem at fixed heights, sub-branches along each of those, leaf
+/// clusters, pods on stalks, treehouses on branches. Every branch and leaf comes from a stable
+/// index (never a number drawn at render time), so frame to frame nothing flips, jumps or re-rolls,
+/// and a branch only ever extends from where it is attached.
+///
+/// Around the tree grow gardens, huts, younger pea trees in three generations and a crowd of small
+/// Milos, drawn as flat sprites inside this one canvas, with detail only when they are big enough on
+/// screen to show it, instead of hundreds of live views.
+///
+/// This is an imagined future, not a prediction or anyone's real progress.
+public struct LifetimeScene: View {
+    private let leaves: [GardenState.Leaf]
+    /// One pea per chosen commitment, hanging beside its interest's leaf, as in the garden.
+    private let peas: [GardenState.Pea]
+    private let age: Double
+    /// Seconds of motion for swaying and bobbing. Zero holds everything still (Reduce Motion).
+    private let time: Double
+    private let style: MiloStyle?
+    private let milo: MiloAnimationState
+
+    public init(
+        leaves: [GardenState.Leaf],
+        peas: [GardenState.Pea] = [],
+        age: Double,
+        time: Double = 0,
+        style: MiloStyle? = nil,
+        milo: MiloAnimationState = .happy
+    ) {
+        self.leaves = leaves
+        self.peas = peas
+        self.age = min(6, max(0, age))
+        self.time = time
+        self.style = style
+        self.milo = milo
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let camera = LifetimeCamera(age: age, size: proxy.size)
+            ZStack(alignment: .topLeading) {
+                Canvas(rendersAsynchronously: false) { context, size in
+                    LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size).draw(into: &context)
+                }
+                // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
+                // the base of the tree, bigger than the rest.
+                let size = camera.userMiloSize
+                MiloAvatarView(state: milo, size: size * camera.scale, style: style, grounded: true)
+                    .position(camera.screen(x: LifetimeLayout.userMiloX(age: age), y: -size * 0.44))
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Layout and camera
+
+/// Where the camera is: how many screen points one world unit is, and where the ground sits.
+struct LifetimeCamera {
+    let age: Double
+    let size: CGSize
+
+    /// Tree size multiplier, interpolated geometrically between milestones.
+    var treeScale: Double {
+        LifetimeLayout.treeScale(age: age)
+    }
+
+    /// Points per world unit: zooms out as the tree and the village grow. Set by the tree's height
+    /// on screen, but never so close that the person's own Milo is cropped: a tall, narrow phone
+    /// shows less width than a wide one, so width can be the tighter limit.
+    var scale: CGFloat {
+        let visibleHeight = LifetimeLayout.treeHeight(age: age) / LifetimeLayout.treeShare(age: age)
+        let byHeight = size.height / CGFloat(visibleHeight)
+        let reach = (76 + 39) * LifetimeLayout.spriteScale(age: age) + 16
+        let byWidth = size.width / CGFloat(2 * reach)
+        return min(byHeight, byWidth)
+    }
+
+    var groundY: CGFloat {
+        size.height * 0.82
+    }
+
+    var userMiloSize: CGFloat {
+        CGFloat(78 * LifetimeLayout.spriteScale(age: age))
+    }
+
+    func screen(x: Double, y: Double) -> CGPoint {
+        CGPoint(x: size.width / 2 + CGFloat(x) * scale, y: groundY + CGFloat(y) * scale)
+    }
+}
+
+enum LifetimeLayout {
+    static let treeScales: [Double] = [1, 1.3, 1.7, 2.3, 3.0, 3.9, 5.0]
+    /// How much of the screen's height the tree takes: it starts small beside its friends and
+    /// ends vast but with sky and a whole village around it.
+    static let treeShares: [Double] = [0.42, 0.43, 0.44, 0.45, 0.46, 0.46, 0.44]
+    /// How many Milos have arrived at each milestone. Bounded: a year is a few dozen friends, and the
+    /// drawing cost grows with this number every frame.
+    static let milosByAge: [Double] = [4, 6, 10, 18, 30, 44, 60]
+    static var stemHeight: Double {
+        Double(GardenView.root.y - GardenPlant.p3.y)
+    }
+
+    static func interpolate(_ table: [Double], age: Double, geometric: Bool = true) -> Double {
+        let clamped = min(Double(table.count - 1), max(0, age))
+        let lower = min(table.count - 2, Int(clamped.rounded(.down)))
+        let f = clamped - Double(lower)
+        if geometric {
+            return exp(log(table[lower]) + (log(table[lower + 1]) - log(table[lower])) * f)
+        }
+        return table[lower] + (table[lower + 1] - table[lower]) * f
+    }
+
+    static func treeScale(age: Double) -> Double {
+        interpolate(treeScales, age: age)
+    }
+
+    static func treeShare(age: Double) -> Double {
+        interpolate(treeShares, age: age, geometric: false)
+    }
+
+    static func treeHeight(age: Double) -> Double {
+        stemHeight * treeScale(age: age)
+    }
+
+    /// Characters grow a little as the world does, but far slower than the tree, so a crowd of them
+    /// reads as many small people rather than a few giants.
+    static func spriteScale(age: Double) -> Double {
+        pow(treeScale(age: age), 0.55)
+    }
+
+    static func userMiloX(age: Double) -> Double {
+        -76 * spriteScale(age: age)
+    }
+
+    /// Deterministic 0..<1 from two integers.
+    static func rnd(_ i: Int, _ salt: Int) -> Double {
+        var x = UInt64(truncatingIfNeeded: i &* 7919 &+ salt &* 104_729 &+ 12_345)
+        x ^= x >> 33
+        x = x &* 0xFF51AFD7ED558CCD
+        x ^= x >> 33
+        x = x &* 0xC4CEB9FE1A85EC53
+        x ^= x >> 33
+        return Double(x % 10_000) / 10_000
+    }
+
+    static func clamp(_ x: Double) -> Double {
+        min(1, max(0, x))
+    }
+
+    /// 0 until `start`, then eases up to 1 over `span` of age.
+    static func grow(_ age: Double, from start: Double, over span: Double = 1) -> Double {
+        let t = clamp((age - start) / span)
+        return t * t * (3 - 2 * t)
+    }
+
+    // MARK: Branches (tree space: the garden's own coordinates, relative to the root)
+
+    typealias Curve = (base: CGPoint, control: CGPoint, end: CGPoint)
+
+    struct Branch: Equatable {
+        let index: Int
+        let t: Double
+        let side: Double
+        let angle: Double
+        let length: Double
+        /// Age at which it starts to extend.
+        let starts: Double
+    }
+
+    /// Sixteen main branches, in eight pairs: each pair leaves the stem at the same height, one to
+    /// each side, lower pairs longer. Index is identity: branch 5 is always the same branch.
+    static let branches: [Branch] = (0 ..< 16).map { j in
+        let pair = j / 2
+        let t = min(0.95, 0.2 + 0.095 * Double(pair))
+        return Branch(
+            index: j,
+            t: t,
+            side: j.isMultiple(of: 2) ? 1 : -1,
+            angle: 46 + rnd(j, 1) * 20,
+            length: (48 + 26 * rnd(j, 2)) * (1.3 - 0.75 * t),
+            starts: 0.5 + 0.5 * Double(pair) + 0.12 * rnd(j, 7)
+        )
+    }
+
+    /// Three sub-branches on every main branch.
+    struct SubBranch: Equatable {
+        let parent: Int
+        let m: Int
+        let u: Double
+        let side: Double
+        let angle: Double
+        let lengthFactor: Double
+        let starts: Double
+    }
+
+    static let subBranches: [SubBranch] = branches.flatMap { b in
+        (0 ..< 3).map { m in
+            SubBranch(
+                parent: b.index,
+                m: m,
+                u: 0.38 + 0.2 * Double(m),
+                side: (b.index + m).isMultiple(of: 2) ? 1 : -1,
+                angle: 34 + 22 * rnd(b.index * 3 + m, 8),
+                lengthFactor: 0.46 - 0.07 * Double(m) + 0.08 * rnd(b.index * 3 + m, 9),
+                starts: b.starts + 0.7 + 0.22 * Double(m)
+            )
+        }
+    }
+
+    static func stemPoint(_ t: Double) -> CGPoint {
+        let p = GardenPlant.point(t)
+        return CGPoint(x: p.x - GardenView.root.x, y: p.y - GardenView.root.y)
+    }
+
+    /// Branch curve at growth `f` (0...1), in tree space. It always starts on the stem.
+    static func branchCurve(_ b: Branch, growth f: Double) -> Curve {
+        let base = stemPoint(b.t)
+        let a = (GardenPlant.heading(b.t) + b.side * b.angle) * .pi / 180
+        let d = CGPoint(x: sin(a), y: -cos(a))
+        let l = b.length * f
+        return (
+            base,
+            CGPoint(x: base.x + d.x * l * 0.5, y: base.y + d.y * l * 0.5 - 10 * f),
+            CGPoint(x: base.x + d.x * l, y: base.y + d.y * l - 7 * f)
+        )
+    }
+
+    /// A sub-branch grows from wherever its parent currently is at `u`, so it is always attached.
+    static func subCurve(_ s: SubBranch, parent: Curve, growth f: Double) -> Curve {
+        let base = quad(parent, s.u)
+        let t = tangent(parent, s.u)
+        let turn = s.side * s.angle * .pi / 180
+        let d = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
+        let parentLength = branches[s.parent].length
+        let l = parentLength * s.lengthFactor * f
+        return (
+            base,
+            CGPoint(x: base.x + d.x * l * 0.5, y: base.y + d.y * l * 0.5 - 4 * f),
+            CGPoint(x: base.x + d.x * l, y: base.y + d.y * l - 3 * f)
+        )
+    }
+
+    static func quad(_ p: Curve, _ u: Double) -> CGPoint {
+        let v = 1 - u
+        return CGPoint(
+            x: v * v * p.base.x + 2 * v * u * p.control.x + u * u * p.end.x,
+            y: v * v * p.base.y + 2 * v * u * p.control.y + u * u * p.end.y
+        )
+    }
+
+    static func tangent(_ p: Curve, _ u: Double) -> CGPoint {
+        let v = 1 - u
+        let dx = 2 * v * (p.control.x - p.base.x) + 2 * u * (p.end.x - p.control.x)
+        let dy = 2 * v * (p.control.y - p.base.y) + 2 * u * (p.end.y - p.control.y)
+        let n = max(0.001, (dx * dx + dy * dy).squareRoot())
+        return CGPoint(x: dx / n, y: dy / n)
+    }
+
+    // MARK: Milos
+
+    struct Sprite {
+        let index: Int
+        let x: Double
+        /// Distance below the ground line (world units): bigger is nearer the viewer.
+        let ground: Double
+        /// 0 = back row, 1 = front row.
+        let depth: Double
+        let size: Double
+        let spawns: Double
+        let colorIndex: Int
+        let activity: Int
+    }
+
+    /// Roughly how much world is on screen across, at `age`, for a typical phone.
+    static func visibleHalfWidth(age: Double) -> Double {
+        0.56 * treeHeight(age: age) / treeShare(age: age) / 2
+    }
+
+    /// The crowd, in drawing order (back to front). Each Milo is placed once, when it arrives, inside
+    /// what the camera can see at that moment, and not on top of anyone already there: up to thirty
+    /// candidate spots are tried, so the crowd spreads over the ground in depth instead of piling
+    /// up. Early arrivals stand near the tree.
+    static let sprites: [Sprite] = {
+        let count = Int(milosByAge.last ?? 0)
+        var placed: [Sprite] = []
+        for i in 0 ..< count {
+            let spawn = spawnAge(forMilo: i)
+            let half = visibleHalfWidth(age: spawn + 0.6)
+            let m = spriteScale(age: spawn + 0.3)
+            let lo = 46 * m
+            let ymax = 0.15 * treeHeight(age: spawn + 0.6) / treeShare(age: spawn + 0.6)
+            var best: Sprite?
+            var bestGap = -Double.infinity
+            for attempt in 0 ..< 60 {
+                let side: Double = rnd(i, 100 + attempt * 4) < 0.5 ? 1 : -1
+                let fx = pow(rnd(i, 101 + attempt * 4), 0.85)
+                let depth = rnd(i, 102 + attempt * 4)
+                let x = side * (lo + (half * 0.98 - lo) * fx)
+                let size = 30 * m * (0.7 + 0.3 * depth)
+                let candidate = Sprite(
+                    index: i,
+                    x: x,
+                    ground: 6 + depth * ymax,
+                    depth: depth,
+                    size: size,
+                    spawns: spawn,
+                    colorIndex: i % 7,
+                    activity: Int(rnd(i, 6) * 9)
+                )
+                // Keep clear of the person's own Milo at the base of the tree.
+                var gap = abs(x - userMiloX(age: spawn)) - 60 * m
+                for other in placed {
+                    let dx = candidate.x - other.x
+                    let dy = (candidate.ground - other.ground) * 1.4
+                    let distance = (dx * dx + dy * dy).squareRoot() - 0.78 * (candidate.size + other.size) / 2
+                    gap = min(gap, distance)
+                }
+                if gap > bestGap {
+                    bestGap = gap
+                    best = candidate
+                }
+                if gap >= 0 {
+                    break
+                }
+            }
+            if let best {
+                placed.append(best)
+            }
+        }
+        return placed.sorted { $0.ground < $1.ground }
+    }()
+
+    static func spawnAge(forMilo i: Int) -> Double {
+        // The age at which `milosByAge` first exceeds i.
+        for step in 0 ..< milosByAge.count - 1 where Double(i) < milosByAge[step + 1] {
+            let lower = milosByAge[step], upper = milosByAge[step + 1]
+            return Double(step) + clamp((Double(i) - lower + 1) / max(1, upper - lower)) * 0.9
+        }
+        return Double(milosByAge.count - 1)
+    }
+
+    /// How many of the crowd have arrived by `age`.
+    static func miloCount(age: Double) -> Int {
+        sprites.filter { $0.spawns <= age }.count
+    }
+}
+
+// MARK: - Renderer
+
+private struct LifetimeRenderer {
+    let leaves: [GardenState.Leaf]
+    let peas: [GardenState.Pea]
+    let age: Double
+    let time: Double
+    let size: CGSize
+
+    typealias L = LifetimeLayout
+
+    private var camera: LifetimeCamera {
+        LifetimeCamera(age: age, size: size)
+    }
+
+    private func color(_ hex: Int, _ opacity: Double = 1) -> Color {
+        ColorValue(hex: UInt32(hex)).color.opacity(opacity)
+    }
+
+    private func mix(_ a: Int, _ b: Int, _ t: Double) -> Color {
+        func part(_ v: Int, _ shift: Int) -> Double {
+            Double((v >> shift) & 0xFF) / 255
+        }
+        return Color(
+            red: part(a, 16) + (part(b, 16) - part(a, 16)) * t,
+            green: part(a, 8) + (part(b, 8) - part(a, 8)) * t,
+            blue: part(a, 0) + (part(b, 0) - part(a, 0)) * t
+        )
+    }
+
+    func draw(into context: inout GraphicsContext) {
+        let cam = camera
+        let dawn = L.clamp(age / 6)
+        drawSky(into: &context, dawn: dawn)
+        drawClouds(into: &context)
+        drawHills(into: &context, cam: cam)
+
+        var world = context
+        world.translateBy(x: size.width / 2, y: cam.groundY)
+        world.scaleBy(x: cam.scale, y: cam.scale)
+
+        drawGround(into: &world)
+        drawGenerations(into: &world, generations: [2])
+        drawVillage(into: &world)
+        drawGenerations(into: &world, generations: [1])
+        drawSmallPlants(into: &world)
+        drawGardenBeds(into: &world)
+        drawMilos(into: &world, cam: cam, behindTree: true)
+
+        var tree = world
+        let s = CGFloat(L.treeScale(age: age))
+        tree.scaleBy(x: s, y: s)
+        TreeArtist(age: age, time: time, leaves: leaves, peas: peas).drawHero(into: &tree)
+
+        drawGenerations(into: &world, generations: [0])
+        drawMilos(into: &world, cam: cam, behindTree: false)
+        drawFloatingLeaves(into: &world, cam: cam)
+        drawForeground(into: &context, cam: cam)
+    }
+
+    // MARK: Sky and land
+
+    private func drawSky(into context: inout GraphicsContext, dawn: Double) {
+        let top = mix(0xE9F1DD, 0xFFDDA0, dawn)
+        let bottom = mix(0xFBF6E9, 0xFFF2D6, dawn)
+        context.fill(
+            Path(CGRect(origin: .zero, size: size)),
+            with: .linearGradient(Gradient(colors: [top, bottom]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height * 0.85))
+        )
+        // The sun comes up as the years pass, with a soft halo.
+        let sunAlpha = L.grow(age, from: 3.5, over: 2.5)
+        if sunAlpha > 0 {
+            let center = CGPoint(x: size.width * 0.8, y: size.height * (0.3 - 0.12 * sunAlpha))
+            let radius = size.width * (0.18 + 0.14 * sunAlpha)
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+                with: .radialGradient(
+                    Gradient(colors: [color(0xFFF3C4, 0.95 * sunAlpha), color(0xFFE9A8, 0.35 * sunAlpha), color(0xFFE9A8, 0)]),
+                    center: center,
+                    startRadius: 0,
+                    endRadius: radius
+                )
+            )
+        }
+    }
+
+    /// A few soft clouds drifting slowly, from Day 30.
+    private func drawClouds(into context: inout GraphicsContext) {
+        let reveal = L.grow(age, from: 2.5, over: 1.5)
+        guard reveal > 0 else { return }
+        for i in 0 ..< 5 {
+            let speed = 6 + 5 * L.rnd(i, 91)
+            let travel = time == 0 ? 0 : time * speed
+            let span = size.width + 200
+            let x = (L.rnd(i, 92) * span + travel).truncatingRemainder(dividingBy: span) - 100
+            let y = size.height * (0.1 + 0.2 * L.rnd(i, 93))
+            let w = size.width * (0.22 + 0.16 * L.rnd(i, 94))
+            for k in 0 ..< 4 {
+                let kw = w * (0.45 + 0.2 * Double(k % 2))
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x + Double(k) * w * 0.26, y: y - Double(k % 2) * w * 0.06, width: kw, height: kw * 0.45)),
+                    with: .color(color(0xFFFFFF, 0.55 * reveal))
+                )
+            }
+        }
+    }
+
+    /// Two ranges of soft hills that move less than the foreground as the camera pulls back, with a
+    /// row of tiny pea trees along the far one once the world is old enough.
+    private func drawHills(into context: inout GraphicsContext, cam: LifetimeCamera) {
+        let reveal = L.grow(age, from: 1.5, over: 2)
+        for (layer, spec) in [(0, (0xCFE0BC, 0.34, 0.55)), (1, (0xB9D3A3, 0.22, 0.75))] {
+            let parallax = pow(Double(cam.scale), spec.2) * 6
+            let base = cam.groundY - 2
+            let height = CGFloat(size.height * spec.1 * (0.35 + 0.65 * reveal)) * CGFloat(0.9 + 0.1 * parallax / 6)
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: base))
+            let steps = 8
+            for i in 0 ... steps {
+                let x = size.width * Double(i) / Double(steps)
+                let wave = sin(Double(i) * 1.3 + Double(layer) * 2) * 0.5 + 0.5
+                path.addLine(to: CGPoint(x: x, y: base - height * (0.35 + 0.65 * wave)))
+            }
+            path.addLine(to: CGPoint(x: size.width, y: base))
+            path.closeSubpath()
+            context.fill(path, with: .color(color(spec.0, 0.75 * (0.4 + 0.6 * reveal))))
+            let trees = L.grow(age, from: 4.2, over: 1.6)
+            if layer == 0, trees > 0 {
+                for i in 0 ..< 18 {
+                    let x = size.width * (Double(i) + 0.5 * L.rnd(i, 95)) / 18
+                    let wave = sin(x / size.width * Double(steps) * 1.3) * 0.5 + 0.5
+                    let y = base - height * (0.35 + 0.65 * wave) + 3
+                    let r = 4.5 * trees * (0.7 + 0.6 * L.rnd(i, 96))
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: x - r, y: y - r * 1.6, width: r * 2, height: r * 1.8)),
+                        with: .color(color(0x8FB77A, 0.9))
+                    )
+                }
+            }
+        }
+    }
+
+    private func drawGround(into context: inout GraphicsContext) {
+        let half = Double(size.width) / Double(camera.scale) / 2 + 40
+        let depth = Double(size.height) / Double(camera.scale)
+        context.fill(
+            Path(CGRect(x: -half, y: 0, width: half * 2, height: depth)),
+            with: .linearGradient(
+                Gradient(colors: [color(0x9CC27A), color(0x7FA862)]),
+                startPoint: CGPoint(x: 0, y: 0),
+                endPoint: CGPoint(x: 0, y: depth * 0.3)
+            )
+        )
+        let s = L.treeScale(age: age)
+        context.fill(
+            Path(ellipseIn: CGRect(x: -60 * s, y: -9 * s, width: 120 * s, height: 22 * s)),
+            with: .color(GardenPalette.soil.color)
+        )
+        context.fill(
+            Path(ellipseIn: CGRect(x: -38 * s, y: -7 * s, width: 70 * s, height: 7 * s)),
+            with: .color(GardenPalette.soilLight.color)
+        )
+    }
+
+    // MARK: Small plants, gardens, village
+
+    private func drawSmallPlants(into context: inout GraphicsContext) {
+        let m = L.spriteScale(age: age)
+        for i in 0 ..< 48 {
+            let appear = L.grow(age, from: 0.6 + 4.6 * L.rnd(i, 11), over: 0.8)
+            guard appear > 0 else { continue }
+            let x = (L.rnd(i, 12) - 0.5) * 2 * (140 + 1000 * pow(L.rnd(i, 13), 1.4) * L.clamp(age / 5))
+            let y = 10 + L.rnd(i, 14) * 90 * m
+            let h = (14 + 12 * L.rnd(i, 15)) * m * appear
+            var path = Path()
+            path.move(to: CGPoint(x: x, y: y))
+            path.addQuadCurve(to: CGPoint(x: x - h * 0.4, y: y - h), control: CGPoint(x: x - h * 0.1, y: y - h * 0.5))
+            path.move(to: CGPoint(x: x, y: y))
+            path.addQuadCurve(to: CGPoint(x: x + h * 0.45, y: y - h * 0.85), control: CGPoint(x: x + h * 0.2, y: y - h * 0.4))
+            context.stroke(path, with: .color(color(0x4F7A33)), style: StrokeStyle(lineWidth: 2.4 * m, lineCap: .round))
+            if i % 4 == 0 {
+                let r = 3.4 * m * appear
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - h * 0.4 - r, y: y - h - r, width: r * 2, height: r * 2)),
+                    with: .color(color([0xD9634C, 0xE0A93B, 0xC9B3E6][i % 3]))
+                )
+            }
+        }
+    }
+
+    /// Raised garden beds with rows of sprouts: small gardens, from Day 30.
+    private func drawGardenBeds(into context: inout GraphicsContext) {
+        let m = L.spriteScale(age: age)
+        for i in 0 ..< 8 {
+            let appear = L.grow(age, from: 3.2 + 0.35 * Double(i), over: 0.8)
+            guard appear > 0 else { continue }
+            let side: Double = i.isMultiple(of: 2) ? -1 : 1
+            let reach = 170 + 120 * Double(i / 2) + 40 * L.rnd(i, 97)
+            let x = side * reach * (0.8 + 0.5 * L.clamp(age - 3))
+            let y = 52 * m + 46 * m * L.rnd(i, 98)
+            let w = 96 * m * appear, h = 18 * m * appear
+            context.fill(
+                Path(roundedRect: CGRect(x: x - w / 2, y: y, width: w, height: h), cornerRadius: 3 * m),
+                with: .color(GardenPalette.soilDark.color)
+            )
+            context.fill(
+                Path(roundedRect: CGRect(x: x - w / 2, y: y, width: w, height: h * 0.35), cornerRadius: 3 * m),
+                with: .color(GardenPalette.soil.color)
+            )
+            for k in 0 ..< 6 {
+                let px = x - w / 2 + w * (Double(k) + 0.5) / 6
+                let ph = (16 + 8 * L.rnd(i * 6 + k, 99)) * m * appear
+                var sprout = Path()
+                let lean: Double = k.isMultiple(of: 2) ? 4 : -4
+                sprout.move(to: CGPoint(x: px, y: y + h * 0.2))
+                sprout.addQuadCurve(to: CGPoint(x: px + lean * m, y: y - ph), control: CGPoint(x: px, y: y - ph * 0.5))
+                context.stroke(sprout, with: .color(color(0x4F7A33)), style: StrokeStyle(lineWidth: 2 * m, lineCap: .round))
+                let r = 4 * m * appear
+                context.fill(
+                    Path(ellipseIn: CGRect(x: px - r, y: y - ph - r * 0.6, width: r * 2, height: r * 1.3)),
+                    with: .color(GardenPalette.leaves[k % 4].color)
+                )
+            }
+        }
+    }
+
+    /// Small huts: where the community lives, from Day 100 on.
+    private func drawVillage(into context: inout GraphicsContext) {
+        let m = L.spriteScale(age: age)
+        for i in 0 ..< 10 {
+            let appear = L.grow(age, from: 3.9 + 0.16 * Double(i), over: 0.7)
+            guard appear > 0 else { continue }
+            let side: Double = i.isMultiple(of: 2) ? -1 : 1
+            let reach = 260 + 90 * Double(i / 2) + 60 * L.rnd(i, 21)
+            let x = side * reach * (0.9 + 0.5 * L.clamp(age - 3.5))
+            let w = 46 * m * appear, h = 30 * m * appear
+            let y = -4 + 28 * m * L.rnd(i, 22)
+            context.fill(Path(CGRect(x: x - w / 2, y: y - h, width: w, height: h)), with: .color(color(0xE9D3A7)))
+            var roof = Path()
+            roof.move(to: CGPoint(x: x - w * 0.62, y: y - h))
+            roof.addLine(to: CGPoint(x: x, y: y - h - h * 0.7))
+            roof.addLine(to: CGPoint(x: x + w * 0.62, y: y - h))
+            roof.closeSubpath()
+            context.fill(roof, with: .color(color(i % 3 == 0 ? 0xC27C52 : 0xD9634C)))
+            context.fill(Path(CGRect(x: x - w * 0.09, y: y - h * 0.5, width: w * 0.18, height: h * 0.5)), with: .color(color(0x8C6A4A)))
+            context.fill(Path(CGRect(x: x + w * 0.16, y: y - h * 0.8, width: w * 0.2, height: h * 0.22)), with: .color(color(0xFFE9A8)))
+        }
+    }
+
+    /// Younger pea trees around the original, in three generations: the same tree's offspring.
+    /// Generation 0 stands in front, 1 beside, 2 far behind; each is smaller than the one before.
+    private func drawGenerations(into context: inout GraphicsContext, generations: [Int]) {
+        let s = L.treeScale(age: age)
+        for gen in generations {
+            let start = 3.8 + 0.5 * Double(gen)
+            for i in 0 ..< 5 {
+                let appear = L.grow(age, from: start + 0.18 * Double(i), over: 1.1)
+                guard appear > 0 else { continue }
+                let side: Double = i.isMultiple(of: 2) ? -1 : 1
+                let share: Double = gen == 0 ? 0.3 : (gen == 1 ? 0.2 : 0.12)
+                let height = L.stemHeight * s * share * (0.85 + 0.3 * L.rnd(i + gen * 7, 31))
+                let spreadBase: Double = gen == 0 ? 0.34 : (gen == 1 ? 0.5 : 0.7)
+                let spread = spreadBase + 0.13 * Double(i / 2)
+                let x = side * L.visibleHalfWidth(age: 6) * spread * (0.6 + 0.4 * L.clamp(age / 6))
+                let y: Double = gen == 0 ? 8 * s : (gen == 1 ? -2 : -3 * s)
+                var tree = context
+                tree.translateBy(x: x, y: y)
+                let scale = height / L.stemHeight * appear
+                tree.scaleBy(x: scale * (side < 0 ? 1 : -1), y: scale)
+                TreeArtist(age: 5.1, time: time, leaves: [], detail: .mini, seed: gen * 10 + i).drawHero(into: &tree)
+            }
+        }
+    }
+
+    // MARK: Milos
+
+    private static let miloColors: [Int] = [0x9CCB5E, 0x9CCB5E, 0x9CCB5E, 0xF2A98A, 0xBFA6E0, 0xEFD472, 0x8EC3E0]
+
+    private func drawMilos(into context: inout GraphicsContext, cam: LifetimeCamera, behindTree: Bool) {
+        let m = L.spriteScale(age: age)
+        let pxPerUnit = Double(cam.scale)
+        // Milos in the back half of the ground stand behind the tree, the rest in front of it.
+        let midGround = 6 + 0.065 * L.treeHeight(age: age) / L.treeShare(age: age)
+        if behindTree {
+            for sprite in L.sprites where sprite.spawns <= age && sprite.ground < midGround {
+                drawSprite(&context, sprite, px: pxPerUnit)
+            }
+        } else {
+            drawPerched(&context, m: m, px: pxPerUnit)
+            for sprite in L.sprites where sprite.spawns <= age && sprite.ground >= midGround {
+                drawSprite(&context, sprite, px: pxPerUnit)
+            }
+        }
+        // A soft light under the person's own Milo, so he is easy to find in the crowd.
+        let glow = L.grow(age, from: 3, over: 1.5)
+        if !behindTree, glow > 0 {
+            let x = L.userMiloX(age: age)
+            let w = 120 * m
+            context.fill(
+                Path(ellipseIn: CGRect(x: x - w / 2, y: -w * 0.07, width: w, height: w * 0.18)),
+                with: .color(color(0xFFF3C4, 0.55 * glow))
+            )
+        }
+    }
+
+    /// Friends sitting on the branches, at the same places the branches are, scaled with the tree.
+    private func drawPerched(_ context: inout GraphicsContext, m: Double, px: Double) {
+        let s = L.treeScale(age: age)
+        for b in L.branches where b.index.isMultiple(of: 3) {
+            let appear = L.grow(age, from: 3.2 + 0.18 * Double(b.index), over: 0.7)
+            guard appear > 0 else { continue }
+            let curve = L.branchCurve(b, growth: L.grow(age, from: b.starts, over: 1.4))
+            let at = L.quad(curve, 0.88)
+            let sprite = L.Sprite(
+                index: 400 + b.index,
+                x: at.x * s,
+                ground: 0,
+                depth: 1,
+                size: 54 * m * 0.62,
+                spawns: 0,
+                colorIndex: b.index % 7,
+                activity: 4
+            )
+            drawSprite(&context, sprite, px: px, atY: at.y * s, appearOverride: appear)
+        }
+    }
+
+    private func drawSprite(
+        _ context: inout GraphicsContext,
+        _ sprite: L.Sprite,
+        px: Double,
+        atY: Double? = nil,
+        appearOverride: Double? = nil
+    ) {
+        let appear = appearOverride ?? (sprite.spawns <= 0 ? 1 : L.grow(age, from: sprite.spawns - 0.2, over: 0.5))
+        guard appear > 0 else { return }
+        let size = sprite.size * appear
+        let screenSize = size * px
+        guard screenSize > 1.5 else { return }
+        let phase = time * 3 + Double(sprite.index)
+        var bob = 0.0
+        if time != 0 {
+            switch sprite.activity {
+            case 1: bob = -abs(sin(phase)) * size * 0.18
+            case 2: bob = -abs(sin(phase * 0.9)) * size * 0.06
+            case 7: bob = -abs(sin(phase * 1.4)) * size * 0.14
+            default: bob = sin(phase * 0.6) * size * 0.015
+            }
+        }
+        let seated = sprite.activity == 4
+        let h = size * (seated ? 0.86 : 0.96), w = size * 0.9
+        let cx = sprite.x, bottom = (atY ?? sprite.ground) + bob
+        let body = Path(ellipseIn: CGRect(x: cx - w / 2, y: bottom - h, width: w, height: h))
+        let fill = color(Self.miloColors[sprite.colorIndex])
+        // Shadow, then body.
+        context.fill(
+            Path(ellipseIn: CGRect(x: cx - w * 0.42, y: bottom - size * 0.04, width: w * 0.84, height: size * 0.1)),
+            with: .color(color(0x2E3A26, 0.14))
+        )
+        context.fill(body, with: .color(fill))
+        let eye = max(size * 0.05, 0.4)
+        let eyeY = bottom - h * 0.56
+        if seated {
+            for side in [-1.0, 1.0] {
+                var lid = Path()
+                lid.move(to: CGPoint(x: cx + side * w * 0.2 - eye * 1.4, y: eyeY))
+                lid.addQuadCurve(
+                    to: CGPoint(x: cx + side * w * 0.2 + eye * 1.4, y: eyeY),
+                    control: CGPoint(x: cx + side * w * 0.2, y: eyeY + eye * 1.6)
+                )
+                context.stroke(lid, with: .color(GardenPalette.ink.color), lineWidth: max(0.5, eye * 0.7))
+            }
+        } else {
+            for side in [-1.0, 1.0] {
+                context.fill(
+                    Path(ellipseIn: CGRect(x: cx + side * w * 0.2 - eye, y: eyeY - eye, width: eye * 2, height: eye * 2.2)),
+                    with: .color(GardenPalette.ink.color)
+                )
+            }
+        }
+        guard screenSize > 9 else { return }
+        context.stroke(body, with: .color(GardenPalette.ink.color.opacity(0.45)), lineWidth: max(0.5, size * 0.025))
+        var smile = Path()
+        smile.move(to: CGPoint(x: cx - w * 0.1, y: bottom - h * 0.36))
+        smile.addQuadCurve(to: CGPoint(x: cx + w * 0.1, y: bottom - h * 0.36), control: CGPoint(x: cx, y: bottom - h * 0.28))
+        context.stroke(smile, with: .color(GardenPalette.ink.color), style: StrokeStyle(lineWidth: max(0.5, size * 0.03), lineCap: .round))
+        var sprout = Path()
+        sprout.move(to: CGPoint(x: cx, y: bottom - h))
+        sprout.addQuadCurve(
+            to: CGPoint(x: cx + w * 0.12, y: bottom - h - size * 0.2),
+            control: CGPoint(x: cx - w * 0.04, y: bottom - h - size * 0.12)
+        )
+        context.stroke(
+            sprout,
+            with: .color(GardenPalette.stem.color),
+            style: StrokeStyle(lineWidth: max(0.6, size * 0.04), lineCap: .round)
+        )
+        TreeArtist.fillLeaf(
+            &context,
+            base: CGPoint(x: cx + w * 0.12, y: bottom - h - size * 0.2),
+            dir: CGPoint(x: 0.8, y: -0.6),
+            length: size * 0.2,
+            width: size * 0.08,
+            tone: 1
+        )
+        guard screenSize > 15 else { return }
+        drawActivity(&context, sprite, size: size, w: w, h: h, cx: cx, bottom: bottom, fill: fill, phase: phase)
+    }
+
+    /// What a Milo is doing: lifting, reading, waving, watering a plant, cheering, chatting.
+    private func drawActivity(
+        _ context: inout GraphicsContext,
+        _ sprite: L.Sprite,
+        size: Double,
+        w: Double,
+        h: Double,
+        cx: Double,
+        bottom: Double,
+        fill: Color,
+        phase: Double
+    ) {
+        let ink = GardenPalette.ink.color
+        func arm(_ side: Double, tipX: Double, tipY: Double) {
+            var path = Path()
+            path.move(to: CGPoint(x: cx + side * w * 0.46, y: bottom - h * 0.45))
+            path.addQuadCurve(
+                to: CGPoint(x: cx + side * w * tipX, y: bottom - h * tipY),
+                control: CGPoint(x: cx + side * w * (tipX + 0.1), y: bottom - h * 0.5)
+            )
+            context.stroke(path, with: .color(fill), style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round))
+        }
+        switch sprite.activity {
+        case 2:
+            let lift = time == 0 ? 0 : sin(phase * 0.9) * size * 0.08
+            var bar = Path()
+            bar.move(to: CGPoint(x: cx - w * 0.38, y: bottom - h * 1.04 + lift))
+            bar.addLine(to: CGPoint(x: cx + w * 0.38, y: bottom - h * 1.04 + lift))
+            context.stroke(bar, with: .color(ink), style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
+            for side in [-1.0, 1.0] {
+                context.fill(
+                    Path(ellipseIn: CGRect(
+                        x: cx + side * w * 0.38 - size * 0.06,
+                        y: bottom - h * 1.04 + lift - size * 0.06,
+                        width: size * 0.12,
+                        height: size * 0.12
+                    )),
+                    with: .color(ink)
+                )
+            }
+        case 3:
+            context.fill(
+                Path(roundedRect: CGRect(x: cx - w * 0.22, y: bottom - h * 0.3, width: w * 0.44, height: h * 0.24), cornerRadius: 1),
+                with: .color(color(0xD9634C))
+            )
+            context.fill(Path(CGRect(x: cx - 0.5, y: bottom - h * 0.3, width: 1, height: h * 0.24)), with: .color(color(0xFBF6E9)))
+        case 5:
+            let a = time == 0 ? 0.3 : sin(phase * 1.6) * 0.4
+            arm(1, tipX: 0.7 + a * 0.15, tipY: 0.85)
+        case 6:
+            // Watering: a can tipped over a plant, a few drops falling.
+            let canX = cx + w * 0.62, canY = bottom - h * 0.5
+            context.fill(
+                Path(
+                    roundedRect: CGRect(x: canX - size * 0.1, y: canY - size * 0.08, width: size * 0.22, height: size * 0.16),
+                    cornerRadius: 1.5
+                ),
+                with: .color(color(0x6FA6C9))
+            )
+            var spout = Path()
+            spout.move(to: CGPoint(x: canX + size * 0.12, y: canY))
+            spout.addLine(to: CGPoint(x: canX + size * 0.26, y: canY + size * 0.06))
+            context.stroke(spout, with: .color(color(0x6FA6C9)), style: StrokeStyle(lineWidth: size * 0.04, lineCap: .round))
+            arm(1, tipX: 0.68, tipY: 0.5)
+            for d in 0 ..< 3 {
+                let fall = time == 0 ? 0.5 : (phase * 0.4 + Double(d) * 0.33).truncatingRemainder(dividingBy: 1)
+                context.fill(
+                    Path(ellipseIn: CGRect(
+                        x: canX + size * (0.28 + 0.03 * Double(d)),
+                        y: canY + size * (0.08 + 0.3 * fall),
+                        width: size * 0.04,
+                        height: size * 0.06
+                    )),
+                    with: .color(color(0x6FA6C9, 0.8 * (1 - fall)))
+                )
+            }
+        case 7:
+            arm(1, tipX: 0.62, tipY: 1.05)
+            arm(-1, tipX: 0.62, tipY: 1.05)
+        case 8:
+            // Chatting: a small speech bubble with three dots.
+            let bx = cx + w * 0.5, by = bottom - h * 1.12
+            context.fill(
+                Path(ellipseIn: CGRect(x: bx - size * 0.2, y: by - size * 0.14, width: size * 0.4, height: size * 0.28)),
+                with: .color(color(0xFFFFFF, 0.95))
+            )
+            for d in 0 ..< 3 {
+                let lit = time == 0 ? 1.0 : (sin(phase * 1.2 - Double(d) * 0.9) * 0.5 + 0.5)
+                context.fill(
+                    Path(ellipseIn: CGRect(
+                        x: bx - size * 0.11 + size * 0.11 * Double(d),
+                        y: by - size * 0.03,
+                        width: size * 0.06,
+                        height: size * 0.06
+                    )),
+                    with: .color(ink.opacity(0.35 + 0.6 * lit))
+                )
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: Floating leaves and foreground
+
+    private func drawFloatingLeaves(into context: inout GraphicsContext, cam: LifetimeCamera) {
+        let reveal = L.grow(age, from: 4.2, over: 1.5)
+        guard reveal > 0, time != 0 else { return }
+        let width = Double(size.width) / Double(cam.scale)
+        let height = Double(size.height) / Double(cam.scale)
+        for i in 0 ..< 20 {
+            let speed = 0.025 + 0.03 * L.rnd(i, 71)
+            let progress = (time * speed + L.rnd(i, 72)).truncatingRemainder(dividingBy: 1)
+            let x = (progress * 1.2 - 0.6) * width + sin(time + Double(i)) * 24
+            let y = -height * (0.8 - 0.8 * ((progress * 3 + L.rnd(i, 73)).truncatingRemainder(dividingBy: 1)))
+            let spin = time * 1.3 + Double(i)
+            let len = 9 * L.spriteScale(age: age) * reveal
+            TreeArtist.fillLeaf(
+                &context,
+                base: CGPoint(x: x, y: y),
+                dir: CGPoint(x: cos(spin), y: sin(spin)),
+                length: len,
+                width: len * 0.45,
+                tone: i
+            )
+        }
+    }
+
+    /// Dark grass at the bottom corners, in screen space: a layer in front of everything that moves
+    /// less than the world does, from Day 100.
+    private func drawForeground(into context: inout GraphicsContext, cam _: LifetimeCamera) {
+        let reveal = L.grow(age, from: 3.8, over: 1.5)
+        guard reveal > 0 else { return }
+        for i in 0 ..< 26 {
+            let left = i < 13
+            let k = Double(i % 13)
+            let x = left ? k * size.width * 0.018 : size.width - k * size.width * 0.018
+            let h = (22 + 26 * L.rnd(i, 75)) * reveal
+            let lean = (L.rnd(i, 76) - 0.5) * 12
+            var blade = Path()
+            blade.move(to: CGPoint(x: x - 4, y: size.height + 2))
+            blade.addQuadCurve(to: CGPoint(x: x + lean, y: size.height - h), control: CGPoint(x: x + lean * 0.3, y: size.height - h * 0.5))
+            blade.addQuadCurve(to: CGPoint(x: x + 4, y: size.height + 2), control: CGPoint(x: x + lean * 0.3 + 3, y: size.height - h * 0.4))
+            context.fill(blade, with: .color(color(0x4F7A33, 0.9)))
+        }
+    }
+}
+
+// MARK: - The tree
+
+/// Draws a pea tree in tree space (the garden's own coordinates, relative to the root, y down).
+/// The hero tree is the one the person grew, so it carries their leaves; minis are its offspring.
+struct TreeArtist {
+    enum Detail { case hero, mini }
+
+    let age: Double
+    let time: Double
+    let leaves: [GardenState.Leaf]
+    var peas: [GardenState.Pea] = []
+    var detail: Detail = .hero
+    var seed = 0
+
+    typealias L = LifetimeLayout
+
+    private func color(_ hex: Int, _ opacity: Double = 1) -> Color {
+        ColorValue(hex: UInt32(hex)).color.opacity(opacity)
+    }
+
+    /// Wind: higher parts lean further. Zero under Reduce Motion.
+    private var sway: Double {
+        time == 0 ? 0 : sin(time * 0.9 + Double(seed)) * 3.2
+    }
+
+    private func swayed(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: p.x + sway * Double(-p.y) / 180, y: p.y)
+    }
+
+    private func swayedCurve(_ c: L.Curve) -> L.Curve {
+        (swayed(c.base), swayed(c.control), swayed(c.end))
+    }
+
+    static func fillLeaf(_ context: inout GraphicsContext, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
+        guard length > 0.2 else { return }
+        func pt(_ along: Double, _ across: Double) -> CGPoint {
+            CGPoint(x: base.x + dir.x * along + dir.y * across, y: base.y + dir.y * along - dir.x * across)
+        }
+        var path = Path()
+        path.move(to: base)
+        path.addQuadCurve(to: pt(length, 0), control: pt(length * 0.45, width))
+        path.addQuadCurve(to: base, control: pt(length * 0.45, -width))
+        context.fill(path, with: .color(GardenPalette.leaves[abs(tone) % 4].color))
+    }
+
+    /// A branch as a filled shape that tapers from `w0` to `w1`, so it reads as wood, not a line.
+    private func taper(_ context: inout GraphicsContext, _ c: L.Curve, w0: Double, w1: Double, tone: Color) {
+        let steps = 7
+        var left: [CGPoint] = [], right: [CGPoint] = []
+        for i in 0 ... steps {
+            let u = Double(i) / Double(steps)
+            let p = L.quad(c, u)
+            let t = L.tangent(c, u)
+            let w = (w0 + (w1 - w0) * u) / 2
+            left.append(CGPoint(x: p.x - t.y * w, y: p.y + t.x * w))
+            right.append(CGPoint(x: p.x + t.y * w, y: p.y - t.x * w))
+        }
+        var path = Path()
+        path.move(to: left[0])
+        for p in left.dropFirst() {
+            path.addLine(to: p)
+        }
+        for p in right.reversed() {
+            path.addLine(to: p)
+        }
+        path.closeSubpath()
+        context.fill(path, with: .color(tone))
+    }
+
+    /// A fan of leaves around a point, pointing the way the branch does.
+    private func cluster(
+        _ context: inout GraphicsContext,
+        at p: CGPoint,
+        direction t: CGPoint,
+        count: Int,
+        size: Double,
+        grown: Double,
+        tone: Int
+    ) {
+        guard grown > 0 else { return }
+        for k in 0 ..< count {
+            let spread = (Double(k) / Double(max(1, count - 1)) - 0.5) * 2.2
+            let turn = spread * 0.9 + 0.1 * L.rnd(tone * 13 + k, 41)
+            let d = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
+            let len = size * (0.85 + 0.3 * L.rnd(tone * 13 + k, 42)) * grown
+            Self.fillLeaf(&context, base: p, dir: d, length: len, width: len * 0.5, tone: tone + k)
+        }
+    }
+
+    func drawHero(into context: inout GraphicsContext) {
+        let isHero = detail == .hero
+        let bark = color(0x4F7A33)
+        let dark = color(0x3E6228)
+
+        // Roots flare at the base of the trunk.
+        if isHero {
+            for side in [-1.0, 1.0] {
+                var root = Path()
+                root.move(to: CGPoint(x: side * 3, y: -4))
+                root.addQuadCurve(to: CGPoint(x: side * 24, y: 2), control: CGPoint(x: side * 10, y: 2))
+                root.addQuadCurve(to: CGPoint(x: side * 4, y: 3), control: CGPoint(x: side * 12, y: 5))
+                context.fill(root, with: .color(dark))
+            }
+        }
+
+        // Trunk: the original stem, thickening with age.
+        let q1 = CGPoint(x: GardenPlant.p1.x - GardenView.root.x, y: GardenPlant.p1.y - GardenView.root.y)
+        let q2 = CGPoint(x: GardenPlant.p2.x - GardenView.root.x, y: GardenPlant.p2.y - GardenView.root.y)
+        let top = L.stemPoint(1)
+        var trunk = Path()
+        trunk.move(to: swayed(.zero))
+        trunk.addCurve(to: swayed(top), control1: swayed(q1), control2: swayed(q2))
+        let width = isHero ? 4 + 5.5 * L.clamp(age / 4) : 5
+        context.stroke(trunk, with: .color(bark), style: StrokeStyle(lineWidth: width, lineCap: .round))
+
+        // The crown: dark leafy mass behind the branches, filling in with the years.
+        let canopy = L.grow(age, from: 2, over: 2.8)
+        let lush = L.grow(age, from: 4, over: 2)
+        if canopy > 0 {
+            for b in L.branches {
+                let f = L.grow(age, from: b.starts, over: 1.4)
+                guard f > 0 else { continue }
+                let c = swayedCurve(L.branchCurve(b, growth: f))
+                let r = (15 + 9 * L.rnd(b.index + seed, 51)) * canopy * f * (1 + 0.4 * lush)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: c.end.x - r, y: c.end.y - r * 0.78, width: r * 2, height: r * 1.56)),
+                    with: .color(GardenPalette.leaves[(b.index + 1) % 4].color.opacity(0.9))
+                )
+                context.fill(
+                    Path(ellipseIn: CGRect(x: c.end.x - r * 0.7, y: c.end.y - r * 0.9, width: r * 1.2, height: r * 0.9)),
+                    with: .color(GardenPalette.leaves[(b.index + 2) % 4].color.opacity(0.55))
+                )
+            }
+            // The crown along the top of the stem fills in later, so the stem never reads as beads.
+            let crown = L.grow(age, from: 3.4, over: 2)
+            for k in 0 ..< 7 where crown > 0 {
+                let p = swayed(L.stemPoint(0.6 + 0.062 * Double(k)))
+                let r = (14 + 8 * L.rnd(k + seed, 55)) * crown * (1 + 0.3 * lush)
+                let dx = (L.rnd(k + seed, 56) - 0.5) * 26 * crown
+                context.fill(
+                    Path(ellipseIn: CGRect(x: p.x + dx - r, y: p.y - r * 0.8, width: r * 2, height: r * 1.6)),
+                    with: .color(GardenPalette.leaves[(k + 1) % 4].color.opacity(0.92))
+                )
+            }
+        }
+
+        // Main branches and their sub-branches, each attached where its parent is.
+        let mains = isHero ? L.branches : L.branches.filter { $0.index % 4 < 2 }
+        for b in mains {
+            let f = L.grow(age, from: b.starts, over: 1.4)
+            guard f > 0 else { continue }
+            let parentCurve = L.branchCurve(b, growth: f)
+            let c = swayedCurve(parentCurve)
+            taper(&context, c, w0: (3.6 - 1.8 * b.t) * (0.5 + 0.5 * f), w1: 0.8, tone: bark)
+            // Leaves along the main branch, each at a fixed place on it.
+            for m in 0 ..< 5 {
+                let u = 0.3 + 0.15 * Double(m)
+                let grown = L.grow(f, from: 0.12 + 0.1 * Double(m), over: 0.5)
+                guard grown > 0 else { continue }
+                let at = L.quad(c, u), t = L.tangent(c, u)
+                let side: Double = m.isMultiple(of: 2) ? 1 : -1
+                let turn = (52 + 14 * L.rnd(b.index * 6 + m, 52)) * .pi / 180 * side
+                let dir = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
+                let len = (11 + 6 * L.rnd(b.index * 6 + m, 53)) * grown
+                Self.fillLeaf(&context, base: at, dir: dir, length: len, width: len * 0.5, tone: b.index + m)
+            }
+            cluster(&context, at: c.end, direction: L.tangent(c, 1), count: 5, size: 15, grown: f, tone: b.index)
+            guard isHero else { continue }
+            for sub in L.subBranches where sub.parent == b.index {
+                let sf = L.grow(age, from: sub.starts, over: 1.1)
+                guard sf > 0 else { continue }
+                let sc = swayedCurve(L.subCurve(sub, parent: parentCurve, growth: sf))
+                taper(&context, sc, w0: 1.8 * (0.5 + 0.5 * sf), w1: 0.5, tone: bark)
+                for m in 0 ..< 3 {
+                    let u = 0.35 + 0.28 * Double(m)
+                    let g = L.grow(sf, from: 0.1 + 0.15 * Double(m), over: 0.5)
+                    guard g > 0 else { continue }
+                    let at = L.quad(sc, u), t = L.tangent(sc, u)
+                    let side: Double = m.isMultiple(of: 2) ? 1 : -1
+                    let turn = 55 * .pi / 180 * side
+                    let dir = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
+                    let len = 10 * g
+                    Self.fillLeaf(&context, base: at, dir: dir, length: len, width: len * 0.5, tone: sub.parent * 3 + sub.m + m)
+                }
+                cluster(&context, at: sc.end, direction: L.tangent(sc, 1), count: 4, size: 11, grown: sf, tone: sub.parent * 3 + sub.m)
+            }
+        }
+
+        guard isHero else { return }
+
+        // The leaves the person's interests grew: same slots, same branchlets, always there.
+        for leaf in leaves {
+            do {
+                let side = GardenState.leafSide(slot: leaf.slot)
+                let g = LeafGeometry(leaf: leaf, side: side, crowd: leaves.count)
+                let origin = swayed(CGPoint(x: g.attach.x - GardenView.root.x, y: g.attach.y - GardenView.root.y))
+                let stemAt = swayed(CGPoint(x: g.base.x - GardenView.root.x, y: g.base.y - GardenView.root.y))
+                func pt(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
+                    CGPoint(
+                        x: origin.x + g.direction.x * along + g.direction.y * across,
+                        y: origin.y + g.direction.y * along - g.direction.x * across
+                    )
+                }
+                var twig = Path()
+                twig.move(to: stemAt)
+                twig.addLine(to: origin)
+                context.stroke(twig, with: .color(GardenPalette.stem.color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                var blade = Path()
+                blade.move(to: origin)
+                blade.addQuadCurve(to: pt(g.length, 0), control: pt(g.length * 0.45, g.width))
+                blade.addQuadCurve(to: origin, control: pt(g.length * 0.45, -g.width))
+                let tone = (abs(leaf.tone) + (side > 0 ? 0 : 1)) % 4
+                context.fill(blade, with: .color(GardenPalette.leaves[tone].color))
+                context.stroke(blade, with: .color(GardenPalette.stem.color), lineWidth: 0.9)
+                var vein = Path()
+                vein.move(to: pt(3, 0))
+                vein.addLine(to: pt(g.length * 0.78, 0))
+                context.stroke(vein, with: .color(leaf.accent.color.color), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+            }
+        }
+
+        // The person's commitments: one pea each, on a stalk beside the leaf of its interest, at the
+        // same fixed spot as in the garden. At most eight spots per leaf, so this is a handful of
+        // circles and never a collection that grows.
+        for pea in peas {
+            let from: CGPoint
+            let side: Double
+            if let slot = pea.anchorSlot {
+                side = GardenState.leafSide(slot: slot)
+                let attach = LeafGeometry(slot: slot, side: side, crowd: leaves.count).attach
+                from = swayed(CGPoint(x: attach.x - GardenView.root.x, y: attach.y - GardenView.root.y))
+            } else {
+                side = 1
+                from = swayed(L.stemPoint(0.45))
+            }
+            let offset = GardenState.peaOffset(index: pea.index)
+            let center = CGPoint(x: from.x + side * offset.x, y: from.y + offset.y)
+            var stalk = Path()
+            stalk.move(to: from)
+            stalk.addLine(to: CGPoint(x: center.x, y: center.y - 4))
+            context.stroke(stalk, with: .color(GardenPalette.stem.color), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)),
+                with: .color(GardenPalette.leaves[2].color)
+            )
+            context.stroke(
+                Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)),
+                with: .color(GardenPalette.podShade.color),
+                lineWidth: 1
+            )
+            context.fill(
+                Path(ellipseIn: CGRect(x: center.x - 2.8, y: center.y - 3.4, width: 3, height: 3)),
+                with: .color(.white.opacity(0.5))
+            )
+        }
+
+        // Pods on stalks from Day 30, hanging from sub-branches; more over the years.
+        var podIndex = 0
+        for sub in L.subBranches where L.rnd(sub.parent * 3 + sub.m, 61) > 0.4 {
+            podIndex += 1
+            let grown = L.grow(age, from: 2.0 + 0.1 * Double(podIndex), over: 1.2)
+            guard grown > 0 else { continue }
+            let parentBranch = L.branches[sub.parent]
+            let parent = L.branchCurve(parentBranch, growth: L.grow(age, from: parentBranch.starts, over: 1.4))
+            let sc = swayedCurve(L.subCurve(sub, parent: parent, growth: L.grow(age, from: sub.starts, over: 1.1)))
+            let at = L.quad(sc, 0.7)
+            let swing = time == 0 ? 0 : sin(time * 1.4 + Double(podIndex)) * 0.1
+            drawPod(&context, from: at, size: 11 * grown, swing: swing)
+        }
+
+        // Treehouses on branches, with the rope that holds them from Day 100.
+        for j in [4, 7, 10, 13] {
+            let b = L.branches[j]
+            let appear = L.grow(age, from: 4.0 + 0.15 * Double(j / 4), over: 0.9)
+            guard appear > 0 else { continue }
+            let c = swayedCurve(L.branchCurve(b, growth: L.grow(age, from: b.starts, over: 1.4)))
+            let at = L.quad(c, 0.52)
+            let w = 22 * appear, h = 15 * appear
+            let dropY = at.y + 9 * appear
+            for dx in [-1.0, 1.0] {
+                var rope = Path()
+                rope.move(to: CGPoint(x: at.x + dx * w * 0.42, y: dropY))
+                rope.addLine(to: CGPoint(x: at.x + dx * 2, y: at.y))
+                context.stroke(rope, with: .color(color(0x9A7B4F)), lineWidth: 0.9)
+            }
+            context.fill(
+                Path(roundedRect: CGRect(x: at.x - w * 0.6, y: dropY, width: w * 1.2, height: 2.4 * appear), cornerRadius: 1),
+                with: .color(color(0x8C6A4A))
+            )
+            context.fill(Path(CGRect(x: at.x - w / 2, y: dropY - h, width: w, height: h)), with: .color(color(0xE9D3A7)))
+            var roof = Path()
+            roof.move(to: CGPoint(x: at.x - w * 0.62, y: dropY - h))
+            roof.addLine(to: CGPoint(x: at.x, y: dropY - h * 1.65))
+            roof.addLine(to: CGPoint(x: at.x + w * 0.62, y: dropY - h))
+            roof.closeSubpath()
+            context.fill(roof, with: .color(color(0xC27C52)))
+            context.fill(
+                Path(ellipseIn: CGRect(x: at.x - 2.4 * appear, y: dropY - h * 0.62, width: 4.8 * appear, height: 4.8 * appear)),
+                with: .color(color(0x6E5139))
+            )
+            context.fill(
+                Path(CGRect(x: at.x + w * 0.16, y: dropY - h * 0.85, width: w * 0.2, height: h * 0.22)),
+                with: .color(color(0xFFE9A8))
+            )
+        }
+    }
+
+    /// A pea pod hanging from a thin stalk.
+    private func drawPod(_ context: inout GraphicsContext, from anchor: CGPoint, size: Double, swing: Double) {
+        var pod = context
+        pod.translateBy(x: anchor.x, y: anchor.y)
+        pod.rotate(by: .radians(swing))
+        var stalk = Path()
+        stalk.move(to: .zero)
+        stalk.addLine(to: CGPoint(x: 0, y: size * 0.55))
+        pod.stroke(stalk, with: .color(color(0x4F7A33)), style: StrokeStyle(lineWidth: max(0.5, size * 0.07), lineCap: .round))
+        pod.translateBy(x: 0, y: size * 0.55)
+        pod.rotate(by: .radians(1.35))
+        let w = size * 1.8, h = size * 0.78
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: 0))
+        path.addCurve(
+            to: CGPoint(x: w, y: h * 0.1),
+            control1: CGPoint(x: w * 0.25, y: -h * 0.4),
+            control2: CGPoint(x: w * 0.75, y: -h * 0.4)
+        )
+        path.addCurve(to: CGPoint(x: 0, y: 0), control1: CGPoint(x: w * 0.85, y: h * 1.2), control2: CGPoint(x: w * 0.2, y: h * 1.1))
+        pod.fill(path, with: .color(color(0xC8DC7A)))
+        pod.stroke(path, with: .color(color(0x4F7A33)), lineWidth: 1.1)
+        if size > 5 {
+            for i in 0 ..< 3 {
+                let r = size * 0.19
+                pod.fill(
+                    Path(ellipseIn: CGRect(x: w * (0.25 + 0.25 * Double(i)) - r, y: h * 0.1 - r, width: r * 2, height: r * 2)),
+                    with: .color(color(0x5E9A3F))
+                )
+            }
+        }
+    }
+}

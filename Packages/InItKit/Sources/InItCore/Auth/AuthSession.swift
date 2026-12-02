@@ -55,6 +55,35 @@ public enum AuthError: Error, Sendable, Hashable, LocalizedError {
     }
 }
 
+/// Why an account deletion did not (clearly) happen. Except for `probablyDeleted`, nothing was deleted, on the
+/// server or on this device, and the person can try again.
+public enum AccountDeletionError: Error, Sendable, Hashable, LocalizedError {
+    /// No connection to the server (or it timed out).
+    case offline
+    /// The server refused or failed. Not a reason to guess: the account is as it was.
+    case failed
+    case notSignedIn
+    /// The request was sent and the server then answered as if the account was gone (the session no longer works).
+    /// Not an error to retry: the account is almost certainly deleted, so the device is wiped like after a success.
+    case probablyDeleted
+
+    public var errorDescription: String? {
+        switch self {
+        case .probablyDeleted:
+            "Your account looks deleted: the server no longer recognises it. We've removed what was on this device. "
+                + "If you can still sign in, the account is still there and only this device's copy was cleared."
+        case .offline:
+            "You're offline, so nothing was deleted. Your account and everything on this device are exactly as they were. "
+                + "Connect to the internet and try again."
+        case .failed:
+            "Something went wrong on our side, so nothing was deleted. Your account and everything on this device are "
+                + "unchanged. Please try again in a moment."
+        case .notSignedIn:
+            "You're signed out, so there is nothing to delete from here. Sign in again to delete your account."
+        }
+    }
+}
+
 public enum AuthValidation {
     public static let minimumPasswordLength = 8
 
@@ -77,4 +106,13 @@ public enum AuthValidation {
     public static func normalize(email: String) -> String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
+}
+
+/// Remembers, per account, that a deletion was started on this device, BEFORE the server is asked. If the server
+/// deletes the account but the answer never arrives (or arrives as "signed out"), the device still knows it owes a wipe:
+/// at the next launch with no session for that account the same wipe runs and the mark is cleared.
+public protocol AccountDeletionMarking: Sendable {
+    func markPending(_ user: UserID) async
+    func pending() async -> [UserID]
+    func clear(_ user: UserID) async
 }

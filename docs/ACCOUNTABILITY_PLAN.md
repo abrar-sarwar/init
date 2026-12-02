@@ -50,6 +50,7 @@ Branch `feature/healthkit-accountability` (worktree `~/dev/init-accountability`)
 | Group commitment backend: migration 0016, RLS, SQL tests, contract tests, Supabase repositories | VER migration + 10 SQL test files on a local Postgres 17; Supabase repositories IMPL (compiled, parameter contract tested, not exercised over HTTP); not applied to any hosted database |
 | Activity events, reactions, encouragement, preferences, unread counts (domain, stores, backend) | VER (package tests, SQL tests) |
 | Group commitment detail, circle activity feed, Today circle summary + relevance ranking (new views, not wired into Today / Circles tab) | IMPL (compiled for iOS, view-model tests; previews not rendered; entry points listed in ADR 0017) |
+| Group commitment creation flow, invitations (card on Today and the Circles tab), Today group section above circles, per-circle progress, manual check-in, participation controls; migration 0021; tracking-link seam (ADR 0022) | VER package tests, lint, SQL tests on a local Postgres 17, iOS compile; screens not run on a device or simulator; 0021 not applied to any hosted database |
 | Today circle section; Circles tab redesign; circle detail hierarchy | NS |
 
 ### Phase 3 Achievements (ADR 0016)
@@ -110,7 +111,7 @@ Still to do after review findings are fixed:
    Today circle section (CircleTodaySummaryCard, CircleRelevance.rank) and Circles tab / circle detail entry points
    (CircleActivityFeedView, GroupCommitmentDetailView) via CircleAvatarSlot. Note init-circles edits the same circle UI
    tests, so reconcile those test failures there.
-2. Group commitment creation + invite UI; Health-to-contribution bridge (derived daily summaries via SharingPolicy);
+2. Health-to-contribution bridge (reads `groupTrackingLinks`, ADR 0022; the creation + invite UI is done) (derived daily summaries via SharingPolicy);
    Encourager emitter; circle-challenge-completed Milo reaction emitter.
 3. Phase 1 follow-ups: fold the old Health block in the goal editor into the tracking card; surface
    SharingPolicy.explanation; profile frames/banners drawn on Profile; earned decorations in the circle editor.
@@ -300,3 +301,82 @@ Release-candidate branch `release/accountability-rc1` in `~/dev/init-rc`. See do
 Completion criterion (not yet met): create an account, onboard, join a circle with friends, create a shared commitment,
 contribute automatically, earn a shared achievement, unlock a reward, equip it, and see it across authorized accounts.
 Status of each item is tracked in the sections the workstreams append below.
+
+
+### Automatic group contributions (2026-12-02, branch worktree-auto-group-contributions)
+
+ADR 0021. `GroupContributionPlanner` (pure) derives the member's daily contributions from local tracking events;
+`GroupContributionSyncService` sends only changed days after each tracking sync, with a per-user persisted outbox, backoff,
+terminal refusals and purge on leave. Revisions need no new migration: `record_commitment_contribution` already upserts the
+member's own day (0016/0019); the seven-day revision window is a client rule. Automatic aggregate wins for linked sources;
+manual check-ins are for linked-manual only (`GroupContributionPrecedence`).
+Integration still to do after merge: set `TrackingServices.groupContributions` and create the service in `AppContainer` with the
+creation flow's `GroupCommitmentTrackingLinking` store; add `LocalGroupContributionOutboxStore` to `dataWipers.health`; have the
+manual check-in path call `GroupContributionPrecedence.allowsManual`. Verified with fakes only, no real HealthKit data.
+
+## W5 Supabase account deletion (migration 0025)
+Status: implemented, verified on a throwaway Postgres (SQL tests) and package tests; not applied to any hosted database,
+nothing deployed. Resolves the pre-existing App Store blocker "account deletion on Supabase is unimplemented" except for
+the two deploy blockers below, and closes L8 (creator cascade).
+- Server: `delete_my_account()` + `BEFORE DELETE` trigger on `auth.users` that hands over circles (oldest admin, else
+  longest-standing member, else delete) and shared commitments (circle owner/admin, else longest-standing joined member,
+  else delete), anonymises circle-wide feed events and join-request deciders, deletes the rest through the cascades, and
+  ends all sessions. Data map and semantics: docs/SECURITY.md "Account deletion".
+- Bugs found by the new test and fixed in 0025: `guard_circle_join_request_update` restored `decided_by`, so deleting
+  anyone who had decided a join request failed; `circles.owner_id` and `group_challenges.creator_id` cascaded into other
+  people's data (now RESTRICT after a handover).
+- Client: `AuthRepository.deleteAccount` throws `AccountDeletionError` (offline / failed / notSignedIn);
+  `SessionController.deleteAccount` is server first, wipe only on success, double-tap safe; typed-confirmation sheet with
+  the exact copy; local development accounts still use the local repository.
+- Honest limits: shared totals drop by the leaver's contributions; DM conversations vanish for both people; storage
+  files of deleted circles need a cleanup job; Apple token revocation needs an Edge Function and secrets (both are
+  deploy blockers in docs/DEPLOYMENT.md); an access token lives until it expires but is inert; focus-timer state keyed by
+  goal id stays in UserDefaults; privacy policy URL and App Privacy labels still manual.
+
+## Database verification (2026-12-02, branch w6-db-verification)
+The release candidate's whole migration chain was run on a real local Supabase CLI 3.4.0 stack (Postgres 17.12, GoTrue v2.198.0,
+PostgREST v16.6, storage-api v1.98.8, realtime v2.177.1, Kong 2.8.1; own project `w6verify`, ports 57100-57109, studio, imgproxy,
+edge runtime, analytics, vector and mailpit off). Nothing hosted was touched. Procedure and ports: `supabase/README.md`.
+- **Fresh chain:** `0001`-`0025` (no `0022`, harmless) apply in order with no error and no fix needed; `supabase db lint` is clean.
+- **Upgrade:** a database at `0014` with real users and data (friendship, circle, goals, a legacy challenge with members and
+  contributions, a message, a block) took `0015`-`0025` through `supabase migration up` with every table's rows and checksums
+  unchanged; the rewritten functions (0016/0019/0021/0025) work on the old rows. Applying `0015` after `0016`+ needs
+  `supabase db push --include-all` (plain `migration up` and `db push` refuse); the result equals a fresh chain exactly.
+- **SQL tests:** all 19 files (the 18 existing plus new `tests/integration_chain.sql`) pass on the fresh chain on a real stack,
+  re-run from a fresh `supabase db reset` after the last change. `integration_chain.sql` covers account deletion of a rich user
+  across 0021/0023/0024, evaluation with blocked and deleted members, the 0021 cap and 0019 rules after 0025, and catalog checks.
+- **Two-account API run:** 69 checks with real GoTrue sessions, all pass (`docs/TWO_ACCOUNT_VERIFICATION.md`).
+- **Found:** F1 profile frames and banners cannot be owned through any client path (growth sources are never granted; ADR 0020
+  leaves the decision open), so the equip feature is dead for real users until that is decided (medium, not security); F2
+  `circle_identity.sql` leaked a PUBLIC-executable `public._t` into the database (fixed). No defect was found in any migration
+  and no new migration was needed (`0026_integration_fixes.sql` was not created).
+- **Not verified:** a hosted project (not touched by design); the iOS app against this stack (no simulators allowed); concurrency
+  under real load; Storage object cleanup of deleted circles' avatars (the queue is filled, the service-side cleaner does not
+  exist); email confirmation flows (confirmations are off locally); Sign in with Apple revocation.
+
+## Integration of onboarding (2026-12-02, merge of `feature/onboarding-redesign` at 7522ae5)
+The owner session declared 7522ae5 stable; exactly that commit was merged (not the later tip). The onboarding line is the newer
+approved line for its own files, so conflicts in the flow, garden, Milo figure and art, `AuthFlowView` (phone sign-in by SMS code),
+the tour layer and ADR 0015 took theirs; the RC's wiring, achievements, rewards, wardrobe and profile frames were kept. The list of
+conflicted files and the decision for each is in `docs/INTEGRATION_MATRIX.md` ("Conflict resolutions").
+- **First Leaf.** Their `CosmeticSlot.headLeaf`, `MiloAppearance.headLeafID` (old looks decode as `firstLeaf`, new ones as `none`),
+  `FirstLeaf`, `SessionController.claimFirstLeaf` and the reveal sit beside our rewards. It is a local-only wardrobe item: it is in
+  `CosmeticCatalog` (the wardrobe lists it, `sanitized` keeps it while owned, `shareable` passes it because it is not Health data),
+  but not in `RewardCatalog` (`RewardCatalog.localOnlySlots`), so it has no reward definition, no claim and no row in the server
+  seed (migrations 0018/0027); the seed pin test still compares the whole catalog, row for row. `.firstLeaf` stays in the legacy
+  `AchievementCatalog.all` only (no rule, no server row), which is why "the original nine" now excludes it.
+- **Apple Health in onboarding.** One rule: ask only for the readings the chosen commitments use, plus sleep only when the person
+  turns on the optional, explained Sleep row (off by default). Nothing chosen and Sleep off means no Health prompt. Mechanism:
+  `TrackingRegistry.onboardingHealthRequest` → `requestHealthAuthorization(for:)` → per-source `readTypes(for:)`; the fixed
+  `onboardingHealthSources` list is retired. See docs/TRACKING.md.
+- **Milo's voice.** `Typography.script*` (Chalkboard SE Bold) is the one place; Wrapped's outro and quiet-intro lines, the Wrapped share
+  card sign-off and the owned reward preview line now use it, as the bubbles already did.
+- **Not verified here:** no simulator or UI test was run (machine constraints). The onboarding branch's UI tests were merged
+  unrun against the RC; `UITestSupport` keeps both sets of helpers. Run the full UI suite on a quiet machine before shipping.
+
+## Phase 6 final state (internal alpha, 2026-12-02)
+All workstreams are merged into `release/accountability-rc1`; see docs/INTEGRATION_MATRIX.md (final status, unverified tests, existing failures),
+docs/ALPHA_INSTALL.md (exact install steps), docs/E2E_FLOW_VERIFICATION.md (the end-to-end run and its one failure) and docs/SECURITY.md.
+The completion criterion was verified in the real app on the SIMULATOR against a real local backend with three accounts, using a debug-only stand-in
+for the HealthKit read and a labelled time-travel harness for the multi-day circle achievement. It is NOT verified on a physical phone, with real
+HealthKit, or against a hosted project. Alpha readiness is not production readiness.

@@ -28,12 +28,86 @@ public final class OnboardingViewModel {
     public var useProviderPhoto = false
     public private(set) var photoURL: URL?
     /// In the order they were picked.
-    public private(set) var interests: [GoalCategory] = []
+    public private(set) var interests: [GoalCategory] = [] {
+        didSet { reconcileLeafSlots() }
+    }
+
+    /// The place on the stem each picked interest's leaf grows from. A leaf keeps its slot until
+    /// its interest is deselected, so picking or removing others never moves it; a freed slot is the
+    /// next one handed out. Rebuilt in pick order when a draft is resumed.
+    public private(set) var leafSlots: [GoalCategory: Int] = [:] {
+        didSet { reconcilePeaSlots() }
+    }
+
+    private func reconcileLeafSlots() {
+        var slots = leafSlots.filter { interests.contains($0.key) }
+        var taken = Set(slots.values)
+        for category in interests where slots[category] == nil {
+            var slot = 0
+            while taken.contains(slot) {
+                slot += 1
+            }
+            slots[category] = slot
+            taken.insert(slot)
+        }
+        if slots != leafSlots {
+            leafSlots = slots
+        }
+    }
+
     public private(set) var suggestion: GoalSuggestion?
     public private(set) var commitment: Double = 0
     public var customGoalTitle = ""
     /// The goal created in the first-goal scene. A real goal in the goal repository.
-    public private(set) var goal: Goal?
+    public private(set) var goals: [Goal] = [] {
+        didSet { reconcilePeaSlots() }
+    }
+
+    /// The first commitment (the one Apple Health tracking and older code paths refer to).
+    public var goal: Goal? {
+        goals.first
+    }
+
+    /// How many commitments onboarding takes: enough to start with, few enough to keep.
+    public static let maximumCommitments = 8
+
+    public private(set) var peaSlots: [GoalID: Int] = [:]
+
+    /// The commitment being adjusted in the stepper, when it is one already added.
+    public private(set) var editingGoalID: GoalID?
+
+    private func reconcilePeaSlots() {
+        var assigned: [GoalID: Int] = [:]
+        var used: [Int: Set<Int>] = [:]
+        // A pea keeps its place when that place is still free at its leaf.
+        for goal in goals {
+            let anchor = peaAnchor(for: goal) ?? -1
+            if let kept = peaSlots[goal.id], !(used[anchor] ?? []).contains(kept) {
+                assigned[goal.id] = kept
+                used[anchor, default: []].insert(kept)
+            }
+        }
+        // The rest take the lowest free place at their leaf.
+        for goal in goals where assigned[goal.id] == nil {
+            let anchor = peaAnchor(for: goal) ?? -1
+            var index = 0
+            while (used[anchor] ?? []).contains(index) {
+                index += 1
+            }
+            assigned[goal.id] = index
+            used[anchor, default: []].insert(index)
+        }
+        if assigned != peaSlots {
+            peaSlots = assigned
+        }
+    }
+
+    /// The leaf a commitment's pea hangs beside: the one for its own interest, or, when that
+    /// interest isn't one of the person's picks, the first leaf. `nil` when there are no leaves.
+    func peaAnchor(for goal: Goal) -> Int? {
+        leafSlots[goal.category] ?? leafSlots.values.min()
+    }
+
     /// The person asked to replace the goal they saved; the picker is open again until they
     /// confirm a replacement or decide to keep it.
     public private(set) var isChangingGoal = false
@@ -56,6 +130,59 @@ public final class OnboardingViewModel {
     public private(set) var line = ""
     /// Which of the scene's opening lines is showing.
     public private(set) var dialogueIndex = 0
+    /// Whether the ending (the flourish, then the time-lapse) has begun.
+    public private(set) var endingHasBegun = false
+    /// Seconds of the ending that have played while the app was in the foreground. Time spent in
+    /// the background never counts, so leaving the app can neither skip nor shorten the sequence.
+    private var endingActiveSeconds: Double = 0
+    /// When the app last became active during the ending. `nil` while inactive.
+    private var endingResumedAt: Date?
+
+    /// How far into the ending we are, counting only time the app was active. In DEBUG builds a
+    /// launch argument can freeze it at a chosen second for frame-by-frame review.
+    public func endingElapsed(now: Date = Date()) -> Double {
+        #if DEBUG
+            if let held = debugEndingOverride {
+                return held
+            }
+            if let frozen = Self.debugEndingTime {
+                return frozen
+            }
+        #endif
+        return endingActiveSeconds + (endingResumedAt.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+    }
+
+    /// The app became active or inactive. The ending pauses and resumes from the same position.
+    public func endingSceneActivity(isActive: Bool, now: Date = Date()) {
+        guard endingHasBegun else { return }
+        if isActive {
+            if endingResumedAt == nil {
+                endingResumedAt = now
+            }
+        } else if let resumed = endingResumedAt {
+            endingActiveSeconds += max(0, now.timeIntervalSince(resumed))
+            endingResumedAt = nil
+        }
+    }
+
+    /// Debug builds only: UI tests that don't exercise the tour and the leaf reveal turn them off.
+    static var skipsTour: Bool {
+        #if DEBUG
+            ProcessInfo.processInfo.arguments.contains("--ui-test-no-tour")
+        #else
+            false
+        #endif
+    }
+
+    #if DEBUG
+        /// Developer Tools' scrubber holds the ending at this second. Debug builds only; nothing in
+        /// a release build can set or read it.
+        public var debugEndingOverride: Double?
+        /// `--ui-test-ending-time=7.4` holds the ending at 7.4 seconds. Debug builds only.
+        static let debugEndingTime: Double? = ProcessInfo.processInfo.arguments
+            .first { $0.hasPrefix("--ui-test-ending-time=") }
+            .flatMap { Double($0.dropFirst("--ui-test-ending-time=".count)) }
+    #endif
     public private(set) var haptic: Pulse<MiloHaptic>?
     public private(set) var flourish: Pulse<MiloFlourish>?
     var firstGoalID: GoalID {
@@ -142,9 +269,10 @@ public final class OnboardingViewModel {
     public var canContinue: Bool {
         switch scene {
         // Apple Health never blocks: connecting is optional, and so is having Health at all.
-        case .meetMilo, .appleHealth, .circles, .friends, .ready: true
+        case .meetMilo, .appleHealth, .circles, .friends, .habit, .ready: true
         // The username must have passed a real availability check. "Checking" is not "available".
-        case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty && handleStatus == .available
+        case .name: !displayName.trimmingCharacters(in: .whitespaces).isEmpty
+        case .username: handleStatus == .available
         case .interests: !interests.isEmpty
         // A first goal is encouraged, never required.
         case .firstGoal: true
@@ -154,7 +282,7 @@ public final class OnboardingViewModel {
     }
 
     public var canGoBack: Bool {
-        scene.previous != nil && scene != firstScene
+        scene.previous != nil && scene != firstScene && scene != .ready
     }
 
     /// A suggested commitment is on screen, waiting for a yes. The main button then accepts it.
@@ -166,11 +294,11 @@ public final class OnboardingViewModel {
     public var continueTitle: String {
         switch scene {
         case .meetMilo: "Let's grow"
-        case .firstGoal: isChoosingCommitment ? "Sounds good" : (goal == nil ? "Skip for now" : "Continue")
+        case .firstGoal: isChoosingCommitment ? "Sounds good" : (goals.isEmpty ? "Skip for now" : "Continue")
         // "Later" only makes sense where there is something to connect to.
         case .appleHealth: isAppleHealthUnavailable ? "Continue" : "Maybe later"
         case .friends: "Maybe later"
-        case .ready: "Let's get to it"
+        case .ready: "I'm InIt"
         default: "Continue"
         }
     }
@@ -187,13 +315,21 @@ public final class OnboardingViewModel {
     /// The garden as it stands, computed from what the person has actually done. Nothing in it is
     /// remembered separately, so it can't disagree with their answers.
     public var garden: GardenState {
-        let leaves = interests.map(OnboardingArt.leaf(for:))
+        let leaves = interests.map { OnboardingArt.leaf(for: $0, slot: leafSlots[$0] ?? -1) }
         var state = GardenState(isPlanted: true, growth: GardenState.growth(forLeaves: 0))
         guard scene.index >= OnboardingScene.interests.index else { return state }
         state.leaves = leaves
-        state.growth = GardenState.growth(forLeaves: leaves.count)
+        state.growth = GardenState.growth(forSlots: state.leaves.map(\.slot))
         guard scene.index >= OnboardingScene.firstGoal.index else { return state }
-        if goal != nil {
+        state.peas = goals.map { goal in
+            GardenState.Pea(
+                id: goal.id.description,
+                anchorSlot: peaAnchor(for: goal),
+                index: peaSlots[goal.id] ?? 0,
+                accent: OnboardingArt.accent(for: goal.category)
+            )
+        }
+        if !goals.isEmpty {
             state.hasBud = true
             state.growth = max(state.growth, 0.8)
             // A cane to climb: the commitment has a rhythm to it.
@@ -298,14 +434,24 @@ public final class OnboardingViewModel {
             handle = draft.handle
             useProviderPhoto = draft.useProviderPhoto
             photoURL = draft.photoURL
-            interests = draft.interests
+            // Interests onboarding no longer offers can't be shown or taken back, so a draft drops them;
+            // goals and profiles that already use those categories are not touched.
+            interests = draft.interests.filter { !GoalCategory.retiredFromOnboarding.contains($0) }
             answeredAppleHealth = draft.answeredAppleHealth
             appearance = dependencies.cosmetics.portable(draft.appearance)
             participation = draft.participation
-            if draft.scene.index >= OnboardingScene.firstGoal.index,
-               let saved = try? await dependencies.goals.goal(id: draft.goalID ?? firstGoalID),
-               saved.ownerID == dependencies.currentUserID {
-                goal = saved
+            if draft.scene.index >= OnboardingScene.firstGoal.index {
+                let ids = draft.goalIDs.isEmpty ? [draft.goalID ?? firstGoalID] : draft.goalIDs
+                var restored: [Goal] = []
+                for id in ids {
+                    // The same goals by id: resuming never makes a second copy of anything.
+                    if let saved = try? await dependencies.goals.goal(id: id),
+                       saved.ownerID == dependencies.currentUserID, !saved.isArchived,
+                       !restored.contains(where: { $0.id == saved.id }) {
+                        restored.append(saved)
+                    }
+                }
+                goals = restored
             }
             scene = draft.resumeScene.index < firstScene.index ? firstScene : draft.resumeScene
         }
@@ -329,17 +475,23 @@ public final class OnboardingViewModel {
         // A draft saved where "how to grow" used to be asked resumes where it is asked now.
         let next = next == .participation ? .circles : next
         scene = next
+        if next == .ready, !endingHasBegun {
+            endingHasBegun = true
+            endingActiveSeconds = 0
+            endingResumedAt = Date()
+        }
         dialogueIndex = 0
         errorMessage = nil
         apply(engine.handle(.sceneAppeared(next)))
         if next == .appleHealth {
             healthStatus = nil
             canConnectAppleHealth = false
-            useHealthForGoal = goal?.trackingSource.flatMap(TrackingSource.source)?.permission == .health
+            useHealthForGoal = goals.contains { $0.trackingSource.flatMap(TrackingSource.source)?.permission == .health }
         }
         if next == .firstGoal, let goal {
             line = "\(goal.title). That's a good place to start."
         }
+        updateMiloResting()
     }
 
     private func saveDraft() async {
@@ -350,7 +502,8 @@ public final class OnboardingViewModel {
             useProviderPhoto: useProviderPhoto,
             photoURL: photoURL,
             interests: interests,
-            goalID: goal?.id,
+            goalID: goals.first?.id,
+            goalIDs: goals.map(\.id),
             answeredAppleHealth: answeredAppleHealth,
             appearance: appearance,
             participation: participation,
@@ -403,8 +556,10 @@ public final class OnboardingViewModel {
     public func advance() async {
         guard !isWorking else { return }
         if isChoosingCommitment {
+            // "Sounds good" adds the commitment and returns to the list, so more can be added. The
+            // next press of the same button (now "Continue") moves on.
             await confirmGoal()
-            guard suggestion == nil, scene == .firstGoal else { return }
+            return
         }
         guard canContinue else {
             apply(engine.handle(.validationFailed(blockedReason)))
@@ -431,7 +586,42 @@ public final class OnboardingViewModel {
     }
 
     public var suggestedHealthSource: TrackingSource? {
-        suitableTrackingSources.first { $0.permission == .health }
+        goals.lazy.compactMap { self.healthSource(for: $0) }.first
+    }
+
+    /// The Apple Health reading that could count toward `goal`, when there is one and the goal is
+    /// private (health data is never attached to something shared).
+    private func healthSource(for goal: Goal) -> TrackingSource? {
+        guard goal.visibility == .private else { return nil }
+        return TrackingImporter.suitableSources(metric: goal.target.metric, category: goal.category)
+            .compactMap(TrackingSource.source)
+            .first { $0.permission == .health }
+    }
+
+    /// Turned on by the person on the Health step: also read when they were asleep. Off by default;
+    /// never implied by choosing other commitments.
+    public var wantsSleep = false
+
+    /// The Health readings the chosen commitments use, one per commitment, before anything optional.
+    var commitmentHealthSources: [TrackingSourceID] {
+        goals.compactMap { healthSource(for: $0)?.id }
+    }
+
+    /// The optional Sleep row is offered unless a chosen commitment already is a sleep commitment
+    /// (then sleep is simply one of its readings).
+    public var offersOptionalSleep: Bool {
+        !commitmentHealthSources.contains(TrackingRegistry.onboardingOptionalHealthSource)
+    }
+
+    /// The Health readings onboarding asks for: exactly what the chosen commitments use, plus sleep
+    /// only when the person turned that row on. Never the whole set. Empty means no Health prompt.
+    public var healthSourcesToRequest: [TrackingSourceID] {
+        TrackingRegistry.onboardingHealthRequest(commitmentSources: commitmentHealthSources, includeSleep: wantsSleep)
+    }
+
+    /// How many of the chosen commitments Apple Health could count automatically.
+    public var healthMatchCount: Int {
+        goals.filter { healthSource(for: $0) != nil }.count
     }
 
     public var canUseFocusTimer: Bool {
@@ -448,8 +638,9 @@ public final class OnboardingViewModel {
         }
     }
 
-    private func attachTracking(_ source: TrackingSourceID) async -> Bool {
-        guard var updated = goal else { return false }
+    private func attachTracking(_ source: TrackingSourceID, to id: GoalID? = nil) async -> Bool {
+        guard let index = goals.firstIndex(where: { id == nil || $0.id == id }) else { return false }
+        var updated = goals[index]
         if updated.trackingSource == source {
             return true
         }
@@ -458,7 +649,7 @@ public final class OnboardingViewModel {
         updated.trackingSince = dependencies.dateProvider.now()
         do {
             try await dependencies.goals.save(updated)
-            goal = updated
+            goals[index] = updated
             return true
         } catch {
             errorMessage = "Couldn't update your goal. Manual check-ins are still available."
@@ -485,11 +676,11 @@ public final class OnboardingViewModel {
             : "\(reason) You can keep going: manual check-ins and the focus timer work without it."
     }
 
-    /// The Apple Health readings onboarding asks about, in the order they are listed on screen. Only
-    /// the everyday basics: later readings (mindful minutes, flights, energy) are requested one at a
-    /// time, from the commitment that needs them.
+    /// The Apple Health readings that would be asked for, in the order they are listed on screen:
+    /// the chosen commitments' readings, plus sleep only when the person turned it on. Empty when
+    /// everything is checked in by hand and nothing optional is on.
     public var healthCategories: [TrackingSource] {
-        TrackingRegistry.onboardingHealthSources.compactMap(TrackingSource.source)
+        healthSourcesToRequest.compactMap(TrackingSource.source)
     }
 
     public func refreshHealthStatus() async {
@@ -505,11 +696,26 @@ public final class OnboardingViewModel {
         errorMessage = nil
         defer { isWorking = false }
         let coordinator = TrackingCoordinator(dependencies: dependencies)
-        let status = await coordinator.connectAppleHealth()
+        // Only the readings the chosen commitments could use are asked for. With none (everything
+        // is checked in by hand) nothing is asked, and the step simply moves on.
+        let sources = healthSourcesToRequest
+        guard !sources.isEmpty else {
+            answeredAppleHealth = true
+            guard let next = scene.next else { return }
+            enter(next)
+            await saveDraft()
+            return
+        }
+        let status = await coordinator.connectAppleHealth(for: sources)
         healthStatus = status
         guard status == .requested else { return }
-        if useHealthForGoal, let source = suggestedHealthSource, await !attachTracking(source.id) {
-            return
+        if useHealthForGoal {
+            // Each commitment gets the reading that suits it; the others stay on manual check-ins.
+            for goal in goals {
+                if let source = healthSource(for: goal), await !attachTracking(source.id, to: goal.id) {
+                    return
+                }
+            }
         }
         answeredAppleHealth = true
         guard let next = scene.next else { return }
@@ -522,19 +728,18 @@ public final class OnboardingViewModel {
     private var blockedReason: String {
         switch scene {
         case .name:
-            if displayName.trimmingCharacters(in: .whitespaces).isEmpty {
-                return "Tell me what to call you first."
-            }
-            return switch handleStatus {
+            "Tell me what to call you first."
+        case .username:
+            switch handleStatus {
             case .taken: MiloScript.usernameTaken
             case .invalid, .idle: MiloScript.usernameInvalid
             case .checking: MiloScript.usernameChecking
             case .unverifiable: MiloScript.usernameUnverifiable
             case .available: ""
             }
-        case .interests: return MiloScript.noInterests
-        case .participation: return "Pick whichever feels right. You can change it any time."
-        default: return ""
+        case .interests: MiloScript.noInterests
+        case .participation: "Pick whichever feels right. You can change it any time."
+        default: ""
         }
     }
 
@@ -588,7 +793,7 @@ public final class OnboardingViewModel {
 
     /// Milo comments on a username once, not on every re-check of the same one.
     private func report(_ event: OnboardingEvent, for candidate: String) {
-        guard scene == .name, lastCheckedHandle != "\(candidate)|\(handleStatus)" else { return }
+        guard scene == .username, lastCheckedHandle != "\(candidate)|\(handleStatus)" else { return }
         lastCheckedHandle = "\(candidate)|\(handleStatus)"
         apply(engine.handle(event))
     }
@@ -603,6 +808,15 @@ public final class OnboardingViewModel {
             interests.append(category)
             apply(engine.handle(.interestSelected(category, total: interests.count)))
         }
+        updateMiloResting()
+    }
+
+    /// While leaves are growing Milo sits and watches the plant between reactions, instead of
+    /// idling: his attention is on what the person just grew. Elsewhere he is simply happy.
+    private func updateMiloResting() {
+        let watching = !interests.isEmpty && (scene == .interests || scene == .firstGoal)
+        // On the Apple Health step Milo waters the tree he has been growing with the person.
+        animator.rest(in: scene == .appleHealth ? .watering : (watching ? .watching : .happy))
     }
 
     // MARK: First goal
@@ -610,7 +824,33 @@ public final class OnboardingViewModel {
     public func choose(_ picked: GoalSuggestion) {
         suggestion = picked
         commitment = picked.suggested
+        // Picking something already added edits it instead of adding a second copy.
+        editingGoalID = goals.first { Self.sameCommitment($0.title, picked.title) }?.id
         apply(engine.handle(.commitmentSuggested(summary: picked.summary(for: picked.suggested))))
+    }
+
+    /// Titles compare without regard to case, spacing or punctuation, so "Read more" and "read  more."
+    /// are one commitment.
+    static func sameCommitment(_ a: String, _ b: String) -> Bool {
+        func key(_ s: String) -> String {
+            s.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        return key(a) == key(b) && !key(a).isEmpty
+    }
+
+    /// Ideas the person hasn't added yet.
+    public var unaddedSuggestions: [GoalSuggestion] {
+        suggestions.filter { idea in !goals.contains { Self.sameCommitment($0.title, idea.title) } }
+    }
+
+    /// The stable id for a commitment: the first keeps the id older builds used, the rest are derived
+    /// from the person and the commitment, so asking for the same one twice finds the same goal.
+    private func goalID(for suggestion: GoalSuggestion) -> GoalID {
+        if goals.isEmpty {
+            return firstGoalID
+        }
+        let key = suggestion.title.lowercased().filter { $0.isLetter || $0.isNumber }
+        return GoalID(StableID.uuid("onboarding.goal|\(dependencies.currentUserID.description)|\(key)"))
     }
 
     /// Shapes something the person typed. Asks Milo's provider for a proposal (the offline rules by
@@ -630,8 +870,8 @@ public final class OnboardingViewModel {
         // without this he keeps the thinking face through every scene that follows.
         animator.rest(in: .happy)
         var shaped = reply?.proposal.map(GoalSuggestion.init(proposal:)) ?? .custom(title: title, category: interests.first ?? .other)
-        // Their words, not ours.
-        shaped.title = title
+        // Their words, not ours, unless an amount in them would disagree with the target (see `adopting(words:)`).
+        shaped = shaped.adopting(words: title)
         choose(shaped)
     }
 
@@ -645,16 +885,24 @@ public final class OnboardingViewModel {
 
     public func clearSuggestion() {
         suggestion = nil
+        editingGoalID = nil
         apply(engine.handle(.goalCleared))
     }
 
-    /// Creates the goal for real. Changing your mind edits the same goal instead of leaving a stray one.
+    /// Creates the commitment for real. Confirming one that is already added edits it, so changing
+    /// your mind never leaves a stray goal, and resuming never makes a second one.
     public func confirmGoal() async {
         guard let suggestion, !isWorking else { return }
+        let id = editingGoalID ?? goals.first { Self.sameCommitment($0.title, suggestion.title) }?.id ?? goalID(for: suggestion)
+        let isNew = !goals.contains { $0.id == id }
+        if isNew, goals.count >= Self.maximumCommitments {
+            errorMessage = "That's plenty to start with. Remove one to add another."
+            apply(MiloReaction(cue: .curious, haptic: .warning))
+            return
+        }
         isWorking = true
         defer { isWorking = false }
         let owner = dependencies.currentUserID
-        let id = goal?.id ?? firstGoalID
         let existing = try? await dependencies.goals.goal(id: id)
         let candidate = Goal(
             id: id,
@@ -667,8 +915,9 @@ public final class OnboardingViewModel {
         )
         do {
             try await dependencies.goals.save(candidate)
-            goal = candidate
+            upsert(candidate)
             self.suggestion = nil
+            editingGoalID = nil
             isChangingGoal = false
             customGoalTitle = ""
             errorMessage = nil
@@ -680,28 +929,79 @@ public final class OnboardingViewModel {
         }
     }
 
+    private func upsert(_ goal: Goal) {
+        if let index = goals.firstIndex(where: { $0.id == goal.id }) {
+            goals[index] = goal
+        } else {
+            goals.append(goal)
+        }
+    }
+
     /// A goal made in the full editor counts just the same.
     public func adopt(_ saved: Goal) {
-        goal = saved
+        upsert(saved)
         suggestion = nil
+        editingGoalID = nil
         isChangingGoal = false
         apply(engine.handle(.goalSaved(title: saved.title)))
         Task { await saveDraft() }
     }
 
-    /// Lets the person pick again. The goal stays until they confirm a replacement.
+    /// Opens the picker to add another commitment. Everything already added stays.
     public func changeGoal() {
         suggestion = nil
+        editingGoalID = nil
         isChangingGoal = true
         apply(engine.handle(.goalCleared))
     }
 
-    /// Changed their mind about changing: the saved goal stands as it is.
+    /// Done adding: what is saved stands as it is.
     public func keepGoal() {
-        guard let goal else { return }
+        guard let goal = goals.last else { return }
         suggestion = nil
+        editingGoalID = nil
         isChangingGoal = false
         apply(engine.handle(.goalSaved(title: goal.title)))
+    }
+
+    /// Opens an added commitment in the stepper to change its amount or days.
+    public func editCommitment(_ id: GoalID) {
+        guard let goal = goals.first(where: { $0.id == id }) else { return }
+        let amount = goal.target.metric == .duration ? goal.target.value / 60 : goal.target.value
+        let known = GoalSuggestionCatalog.all.first { Self.sameCommitment($0.title, goal.title) }
+        suggestion = known ?? GoalSuggestion(
+            id: "edit-\(goal.id)",
+            title: goal.title,
+            category: goal.category,
+            metric: goal.target.metric,
+            cadence: goal.target.cadence,
+            options: GoalSuggestion.options(for: goal.target.metric, around: amount),
+            suggested: amount
+        )
+        commitment = amount
+        editingGoalID = id
+        isChangingGoal = false
+    }
+
+    /// Takes a commitment back. It was made during onboarding, so it is archived, not erased: a
+    /// goal is never deleted behind the person's back, and adding it again brings the same one back.
+    public func removeCommitment(_ id: GoalID) async {
+        guard var goal = goals.first(where: { $0.id == id }), !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
+        goal.isArchived = true
+        do {
+            try await dependencies.goals.save(goal)
+            goals.removeAll { $0.id == id }
+            if goals.isEmpty {
+                isChangingGoal = false
+            }
+            errorMessage = nil
+            apply(engine.handle(.goalCleared))
+            await saveDraft()
+        } catch {
+            errorMessage = "Couldn't remove that goal. Check your connection and try again."
+        }
     }
 
     // MARK: Participation
@@ -736,6 +1036,16 @@ public final class OnboardingViewModel {
             calendar: dependencies.engine.calendar
         )
         do {
+            // The First Leaf is earned by finishing: recorded before the profile is saved, so a
+            // person is never left without it, and skipping the tour doesn't lose it.
+            // (UI tests that aren't about the tour launch with `--ui-test-no-tour` and skip both.)
+            if !Self.skipsTour {
+                await dependencies.achievements.record(
+                    [EarnedAchievement(achievementID: .firstLeaf, earnedAt: dependencies.dateProvider.now())],
+                    for: dependencies.currentUserID
+                )
+                TutorialProgressStore().markDue(for: dependencies.currentUserID)
+            }
             try await session.updateProfile(profile, keepingStoredMilo: false)
             await dependencies.onboardingDrafts.clear(for: dependencies.currentUserID)
             apply(engine.handle(.onboardingCompleted))

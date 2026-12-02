@@ -82,6 +82,13 @@ public struct UserDefaultsFocusTimerStore: FocusTimerStoring, @unchecked Sendabl
         "focusTimer.\(id.rawValue.uuidString)"
     }
 
+    /// A running or paused timer is about one goal: when the account goes, so do the timers of its goals.
+    public func removeTimers(for goalIDs: [GoalID]) {
+        for id in goalIDs {
+            defaults.removeObject(forKey: key(id))
+        }
+    }
+
     public func load(goalID: GoalID) -> FocusTimerState? {
         defaults.data(forKey: key(goalID)).flatMap { try? JSONDecoder().decode(FocusTimerState.self, from: $0) }
     }

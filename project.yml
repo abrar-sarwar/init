@@ -75,11 +75,14 @@ targets:
           NSAllowsLocalNetworking: true
         NSHealthShareUsageDescription: "InIt only reads Health: activity, workouts, sleep and mindful minutes for goals you connect, and, only if you turn them on, heart-rate trends, body measurements and nutrition. It never writes to Health or uses it for ads. A badge earned from it is shared only if you choose."
         NSPhotoLibraryUsageDescription: Choose photos and videos for your profile, circles and clips.
+        NSLocalNetworkUsageDescription: "InIt connects to a development server on your Mac over your Wi-Fi so you can test with friends. Only used in development builds."
         NSCameraUsageDescription: Take a picture for your circle. Photos are cropped, resized and stripped of location data before they are saved.
         NSContactsUsageDescription: "InIt checks the contacts you choose against people who have opted in to be found, so you can add friends. Your address book is never stored or uploaded, and contacts are never messaged without you."
         # Configuration surfaced to the app at runtime. Values come from xcconfig.
         # Only public (anon/publishable) values belong here. See docs/SECURITY.md.
         InItEnvironment: $(INIT_ENVIRONMENT)
+        # `build` for a normal build, `install` for an archive. A development-environment archive refuses to start.
+        InItBuildAction: $(ACTION)
         InItSupabaseURL: $(SUPABASE_URL)
         InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
         InItSupabaseProfileSync: $(SUPABASE_PROFILE_SYNC)
@@ -164,8 +167,12 @@ schemes:
       config: Release-Development
     analyze:
       config: Debug-Development
+    # The Development scheme is for this Mac and the owner's own iPhone (scripts/deploy-iphone.sh builds
+    # Release-Development with `build`, never `archive`). It must not produce something that can be uploaded: an archive
+    # here uses the Debug configuration (not valid for distribution), and a development-environment archive also refuses to
+    # start (`ConfigurationError.developmentBuildArchived`). Distribution is `InIt-Production`.
     archive:
-      config: Release-Development
+      config: Debug-Development
 
   InIt-Production:
     build:

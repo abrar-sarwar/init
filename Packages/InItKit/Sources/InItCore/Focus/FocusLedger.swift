@@ -52,6 +52,13 @@ public actor FocusLedger: FocusRoomRepository {
     public typealias AccessProvider = @Sendable (UserID, FocusRoom) async -> Access
 
     private var book: FocusBook?
+
+    /// Forgets what is held in memory, so the next read comes from the (wiped) file. Used by the account wipe: a
+    /// cached copy would otherwise be written back.
+    public func discardCache() {
+        book = nil
+    }
+
     private let load: @Sendable () async -> FocusBook?
     private let save: @Sendable (FocusBook) async -> Void
     private let saves = SerialGate()

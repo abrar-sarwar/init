@@ -31,10 +31,22 @@ struct MiloInteractionTests {
 
     @Test("Scenes run in order and know their neighbours")
     func sceneOrder() {
-        #expect(OnboardingScene.flow == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles, .friends, .ready])
+        #expect(OnboardingScene.flow == [
+            .meetMilo,
+            .name,
+            .username,
+            .interests,
+            .firstGoal,
+            .appleHealth,
+            .circles,
+            .friends,
+            .habit,
+            .ready
+        ])
         #expect(OnboardingScene.circles.next == .friends)
-        #expect(OnboardingScene.friends.next == .ready)
-        #expect(OnboardingScene.ready.previous == .friends)
+        #expect(OnboardingScene.friends.next == .habit)
+        #expect(OnboardingScene.habit.next == .ready)
+        #expect(OnboardingScene.ready.previous == .habit)
         // How to grow is now chosen inside the pod scene; an old draft saved there stands with it.
         #expect(!OnboardingScene.flow.contains(.participation))
         #expect(OnboardingScene.participation.index == OnboardingScene.circles.index)
@@ -44,7 +56,7 @@ struct MiloInteractionTests {
         #expect(OnboardingScene.ready.next == nil)
         #expect(OnboardingScene.appleHealth.previous == .firstGoal, "Apple Health follows the first commitment")
         #expect(OnboardingScene.appleHealth.next == .circles, "and leads straight to the shared pod")
-        #expect(OnboardingScene.circles.index == 5)
+        #expect(OnboardingScene.circles.index == 6)
     }
 
     @Test("The same event always gets the same reaction: no randomness, no network")
@@ -125,7 +137,7 @@ struct MiloInteractionTests {
         var fresh = MiloInteractionEngine()
         #expect(fresh.handle(.interestSelected(.personalProjects, total: 1)).line == MiloScript.firstInterest)
         #expect(MiloInteractionEngine.cue(for: .programming) == .focused)
-        #expect(engine.handle(.interestDeselected(.music, total: 3)).cue == .relaxed)
+        #expect(engine.handle(.interestDeselected(.music, total: 3)).cue == .curious)
         #expect(engine.handle(.interestDeselected(.reading, total: 0)).line == MiloScript.noInterests)
     }
 

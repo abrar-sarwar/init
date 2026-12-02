@@ -39,7 +39,9 @@ struct CosmeticsTests {
     @Test("Nothing is for sale and basic customisation is never locked")
     func freeBasics() {
         let now = date(2026, 7, 1)
-        for slot in CosmeticSlot.allCases {
+        // The leaf is a reward slot: Milo starts without it and earns it, so it is the one slot that
+        // offers no choice on day one.
+        for slot in CosmeticSlot.allCases where slot != .headLeaf {
             let free = catalog.items(in: slot)
                 .filter { catalog.state(of: $0, owned: [], earned: [], now: now, calendar: calendar) == .owned }
             #expect(free.count >= 3, "\(slot) offers real choice from day one")
@@ -134,7 +136,9 @@ struct CosmeticsTests {
     func legacyDecoding() throws {
         let legacy = Data(#"{"colorID":"peach","outfitID":"explorer","accessoryID":"star"}"#.utf8)
         let look = try JSONDecoder().decode(MiloAppearance.self, from: legacy)
-        #expect(look == MiloAppearance(colorID: "peach", outfitID: "explorer", accessoryID: "star"))
+        #expect(look.colorID == "peach" && look.outfitID == "explorer" && look.accessoryID == "star")
+        #expect(look.version == 1, "it is still the version it was saved as")
+        #expect(look.headLeafID == "firstLeaf", "and it keeps the leaf Milo always had")
         let roundTrip = try JSONDecoder().decode(
             MiloAppearance.self,
             from: JSONEncoder().encode(MiloAppearance(hatID: "cap", shoesID: "boots"))

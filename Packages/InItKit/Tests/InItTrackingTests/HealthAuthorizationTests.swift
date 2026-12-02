@@ -14,20 +14,25 @@
         ])
     }
 
-    @Test("Onboarding's one Health request is exactly the types of the registry's onboarding sources, and nothing else")
-    func onboardingRequestMatchesRegistry() {
-        let fromRegistry = TrackingRegistry.onboardingHealthSources.reduce(into: Set<HKObjectType>()) { types, source in
-            types.formUnion(HealthKitTrackingProvider.readTypes(for: source) ?? [])
-        }
-        #expect(fromRegistry == HealthKitTrackingProvider.readTypes)
-        // Nothing optional, derived or nutritional rides along.
-        let extras: [TrackingSourceID] = [.healthActiveEnergy, .healthStandHours, .healthRingsClosed] + TrackingRegistry
-            .personalInsightSources
-        for source in extras {
+    @Test("A scoped Health request is the union of the per-source rules: nothing for none, no sleep unless named")
+    func scopedRequestMatchesPerSourceRules() {
+        #expect(HealthKitTrackingProvider.readTypes(for: [TrackingSourceID]()).isEmpty)
+        #expect(HealthKitTrackingProvider.readTypes(for: [.healthWorkouts, .healthWorkoutMinutes]) == [HKObjectType.workoutType()])
+        #expect(HealthKitTrackingProvider.readTypes(for: [.healthSteps, .healthMindfulMinutes])
+            == [HKQuantityType(.stepCount), HKCategoryType(.mindfulSession)])
+        #expect(!HealthKitTrackingProvider.readTypes(for: [.healthSteps, .healthWorkouts]).contains(HKCategoryType(.sleepAnalysis)))
+        #expect(HealthKitTrackingProvider.readTypes(for: [.healthSteps, .healthSleep]).contains(HKCategoryType(.sleepAnalysis)))
+        // The registry's onboarding rule feeds it: an opted-in sleep row is the only thing added.
+        let asked = TrackingRegistry.onboardingHealthRequest(commitmentSources: [.healthSteps], includeSleep: true)
+        #expect(HealthKitTrackingProvider.readTypes(for: asked) == [HKQuantityType(.stepCount), HKCategoryType(.sleepAnalysis)])
+        // Optional personal insights are never part of a scoped request, even when named.
+        #expect(HealthKitTrackingProvider.readTypes(for: TrackingRegistry.personalInsightSources).isEmpty)
+        // Nothing optional, derived or nutritional is in the unscoped set either.
+        #expect(HealthKitTrackingProvider.readTypes.isDisjoint(with: HealthKitNutrition.readTypes))
+        for source in [TrackingSourceID.healthActiveEnergy, .healthStandHours, .healthRingsClosed] {
             let types = HealthKitTrackingProvider.readTypes(for: source) ?? []
             #expect(types.isDisjoint(with: HealthKitTrackingProvider.readTypes), "\(source)")
         }
-        #expect(HealthKitTrackingProvider.readTypes.isDisjoint(with: HealthKitNutrition.readTypes))
     }
 
     @Test("Nutrition is one reader with five dietary types, none of them in the activity request")
@@ -89,7 +94,10 @@
             #expect(handled.contains(source.id), "\(source.id) is registered but not read")
         }
         for source in TrackingRegistry.personalInsightSources {
-            #expect(TrackingRegistry.isOptIn(source) && !TrackingRegistry.onboardingHealthSources.contains(source))
+            #expect(TrackingRegistry.isOptIn(source) && TrackingRegistry.onboardingHealthRequest(
+                commitmentSources: [source],
+                includeSleep: false
+            ).isEmpty)
         }
     }
 

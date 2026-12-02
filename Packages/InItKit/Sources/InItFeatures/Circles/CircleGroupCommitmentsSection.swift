@@ -10,10 +10,24 @@ struct CircleGroupCommitmentsSection: View {
     let dependencies: AppDependencies
 
     @State private var commitments: [GroupCommitment] = []
+    @State private var invitedIDs: Set<GroupCommitmentID> = []
+    @State private var showCreate = false
+    /// Set when the list couldn't be read, so an empty list is never mistaken for "nothing here".
+    @State private var loadFailed = false
     @Environment(\.colors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
+            if loadFailed {
+                HStack(spacing: Spacing.md) {
+                    Text("Couldn't load this circle's commitments.").font(Typography.callout).foregroundStyle(colors.textSecondary)
+                    Spacer(minLength: 0)
+                    Button("Try again") { Task { await load() } }
+                        .buttonStyle(.inIt(.secondary))
+                        .accessibilityIdentifier("circle.commitment.retry")
+                }
+            }
             if !commitments.isEmpty {
                 SectionHeader("Group commitments", subtitle: "Things this circle is doing together")
                 ForEach(commitments) { commitment in
@@ -26,6 +40,16 @@ struct CircleGroupCommitmentsSection: View {
                     .accessibilityIdentifier("circle.commitment.\(commitment.id.rawValue.uuidString)")
                 }
             }
+            Button { showCreate = true } label: {
+                HStack(spacing: Spacing.md) {
+                    Image(systemName: "plus.circle").foregroundStyle(colors.accentStrong).accessibilityHidden(true)
+                    Text("Start a group commitment").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: Size.minimumTouchTarget)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("circle.commitment.create")
             NavigationLink {
                 CircleActivityFeedView(circleID: circleID, dependencies: dependencies)
             } label: {
@@ -42,6 +66,9 @@ struct CircleGroupCommitmentsSection: View {
             .accessibilityIdentifier("circle.activity.open")
         }
         .task(id: circleID) { await load() }
+        .sheet(isPresented: $showCreate, onDismiss: { Task { await load() } }, content: {
+            CreateGroupCommitmentView(dependencies: dependencies, circleID: circleID)
+        })
     }
 
     private func row(_ commitment: GroupCommitment) -> some View {
@@ -50,10 +77,14 @@ struct CircleGroupCommitmentsSection: View {
                 Image(systemName: commitment.mode.challengeKind.symbolName).foregroundStyle(colors.accentStrong)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(commitment.title).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+                    Text(commitment.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     Text(commitment.mode.title).font(Typography.caption).foregroundStyle(colors.textSecondary)
                 }
                 Spacer(minLength: 0)
+                if invitedIDs.contains(commitment.id) {
+                    Chip("Invited", tone: .accent)
+                }
                 Image(systemName: "chevron.right").font(Typography.caption).foregroundStyle(colors.textSecondary)
                     .accessibilityHidden(true)
             }
@@ -61,7 +92,18 @@ struct CircleGroupCommitmentsSection: View {
     }
 
     private func load() async {
-        let all = await (try? dependencies.groupCommitments.commitments(viewer: dependencies.currentUserID, circleID: circleID)) ?? []
-        commitments = all.filter { $0.isOpen(now: Date()) }
+        let all: [CommitmentOverview]
+        do {
+            all = try await dependencies.groupCommitments.overviews(viewer: dependencies.currentUserID, circleID: circleID)
+            loadFailed = false
+        } catch {
+            // Keep what was showing and say so: an empty section after a failure looks like "nothing to do".
+            loadFailed = true
+            return
+        }
+        let now = dependencies.dateProvider.now()
+        let open = all.filter { $0.commitment.isOpen(now: now) }
+        commitments = open.map(\.commitment)
+        invitedIDs = Set(open.filter(\.isInvitation).map(\.id))
     }
 }

@@ -27,6 +27,8 @@ public actor FakeRewardRemote: RewardRemoteSyncing {
     private var heldAchievements: Set<String>
     private var owned: Set<String> = []
     private var failuresRemaining: Int
+    private var circleMemberships: Set<String> = []
+    public private(set) var circleClaims: [String] = []
 
     public init(holding achievements: Set<String> = [], failFirst failures: Int = 0) {
         heldAchievements = achievements
@@ -45,8 +47,25 @@ public actor FakeRewardRemote: RewardRemoteSyncing {
         }
         // grant:<slot>:<id>:achievement:<achievement id>
         let parts = grantKey.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count >= 5, parts[3] == "achievement", heldAchievements.contains(parts[4]) else { return .rejected }
+        // A circle achievement is never confirmed through this door, as on the server.
+        guard parts.count >= 5, parts[3] == "achievement", !parts[4].hasPrefix("circle-"), heldAchievements.contains(parts[4])
+        else { return .rejected }
         return owned.insert(rewardID).inserted ? .granted : .alreadyGranted
+    }
+
+    /// The server would find this person a current member of `circleID` with real days toward `achievementID`.
+    public func takePart(circleID: CircleID, achievementID: String) {
+        circleMemberships.insert("\(circleID)|\(achievementID)")
+    }
+
+    public func claimCircleMemberReward(circleID: CircleID, achievementID: AchievementID) async throws -> RewardClaimResult {
+        circleClaims.append("\(circleID)|\(achievementID.rawValue)")
+        if failuresRemaining > 0 {
+            failuresRemaining -= 1
+            throw URLError(.notConnectedToInternet)
+        }
+        guard circleMemberships.contains("\(circleID)|\(achievementID.rawValue)") else { return .rejected }
+        return owned.insert("circle:\(achievementID.rawValue)").inserted ? .granted : .alreadyGranted
     }
 
     public func fetchOwned() async throws -> Set<String> {

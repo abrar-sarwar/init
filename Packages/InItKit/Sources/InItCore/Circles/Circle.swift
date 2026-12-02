@@ -27,7 +27,7 @@ public enum CircleVisibility: String, Sendable, Codable, CaseIterable {
         case .public: "Anyone can find and join."
         case .requestOnly: "Anyone can find it; you approve who joins."
         case .inviteOnly: "Hidden from Explore. People join with your invite code."
-        case .private: "Hidden. Only people you add."
+        case .private: "Hidden, with no invite code."
         }
     }
 
@@ -77,7 +77,7 @@ public struct Circle: Identifiable, Sendable, Codable, Hashable {
     public var about: String?
     public var rules: String?
     public var visibility: CircleVisibility
-    public let ownerID: UserID
+    public var ownerID: UserID
     public var memberCount: Int
     public var memberLimit: Int?
     public var focusCategories: [GoalCategory]

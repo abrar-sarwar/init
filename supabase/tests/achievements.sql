@@ -25,20 +25,25 @@ insert into public.circle_members (circle_id, user_id) values
   ('f7000000-0000-4000-8000-000000000001', 'e7000000-0000-4000-8000-00000000000e');
 
 -- A collective challenge I contributed to and that reached its target; one that did not.
-insert into public.group_challenges (id, creator_id, title, kind, measure, target, starts_at, ends_at) values
+-- 0028: created ten days ago, because pod-power and challenge-finisher now need two contributors with contributions on
+-- three distinct days that began 24 hours or more after creation (the weaker rule this test used to encode is gone).
+insert into public.group_challenges (id, creator_id, title, kind, measure, target, starts_at, ends_at, created_at) values
   ('c7a00000-0000-4000-8000-000000000001', 'a7000000-0000-4000-8000-00000000000a', 'Done together', 'collective',
-   '{"duration":{}}'::jsonb, 100, now() - interval '3 days', now() + interval '11 days'),
+   '{"duration":{}}'::jsonb, 100, now() - interval '10 days', now() + interval '11 days', now() - interval '10 days'),
   ('c7a00000-0000-4000-8000-000000000002', 'a7000000-0000-4000-8000-00000000000a', 'Not yet', 'collective',
-   '{"duration":{}}'::jsonb, 1000, now() - interval '3 days', now() + interval '11 days');
+   '{"duration":{}}'::jsonb, 1000, now() - interval '10 days', now() + interval '11 days', now() - interval '10 days');
 insert into public.challenge_members (challenge_id, user_id) values
   ('c7a00000-0000-4000-8000-000000000001', 'a7000000-0000-4000-8000-00000000000a'),
   ('c7a00000-0000-4000-8000-000000000002', 'a7000000-0000-4000-8000-00000000000a'),
   ('c7a00000-0000-4000-8000-000000000001', 'e7000000-0000-4000-8000-00000000000e');
-insert into public.challenge_contributions (challenge_id, user_id, entry_id, amount, recorded_at) values
-  -- 0019: pod-power and challenge-finisher need a second contributor.
-  ('c7a00000-0000-4000-8000-000000000001', 'e7000000-0000-4000-8000-00000000000e', gen_random_uuid(), 10, now() - interval '1 day'),
-  ('c7a00000-0000-4000-8000-000000000001', 'a7000000-0000-4000-8000-00000000000a', gen_random_uuid(), 120, now() - interval '1 day'),
-  ('c7a00000-0000-4000-8000-000000000002', 'a7000000-0000-4000-8000-00000000000a', gen_random_uuid(), 5, now() - interval '1 day');
+insert into public.challenge_contributions (challenge_id, user_id, entry_id, amount, recorded_at)
+select c.id, c.u, gen_random_uuid(), c.amount, now() - make_interval(days => d)
+from (values
+  ('c7a00000-0000-4000-8000-000000000001'::uuid, 'e7000000-0000-4000-8000-00000000000e'::uuid, 10::numeric),
+  ('c7a00000-0000-4000-8000-000000000001'::uuid, 'a7000000-0000-4000-8000-00000000000a'::uuid, 40::numeric),
+  ('c7a00000-0000-4000-8000-000000000002'::uuid, 'a7000000-0000-4000-8000-00000000000a'::uuid, 5::numeric)
+) as c (id, u, amount)
+cross join generate_series(3, 5) as d;
 
 set local role authenticated;
 

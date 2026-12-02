@@ -7,13 +7,36 @@ public struct FriendProfile: Identifiable, Sendable, Codable, Hashable {
     public let displayName: String
     public let bio: String?
     public let avatarURL: URL?
+    /// Reward ids of the frame and banner this person wears, as the server returned them for an accepted friend.
+    public let equippedFrameID: String?
+    public let equippedBannerID: String?
 
-    public init(id: UserID, handle: String, displayName: String, bio: String? = nil, avatarURL: URL? = nil) {
+    public init(
+        id: UserID,
+        handle: String,
+        displayName: String,
+        bio: String? = nil,
+        avatarURL: URL? = nil,
+        equippedFrameID: String? = nil,
+        equippedBannerID: String? = nil
+    ) {
         self.id = id
         self.handle = handle
         self.displayName = displayName
         self.bio = bio
         self.avatarURL = avatarURL
+        self.equippedFrameID = equippedFrameID
+        self.equippedBannerID = equippedBannerID
+    }
+}
+
+public extension FriendProfile {
+    /// The same person with the frame and banner on `profile` (what the server returned for this viewer).
+    func wearing(_ profile: UserProfile) -> FriendProfile {
+        FriendProfile(
+            id: id, handle: handle, displayName: displayName, bio: bio, avatarURL: avatarURL,
+            equippedFrameID: profile.equippedFrameID, equippedBannerID: profile.equippedBannerID
+        )
     }
 }
 

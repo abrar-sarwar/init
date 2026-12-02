@@ -50,6 +50,8 @@ struct DeveloperToolsTests {
             #expect(preview.model.scene == .circles)
             await preview.model.advance() // Participation
             preview.model.choose(.findCommunity)
+            await preview.model.advance() // Friends
+            await preview.model.advance() // Habit education
             await preview.model.advance() // Ready
             await preview.model.advance() // Completion
             #expect(preview.session.profile?.hasCompletedOnboarding == true)
@@ -72,12 +74,14 @@ struct DeveloperToolsTests {
             await preview.start()
             await preview.model.advance()
             preview.model.displayName = "Replay Test"
+            await preview.model.advance() // the name, then the username
             preview.model.handle = "replay.test"
             await preview.model.checkHandle()
             await preview.model.advance()
-            preview.model.toggleInterest(.programming)
+            preview.model.toggleInterest(.music)
             await preview.model.advance()
-            try preview.model.choose(#require(preview.model.suggestions.first { $0.category == .programming }))
+            try preview.model.choose(#require(preview.model.suggestions.first { $0.category == .music }))
+            await preview.model.advance()
             await preview.model.advance()
             #expect(preview.model.scene == .appleHealth)
             #expect(preview.model.isHealthAuthorizationFixture)
@@ -92,6 +96,8 @@ struct DeveloperToolsTests {
             var visited = [later.model.scene]
             await later.model.advance()
             later.model.displayName = "Replay Later"
+            visited.append(later.model.scene)
+            await later.model.advance()
             later.model.handle = "replay.later"
             await later.model.checkHandle()
             visited.append(later.model.scene)
@@ -105,7 +111,10 @@ struct DeveloperToolsTests {
             #expect(later.model.continueTitle == "Maybe later")
             await later.model.advance()
             visited.append(later.model.scene)
-            #expect(visited == [.meetMilo, .name, .interests, .firstGoal, .appleHealth, .circles], "replay follows the normal sequence")
+            #expect(
+                visited == [.meetMilo, .name, .username, .interests, .firstGoal, .appleHealth, .circles],
+                "replay follows the normal sequence"
+            )
         }
 
         @Test("Replay never reaches the real Health store: its provider is the labelled stand-in in every simulated state")
@@ -132,7 +141,8 @@ struct DeveloperToolsTests {
                 let preview = OnboardingPreview(scene: scene)
                 await preview.start()
                 #expect(preview.model.scene == scene)
-                #expect(preview.model.canGoBack == (scene.previous != nil))
+                // The ending cannot be backed out of: it is a mandatory time-lapse.
+                #expect(preview.model.canGoBack == (scene.previous != nil && scene != .ready))
                 if scene.index > OnboardingScene.firstGoal.index {
                     #expect(preview.model.goal != nil)
                 }

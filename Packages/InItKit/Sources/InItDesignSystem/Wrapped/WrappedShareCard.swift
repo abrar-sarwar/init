@@ -137,7 +137,7 @@ public struct WrappedShareCard: View {
                         }
                     }
                     Text(content.footnote)
-                        .font(.system(size: 14 * unit, weight: .bold, design: .rounded))
+                        .font(Typography.tagline(fixedSize: 14 * unit))
                         .foregroundStyle(pop)
                 }
                 .padding(24 * unit)

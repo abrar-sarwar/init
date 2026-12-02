@@ -155,7 +155,9 @@ struct AchievementEngineTests {
 
     @Test("The original nine achievements keep their ids and are in the catalog")
     func originalNineKept() {
-        let originals: [AchievementID] = AchievementCatalog.all.map(\.id)
+        // `.firstLeaf` is the one later addition to the legacy list: given by finishing onboarding, with
+        // no rule and no server row, so it is not one of the nine that have definitions.
+        let originals: [AchievementID] = AchievementCatalog.all.map(\.id).filter { $0 != .firstLeaf }
         #expect(originals.count == 9)
         for id in originals {
             #expect(AchievementCatalog.definition(id) != nil, "\(id) kept")

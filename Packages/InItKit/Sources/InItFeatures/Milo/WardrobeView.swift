@@ -55,7 +55,10 @@ public struct WardrobeView: View {
             }
         }
         .task { await viewModel.load() }
-        .onDisappear { Task { await viewModel.markViewed(slot: showingProfile ? nil : focusedSlot) } }
+        .onDisappear {
+            viewModel.profileRewards.stopPreviewing()
+            Task { await viewModel.markViewed(slot: showingProfile ? nil : focusedSlot) }
+        }
         .hapticOnChange(viewModel.draft)
         .accessibilityIdentifier("screen.wardrobe")
     }
@@ -144,42 +147,10 @@ public struct WardrobeView: View {
         Task { await viewModel.markViewed(slot: slot) }
     }
 
-    /// Frames and banners are collected here. Showing them on the profile screen is not built yet, and the
-    /// copy says so instead of pretending.
+    /// Frames and banners: the same list, preview and wear/take-off the profile screen's sheet shows, from one model.
+    /// They are saved on the profile the moment they are worn, not with the look.
     private var profileSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("Profile frames and banners").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("Earned as Milo grows. They'll show on your profile in a coming update.")
-                .font(Typography.caption).foregroundStyle(colors.textSecondary)
-            ForEach(viewModel.profileEntries) { entry in
-                HStack(spacing: Spacing.md) {
-                    ProfileRewardSwatch(reward: entry.reward, isOwned: entry.isOwned)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        HStack(spacing: Spacing.xs) {
-                            Text(entry.reward.name).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                            if entry.isNew {
-                                NewBadge()
-                            }
-                        }
-                        Text(entry.isOwned ? entry.reward.previewCopy : entry.reward.requirement)
-                            .font(Typography.caption).foregroundStyle(colors.textSecondary)
-                    }
-                    Spacer(minLength: 0)
-                    if !entry.isOwned {
-                        Image(systemName: "lock.fill").foregroundStyle(colors.textTertiary)
-                    }
-                }
-                .padding(Spacing.sm)
-                .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(
-                    colors.border,
-                    lineWidth: Size.hairline
-                ))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("wardrobe.profile.\(entry.reward.id)")
-            }
-        }
+        ProfileRewardsContent(viewModel: viewModel.profileRewards, identifierPrefix: "wardrobe.profile")
     }
 
     private func section(_ slot: CosmeticSlot) -> some View {
@@ -325,34 +296,6 @@ private struct NewBadge: View {
             .padding(.horizontal, Spacing.xs).padding(.vertical, Size.hairline)
             .background(colors.accent, in: Capsule())
             .accessibilityHidden(true)
-    }
-}
-
-/// A ring or a banner swatch for a profile reward, drawn from tokens.
-private struct ProfileRewardSwatch: View {
-    let reward: RewardDefinition
-    let isOwned: Bool
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        ZStack {
-            if reward.kind == .profileBanner {
-                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: [colors.accent.opacity(0.35), colors.surfaceTinted],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ))
-                    .frame(width: Size.swatchWidth, height: Size.bannerSwatchHeight)
-            } else {
-                Circle().strokeBorder(colors.accent, lineWidth: reward.rarity >= .epic ? Size.ringStrokeHeavy : Size.ringStroke)
-                    .frame(width: Size.iconBadge, height: Size.iconBadge)
-                Image(systemName: "person.fill").foregroundStyle(colors.textTertiary)
-            }
-        }
-        .frame(width: Size.swatchWidth, height: Size.swatchHeight)
-        .opacity(isOwned ? 1 : 0.45)
-        .accessibilityHidden(true)
     }
 }
 

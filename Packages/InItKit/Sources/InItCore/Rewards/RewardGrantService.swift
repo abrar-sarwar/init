@@ -115,6 +115,51 @@ public struct RewardGrantService: Sendable {
         return grant
     }
 
+    /// Grants the frame or banner a CIRCLE achievement gives the people who took part in it. Never on the device's word
+    /// when a backend exists: the server must confirm membership and real contribution days first; a refusal or an
+    /// outage leaves it ungranted and the next call (every refresh does this for each unlocked circle achievement) retries.
+    /// Without a backend (development) the on-device store decides, and the grant is marked unverified.
+    /// - Parameter quiet: replayed history; recorded as already seen.
+    @discardableResult
+    public func grantCircleMemberRewards(
+        achievement: AchievementID, circleID: CircleID, for user: UserID, now: Date, quiet: Bool = false
+    ) async -> [RewardGrant] {
+        var fresh: [RewardGrant] = []
+        for reward in catalog.rewards(forCircleAchievement: achievement) {
+            let key = reward.grantKey()
+            if await inventory.inventory(for: user).owns(reward.id) {
+                continue
+            }
+            var verified = false
+            if let remote {
+                do {
+                    switch try await remote.claimCircleMemberReward(circleID: circleID, achievementID: achievement) {
+                    case .granted, .alreadyGranted: verified = true
+                    case .rejected: continue
+                    }
+                } catch {
+                    continue
+                }
+            }
+            let grant = RewardGrant(
+                grantKey: key, rewardID: reward.id, sourceKey: reward.source.key, grantedAt: now,
+                quiet: quiet, seenAt: quiet ? now : nil, verified: verified
+            )
+            if await inventory.update(for: user, { $0.record(grant) }) {
+                fresh.append(grant)
+            }
+        }
+        return fresh
+    }
+
+    /// The frames and banners this person already owns for taking part in a circle achievement. The celebration names
+    /// these, not only what this very call granted: a grant made in an earlier pass (the app was closed before the
+    /// celebration was shown) must still be told.
+    public func ownedCircleMemberRewards(achievement: AchievementID, for user: UserID) async -> [RewardDefinition] {
+        let owned = await inventory.inventory(for: user)
+        return catalog.rewards(forCircleAchievement: achievement).filter { owned.owns($0.id) }
+    }
+
     /// Replays everything already earned, quietly: unlocks, issued outfits and the growth stage.
     /// Also carries pre-inventory ownership over, so nothing a person owned is lost or announced.
     @discardableResult
@@ -130,6 +175,15 @@ public struct RewardGrantService: Sendable {
             + tracks.sorted { $0.rawValue < $1.rawValue }.map(RewardGrantEvent.consistencyCompleted)
             + [RewardGrantEvent.growthStage(growthStage)]
         return await grant(events, for: user, now: now, quiet: true)
+    }
+
+    /// True when every reward the earned history implies is in the inventory. A grant that failed (offline, a refusal)
+    /// leaves a gap, so this is `false` until a later reconcile fills it: only then is the inventory known complete.
+    public func isFullyGranted(for user: UserID, unlocks: [AchievementID], tracks: [CostumeTrackID], growthStage: Int) async -> Bool {
+        let events = unlocks.map(RewardGrantEvent.achievementUnlocked) + tracks.map(RewardGrantEvent.consistencyCompleted)
+            + [RewardGrantEvent.growthStage(growthStage)]
+        let owned = await inventory.inventory(for: user).ownedRewardIDs
+        return events.flatMap { rewards(for: $0) }.allSatisfy { owned.contains($0.id) }
     }
 
     /// Everything in `ownedCosmetics` that predates the inventory becomes a quiet `legacy` grant. The
@@ -160,5 +214,23 @@ public struct RewardGrantService: Sendable {
 
     public func owned(for user: UserID) async -> Set<String> {
         await inventory.inventory(for: user).ownedRewardIDs
+    }
+}
+
+/// Remembers, for this run of the app, that the device's reward inventory was brought up to date for a person: a reconcile
+/// finished and nothing it implies is missing. Until then an empty or partial inventory (a new device, an outage) says
+/// nothing about what the person owns, so nothing may be erased on its account.
+public final class RewardInventoryTrust: @unchecked Sendable {
+    private let lock = NSLock()
+    private var complete: Set<UserID> = []
+
+    public init() {}
+
+    public func markComplete(for user: UserID) {
+        lock.withLock { _ = complete.insert(user) }
+    }
+
+    public func isComplete(for user: UserID) -> Bool {
+        lock.withLock { complete.contains(user) }
     }
 }
