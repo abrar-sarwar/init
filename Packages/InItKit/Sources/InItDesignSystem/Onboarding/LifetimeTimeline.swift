@@ -24,23 +24,23 @@ public struct TimelapseTimeline: Sendable, Equatable {
         Milestone(day: 365, spoken: "Day 365. A tall tree and a flourishing garden in golden light. An illustration of what could be."),
     ]
 
-    /// A title card: one short, inspiring line over the picture, like the opening of a film. These
-    /// are not facts or claims, only the feeling of setting out. `milestone` is the stage that brings
-    /// it in; it holds until the next card replaces it.
+    /// A short fact that appears while the year passes, one at a time, in plain type over the picture
+    /// (no bubble, no box). They are hedged on purpose: what research suggests, never a promise.
+    /// `milestone` is the stage that brings it in; it holds until the next replaces it.
     public struct Narration: Sendable, Equatable {
         public let milestone: Int
         public let line: String
     }
 
     public static let narration: [Narration] = [
-        Narration(milestone: 0, line: "Every adventure begins with a seed."),
-        Narration(milestone: 2, line: "Keep showing up."),
-        Narration(milestone: 4, line: "Bring your people along."),
-        Narration(milestone: 6, line: "Look how far you could go."),
+        Narration(milestone: 0, line: "Big changes start as small, repeated actions."),
+        Narration(milestone: 2, line: "It often takes around two months for a new habit to start feeling automatic."),
+        Narration(milestone: 4, line: "Having people cheering you on can help you keep going."),
     ]
 
-    /// The title card for `age`.
+    /// The fact for `age`, or `nil` near the end, where the closing words take over.
     public func narration(atAge age: Double) -> String? {
+        guard age < 5.3 else { return nil }
         let stage = Int((age + 0.0001).rounded(.down))
         return Self.narration.last(where: { $0.milestone <= stage })?.line
     }
@@ -101,15 +101,10 @@ public struct TimelapseTimeline: Sendable, Equatable {
         return Double(steps.count)
     }
 
-    /// The day the counter shows at `age`: it grows geometrically between milestones, so each
-    /// leg feels like a similar leap.
+    /// The day the counter shows at `age`: it runs evenly from Day 1 to Day 365, so the seasons the
+    /// world passes through (spring, summer, autumn, winter, spring again) land on the right days.
     public static func day(atAge age: Double) -> Double {
-        let clamped = min(Double(milestones.count - 1), max(0, age))
-        let lower = Int(clamped.rounded(.down))
-        guard lower < milestones.count - 1 else { return milestones[lower].day }
-        let fraction = clamped - Double(lower)
-        let a = log(milestones[lower].day), b = log(milestones[lower + 1].day)
-        return exp(a + (b - a) * fraction)
+        1 + 364 * min(1, max(0, age / 6))
     }
 
     /// The counter's text: "Day 7", "Day 100", "Day 365".

@@ -44,11 +44,18 @@ public struct OnboardingFlowView: View {
     public var body: some View {
         VStack(spacing: 0) {
             header
+                .opacity(viewModel.scene == .ready ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: viewModel.scene == .ready)
             if viewModel.isLoaded {
                 gardenBand
                 stage
                     .id(viewModel.scene)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
+                    // A slow, deliberate hand-off: the old page lets go first, then the new one rises in, so the
+                    // two are never on screen together and the garden has time to move between them.
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 30)).animation(.easeOut(duration: 0.85).delay(0.45)),
+                        removal: .opacity.animation(.easeIn(duration: 0.4))
+                    ))
                 // The ending has no footer: its one button appears only when the time-lapse is over.
                 if viewModel.scene != .ready {
                     footer
@@ -71,7 +78,7 @@ public struct OnboardingFlowView: View {
             }
             .ignoresSafeArea()
         }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.scene)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: viewModel.scene)
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
                 OnboardingEndingOverlay(viewModel: viewModel)
@@ -184,7 +191,11 @@ public struct OnboardingFlowView: View {
         case .circles, .participation: CirclesScene(viewModel: viewModel)
         case .friends: EmptyView()
         case .habit: EmptyView()
-        case .ready: ReadyScene(viewModel: viewModel)
+        case .ready:
+            // No page here: the garden stays exactly as it is and the year begins around it.
+            Color.clear
+                .accessibilityElement()
+                .accessibilityIdentifier("onboarding.scene.ready")
         }
     }
 

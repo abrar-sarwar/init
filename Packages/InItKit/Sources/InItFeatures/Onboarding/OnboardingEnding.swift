@@ -28,7 +28,7 @@ struct OnboardingEndingOverlay: View {
 
     /// How long the garden's own flourish plays before the time-lapse takes over.
     static func flourishDuration(reduceMotion: Bool) -> Double {
-        reduceMotion ? 0.8 : 1.2
+        reduceMotion ? 0.3 : 0.4
     }
 
     private var timeline: TimelapseTimeline {
@@ -74,7 +74,7 @@ struct OnboardingEndingOverlay: View {
     private func sceneLayer(elapsed: Double, now: Date) -> some View {
         let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
         let t = elapsed - flourish
-        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.5)
+        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 1.8)
         if t > -0.01 {
             let age = timeline.age(at: max(0, t))
             let showSecond = t >= timeline.secondMessageAt
@@ -137,7 +137,7 @@ struct OnboardingEndingOverlay: View {
             let showFirst = t >= timeline.firstMessageAt
             let showSecond = t >= timeline.secondMessageAt
             let showButton = t >= timeline.buttonAt
-            let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.5)
+            let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : pow(TimelapseTimeline.smooth(t / 1.8), 2)
             VStack(spacing: Spacing.sm) {
                 dayCounter(age: age, milestone: milestone)
                 narrationView(age: age, showFirst: showFirst, showSecond: showSecond)
@@ -200,8 +200,8 @@ struct OnboardingEndingOverlay: View {
                     .opacity(showSecond ? 1 : 0)
             } else if let line {
                 Text(line)
-                    .font(Typography.title)
-                    .tracking(Typography.tightTracking)
+                    .font(Typography.title3)
+                    .lineSpacing(3)
                     .foregroundStyle(.white)
                     .id(line)
                     // The old card leaves completely before the next one arrives: never two at once.
@@ -281,44 +281,16 @@ struct FinaleLight: View {
     let age: Double
 
     var body: some View {
-        ZStack {
-            // Night: strong at Day 1, gone by about Day 30.
-            Color(red: 0.12, green: 0.2, blue: 0.17)
-                .opacity(0.9 * (1 - TimelapseTimeline.smooth(age / 2.2)))
-                .blendMode(.multiply)
-            // A soft cool-to-warm morning haze while it brightens.
-            LinearGradient(
-                colors: [Color(red: 1, green: 0.93, blue: 0.78).opacity(0.0), Color(red: 1, green: 0.9, blue: 0.7)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .opacity(0.18 * TimelapseTimeline.smooth((age - 0.6) / 1.8) * (1 - TimelapseTimeline.smooth((age - 3) / 2)))
-            .blendMode(.softLight)
-            // Golden hour: from Day 66 to the end.
-            LinearGradient(
-                colors: [Color(red: 1, green: 0.78, blue: 0.4).opacity(0), Color(red: 1, green: 0.66, blue: 0.28)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .opacity(0.34 * TimelapseTimeline.smooth((age - 3) / 3))
-            .blendMode(.multiply)
-            // Soft rays of low sun through the garden at the very end. Their shape never changes, so
-            // they are rasterised once and only their opacity moves.
-            #if DEBUG
-                if !ProcessInfo.processInfo.arguments.contains("--ui-test-finale-norays") {
-                    FinaleRays()
-                        .drawingGroup()
-                        .opacity(0.34 * TimelapseTimelineHelper.rayOpacity(age))
-                        .blendMode(.plusLighter)
-                }
-            #else
-                FinaleRays()
-                    .drawingGroup()
-                    .opacity(0.34 * TimelapseTimelineHelper.rayOpacity(age))
-                    .blendMode(.plusLighter)
-            #endif
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        // The sky, ground and foliage carry the whole year's light themselves (`YearLook`); all that is
+        // added here is a few soft rays of low sun at the very end. Their shape never changes, so they
+        // are rasterised once and only their opacity moves.
+        FinaleRays()
+            .drawingGroup()
+            .opacity(0.3 * TimelapseTimeline.smooth((age - 4.9) / 1.1))
+            .blendMode(.plusLighter)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -334,12 +306,12 @@ struct CinematicFrame: View {
                 // The vignette and the title scrim never change, so they are drawn once.
                 ZStack {
                     RadialGradient(
-                        colors: [.clear, .black.opacity(0.42)],
+                        colors: [.clear, .black.opacity(0.28)],
                         center: .center,
                         startRadius: proxy.size.width * 0.45,
                         endRadius: proxy.size.height * 0.75
                     )
-                    LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.34))
+                    LinearGradient(colors: [.black.opacity(0.32), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))
                 }
                 .drawingGroup()
                 VStack(spacing: 0) {
@@ -366,11 +338,5 @@ private struct FinaleRays: View {
                     .blur(radius: 14)
             }
         }
-    }
-}
-
-private enum TimelapseTimelineHelper {
-    static func rayOpacity(_ age: Double) -> Double {
-        TimelapseTimeline.smooth((age - 4.4) / 1.6)
     }
 }

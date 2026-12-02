@@ -438,6 +438,11 @@ private struct LifetimeRenderer {
         LifetimeCamera(age: age, size: size)
     }
 
+    /// The season the scene is in: night garden, spring, summer, autumn, snow, then blossom at golden hour.
+    private var look: YearLook {
+        YearLook.at(progress: age / 6)
+    }
+
     private func color(_ hex: Int, _ opacity: Double = 1) -> Color {
         ColorValue(hex: UInt32(hex)).color.opacity(opacity)
     }
@@ -479,10 +484,7 @@ private struct LifetimeRenderer {
         if wants(.back) {
             timed("ground") { drawGround(into: &world) }
             timed("gen2") { drawGenerations(into: &world, generations: [2]) }
-            timed("village") { drawVillage(into: &world) }
             timed("gen1") { drawGenerations(into: &world, generations: [1]) }
-            timed("smallPlants") { drawSmallPlants(into: &world) }
-            timed("beds") { drawGardenBeds(into: &world) }
             timed("milosBehind") { drawMilos(into: &world, cam: cam, behindTree: true) }
         }
 
@@ -490,13 +492,13 @@ private struct LifetimeRenderer {
         let s = CGFloat(L.treeScale(age: age))
         tree.scaleBy(x: s, y: s)
         if wants(.tree) {
-            timed("TREE") { TreeArtist(age: age, time: time, leaves: leaves, peas: peas).drawHero(into: &tree) }
+            timed("TREE") { TreeArtist(age: age, time: time, leaves: leaves, peas: peas, look: look).drawHero(into: &tree) }
         }
 
         if wants(.front) {
             timed("gen0") { drawGenerations(into: &world, generations: [0]) }
             timed("milosFront") { drawMilos(into: &world, cam: cam, behindTree: false) }
-            timed("floatingLeaves") { drawFloatingLeaves(into: &world, cam: cam) }
+            timed("seasonParticles") { drawSeasonParticles(into: &context) }
             timed("foreground") { drawForeground(into: &context, cam: cam) }
         }
         #if DEBUG
@@ -506,35 +508,41 @@ private struct LifetimeRenderer {
 
     // MARK: Sky and land
 
-    private func drawSky(into context: inout GraphicsContext, dawn: Double) {
-        let top = mix(0xE9F1DD, 0xFFDDA0, dawn)
-        let bottom = mix(0xFBF6E9, 0xFFF2D6, dawn)
+    private func drawSky(into context: inout GraphicsContext, dawn _: Double) {
+        let look = look
         context.fill(
             Path(CGRect(origin: .zero, size: size)),
-            with: .linearGradient(Gradient(colors: [top, bottom]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height * 0.85))
-        )
-        // The sun comes up as the years pass, with a soft halo.
-        let sunAlpha = L.grow(age, from: 3.5, over: 2.5)
-        if sunAlpha > 0 {
-            let center = CGPoint(x: size.width * 0.8, y: size.height * (0.3 - 0.12 * sunAlpha))
-            let radius = size.width * (0.18 + 0.14 * sunAlpha)
-            context.fill(
-                Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
-                with: .radialGradient(
-                    Gradient(colors: [color(0xFFF3C4, 0.95 * sunAlpha), color(0xFFE9A8, 0.35 * sunAlpha), color(0xFFE9A8, 0)]),
-                    center: center,
-                    startRadius: 0,
-                    endRadius: radius
-                )
+            with: .linearGradient(
+                Gradient(colors: [look.skyTop.color(), look.skyBottom.color()]),
+                startPoint: .zero,
+                endPoint: CGPoint(x: 0, y: size.height * 0.85)
             )
-        }
+        )
+        // The moon of the dark garden becomes the sun as the year turns, with a soft halo.
+        let p = age / 6
+        let sun = YearLook.RGB(0xE9F0C0).mixed(YearLook.RGB(0xFFE9A8), min(1, p / 0.2))
+        let arc = sin(Double.pi * min(1, p))
+        let center = CGPoint(x: size.width * (0.8 - 0.1 * arc), y: size.height * (0.27 - 0.07 * arc))
+        let radius = size.width * (0.16 + 0.1 * min(1, p / 0.3))
+        context.fill(
+            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+            with: .radialGradient(
+                Gradient(colors: [sun.color(0.95), sun.color(0.3 * (0.4 + 0.6 * look.daylight)), sun.color(0)]),
+                center: center,
+                startRadius: 0,
+                endRadius: radius
+            )
+        )
     }
 
     /// A few soft clouds drifting slowly, from Day 30.
     private func drawClouds(into context: inout GraphicsContext) {
-        let reveal = L.grow(age, from: 2.5, over: 1.5)
+        let reveal = L.grow(age, from: 0.4, over: 1.2)
         guard reveal > 0 else { return }
-        for i in 0 ..< 5 {
+        let look = look
+        let cloud = YearLook.RGB(0x9DB8A8).mixed(YearLook.RGB(0xFFFFFF), look.daylight)
+        let cloudAlpha = 0.12 + 0.43 * look.daylight
+        for i in 0 ..< 4 {
             let speed = 6 + 5 * L.rnd(i, 91)
             let travel = time == 0 ? 0 : time * speed
             let span = size.width + 200
@@ -545,7 +553,7 @@ private struct LifetimeRenderer {
                 let kw = w * (0.45 + 0.2 * Double(k % 2))
                 context.fill(
                     Path(ellipseIn: CGRect(x: x + Double(k) * w * 0.26, y: y - Double(k % 2) * w * 0.06, width: kw, height: kw * 0.45)),
-                    with: .color(color(0xFFFFFF, 0.55 * reveal))
+                    with: .color(cloud.color(cloudAlpha * reveal))
                 )
             }
         }
@@ -554,8 +562,9 @@ private struct LifetimeRenderer {
     /// Two ranges of soft hills that move less than the foreground as the camera pulls back, with a
     /// row of tiny pea trees along the far one once the world is old enough.
     private func drawHills(into context: inout GraphicsContext, cam: LifetimeCamera) {
-        let reveal = L.grow(age, from: 1.5, over: 2)
-        for (layer, spec) in [(0, (0xCFE0BC, 0.34, 0.55)), (1, (0xB9D3A3, 0.22, 0.75))] {
+        let reveal = L.grow(age, from: 0.0, over: 1.2)
+        let look = look
+        for (layer, spec) in [(0, (look.hillFar, 0.34, 0.55)), (1, (look.hillNear, 0.22, 0.75))] {
             let parallax = pow(Double(cam.scale), spec.2) * 6
             let base = cam.groundY - 2
             let height = CGFloat(size.height * spec.1 * (0.35 + 0.65 * reveal)) * CGFloat(0.9 + 0.1 * parallax / 6)
@@ -569,8 +578,8 @@ private struct LifetimeRenderer {
             }
             path.addLine(to: CGPoint(x: size.width, y: base))
             path.closeSubpath()
-            context.fill(path, with: .color(color(spec.0, 0.75 * (0.4 + 0.6 * reveal))))
-            let trees = L.grow(age, from: 4.2, over: 1.6)
+            context.fill(path, with: .color(spec.0.color(0.95 * (0.4 + 0.6 * reveal))))
+            let trees = L.grow(age, from: 2.0, over: 2.4)
             if layer == 0, trees > 0 {
                 for i in 0 ..< 18 {
                     let x = size.width * (Double(i) + 0.5 * L.rnd(i, 95)) / 18
@@ -579,7 +588,7 @@ private struct LifetimeRenderer {
                     let r = 4.5 * trees * (0.7 + 0.6 * L.rnd(i, 96))
                     context.fill(
                         Path(ellipseIn: CGRect(x: x - r, y: y - r * 1.6, width: r * 2, height: r * 1.8)),
-                        with: .color(color(0x8FB77A, 0.9))
+                        with: .color(look.hillNear.mixed(YearLook.RGB(0x0F2A1A), 0.25).color(0.9))
                     )
                 }
             }
@@ -592,7 +601,7 @@ private struct LifetimeRenderer {
         context.fill(
             Path(CGRect(x: -half, y: 0, width: half * 2, height: depth)),
             with: .linearGradient(
-                Gradient(colors: [color(0x9CC27A), color(0x7FA862)]),
+                Gradient(colors: [look.ground.color(), look.groundDeep.color()]),
                 startPoint: CGPoint(x: 0, y: 0),
                 endPoint: CGPoint(x: 0, y: depth * 0.3)
             )
@@ -713,7 +722,7 @@ private struct LifetimeRenderer {
                 tree.translateBy(x: x, y: y)
                 let scale = height / L.stemHeight * appear
                 tree.scaleBy(x: scale * (side < 0 ? 1 : -1), y: scale)
-                TreeArtist(age: 5.1, time: time, leaves: [], detail: .mini, seed: gen * 10 + i).drawHero(into: &tree)
+                TreeArtist(age: 5.1, time: time, leaves: [], detail: .mini, seed: gen * 10 + i, look: look).drawHero(into: &tree)
             }
         }
     }
@@ -841,7 +850,8 @@ private struct LifetimeRenderer {
             with: .color(GardenPalette.stem.color),
             style: StrokeStyle(lineWidth: max(0.6, size * 0.04), lineCap: .round)
         )
-        TreeArtist.fillLeaf(
+        // Milo's own sprout leaf keeps its green whatever the season.
+        TreeArtist(age: 0, time: 0, leaves: []).fillLeaf(
             &context,
             base: CGPoint(x: cx + w * 0.12, y: bottom - h - size * 0.2),
             dir: CGPoint(x: 0.8, y: -0.6),
@@ -958,26 +968,60 @@ private struct LifetimeRenderer {
 
     // MARK: Floating leaves and foreground
 
-    private func drawFloatingLeaves(into context: inout GraphicsContext, cam: LifetimeCamera) {
-        let reveal = L.grow(age, from: 4.2, over: 1.5)
-        guard reveal > 0, time != 0 else { return }
-        let width = Double(size.width) / Double(cam.scale)
-        let height = Double(size.height) / Double(cam.scale)
-        for i in 0 ..< 20 {
-            let speed = 0.025 + 0.03 * L.rnd(i, 71)
-            let progress = (time * speed + L.rnd(i, 72)).truncatingRemainder(dividingBy: 1)
-            let x = (progress * 1.2 - 0.6) * width + sin(time + Double(i)) * 24
-            let y = -height * (0.8 - 0.8 * ((progress * 3 + L.rnd(i, 73)).truncatingRemainder(dividingBy: 1)))
-            let spin = time * 1.3 + Double(i)
-            let len = 9 * L.spriteScale(age: age) * reveal
-            TreeArtist.fillLeaf(
-                &context,
-                base: CGPoint(x: x, y: y),
-                dir: CGPoint(x: cos(spin), y: sin(spin)),
-                length: len,
-                width: len * 0.45,
-                tone: i
-            )
+    /// What drifts through the air, by season: fireflies in the dark garden, blossom petals in spring,
+    /// pollen in summer, falling leaves in autumn, snow in winter, petals again at the end. At most
+    /// 26 in all, drawn in screen space, and none at all under Reduce Motion.
+    private func drawSeasonParticles(into context: inout GraphicsContext) {
+        guard time != 0 else { return }
+        let p = age / 6
+        func window(_ lo: Double, _ hi: Double, fadeIn: Double = 0.04, fadeOut: Double = 0.04) -> Double {
+            min(1, max(0, (p - lo) / fadeIn)) * min(1, max(0, (hi - p) / fadeOut))
+        }
+        let fireflies = window(-1, 0.12) + 0.25 * window(0.4, 0.62)
+        let petals = window(0.1, 0.4) + window(0.86, 2, fadeIn: 0.06)
+        let leaves = window(0.55, 0.78)
+        let snow = window(0.72, 0.9)
+        let w = Double(size.width), h = Double(size.height)
+        for i in 0 ..< 26 {
+            let phase = L.rnd(i, 71)
+            let speed = 0.035 + 0.05 * L.rnd(i, 72)
+            let fall = (time * speed + phase).truncatingRemainder(dividingBy: 1)
+            let drift = sin(time * (0.5 + L.rnd(i, 73)) + Double(i)) * 22
+            let x = L.rnd(i, 74) * w + drift
+            let share = Double(i) / 26
+            if share < fireflies * 0.55 {
+                let y = h * (0.4 + 0.35 * L.rnd(i, 75)) + cos(time * 0.6 + Double(i)) * 14
+                let glow = 0.3 + 0.7 * max(0, sin(time * 1.1 + phase * 6))
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - 7, y: y - 7, width: 14, height: 14)),
+                    with: .color(Color(red: 0.93, green: 0.97, blue: 0.6).opacity(0.1 * glow))
+                )
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - 1.6, y: y - 1.6, width: 3.2, height: 3.2)),
+                    with: .color(Color(red: 0.96, green: 1, blue: 0.7).opacity(0.3 + 0.6 * glow))
+                )
+            } else if share < petals * 0.7 {
+                let y = fall * (h + 20) - 10
+                let spin = time * 1.4 + Double(i)
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - 3.2, y: y - 1.8, width: 6.4 * abs(cos(spin)) + 2, height: 3.6)),
+                    with: .color(YearLook.RGB(0xF8B8D0).color(0.85))
+                )
+            } else if share < leaves * 0.8 {
+                let y = fall * (h + 20) - 10
+                let spin = time * 1.2 + Double(i)
+                let tone = [0xE07A2B, 0xC9561F, 0xE9A33A][i % 3]
+                var leaf = context
+                leaf.translateBy(x: x, y: y)
+                leaf.rotate(by: .radians(spin))
+                leaf.fill(
+                    Path(ellipseIn: CGRect(x: -5, y: -2.4, width: 10, height: 4.8)),
+                    with: .color(YearLook.RGB(UInt32(tone)).color(0.9))
+                )
+            } else if share < snow {
+                let y = fall * (h + 20) - 10
+                context.fill(Path(ellipseIn: CGRect(x: x - 1.8, y: y - 1.8, width: 3.6, height: 3.6)), with: .color(.white.opacity(0.85)))
+            }
         }
     }
 
@@ -1014,6 +1058,8 @@ struct TreeArtist {
     var peas: [GardenState.Pea] = []
     var detail: Detail = .hero
     var seed = 0
+    /// The season: foliage colour, how bare the boughs are, snow.
+    var look: YearLook = .neutral
 
     typealias L = LifetimeLayout
 
@@ -1034,8 +1080,8 @@ struct TreeArtist {
         (swayed(c.base), swayed(c.control), swayed(c.end))
     }
 
-    static func fillLeaf(_ context: inout GraphicsContext, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
-        guard length > 0.2 else { return }
+    func fillLeaf(_ context: inout GraphicsContext, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
+        guard length > 0.2, !look.hasFallen(tone &* 31 &+ Int(base.x * 7)) else { return }
         func pt(_ along: Double, _ across: Double) -> CGPoint {
             CGPoint(x: base.x + dir.x * along + dir.y * across, y: base.y + dir.y * along - dir.x * across)
         }
@@ -1043,7 +1089,7 @@ struct TreeArtist {
         path.move(to: base)
         path.addQuadCurve(to: pt(length, 0), control: pt(length * 0.45, width))
         path.addQuadCurve(to: base, control: pt(length * 0.45, -width))
-        context.fill(path, with: .color(GardenPalette.leaves[abs(tone) % 4].color))
+        context.fill(path, with: .color(look.leaf(tone)))
     }
 
     /// A branch as a filled shape that tapers from `w0` to `w1`, so it reads as wood, not a line.
@@ -1086,7 +1132,7 @@ struct TreeArtist {
             let turn = spread * 0.9 + 0.1 * L.rnd(tone * 13 + k, 41)
             let d = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
             let len = size * (0.85 + 0.3 * L.rnd(tone * 13 + k, 42)) * grown
-            Self.fillLeaf(&context, base: p, dir: d, length: len, width: len * 0.5, tone: tone + k)
+            fillLeaf(&context, base: p, dir: d, length: len, width: len * 0.5, tone: tone + k)
         }
     }
 
@@ -1131,25 +1177,33 @@ struct TreeArtist {
                 let f = L.grow(age, from: b.starts, over: 1.4)
                 guard f > 0 else { continue }
                 let c = swayedCurve(L.branchCurve(b, growth: f))
-                let r = (15 + 9 * L.rnd(b.index + seed, 51)) * canopy * f * (1 + 0.4 * lush)
+                // In winter the canopy thins to almost nothing, and snow settles on what is left.
+                let full = 1 - 0.85 * look.bare
+                let r = (15 + 9 * L.rnd(b.index + seed, 51)) * canopy * f * (1 + 0.4 * lush) * full
                 context.fill(
                     Path(ellipseIn: CGRect(x: c.end.x - r, y: c.end.y - r * 0.78, width: r * 2, height: r * 1.56)),
-                    with: .color(GardenPalette.leaves[(b.index + 1) % 4].color.opacity(0.9))
+                    with: .color(look.leaf(b.index + 1, opacity: 0.9 * full))
                 )
                 context.fill(
                     Path(ellipseIn: CGRect(x: c.end.x - r * 0.7, y: c.end.y - r * 0.9, width: r * 1.2, height: r * 0.9)),
-                    with: .color(GardenPalette.leaves[(b.index + 2) % 4].color.opacity(0.55))
+                    with: .color(look.leaf(b.index + 2, opacity: 0.55 * full))
                 )
+                if look.snow > 0.02 {
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: c.end.x - r * 0.55, y: c.end.y - r * 0.62, width: r * 1.1, height: r * 0.3)),
+                        with: .color(.white.opacity(0.85 * look.snow))
+                    )
+                }
             }
             // The crown along the top of the stem fills in later, so the stem never reads as beads.
             let crown = L.grow(age, from: 3.4, over: 2)
             for k in 0 ..< 7 where crown > 0 {
                 let p = swayed(L.stemPoint(0.6 + 0.062 * Double(k)))
-                let r = (14 + 8 * L.rnd(k + seed, 55)) * crown * (1 + 0.3 * lush)
+                let r = (14 + 8 * L.rnd(k + seed, 55)) * crown * (1 + 0.3 * lush) * (1 - 0.85 * look.bare)
                 let dx = (L.rnd(k + seed, 56) - 0.5) * 26 * crown
                 context.fill(
                     Path(ellipseIn: CGRect(x: p.x + dx - r, y: p.y - r * 0.8, width: r * 2, height: r * 1.6)),
-                    with: .color(GardenPalette.leaves[(k + 1) % 4].color.opacity(0.92))
+                    with: .color(look.leaf(k + 1, opacity: 0.92 * (1 - 0.8 * look.bare)))
                 )
             }
         }
@@ -1172,7 +1226,7 @@ struct TreeArtist {
                 let turn = (52 + 14 * L.rnd(b.index * 6 + m, 52)) * .pi / 180 * side
                 let dir = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
                 let len = (11 + 6 * L.rnd(b.index * 6 + m, 53)) * grown
-                Self.fillLeaf(&context, base: at, dir: dir, length: len, width: len * 0.5, tone: b.index + m)
+                fillLeaf(&context, base: at, dir: dir, length: len, width: len * 0.5, tone: b.index + m)
             }
             cluster(&context, at: c.end, direction: L.tangent(c, 1), count: 5, size: 15, grown: f, tone: b.index)
             guard isHero else { continue }
@@ -1190,7 +1244,7 @@ struct TreeArtist {
                     let turn = 55 * .pi / 180 * side
                     let dir = CGPoint(x: t.x * cos(turn) - t.y * sin(turn), y: t.x * sin(turn) + t.y * cos(turn))
                     let len = 10 * g
-                    Self.fillLeaf(&context, base: at, dir: dir, length: len, width: len * 0.5, tone: sub.parent * 3 + sub.m + m)
+                    fillLeaf(&context, base: at, dir: dir, length: len, width: len * 0.5, tone: sub.parent * 3 + sub.m + m)
                 }
                 cluster(&context, at: sc.end, direction: L.tangent(sc, 1), count: 4, size: 11, grown: sf, tone: sub.parent * 3 + sub.m)
             }
@@ -1268,19 +1322,7 @@ struct TreeArtist {
             )
         }
 
-        // Pods on stalks from Day 30, hanging from sub-branches; more over the years.
-        var podIndex = 0
-        for sub in L.subBranches where L.rnd(sub.parent * 3 + sub.m, 61) > 0.4 {
-            podIndex += 1
-            let grown = L.grow(age, from: 2.0 + 0.1 * Double(podIndex), over: 1.2)
-            guard grown > 0 else { continue }
-            let parentBranch = L.branches[sub.parent]
-            let parent = L.branchCurve(parentBranch, growth: L.grow(age, from: parentBranch.starts, over: 1.4))
-            let sc = swayedCurve(L.subCurve(sub, parent: parent, growth: L.grow(age, from: sub.starts, over: 1.1)))
-            let at = L.quad(sc, 0.7)
-            let swing = time == 0 ? 0 : sin(time * 1.4 + Double(podIndex)) * 0.1
-            drawPod(&context, from: at, size: 11 * grown, swing: swing)
-        }
+        // (No pods: the tree carries only what the person grew, their leaves and their peas.)
 
         // Treehouses on branches, with the rope that holds them from Day 100.
         for j in [] as [Int] { // treehouses retired: the finale is about the tree, not decorations

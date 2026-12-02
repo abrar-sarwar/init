@@ -29,7 +29,7 @@ public extension Motion {
 
     /// A slow settle for scene changes in onboarding.
     static func scene(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.45)
+        reduceMotion ? nil : .easeInOut(duration: 1.1)
     }
 
     /// How long a one-shot reaction (a hop, a nod) is held before Milo settles. Zero under Reduce Motion.

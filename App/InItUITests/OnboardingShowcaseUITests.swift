@@ -16,8 +16,8 @@ final class OnboardingShowcaseUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.2)
         UITestSupport.snap("42-show-welcome-planting", in: self)
         XCTAssertTrue(app.descendants(matching: .any)["auth.milo.line"].waitForExistence(timeout: 4), "Milo says hello once the seed is in")
-        XCTAssertTrue(app.staticTexts["Small steps. Big growth."].exists)
-        XCTAssertTrue(app.buttons["auth.signIn"].exists, "an existing account has its own way in")
+        XCTAssertTrue(app.staticTexts["Small steps. Big growth."].waitForExistence(timeout: 10), "the words arrive after the garden")
+        XCTAssertTrue(app.buttons["auth.signIn"].waitForExistence(timeout: 10), "an existing account has its own way in")
         XCTAssertFalse(app.buttons["auth.google"].exists, "the ways in wait until one of the two choices is made")
         UITestSupport.snap("43-show-welcome-hello", in: self)
         UITestSupport.openSignUp(app)
@@ -115,9 +115,7 @@ final class OnboardingShowcaseUITests: XCTestCase {
         UITestSupport.snap("55-show-circles-together", in: self)
         UITestSupport.tap("onboarding.participation.withFriends", in: app)
         UITestSupport.proceed(to: "ready", in: app)
-        XCTAssertTrue(app.staticTexts["Look what we've grown."].waitForExistence(timeout: 4))
-        XCTAssertTrue(garden.label.contains("a pea pod"), garden.label)
-        XCTAssertFalse(app.buttons["onboarding.continue"].exists, "no button during the flourish")
+        XCTAssertFalse(app.buttons["onboarding.continue"].exists, "no button during the dissolve into the year")
         XCTAssertFalse(app.buttons["onboarding.back"].exists, "and no way back")
         UITestSupport.snap("57-show-ready", in: self)
         // The time-lapse: capture each milestone as the counter reaches it. It can't be tapped through.
@@ -130,12 +128,11 @@ final class OnboardingShowcaseUITests: XCTestCase {
         let started = Date()
         for (name, at) in [
             ("day-1", 0.3),
-            ("day-7", 2.4),
-            ("day-30", 4.4),
-            ("day-66", 6.4),
-            ("day-100", 7.8),
-            ("day-180", 9.4),
-            ("day-365", 11.4)
+            ("spring", 2.6),
+            ("summer", 5.0),
+            ("autumn", 7.2),
+            ("winter", 9.0),
+            ("blossom", 11.4)
         ] {
             Thread.sleep(forTimeInterval: max(0, at - Date().timeIntervalSince(started)))
             UITestSupport.snap("57-\(name)", in: self)
