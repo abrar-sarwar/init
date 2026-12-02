@@ -332,3 +332,24 @@ the two deploy blockers below, and closes L8 (creator cascade).
   files of deleted circles need a cleanup job; Apple token revocation needs an Edge Function and secrets (both are
   deploy blockers in docs/DEPLOYMENT.md); an access token lives until it expires but is inert; focus-timer state keyed by
   goal id stays in UserDefaults; privacy policy URL and App Privacy labels still manual.
+
+## Database verification (2026-12-02, branch w6-db-verification)
+The release candidate's whole migration chain was run on a real local Supabase CLI 3.4.0 stack (Postgres 17.12, GoTrue v2.198.0,
+PostgREST v16.6, storage-api v1.98.8, realtime v2.177.1, Kong 2.8.1; own project `w6verify`, ports 57100-57109, studio, imgproxy,
+edge runtime, analytics, vector and mailpit off). Nothing hosted was touched. Procedure and ports: `supabase/README.md`.
+- **Fresh chain:** `0001`-`0025` (no `0022`, harmless) apply in order with no error and no fix needed; `supabase db lint` is clean.
+- **Upgrade:** a database at `0014` with real users and data (friendship, circle, goals, a legacy challenge with members and
+  contributions, a message, a block) took `0015`-`0025` through `supabase migration up` with every table's rows and checksums
+  unchanged; the rewritten functions (0016/0019/0021/0025) work on the old rows. Applying `0015` after `0016`+ needs
+  `supabase db push --include-all` (plain `migration up` and `db push` refuse); the result equals a fresh chain exactly.
+- **SQL tests:** all 19 files (the 18 existing plus new `tests/integration_chain.sql`) pass on the fresh chain on a real stack,
+  re-run from a fresh `supabase db reset` after the last change. `integration_chain.sql` covers account deletion of a rich user
+  across 0021/0023/0024, evaluation with blocked and deleted members, the 0021 cap and 0019 rules after 0025, and catalog checks.
+- **Two-account API run:** 69 checks with real GoTrue sessions, all pass (`docs/TWO_ACCOUNT_VERIFICATION.md`).
+- **Found:** F1 profile frames and banners cannot be owned through any client path (growth sources are never granted; ADR 0020
+  leaves the decision open), so the equip feature is dead for real users until that is decided (medium, not security); F2
+  `circle_identity.sql` leaked a PUBLIC-executable `public._t` into the database (fixed). No defect was found in any migration
+  and no new migration was needed (`0026_integration_fixes.sql` was not created).
+- **Not verified:** a hosted project (not touched by design); the iOS app against this stack (no simulators allowed); concurrency
+  under real load; Storage object cleanup of deleted circles' avatars (the queue is filled, the service-side cleaner does not
+  exist); email confirmation flows (confirmations are off locally); Sign in with Apple revocation.

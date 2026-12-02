@@ -37,7 +37,11 @@ Rules (see `docs/SECURITY.md`, ADR 0006):
 | `migrations/0019_authorization_hardening.sql` | Fixes from the authorization review: random hidden-name aliases, no direct reads of `challenge_members`, verified circle-wide feed events, achievement windows, rank-aware member removal, caps under concurrency. `tests/authorization_hardening.sql` reproduces each finding. |
 | `migrations/0020_achievement_visibility.sql` | Privacy review batch 2: `set_achievement_visibility` (narrow or widen a held unlock whatever its window), `tracking_source_classes` for rings, insights and per-kind workouts, a body-wording refusal of ranking in `create_group_commitment`, achievement feed events only for a held, shared, non-health unlock. `tests/privacy_review_batch2.sql` reproduces each. **Not applied to any hosted database.** |
 | `migrations/0021_group_commitment_invitations.sql` | Members start together and side-by-side commitments (ranking still needs an owner or admin), creating in a circle invites every other circle member who is not blocked, `list_my_commitment_invitations`, a five-a-day cap. `tests/group_commitment_invitations.sql` covers roles, blocks, decline and re-invite, leaving, removal and cross-circle leakage. **Not applied to any hosted database.** |
+| `migrations/0015_circle_identity.sql` | Circle picture and identity, `circle-avatars` bucket and storage policies. Landed after `0016`+ (see below). |
 | `migrations/0023_circle_achievements.sql` | Circle achievements (ADR 0023): `circle_achievements` (unique per circle, counts-only evidence), progress, `circle_cosmetics` (decorations granted to the circle once), `evaluate_circle_achievements` (member only, rate limited, idempotent) and a throttled evaluation after `record_commitment_contribution`, `apply_circle_decoration`, a guard on `pod_decoration_id`. `tests/circle_achievements.sql` pins each rule at its boundary. **Not applied to any hosted database.** |
+| `migrations/0024_profile_cosmetics.sql` | Equipped profile frame and banner (`set_profile_cosmetics`), visible only to friends, circle and commitment mates, never across a block; equipping needs inventory (0018). Growth-sourced frames cannot be owned through any client path yet (ADR 0020). **Not applied to any hosted database.** |
+| `migrations/0025_account_deletion.sql` | `delete_my_account()` and a `BEFORE DELETE` hand-over trigger on `auth.users`: circle ownership and commitment creators pass on, circle-wide events lose their actor, sessions end. `circles.owner_id` and `group_challenges.creator_id` are now `RESTRICT` (a safety net after the hand-over). **Not applied to any hosted database.** |
+| `tests/integration_chain.sql` | Cross-stream proof for `0015`-`0025` on one chain: deletion of a rich user (invitations, circle achievements, cosmetics, evaluation runs), evaluation with blocked and deleted members, the `0021` cap and `0019` rules after `0025`, SECURITY DEFINER and RLS catalog checks. |
 
 `Packages/InItKit/Tests/InItCoreTests/SupabaseSchemaContractTests.swift` reads the migration and
 asserts that every table enables RLS and has policies, that table grants are explicit and match
@@ -96,13 +100,64 @@ Helper functions (`is_circle_owner`, `is_circle_member`, `is_circle_admin`,
 policies can consult membership without recursing. They only answer questions about the calling
 user.
 
-## Migration order hazard: 0015 is reserved
+## Migration numbers: 0015 landed late, 0022 is absent
 
-Number `0015` is reserved by another worktree (circle identity) and is not in this branch, so the sequence
-here goes `0014`, `0016`, `0017`, `0018`, `0019`. If `0015` lands after later migrations have already been
-applied to a database, a plain `supabase db push` refuses because it sits before the latest applied version;
-use `supabase db push --include-all` to apply it out of order. Check that `0015` does not touch the objects
-`0016`+ replace (`circle_members`, circle helpers) before doing so, and never renumber an applied migration.
+`0015` (circle identity) was written on another branch and merged after `0016`+ existed, so a database that already
+holds `0016`+ and has never seen `0015` needs `supabase db push --include-all`. Verified on a real local stack
+(2026-12-02, Supabase CLI 3.4.0): with `0001`-`0014` and `0016`-`0025` applied and `0015` added afterwards,
+`supabase migration up` and a plain `supabase db push` both refuse (`MigrationMissingRemoteError` /
+`DbPushMissingRemoteError`: "Found local migration files to be inserted before the last migration on remote database",
+suggesting `--include-all`); `supabase db push --include-all` then applies exactly `0015_circle_identity.sql`, and the
+resulting schema (`pg_dump --schema-only` of `public`, `init_authorization`, `init_account_deletion`, plus the storage
+policy names) is byte-identical to a fresh `supabase db reset` apart from the dump's random `\restrict` token, and all SQL
+tests pass on it. `0015` does not touch anything `0016`+ replaces, so the order does not matter. Never renumber an applied
+migration.
+
+`0022` is intentionally absent. ADR 0022 (group commitment creation and the tracking link) shipped as `0021`; the number
+`0022` was reserved by another stream for a migration that was never needed (`docs/INTEGRATION_MATRIX.md`: "0022 if
+needed"). The CLI orders by version string and does not require a contiguous sequence (the verified fresh chain applies
+`0021` then `0023`), so the gap is harmless. Do not backfill it: a migration numbered `0022` added later would sort
+before `0023`+ and need `--include-all` on any database that already has them.
+
+## Verified apply procedure (real local Supabase CLI stack)
+
+Verified 2026-12-02 on Supabase CLI 3.4.0 (images: postgres 17.12.0.002, gotrue v2.198.0, kong 2.8.1, postgrest v16.6,
+realtime v2.177.1, storage-api v1.98.8). Use a project directory outside this repo (the repo's `supabase/` has no
+`config.toml`; CLI 3.x calls it `config.jsonc`) and copy the migrations in:
+
+```bash
+P=/some/scratch/dir/stack && mkdir -p "$P" && cd "$P" && supabase init
+# Edit supabase/config.jsonc: unique "project_id"; change EVERY port (api, db, shadow_port, studio, local_smtp, analytics,
+# edge_runtime.inspector_port, db.pooler) away from the defaults and from any other stack on the machine; set
+# studio/local_smtp/analytics/edge_runtime "enabled": false. Keep auth, storage, realtime, rest (api) and kong.
+cp /path/to/repo/supabase/migrations/*.sql supabase/migrations/
+supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta
+```
+
+The stack used for verification: project_id `w6verify`, API/Kong `57101`, db `57102`, shadow `57100`; running: db, auth
+(GoTrue), storage-api, realtime, rest (PostgREST), kong; off: studio, imgproxy, edge runtime, analytics/logflare, vector,
+mailpit, postgres-meta, pooler. `supabase start` applies the whole chain; `supabase db reset` re-applies it from empty.
+
+Fresh chain: `supabase db reset` applied `0001`-`0025` (24 files) in order with no error; `supabase db lint --schema public`
+reports no schema errors.
+
+Upgrade of an existing database (verified): `supabase db reset --version 0014`, create users through real GoTrue and data through
+the real RPCs and API (profiles, a friendship, a request-only circle with two approved members, goals, a legacy group challenge
+with an accepted and a declined invitation and two contributions, a direct message, a block), then `supabase migration up`
+applied `0015`-`0025` without a reset. Row counts and checksums of every table were identical before and after, the legacy
+challenge still works through `record_challenge_contribution` and `group_challenge_standings`, and the new functions work on
+the old data (a commitment in the old circle invites the old members, blocked people are skipped, `evaluate_circle_achievements`,
+`circle_achievement_overview`, `delete_my_account` handing the circle to the remaining member and removing the commitments nobody
+else was in). Legacy challenges (`start_day` null) are not commitments: `list_group_commitments` does not return them by design.
+
+Tests on a stack that keeps real GoTrue and storage schemas (does not drop `public`, every file rolls back):
+
+```bash
+scripts/db-test-stack.sh supabase_db_<project_id>          # every supabase/tests/*.sql, PASS/FAIL per file
+scripts/two-account-api-check.sh <project dir> [--markdown out.md]   # real sessions through Kong, see docs/TWO_ACCOUNT_VERIFICATION.md
+```
+
+`scripts/db-test.sh` is for a bare Postgres container (it drops `public` and adds the `auth.users` columns GoTrue would add).
 
 ## Running the SQL tests without the Supabase CLI
 

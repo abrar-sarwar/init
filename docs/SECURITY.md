@@ -263,3 +263,28 @@ what a client says. What makes them hard to forge, and what does not:
 - **Blocks are caller-relative.** Whether someone's days count depends on who evaluates (a block is between two people), so
   the first evaluation that unlocks wins and, once unlocked, it is visible to every member. Nothing in the unlock row names the
   blocked person.
+
+## Database verification findings (2026-12-02, real local stack)
+The integrated chain `0001`-`0025` was run on a real Supabase CLI stack with real GoTrue sessions (details:
+`docs/TWO_ACCOUNT_VERIFICATION.md`, `supabase/README.md`). Verified, not assumed:
+- Every `SECURITY DEFINER` function in `public`, `init_authorization` and `init_account_deletion` (79 in `public` alone) has
+  `search_path = ''`, and none is executable by `anon` or PUBLIC. The only `public` function `anon` can execute is the trigger
+  function `guard_circle_admin_updates` (not definer, `search_path = ''`, a trigger function cannot be called directly). Every
+  table in `public` has RLS enabled (no exceptions), and `anon` holds no privilege on any `public` table or view
+  (`tests/integration_chain.sql`).
+- The only foreign keys from a person's id to `RESTRICT` are `circles.owner_id` and `group_challenges.creator_id`, by design
+  after the 0025 hand-over; every other reference cascades or is set null, and a generic scan of every foreign key and every
+  uuid and text column in `public` finds no row naming a deleted user after `delete_my_account()` for a user with group
+  invitations, circle achievements, cosmetics, an equipped frame and banner, and evaluation runs.
+- Deleting an account ends the real GoTrue session: the old refresh token answers 400 `refresh_token_not_found`, the old access
+  token 403 `user_not_found`. The access token remains a validly signed JWT until expiry and PostgREST still accepts it, but it
+  can create nothing (foreign keys refuse circles, commitments and goals; `save_own_profile` answers false).
+- 0019's hardening and 0021's five-a-day cap still hold after 0025; a server-eligible unlock cannot be forged with a self-made
+  or backdated challenge; a solo contributor cannot unlock a circle achievement.
+- Finding F1 (not a vulnerability): growth-sourced profile frames and banners can never be owned through a client path, so
+  `set_profile_cosmetics` cannot succeed for a real user until ADR 0020's open decision is made. Any future server rule that
+  grants them must follow ADR 0018 (the server grants only what it can check).
+- Finding F2 (fixed): a test helper `public._t`, executable by PUBLIC, was left in the public schema by
+  `tests/circle_identity.sql` on any database it ran on. Never run the SQL tests against a database that is not disposable.
+- Residual, unchanged: a request-only circle's row (name, picture) is readable by every signed-in user (documented
+  discoverability); circle-achievement evaluation is caller-relative with respect to blocks.
