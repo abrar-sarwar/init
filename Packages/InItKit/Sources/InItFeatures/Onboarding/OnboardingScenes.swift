@@ -68,14 +68,26 @@ struct UsernameScene: View {
 
     var body: some View {
         OnboardingPage("Pick a username", subtitle: "It's how friends find you. You can change it later.") {
+            // How friends will see you: updates as the username changes.
             HStack(spacing: Spacing.md) {
                 Avatar(initials: viewModel.initials, url: viewModel.avatarURL, size: 56)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(viewModel.displayName).font(Typography.headline).foregroundStyle(colors.textPrimary)
                     Text(viewModel.handle.isEmpty ? "@username" : "@\(viewModel.handle)")
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                        .contentTransition(.interpolate)
                 }
+                Spacer(minLength: 0)
+                Image(systemName: "person.2.fill").foregroundStyle(colors.textTertiary).accessibilityHidden(true)
             }
+            .padding(Spacing.md)
+            .background(colors.surfaceElevated, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+            .animation(.snappy, value: viewModel.handle)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                "Your profile preview: \(viewModel.displayName), \(viewModel.handle.isEmpty ? "no username yet" : "username " + viewModel.handle)"
+            )
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 InItTextField("Username", text: $viewModel.handle, systemImage: "at", identifier: "onboarding.handle").plainTextField()
                 handleHint

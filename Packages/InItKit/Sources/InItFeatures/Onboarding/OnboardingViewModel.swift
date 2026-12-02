@@ -296,7 +296,7 @@ public final class OnboardingViewModel {
         case .meetMilo: "Let's grow"
         case .firstGoal: isChoosingCommitment ? "Sounds good" : (goals.isEmpty ? "Skip for now" : "Continue")
         // "Later" only makes sense where there is something to connect to.
-        case .appleHealth: isAppleHealthUnavailable ? "Continue" : "Maybe later"
+        case .appleHealth: (isAppleHealthUnavailable || healthCategories.isEmpty) ? "Continue" : "Maybe later"
         case .friends: "Maybe later"
         case .ready: "I'm InIt"
         default: "Continue"

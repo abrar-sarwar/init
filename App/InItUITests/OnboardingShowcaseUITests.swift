@@ -28,7 +28,7 @@ final class OnboardingShowcaseUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["garden"].waitForExistence(timeout: 10))
         app.descendants(matching: .any)["garden"].tap()
-        XCTAssertTrue(app.staticTexts["Hey, I'm Milo."].waitForExistence(timeout: 2), "a tap skips the intro")
+        XCTAssertTrue(app.descendants(matching: .any)["auth.milo.line"].waitForExistence(timeout: 2), "a tap skips the intro")
     }
 
     @MainActor
@@ -96,14 +96,15 @@ final class OnboardingShowcaseUITests: XCTestCase {
         XCTAssertTrue(garden.label.contains("2 peas"), garden.label)
         UITestSupport.snap("51c-show-two-commitments", in: self)
         UITestSupport.proceed(to: "appleHealth", in: app)
-        XCTAssertTrue(garden.label.contains("a bud at the top"), "the saved goal is a bud: \(garden.label)")
+        XCTAssertFalse(garden.label.contains("a bud at the top"), "no bud appears that nobody asked for: \(garden.label)")
+        XCTAssertTrue(garden.label.contains("2 peas"), "each saved commitment is a pea: \(garden.label)")
         UITestSupport.snap("52-show-apple-health", in: self)
         UITestSupport.tap("onboarding.back", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["onboarding.goal.saved"].waitForExistence(timeout: 4),
             "going back shows the saved goal"
         )
-        XCTAssertTrue(garden.label.contains("a bud at the top"), "and the garden as it was")
+        XCTAssertTrue(garden.label.contains("2 peas"), "and the garden as it was")
         UITestSupport.snap("53-show-goal-saved", in: self)
         UITestSupport.proceed(to: "appleHealth", in: app)
 

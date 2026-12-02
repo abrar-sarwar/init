@@ -273,7 +273,7 @@ public struct OnboardingFlowView: View {
     /// The main button steps back when it is the smaller of two choices: skipping the first goal, or
     /// "Maybe later" under Connect. Where Health can't be used, moving on is the only choice.
     private var isQuietChoice: Bool {
-        isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable)
+        isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable && !viewModel.healthCategories.isEmpty)
             || (viewModel.scene == .friends && viewModel.canFindFriends)
     }
 
@@ -287,7 +287,8 @@ public struct OnboardingFlowView: View {
                     .buttonStyle(.inIt(.primary, fullWidth: true))
                     .accessibilityIdentifier("onboarding.friends.find")
             }
-            if viewModel.scene == .appleHealth {
+            // With nothing to connect there is no Connect button at all, just a normal Continue.
+            if viewModel.scene == .appleHealth, !viewModel.healthCategories.isEmpty {
                 Button {
                     Task { await viewModel.connectAppleHealth() }
                 } label: {

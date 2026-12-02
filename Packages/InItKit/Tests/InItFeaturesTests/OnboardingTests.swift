@@ -235,7 +235,8 @@ struct OnboardingTests {
         let goal = try #require(viewModel.goal)
         #expect(customGoal == nil || goal.title == customGoal)
         #expect(viewModel.line == "I can keep count while you get on with it.")
-        #expect(viewModel.continueTitle == "Maybe later")
+        // Something Health can count offers "Maybe later"; nothing to count is a plain Continue.
+        #expect(viewModel.continueTitle == (viewModel.healthCategories.isEmpty ? "Continue" : "Maybe later"))
         #expect(viewModel.canContinue, "the step never blocks")
         #expect(viewModel.canGoBack)
 
@@ -533,7 +534,7 @@ struct OnboardingTests {
         #expect(goal.visibility == .private)
 
         #expect(viewModel.line == "I can keep count while you get on with it.")
-        #expect(viewModel.continueTitle == "Maybe later")
+        #expect(viewModel.continueTitle == (viewModel.healthCategories.isEmpty ? "Continue" : "Maybe later"))
         #expect(!viewModel.garden.hasBud && !viewModel.garden.hasSupport, "no bud or cane appears that nobody asked for")
         #expect(viewModel.garden.peas.count == 1, "the saved goal is a pea on the plant")
         await viewModel.advance()
