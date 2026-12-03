@@ -54,7 +54,9 @@ public struct LifetimeScene: View {
             // The front layer redraws half a step out of phase with the back one, so the two never
             // land on the same frame.
             let frontAhead = min(6, ((age - frontStep / 3) / frontStep).rounded(.up) * frontStep + frontStep / 3)
-            let treeStep = 0.04
+            // While the tree grows fast its picture is refreshed in small steps; once it is mostly grown
+            // (only the seasons' colours still change, slowly) bigger steps look the same and cost far less.
+            let treeStep = age < LifetimeLayerCanvas.grownAge ? 0.04 : LifetimeLayerCanvas.grownStep
             let treeAhead = min(6, (age / treeStep).rounded(.up) * treeStep)
             // The layers behind and in front of the tree hold still between redraws (no sway of their
             // own): what moves there is the drifting light, drawn separately.
@@ -109,6 +111,23 @@ struct LifetimeLayerCanvas: View, Equatable {
             }
         #endif
         return 0.14
+    }
+
+    static var grownAge: Double {
+        debugValue("--ui-test-grown-age=") ?? 3.0
+    }
+
+    static var grownStep: Double {
+        debugValue("--ui-test-grown-step=") ?? 0.1
+    }
+
+    private static func debugValue(_ prefix: String) -> Double? {
+        #if DEBUG
+            if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }) {
+                return Double(arg.dropFirst(prefix.count))
+            }
+        #endif
+        return nil
     }
 
     let layer: LifetimeLayer
@@ -457,7 +476,7 @@ private struct LifetimeRenderer {
         LifetimeCamera(age: age, size: size)
     }
 
-    /// The season the scene is in: night garden, spring, summer, autumn, snow, then blossom at golden hour.
+    /// The season the scene is in: the night garden, then a year from today's season round to it again.
     private var look: YearLook {
         YearLook.at(progress: age / 6)
     }
@@ -871,7 +890,7 @@ private struct LifetimeRenderer {
             style: StrokeStyle(lineWidth: max(0.6, size * 0.04), lineCap: .round)
         )
         // Milo's own sprout leaf keeps its green whatever the season.
-        TreeArtist(age: 0, time: 0, leaves: []).fillLeaf(
+        TreeArtist(age: 0, time: 0, leaves: []).fillLeafNow(
             &context,
             base: CGPoint(x: cx + w * 0.12, y: bottom - h - size * 0.2),
             dir: CGPoint(x: 0.8, y: -0.6),
@@ -1080,6 +1099,9 @@ struct TreeArtist {
     var seed = 0
     /// The season: foliage colour, how bare the boughs are, snow.
     var look: YearLook = .neutral
+    /// Leaves and blossoms are gathered here and filled a few shapes at a time (one per colour)
+    /// instead of one fill per leaf: hundreds of leaves become a handful of drawing operations.
+    let batch = FoliageBatch()
 
     typealias L = LifetimeLayout
 
@@ -1142,27 +1164,124 @@ struct TreeArtist {
         }
         let upper = (0 ... steps).map { edge(Double($0) / Double(steps), 1) }
         let lower = (0 ... steps).map { edge(Double(steps - $0) / Double(steps), -1) }
-        var blade = Path()
-        blade.move(to: base)
-        smooth(upper, into: &blade)
-        smooth(lower, into: &blade)
-        blade.closeSubpath()
-        context.fill(blade, with: .color(look.leaf(tone)))
+        let slot = abs(tone) % 4
+        batch.blades[slot].move(to: base)
+        smooth(upper, into: &batch.blades[slot])
+        smooth(lower, into: &batch.blades[slot])
+        batch.blades[slot].closeSubpath()
         // The underside: a darker sliver along the lower edge.
-        var under = Path()
-        under.move(to: base)
-        smooth((0 ... steps).map { mid(Double($0) / Double(steps)) }, into: &under)
-        smooth(lower, into: &under)
-        under.closeSubpath()
-        context.fill(under, with: .color(.black.opacity(0.2)))
+        batch.under.move(to: base)
+        smooth((0 ... steps).map { mid(Double($0) / Double(steps)) }, into: &batch.under)
+        smooth(lower, into: &batch.under)
+        batch.under.closeSubpath()
         if length > 9 {
-            var rib = Path()
-            rib.move(to: mid(0.06))
+            batch.ribs.move(to: mid(0.06))
             for i in 1 ... steps {
-                rib.addLine(to: mid(0.06 + 0.8 * Double(i) / Double(steps)))
+                batch.ribs.addLine(to: mid(0.06 + 0.8 * Double(i) / Double(steps)))
             }
-            context.stroke(rib, with: .color(.black.opacity(0.18)), lineWidth: 0.6)
         }
+    }
+
+    /// Winter dresses the tree: a string of warm lights along each branch, baubles at the branch ends
+    /// and a star on top. The lights twinkle as the tree is redrawn through the season.
+    func drawFestive(_ context: inout GraphicsContext, top: CGPoint) {
+        let f = look.festive * L.grow(age, from: 2.2, over: 0.8)
+        guard f > 0.02 else { return }
+        let bulbs: [Color] = [
+            Color(red: 1, green: 0.88, blue: 0.55), Color(red: 1, green: 0.45, blue: 0.42),
+            Color(red: 0.55, green: 0.85, blue: 1), Color(red: 0.75, green: 0.95, blue: 0.5)
+        ]
+        // All bulbs of one colour are one shape, and each colour pulses together, like a real string of
+        // lights: four glows and four cores for the whole tree, however many bulbs it has.
+        var glows = [Path](repeating: Path(), count: bulbs.count)
+        var cores = [Path](repeating: Path(), count: bulbs.count)
+        var lit = 0
+        for b in L.branches {
+            let g = L.grow(age, from: b.starts, over: 1.4)
+            guard g > 0.4 else { continue }
+            let c = swayedCurve(L.branchCurve(b, growth: g))
+            for m in 0 ..< 4 {
+                let u = 0.28 + 0.21 * Double(m)
+                let p = L.quad(c, u)
+                let at = CGPoint(x: p.x + (L.rnd(b.index * 4 + m, 71) - 0.5) * 8, y: p.y + 3 + L.rnd(b.index * 4 + m, 72) * 4)
+                glows[lit % bulbs.count].addEllipse(in: CGRect(x: at.x - 5, y: at.y - 5, width: 10, height: 10))
+                cores[lit % bulbs.count].addEllipse(in: CGRect(x: at.x - 1.8, y: at.y - 1.8, width: 3.6, height: 3.6))
+                lit += 1
+            }
+            // A bauble hanging from every other branch end.
+            guard b.index.isMultiple(of: 2) else { continue }
+            let tones: [Color] = [
+                Color(red: 0.85, green: 0.2, blue: 0.24), Color(red: 0.95, green: 0.76, blue: 0.3), Color(
+                    red: 0.24,
+                    green: 0.48,
+                    blue: 0.85
+                )
+            ]
+            let hang = CGPoint(x: c.end.x, y: c.end.y + 6)
+            var string = Path()
+            string.move(to: c.end)
+            string.addLine(to: hang)
+            context.stroke(string, with: .color(.white.opacity(0.5 * f)), lineWidth: 0.5)
+            context.fill(
+                Path(ellipseIn: CGRect(x: hang.x - 3.6, y: hang.y, width: 7.2, height: 7.2)),
+                with: .color(tones[(b.index / 2) % tones.count].opacity(f))
+            )
+            context.fill(
+                Path(ellipseIn: CGRect(x: hang.x - 2.2, y: hang.y + 1.2, width: 2.2, height: 2.2)),
+                with: .color(.white.opacity(0.6 * f))
+            )
+        }
+        for (i, bulb) in bulbs.enumerated() {
+            let twinkle = 0.5 + 0.5 * sin(age * 31 + Double(i) * 1.9)
+            context.fill(glows[i], with: .color(bulb.opacity(0.32 * twinkle * f)))
+            context.fill(cores[i], with: .color(bulb.opacity((0.65 + 0.35 * twinkle) * f)))
+        }
+        // The star.
+        // Above the crown, which rises past the top of the trunk as the tree fills in.
+        let star = CGPoint(x: top.x, y: top.y - 10 - 24 * L.grow(age, from: 3.4, over: 2))
+        context.fill(
+            Path(ellipseIn: CGRect(x: star.x - 14, y: star.y - 14, width: 28, height: 28)),
+            with: .color(Color(red: 1, green: 0.9, blue: 0.5).opacity(0.3 * f))
+        )
+        var points = Path()
+        for i in 0 ..< 10 {
+            let a = -Double.pi / 2 + Double(i) * .pi / 5
+            let radius = i.isMultiple(of: 2) ? 10.0 : 4.2
+            let pt = CGPoint(x: star.x + cos(a) * radius, y: star.y + sin(a) * radius)
+            if i == 0 {
+                points.move(to: pt)
+            } else {
+                points.addLine(to: pt)
+            }
+        }
+        points.closeSubpath()
+        context.fill(points, with: .color(Color(red: 1, green: 0.84, blue: 0.3).opacity(f)))
+    }
+
+    /// Fills everything gathered so far, then starts afresh.
+    func flushFoliage(_ context: inout GraphicsContext) {
+        for slot in 0 ..< 4 where !batch.blades[slot].isEmpty {
+            context.fill(batch.blades[slot], with: .color(look.leaf(slot)))
+        }
+        if !batch.under.isEmpty {
+            context.fill(batch.under, with: .color(.black.opacity(0.2)))
+        }
+        if !batch.ribs.isEmpty {
+            context.stroke(batch.ribs, with: .color(.black.opacity(0.18)), lineWidth: 0.6)
+        }
+        if !batch.petals.isEmpty {
+            context.fill(batch.petals, with: .color(Color(red: 1, green: 0.86, blue: 0.92).opacity(0.95 * look.blossom)))
+        }
+        if !batch.hearts.isEmpty {
+            context.fill(batch.hearts, with: .color(Color(red: 0.98, green: 0.62, blue: 0.72).opacity(look.blossom)))
+        }
+        batch.reset()
+    }
+
+    /// One leaf, filled at once (for the odd leaf outside the tree, like a sprout on a pea).
+    func fillLeafNow(_ context: inout GraphicsContext, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
+        fillLeaf(&context, base: base, dir: dir, length: length, width: width, tone: tone)
+        flushFoliage(&context)
     }
 
     /// A cluster of individual leaves fanned around `center`, layered so the ones at the top catch the
@@ -1190,15 +1309,9 @@ struct TreeArtist {
             for petal in 0 ..< 5 {
                 let pa = Double(petal) / 5 * 2 * .pi + L.rnd(seed + i, 93)
                 let pc = CGPoint(x: c.x + cos(pa) * pr, y: c.y + sin(pa) * pr)
-                context.fill(
-                    Path(ellipseIn: CGRect(x: pc.x - pr, y: pc.y - pr, width: pr * 2, height: pr * 2)),
-                    with: .color(Color(red: 1, green: 0.86, blue: 0.92).opacity(0.95 * bloom))
-                )
+                batch.petals.addEllipse(in: CGRect(x: pc.x - pr, y: pc.y - pr, width: pr * 2, height: pr * 2))
             }
-            context.fill(
-                Path(ellipseIn: CGRect(x: c.x - pr * 0.55, y: c.y - pr * 0.55, width: pr * 1.1, height: pr * 1.1)),
-                with: .color(Color(red: 0.98, green: 0.62, blue: 0.72).opacity(bloom))
-            )
+            batch.hearts.addEllipse(in: CGRect(x: c.x - pr * 0.55, y: c.y - pr * 0.55, width: pr * 1.1, height: pr * 1.1))
         }
     }
 
@@ -1354,7 +1467,10 @@ struct TreeArtist {
             }
         }
 
+        // Everything gathered so far goes down now: canopy, branch leaves and blossoms over the wood.
+        flushFoliage(&context)
         guard isHero else { return }
+        drawFestive(&context, top: swayed(L.stemPoint(reach)))
 
         // The leaves the person's interests grew: same slots, same branchlets, always there.
         for leaf in leaves {
@@ -1675,5 +1791,22 @@ struct PodGathering: View {
                 }
             }
         }
+    }
+}
+
+/// Leaf and blossom shapes gathered while a tree is drawn, filled together afterwards.
+final class FoliageBatch {
+    var blades = [Path](repeating: Path(), count: 4)
+    var under = Path()
+    var ribs = Path()
+    var petals = Path()
+    var hearts = Path()
+
+    func reset() {
+        blades = [Path](repeating: Path(), count: 4)
+        under = Path()
+        ribs = Path()
+        petals = Path()
+        hearts = Path()
     }
 }

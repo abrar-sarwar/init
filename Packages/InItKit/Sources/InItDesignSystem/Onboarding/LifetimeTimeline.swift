@@ -108,16 +108,15 @@ public struct TimelapseTimeline: Sendable, Equatable {
     }
 
     /// The season the world is in at `age`, matching what the picture shows (`YearLook`).
-    public static func season(atAge age: Double) -> String {
+    public static func season(atAge age: Double, starting start: Season = .current) -> String {
         let p = min(1, max(0, age / 6))
-        switch p {
-        // Where each season's look is strongest (`YearLook` keyframes), so the name matches the picture.
-        case ..<0.37: return "Spring"
-        case ..<0.55: return "Summer"
-        case ..<0.705: return "Autumn"
-        case ..<0.835: return "Winter"
-        default: return "Spring again"
+        let stops = YearLook.seasonStops
+        let year = start.year
+        // The name changes halfway between two seasons' fullest looks, so it matches the picture.
+        for i in 0 ..< 4 where p < (stops[i] + stops[i + 1]) / 2 {
+            return year[i].name
         }
+        return start.name + " again"
     }
 
     /// The counter's text: "Day 7", "Day 100", "Day 365".
