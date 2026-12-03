@@ -94,6 +94,10 @@ final class ScenePrerender: @unchecked Sendable {
         let size: CGSize
     }
 
+    /// One for the app: the hidden copy of the finale built ahead of time and the finale itself share
+    /// it, so what the first records the second paints.
+    static let shared = ScenePrerender()
+
     private let lock = NSLock()
     private var inputs: Inputs?
     private var ready: [Key: SceneRecording] = [:]
@@ -110,17 +114,20 @@ final class ScenePrerender: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if inputs != new {
-            #if DEBUG
-                Self
-                    .log(
-                        "reset: size \(new.size) leaves \(new.leaves.count) peas \(new.peas.count) (was size \(inputs?.size ?? .zero) leaves \(inputs?.leaves.count ?? -1) peas \(inputs?.peas.count ?? -1), same leaves \(inputs?.leaves == new.leaves))"
-                    )
-            #endif
             inputs = new
             ready = [:]
             pending = []
             generation += 1
         }
+    }
+
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        inputs = nil
+        ready = [:]
+        pending = []
+        generation += 1
     }
 
     /// The ready recording closest to `wanted`, never one from before `notBefore`, with the age it
@@ -177,32 +184,3 @@ final class ScenePrerender: @unchecked Sendable {
         return self.generation == generation
     }
 }
-
-#if DEBUG
-    extension ScenePrerender {
-        private nonisolated(unsafe) static var counts: [String: Int] = [:]
-        private static let countLock = NSLock()
-
-        /// Debug builds only: how often each layer was painted from a ready recording, and how often
-        /// it had to be built on the spot. Written to `Caches/prerender.txt`.
-        private nonisolated(unsafe) static var lines: [String] = []
-        static func log(_ line: String) {
-            countLock.lock()
-            defer { countLock.unlock() }
-            lines.append(line)
-            guard let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("prerender-log.txt") else { return }
-            try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
-        }
-
-        static func count(_ layer: LifetimeLayer, replayed: Bool) {
-            countLock.lock()
-            defer { countLock.unlock() }
-            counts["\(layer) \(replayed ? "painted from a recording" : "not recorded yet")", default: 0] += 1
-            guard let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("prerender.txt") else { return }
-            try? counts.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
-                .write(to: url, atomically: true, encoding: .utf8)
-        }
-    }
-#endif

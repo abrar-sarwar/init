@@ -61,11 +61,16 @@ public struct OnboardingFlowView: View {
                     // two are never on screen together and the garden has time to move between them.
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .offset(y: 30)).animation(.easeOut(duration: 0.85).delay(0.45)),
-                        removal: .opacity.animation(.easeIn(duration: 0.4))
+                        // Into the finale the last question sinks away with the garden as the camera
+                        // lifts, instead of fading where it stood.
+                        removal: viewModel.scene == .ready
+                            ? .opacity.combined(with: .offset(y: 220)).animation(.easeIn(duration: 0.75))
+                            : .opacity.animation(.easeIn(duration: 0.4))
                     ))
                 // The ending has no footer: its one button appears only when the time-lapse is over.
                 if viewModel.scene != .ready {
                     footer
+                        .transition(.opacity.combined(with: .offset(y: 160)).animation(.easeIn(duration: 0.6)))
                 }
             } else {
                 Spacer()
@@ -96,6 +101,9 @@ public struct OnboardingFlowView: View {
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
                 OnboardingEndingOverlay(viewModel: viewModel)
+            } else if viewModel.scene == .circles, viewModel.isLoaded {
+                // Built out of sight on the last question, so the finale starts with nothing to set up.
+                FinaleWarmup(viewModel: viewModel)
             }
         }
         .environment(\.miloStyle, viewModel.style)
@@ -450,6 +458,52 @@ struct OnboardingPage<Content: View>: View {
         OnboardingFlowView(session: SessionController(dependencies: .preview), dependencies: .preview).theme(.matcha)
     }
 #endif
+
+/// Everything the finale shows, made once out of sight while the last question is on screen: after
+/// that screen has settled, a piece at a time (the picture, the words, the closing lines, Milo's
+/// celebration), so neither the tap on "I'm ready" nor the first frame of the year has anything to set
+/// up, and the first second of the year is already recorded in the background.
+private struct FinaleWarmup: View {
+    let viewModel: OnboardingViewModel
+    @State private var parts = 0
+    @State private var celebration = 0
+
+    private static let poses: [MiloAnimationState] = [.excited, MiloAnimationState(cue: "watching"), .proud, .happy, .waving]
+
+    var body: some View {
+        ZStack {
+            if parts >= 1 {
+                OnboardingEndingOverlay(viewModel: viewModel, warmup: .start)
+            }
+            if parts >= 2 {
+                OnboardingEndingOverlay(viewModel: viewModel, warmup: .end)
+            }
+            if parts == 3 {
+                // Milo's hop when "I'm ready" is pressed, and each pose he takes from there on.
+                Color.clear.frame(width: 1, height: 1)
+                    .miloFlourish(.hop, trigger: celebration)
+                ForEach(Array(Self.poses.enumerated()), id: \.offset) { _, pose in
+                    MiloAvatarView(state: pose, size: 120, style: viewModel.style, grounded: true)
+                }
+            }
+        }
+        // Drawn, but so faintly it can never be seen.
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            try? await Task.sleep(for: .seconds(1.5))
+            for _ in 0 ..< 3 {
+                parts += 1
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            celebration += 1
+            // Once made and drawn, the Milos are let go: no need to keep them animating unseen.
+            try? await Task.sleep(for: .seconds(1.2))
+            parts += 1
+        }
+    }
+}
 
 /// The night sky above the garden, with a scatter of stars: what the camera lifts into before the year
 /// begins. Drawn once.

@@ -31,9 +31,11 @@ public struct LifetimeScene: View {
         time: Double = 0,
         style: MiloStyle? = nil,
         milo: MiloAnimationState = .happy,
-        onlyRecorded: Bool = false
+        onlyRecorded: Bool = false,
+        prepares: Bool = true
     ) {
         self.onlyRecorded = onlyRecorded
+        self.prepares = prepares
         self.leaves = leaves
         self.peas = peas
         self.age = min(6, max(0, age))
@@ -46,9 +48,17 @@ public struct LifetimeScene: View {
     /// (the first few frames, while the scene is still fading in from nothing) it is left empty.
     /// Still pictures (previews, renders) draw directly.
     let onlyRecorded: Bool
+    /// Whether this scene asks for its upcoming steps to be recorded. A copy held at the end of the
+    /// year (to have its views made ahead of time) does not, so it never crowds out the beginning.
+    let prepares: Bool
 
     /// Records the layers a little ahead of the story, off the main thread (see `ScenePrerender`).
-    @State private var prerender = ScenePrerender()
+    @State private var prerender = ScenePrerender.shared
+
+    /// Lets go of the recordings made for the finale.
+    public static func releaseRecordings() {
+        ScenePrerender.shared.clear()
+    }
 
     public var body: some View {
         GeometryReader { proxy in
@@ -68,7 +78,12 @@ public struct LifetimeScene: View {
             // (only the seasons' colours still change, slowly) bigger steps look the same and cost far less.
             let treeStep = Self.treeStep(at: age)
             let wantedTree = min(6, (age / treeStep).rounded(.up) * treeStep)
-            let _ = prepareAhead(size: proxy.size, back: (wantedBack, step), front: (wantedFront, frontStep), tree: wantedTree)
+            let _ = !prepares ? () : prepareAhead(
+                size: proxy.size,
+                back: (wantedBack, step),
+                front: (wantedFront, frontStep),
+                tree: wantedTree
+            )
             // Each layer is two pictures recorded ahead of time: the step the story is heading for and
             // the one after it, the second fading in over the first as the story moves between them.
             // So growth and the seasons' colours change smoothly on every frame, never in jumps.
@@ -223,9 +238,6 @@ struct LifetimeLayerCanvas: View, Equatable {
             } else if !onlyRecorded {
                 LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size, layer: layer).draw(into: &context)
             }
-            #if DEBUG
-                ScenePrerender.count(layer, replayed: recording != nil)
-            #endif
         }
     }
 }
@@ -588,7 +600,7 @@ struct LifetimeRenderer {
         let dawn = L.clamp(age / 6)
         func timed(_ name: String, _ body: () -> Void) {
             #if DEBUG
-                LifetimeProfile.measure(name, body)
+                LifetimeProfile.enabled ? LifetimeProfile.measure(name, body) : body()
             #else
                 body()
             #endif
@@ -629,7 +641,9 @@ struct LifetimeRenderer {
             timed("foreground") { drawForeground(into: &context, cam: cam) }
         }
         #if DEBUG
-            LifetimeProfile.frameDone()
+            if LifetimeProfile.enabled {
+                LifetimeProfile.frameDone()
+            }
         #endif
     }
 
@@ -1824,6 +1838,9 @@ struct TreeArtist {
     /// written to a file next to the frame-pacing numbers. This is a CPU timing of the drawing
     /// calls, not a frame rate.
     enum LifetimeProfile {
+        /// Only for the finale demo used by measurements; never during a real onboarding.
+        static let enabled = ProcessInfo.processInfo.arguments.contains("--ui-test-ending-demo")
+
         private nonisolated(unsafe) static var totals: [String: Double] = [:]
         private nonisolated(unsafe) static var frames = 0
         private static let lock = NSLock()

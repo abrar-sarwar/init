@@ -15,6 +15,20 @@ import SwiftUI
 /// The year shown is an illustration of steady growth. It is not a prediction and not anyone's real progress.
 struct OnboardingEndingOverlay: View {
     let viewModel: OnboardingViewModel
+    /// A hidden copy, built while the last question is still on screen: the finale's real view tree,
+    /// held still at one moment, so every view it shows is made once ahead of time (the first making of
+    /// a view costs a frame of setup) and the first second of the year starts recording in the
+    /// background. Its clocks are paused; it plays no haptics, does not touch the ending's clock and
+    /// cannot be seen, tapped or read by VoiceOver.
+    var warmup: WarmupMoment?
+
+    enum WarmupMoment {
+        /// The first frame of the year.
+        case start
+        /// The closing lines and the button.
+        case end
+    }
+
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -35,37 +49,69 @@ struct OnboardingEndingOverlay: View {
         TimelapseTimeline(reduceMotion: reduceMotion)
     }
 
+    #if DEBUG
+        /// The frame statistics are only gathered for the performance test, which uses the demo.
+        private static let measuresFrames = ProcessInfo.processInfo.arguments.contains("--ui-test-ending-demo")
+    #endif
+
+    /// Where the clock is: the real one, or the moment a warm-up copy is held at.
+    private func elapsed(at date: Date) -> Double {
+        let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
+        return switch warmup {
+        case .start: flourish + 0.02
+        case .end: flourish + timeline.buttonAt + 0.1
+        case nil: viewModel.endingElapsed(now: date)
+        }
+    }
+
     var body: some View {
-        if viewModel.endingHasBegun {
+        if warmup != nil || viewModel.endingHasBegun {
+            let live = warmup == nil
             // Two layers on two clocks, so the words never make the picture redraw and the picture
-            // never makes the words re-lay-out: the garden at 30 frames a second, the counter, the
-            // narration and the button at 10.
+            // never makes the words re-lay-out: the picture on every refresh of the screen (its
+            // layers are recorded ahead, so a frame is only painting), the counter, the narration and
+            // the button at 10 a second.
             ZStack {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: scenePhase != .active)) { context in
+                TimelineView(.animation(minimumInterval: nil, paused: !live || scenePhase != .active)) { context in
                     #if DEBUG
-                        // Debug builds only: how steadily frames are delivered (also written to a file).
-                        let _ = frames.tick(context.date)
+                        // Debug builds, performance test only: how steadily frames are delivered.
+                        let _ = Self.measuresFrames && live ? frames.tick(context.date) : ()
                     #endif
-                    sceneLayer(elapsed: viewModel.endingElapsed(now: context.date), now: context.date)
+                    sceneLayer(elapsed: elapsed(at: context.date), now: context.date)
                     #if DEBUG
                         .overlay(alignment: .bottomLeading) {
-                            Color.clear.frame(width: 1, height: 1)
-                                .accessibilityElement()
-                                .accessibilityLabel(frames.summary)
-                                .accessibilityIdentifier("ending.frameStats")
+                            if Self.measuresFrames, live {
+                                Color.clear.frame(width: 1, height: 1)
+                                    .accessibilityElement()
+                                    .accessibilityLabel(frames.summary)
+                                    .accessibilityIdentifier("ending.frameStats")
+                            }
                         }
                     #endif
                 }
-                TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: scenePhase != .active)) { context in
-                    textLayer(elapsed: viewModel.endingElapsed(now: context.date))
+                TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !live || scenePhase != .active)) { context in
+                    textLayer(elapsed: elapsed(at: context.date))
                 }
             }
             .endingHaptics(haptic, count: hapticCount)
+            // The recordings made for the finale are no longer needed once it has gone.
+            .onDisappear {
+                if live {
+                    LifetimeScene.releaseRecordings()
+                }
+            }
             // The ending's clock only runs while the app is in the foreground: leaving pauses it and
             // coming back resumes from the same moment.
             .onChange(of: scenePhase, initial: true) { _, phase in
-                viewModel.endingSceneActivity(isActive: phase == .active)
+                if live {
+                    viewModel.endingSceneActivity(isActive: phase == .active)
+                }
             }
+            // A warm-up copy is drawn, but so faintly it can never be seen: drawn once, its fonts and
+            // shapes are ready on the GPU too, which a hidden view would not be.
+            .opacity(live ? 1 : 0.001)
+            .allowsHitTesting(live)
+            .accessibilityHidden(!live)
         }
     }
 
@@ -92,7 +138,8 @@ struct OnboardingEndingOverlay: View {
                             time: reduceMotion ? 0 : now.timeIntervalSinceReferenceDate,
                             style: viewModel.style,
                             milo: showSecond ? .waving : .happy,
-                            onlyRecorded: true
+                            onlyRecorded: true,
+                            prepares: warmup != .end
                         )
                         .ignoresSafeArea()
                     }
@@ -104,7 +151,8 @@ struct OnboardingEndingOverlay: View {
                         time: reduceMotion ? 0 : now.timeIntervalSinceReferenceDate,
                         style: viewModel.style,
                         milo: showSecond ? .waving : .happy,
-                        onlyRecorded: true
+                        onlyRecorded: true,
+                        prepares: warmup != .end
                     )
                     .ignoresSafeArea()
                 #endif
@@ -397,7 +445,7 @@ struct TypewriterText: View {
 
     var body: some View {
         let duration = Double(text.count) / Self.lettersPerSecond
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
             // A frame's timestamp can be a moment before `start` was set: never count fewer than none.
             let elapsed = max(0, context.date.timeIntervalSince(start))
             let shown = reduceMotion ? text.count : min(text.count, Int(elapsed * Self.lettersPerSecond))
