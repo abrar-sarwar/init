@@ -290,6 +290,9 @@ enum UITestSupport {
     /// the ways in, Google and email.
     static func openSignUp(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["auth.start"].waitForExistence(timeout: 10), "the welcome offers Let's grow")
+        // The buttons rise into place after Milo's entrance and the words; tap once they are there.
+        _ = app.staticTexts["Small steps. Big growth."].waitForExistence(timeout: 12)
+        Thread.sleep(forTimeInterval: 1.4)
         tap("auth.start", in: app)
         XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5), "welcome offers Google")
         XCTAssertTrue(app.buttons["auth.email.continue"].exists, "and email")
@@ -297,6 +300,8 @@ enum UITestSupport {
 
     static func openSignIn(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["auth.signIn"].waitForExistence(timeout: 10), "the welcome offers signing in")
+        _ = app.staticTexts["Small steps. Big growth."].waitForExistence(timeout: 12)
+        Thread.sleep(forTimeInterval: 1.4)
         tap("auth.signIn", in: app)
         XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5))
     }
@@ -503,10 +508,6 @@ enum UITestSupport {
         }
         tap("onboarding.participation.\(participation)", in: app)
         shot("12-onboarding-participation")
-
-        // 7. Who are you growing with?
-        proceed(to: "friends")
-        shot("12b-onboarding-friends")
 
         // 8. Ready
         proceed(to: "ready")

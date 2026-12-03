@@ -53,39 +53,31 @@ struct FirstLeafRevealView: View {
     }
 
     /// Milo without the leaf, and the leaf: floating above him until it is put on.
+    ///
+    /// The leaf is an overlay on Milo himself, placed from the same numbers his own sprout uses
+    /// (`MiloFigure`: just right of centre, `0.56 * size` above it). It hovers straight above that spot,
+    /// then comes straight down onto it, so it never crosses his face and ends exactly where the real
+    /// leaf appears when his saved look takes over.
     private var stage: some View {
-        ZStack(alignment: .top) {
-            // Milo bare, then with the leaf on once it has landed (his look is reloaded from the profile).
-            MiloAvatarView(
-                state: phase == .celebrating ? .celebrating : (phase == .equipping ? .happy : .curious),
-                size: miloSize,
-                style: bareStyle,
-                grounded: true
-            )
-            .padding(.top, 70)
-            MiloHeadLeaf(size: miloSize)
-                .scaleEffect(leafLanded ? 1 : 1.5)
-                .offset(x: leafLanded ? miloSize * 0.06 : 0, y: leafY)
-                .opacity(phase == .celebrating ? 0 : 1)
-                .accessibilityIdentifier("firstLeaf.leaf")
-        }
+        MiloAvatarView(
+            state: phase == .celebrating ? .celebrating : (phase == .equipping ? .happy : .curious),
+            size: miloSize,
+            style: leafStyle,
+            grounded: true
+        )
+        // The leaf is his own sprout: it hovers above his head (bobbing) and lands on it.
+        .environment(\.miloLeafArrival, leafLanded ? 1 : (floatUp ? 0 : 0.1))
+        .accessibilityElement()
+        .accessibilityLabel(leafLanded ? "Milo with his first leaf" : "Milo, with the leaf above him")
+        .accessibilityIdentifier("firstLeaf.leaf")
+        .padding(.top, 70)
         .frame(height: miloSize + 90)
     }
 
-    /// Where the leaf is: bobbing above Milo's head, then resting on it.
-    private var leafY: CGFloat {
-        if leafLanded {
-            return 70 - miloSize * 0.02
-        }
-        return floatUp ? 2 : 14
-    }
-
-    private var bareStyle: MiloStyle {
+    /// His look with the leaf: before it is claimed it hovers; once claimed it is his for good.
+    private var leafStyle: MiloStyle {
         var look = session.profile?.miloAppearance ?? MiloAppearance()
-        // While offering, Milo has no leaf. Once claimed, the saved look has it.
-        if phase != .celebrating {
-            look.headLeafID = "none"
-        }
+        look.headLeafID = FirstLeaf.reward.id
         return MiloStyle(look)
     }
 

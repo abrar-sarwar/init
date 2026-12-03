@@ -31,7 +31,10 @@ public struct RootView: View {
     }
 
     private var content: some View {
-        Group {
+        #if DEBUG && canImport(UIKit)
+            let _ = FrameProbe.startIfRequested()
+        #endif
+        return Group {
             switch session.phase {
             case .loading:
                 splash
@@ -135,6 +138,11 @@ private extension View {
                 } else {
                     colors.background.ignoresSafeArea()
                 }
+            }
+            .onAppear {
+                #if canImport(UIKit)
+                    FrameProbe.startIfRequested()
+                #endif
             }
             .task {
                 let named = ProcessInfo.processInfo.arguments

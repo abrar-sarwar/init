@@ -15,44 +15,34 @@ public struct TimelapseTimeline: Sendable, Equatable {
     }
 
     public static let milestones: [Milestone] = [
-        Milestone(day: 1, spoken: "Day 1. Your plant, with Milo beside it in the morning light."),
-        Milestone(day: 7, spoken: "Day 7. The plant grows and Milo waters it. Small flowers appear."),
+        Milestone(day: 1, spoken: "Day 1. Your plant, with Milo beside it in the early dark."),
+        Milestone(day: 7, spoken: "Day 7. The plant grows and the first light comes up."),
         Milestone(day: 30, spoken: "Day 30. Friends arrive with plants of their own."),
-        Milestone(day: 66, spoken: "Day 66. A healthy young tree. Building a habit often takes around two months."),
+        Milestone(day: 66, spoken: "Day 66. A healthy young tree."),
         Milestone(day: 100, spoken: "Day 100. Flowers and more plants nearby."),
-        Milestone(day: 180, spoken: "Day 180. The camera pulls back on a small community garden."),
-        Milestone(
-            day: 365,
-            spoken: "Day 365. A mature tree and a flourishing garden in golden light. An illustration of what is possible."
-        ),
+        Milestone(day: 180, spoken: "Day 180. The camera pulls back on a small garden community."),
+        Milestone(day: 365, spoken: "Day 365. A tall tree and a flourishing garden in golden light. An illustration of what could be."),
     ]
 
-    /// What Milo says as the story passes each stage. `milestone` is the stage that brings it in;
-    /// it stays until the next one replaces it. `follow` is a second line that joins it shortly after.
+    /// A short fact that appears while the year passes, one at a time, in plain type over the picture
+    /// (no bubble, no box). They are hedged on purpose: what research suggests, never a promise.
+    /// `milestone` is the stage that brings it in; it holds until the next replaces it.
     public struct Narration: Sendable, Equatable {
         public let milestone: Int
         public let line: String
-        public let follow: String?
     }
 
     public static let narration: [Narration] = [
-        Narration(milestone: 0, line: "Every big change starts with a small decision.", follow: nil),
-        Narration(milestone: 1, line: "It's not about being perfect. It's about showing up.", follow: nil),
-        Narration(milestone: 2, line: "With your people beside you, staying consistent becomes easier.", follow: nil),
-        Narration(
-            milestone: 3, line: "Building a habit often takes around two months.",
-            follow: "Small actions can become part of who you are."
-        ),
-        Narration(milestone: 5, line: "Little by little, everything adds up.", follow: nil),
-        Narration(milestone: 6, line: "Imagine where you could be one year from now.", follow: nil),
+        Narration(milestone: 0, line: "Big changes start as small, repeated actions."),
+        Narration(milestone: 2, line: "It often takes around two months for a new habit to start feeling automatic."),
+        Narration(milestone: 4, line: "Having people cheering you on can help you keep going."),
     ]
 
-    /// The narration for `age`, and its follow-up line once the stage has been held for a moment.
-    public func narration(atAge age: Double) -> (line: String, follow: String?)? {
+    /// The fact for `age`, or `nil` near the end, where the closing words take over.
+    public func narration(atAge age: Double) -> String? {
+        guard age < 5.3 else { return nil }
         let stage = Int((age + 0.0001).rounded(.down))
-        guard let current = Self.narration.last(where: { $0.milestone <= stage }) else { return nil }
-        let held = age - Double(current.milestone)
-        return (current.line, held >= 0.3 ? current.follow : nil)
+        return Self.narration.last(where: { $0.milestone <= stage })?.line
     }
 
     public let reduceMotion: Bool
@@ -111,15 +101,22 @@ public struct TimelapseTimeline: Sendable, Equatable {
         return Double(steps.count)
     }
 
-    /// The day the counter shows at `age`: it grows geometrically between milestones, so each
-    /// leg feels like a similar leap.
+    /// The day the counter shows at `age`: it runs evenly from Day 1 to Day 365, so the seasons the
+    /// world passes through (spring, summer, autumn, winter, spring again) land on the right days.
     public static func day(atAge age: Double) -> Double {
-        let clamped = min(Double(milestones.count - 1), max(0, age))
-        let lower = Int(clamped.rounded(.down))
-        guard lower < milestones.count - 1 else { return milestones[lower].day }
-        let fraction = clamped - Double(lower)
-        let a = log(milestones[lower].day), b = log(milestones[lower + 1].day)
-        return exp(a + (b - a) * fraction)
+        1 + 364 * min(1, max(0, age / 6))
+    }
+
+    /// The season the world is in at `age`, matching what the picture shows (`YearLook`).
+    public static func season(atAge age: Double) -> String {
+        let p = min(1, max(0, age / 6))
+        switch p {
+        case ..<0.4: return "Spring"
+        case ..<0.56: return "Summer"
+        case ..<0.74: return "Autumn"
+        case ..<0.88: return "Winter"
+        default: return "Spring again"
+        }
     }
 
     /// The counter's text: "Day 7", "Day 100", "Day 365".

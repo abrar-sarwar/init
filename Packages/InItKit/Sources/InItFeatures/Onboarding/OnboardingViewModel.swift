@@ -294,10 +294,11 @@ public final class OnboardingViewModel {
     public var continueTitle: String {
         switch scene {
         case .meetMilo: "Let's grow"
-        case .firstGoal: isChoosingCommitment ? "Sounds good" : (goals.isEmpty ? "Skip for now" : "Continue")
+        case .firstGoal: isChoosingCommitment ? (isStreakSuggestion ? "Add to goals" : "Sounds good") :
+            (goals.isEmpty ? "Skip for now" : "Continue")
         // "Later" only makes sense where there is something to connect to.
         case .appleHealth: (isAppleHealthUnavailable || healthCategories.isEmpty) ? "Continue" : "Maybe later"
-        case .friends: "Maybe later"
+        case .circles, .participation: "I'm ready"
         case .ready: "I'm InIt"
         default: "Continue"
         }
@@ -382,9 +383,19 @@ public final class OnboardingViewModel {
     public var rhythmInterval = 2
 
     /// Whether the commitment on screen is daily, so its days can be chosen.
-    public var asksForRhythm: Bool {
-        suggestion?.cadence == .daily
+    var isStreakSuggestion: Bool {
+        if case .streak = suggestion?.style {
+            return true
+        }
+        return false
     }
+
+    public var asksForRhythm: Bool {
+        suggestion?.cadence == .daily && suggestion?.style == .standard
+    }
+
+    /// What the added list says about a commitment whose set-up is not an amount and a rhythm.
+    public private(set) var commitmentNotes: [GoalID: String] = [:]
 
     public func toggleRhythmDay(_ weekday: Int) {
         if rhythmDays.contains(weekday) {
@@ -828,8 +839,13 @@ public final class OnboardingViewModel {
         suggestion = picked
         commitment = picked.suggested
         // Picking something already added edits it instead of adding a second copy.
-        editingGoalID = goals.first { Self.sameCommitment($0.title, picked.title) }?.id
-        apply(engine.handle(.commitmentSuggested(summary: picked.summary(for: picked.suggested))))
+        editingGoalID = goals.first { picked.matches(goalTitle: $0.title) }?.id
+        if case let .streak(intro) = picked.style {
+            // A streak is explained, not configured: Milo says what it is for.
+            apply(MiloReaction(line: intro, cue: .encouraging, haptic: .light))
+        } else {
+            apply(engine.handle(.commitmentSuggested(summary: picked.summary(for: picked.suggested))))
+        }
     }
 
     /// Titles compare without regard to case, spacing or punctuation, so "Read more" and "read  more."
@@ -896,7 +912,7 @@ public final class OnboardingViewModel {
     /// your mind never leaves a stray goal, and resuming never makes a second one.
     public func confirmGoal() async {
         guard let suggestion, !isWorking else { return }
-        let id = editingGoalID ?? goals.first { Self.sameCommitment($0.title, suggestion.title) }?.id ?? goalID(for: suggestion)
+        let id = editingGoalID ?? goals.first { suggestion.matches(goalTitle: $0.title) }?.id ?? goalID(for: suggestion)
         let isNew = !goals.contains { $0.id == id }
         if isNew, goals.count >= Self.maximumCommitments {
             errorMessage = "That's plenty to start with. Remove one to add another."
@@ -910,7 +926,7 @@ public final class OnboardingViewModel {
         let candidate = Goal(
             id: id,
             ownerID: owner,
-            title: suggestion.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            title: suggestion.goalTitle(for: commitment).trimmingCharacters(in: .whitespacesAndNewlines),
             category: suggestion.category,
             target: suggestion.target(for: commitment),
             createdAt: existing?.createdAt ?? dependencies.dateProvider.now(),
@@ -918,6 +934,11 @@ public final class OnboardingViewModel {
         )
         do {
             try await dependencies.goals.save(candidate)
+            switch suggestion.style {
+            case .streak: commitmentNotes[candidate.id] = "Every day · a streak"
+            case .limit: commitmentNotes[candidate.id] = "Checked in each day"
+            case .standard: commitmentNotes[candidate.id] = nil
+            }
             upsert(candidate)
             self.suggestion = nil
             editingGoalID = nil

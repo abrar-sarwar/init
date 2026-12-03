@@ -164,18 +164,19 @@ struct GardenBackdrop: View, Equatable {
             drawTrees(context, size: size, y: h - 2, count: 7, scale: 1.0, colour: look.treeNear, seed: 29)
             ridge(base: h + 14, amplitude: 9, phase: 4.0, wavelength: 55, colour: look.hillNear)
 
-            // Everything below the hills settles into the screen's own background.
+            // The meadow carries on all the way down, so the lower half of the screen is still the garden:
+            // a darkening ground with grass, flowers and stones scattered through it, quieter further down
+            // so the words over it stay easy to read.
+            let groundBottom = isDark ? Color(red: 0.055, green: 0.1, blue: 0.07) : Color(red: 0.86, green: 0.92, blue: 0.82)
             context.fill(
                 Path(CGRect(x: 0, y: h + 10, width: size.width, height: size.height - h - 10)),
                 with: .linearGradient(
-                    Gradient(colors: [
-                        look.hillNear,
-                        isDark ? Color(red: 0.063, green: 0.082, blue: 0.067) : Color(red: 0.96, green: 0.96, blue: 0.90)
-                    ]),
-                    startPoint: CGPoint(x: 0, y: h + 10), endPoint: CGPoint(x: 0, y: h + 150)
+                    Gradient(colors: [look.hillNear, groundBottom]),
+                    startPoint: CGPoint(x: 0, y: h + 10), endPoint: CGPoint(x: 0, y: size.height)
                 )
             )
             drawFlowersAndMushrooms(context, size: size, y: h + 20, isDark: isDark)
+            drawMeadow(context, size: size, from: h + 70, isDark: isDark)
         }
     }
 
@@ -195,6 +196,48 @@ struct GardenBackdrop: View, Equatable {
                     height: r * height
                 )
                 context.fill(Path(ellipseIn: crown), with: .color(colour))
+            }
+        }
+    }
+
+    /// Grass tufts, small flowers and pebbles through the lower meadow, fading toward the bottom.
+    private func drawMeadow(_ context: GraphicsContext, size: CGSize, from top: CGFloat, isDark: Bool) {
+        var random = GardenRandom(seed: 131)
+        let grass = isDark ? Color(red: 0.14, green: 0.3, blue: 0.18) : Color(red: 0.4, green: 0.62, blue: 0.4)
+        let petals: [Color] = [
+            Color(red: 0.96, green: 0.84, blue: 0.5),
+            Color(red: 0.92, green: 0.62, blue: 0.72),
+            Color(red: 0.86, green: 0.9, blue: 1)
+        ]
+        let depth = max(1, size.height - top)
+        for i in 0 ..< 46 {
+            let x = CGFloat(random.next()) * size.width
+            let along = CGFloat(random.next())
+            let y = top + along * depth
+            // Fainter the further down: the bottom is where the words and buttons sit.
+            let fade = Double(1 - along) * (isDark ? 0.55 : 0.7) + 0.08
+            let scale = 0.8 + 0.6 * CGFloat(random.next())
+            switch i % 6 {
+            case 0:
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - 3 * scale, y: y - 1.5 * scale, width: 6 * scale, height: 3.4 * scale)),
+                    with: .color(Color(white: isDark ? 0.35 : 0.7).opacity(fade))
+                )
+            case 1:
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2)),
+                    with: .color(petals[i % 3].opacity(fade))
+                )
+            default:
+                for blade in -1 ... 1 {
+                    var p = Path()
+                    p.move(to: CGPoint(x: x + CGFloat(blade) * 2.5, y: y))
+                    p.addQuadCurve(
+                        to: CGPoint(x: x + CGFloat(blade) * 5 * scale, y: y - 9 * scale),
+                        control: CGPoint(x: x + CGFloat(blade) * 1.5, y: y - 5 * scale)
+                    )
+                    context.stroke(p, with: .color(grass.opacity(fade)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                }
             }
         }
     }
@@ -275,7 +318,7 @@ struct GardenAmbient: View {
         let glow = isDark ? Color(red: 0.93, green: 0.97, blue: 0.6) : Color(red: 1, green: 0.85, blue: 0.4)
         for _ in 0 ..< Self.fireflyCount {
             let bx = flyRandom.next() * Double(size.width)
-            let by = h * (0.45 + 0.62 * flyRandom.next())
+            let by = h * 0.45 + (size.height - h * 0.45) * flyRandom.next()
             let ph = flyRandom.next() * 6.28
             let x = bx + sin(t * 0.35 + ph) * 18
             let y = by + cos(t * 0.27 + ph * 1.3) * 12

@@ -121,7 +121,7 @@ public struct OnboardingDraft: Sendable, Codable, Hashable {
             return .appleHealth
         }
         // The habit-education screen no longer exists; the ending tells that story now.
-        return scene == .habit ? .ready : scene
+        return (scene == .habit || scene == .friends) ? .ready : scene
     }
 
     static func hasIdentity(displayName: String, handle: String) -> Bool {

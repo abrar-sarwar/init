@@ -27,6 +27,7 @@ struct MiloFigure: View, Equatable {
     /// Marks around Milo (a question mark, sleepy z's) follow the theme so they read on dark surfaces.
     /// His own face and body never change with the theme.
     @Environment(\.colors) private var colors
+    @Environment(\.miloLeafArrival) private var leafArrival
 
     /// Compares only what changes the drawing, so the environment value above doesn't defeat it.
     nonisolated static func == (lhs: MiloFigure, rhs: MiloFigure) -> Bool {
@@ -94,8 +95,12 @@ struct MiloFigure: View, Equatable {
                 .mask(PeaBodyShape().frame(width: bodyWidth, height: bodyHeight))
             if showsSprout, detail != .minimal {
                 // Rooted just inside the top of his head, so the outline closes around it.
+                // While the leaf is being handed to him it hovers above this exact spot, larger, and
+                // comes straight down onto it.
+                let away = 1 - min(1, max(0, leafArrival))
                 MiloSprout(s: s, lean: lean, droops: pose.eyes == .sleepy)
-                    .offset(x: s * 0.09, y: -s * 0.46 - s * 0.1)
+                    .scaleEffect(1 + 0.35 * away, anchor: .bottom)
+                    .offset(x: s * 0.09, y: -s * 0.46 - s * 0.1 - s * 0.42 * away)
             }
             if pose.cheeks, detail == .full {
                 cheeks
@@ -190,7 +195,8 @@ struct MiloFigure: View, Equatable {
             all = [-1, 1].map { arm($0, hand: point($0 * 0.07, 0.24), bend: point($0 * 0.44, 0.34), front: true) }
         case .water:
             // The right arm holds the can out and tips it on the beat; the left hangs.
-            all = [restingArm(-1), arm(1, hand: point(0.56, 0.02 + g * 0.02), bend: point(0.56, 0.2), front: true)]
+            // Raised to shoulder height, so the can is over the plant and he pours down onto it.
+            all = [restingArm(-1), arm(1, hand: point(0.6, -0.2 + g * 0.02), bend: point(0.66, 0.06), front: true)]
         case .plant:
             all = [-1, 1].map { arm($0, hand: point($0 * 0.12, 0.42 + g * 0.03), bend: point($0 * 0.44, 0.34), front: true) }
         case .flex:
@@ -260,7 +266,7 @@ struct MiloFigure: View, Equatable {
         case .wateringCan:
             // Big enough to read at a glance, held at the end of his arm, tipped over the plant.
             MiloWateringCan(unit: s, pour: 30 + gesture * 8)
-                .offset(x: s * 0.56, y: s * 0.0)
+                .offset(x: s * 0.58, y: s * -0.22)
         }
     }
 

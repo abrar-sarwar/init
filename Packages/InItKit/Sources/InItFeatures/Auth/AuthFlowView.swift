@@ -18,7 +18,9 @@ public struct AuthFlowView: View {
     @State private var choosing: Bool?
     /// 0 nothing yet · 1 Milo walks in with the seed · 2 he plants it · 3 he says hello.
     @State private var intro = 0
-    @State private var wordmarkVisible = false
+    @State private var circleStart: Date?
+    /// The little pop as he stops and smiles.
+    @State private var popScale: CGFloat = 1
     @State private var tapLine: String?
     @State private var tapReaction: MiloAnimationState?
     @State private var tapCount = 0
@@ -44,14 +46,15 @@ public struct AuthFlowView: View {
             return reaction
         }
         return switch intro {
-        case 0, 1: .carrying
-        case 2: .planting
-        default: .waving
+        case 0: .excited
+        case 1: .celebrating
+        default: .happy
         }
     }
 
+    /// The buttons have risen: the welcome is complete and can be used.
     private var isFinished: Bool {
-        intro >= 3
+        intro >= 4
     }
 
     /// What Milo says, in order: hello first, then the promise. Tapping him cycles a few more.
@@ -59,7 +62,7 @@ public struct AuthFlowView: View {
         if let tapLine {
             return tapLine
         }
-        return intro >= 4 ? "Whatever you're working toward, we're InIt together." : "Hey, I'm Milo!"
+        return intro >= 5 ? "Whatever you're working toward, we're InIt together." : "Hey, I'm Milo!"
     }
 
     private static let tapLines = [
@@ -73,23 +76,38 @@ public struct AuthFlowView: View {
         GeometryReader { proxy in
             ZStack(alignment: .bottom) {
                 colors.background.ignoresSafeArea()
+                // The garden fades in around Milo once he has stopped and smiled.
                 OnboardingGardenScene(mood: 0, horizon: 0.40)
+                    .opacity(intro >= 2 ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: intro >= 2)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.lg) {
                         Wordmark(size: 30)
-                            .opacity(wordmarkVisible ? 1 : 0)
+                            .opacity(intro >= 3 ? 1 : 0)
+                            .offset(y: intro >= 3 ? 0 : -8)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.9), value: intro >= 3)
                         ZStack(alignment: .topLeading) {
-                            GardenView(
-                                state: GardenState(isPlanted: intro >= 2, growth: intro >= 3 ? 0.3 : 0),
-                                milo: miloState,
-                                // New people meet a Milo without his head leaf: it is earned.
-                                miloStyle: MiloStyle(headLeafID: "none"),
-                                miloX: intro == 0 ? -0.15 : 0.44,
-                                showsMilo: true,
-                                zoom: 1.5,
-                                headroom: 64
-                            )
-                            if isFinished {
+                            // Milo circles in toward the middle (about 2.6 s), then stops. The orbit is the only
+                            // thing on a per-frame clock, and only while it lasts.
+                            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: intro > 0 || reduceMotion)) { context in
+                                let orbit = Self.orbit(at: context.date, since: circleStart, settled: intro > 0 || reduceMotion)
+                                GardenView(
+                                    state: GardenState(isPlanted: intro >= 2, growth: intro >= 3 ? 0.3 : 0),
+                                    milo: miloState,
+                                    // New people meet a Milo without his head leaf: it is earned.
+                                    miloStyle: MiloStyle(headLeafID: "none"),
+                                    miloX: 0.44,
+                                    showsMilo: true,
+                                    zoom: 1.5,
+                                    headroom: 64,
+                                    miloOffset: orbit.offset,
+                                    miloScale: orbit.scale * popScale,
+                                    miloSpin: orbit.spin,
+                                    groundOpacity: intro >= 2 ? 1 : 0
+                                )
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: intro >= 2)
+                            }
+                            if intro >= 1 {
                                 SpeechBubble(miloLine, tail: .bottom)
                                     .id(miloLine)
                                     .padding(.leading, Spacing.xl)
@@ -116,12 +134,15 @@ public struct AuthFlowView: View {
                                 .foregroundStyle(colors.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .opacity(isFinished ? 1 : 0)
-                        .offset(y: isFinished ? 0 : 10)
+                        .opacity(intro >= 3 ? 1 : 0)
+                        .offset(y: intro >= 3 ? 0 : 14)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 1.0), value: intro >= 3)
                         Spacer(minLength: Spacing.sm)
-                        Color.clear.frame(height: choosing == nil ? 0 : 0)
+                        // The buttons come up from the bottom of the screen into their place.
                         startActions
                             .opacity(isFinished ? 1 : 0.001)
+                            .offset(y: isFinished || reduceMotion ? 0 : 260)
+                            .animation(reduceMotion ? nil : .spring(response: 0.95, dampingFraction: 0.8), value: isFinished)
                     }
                     .padding(.horizontal, Spacing.screenMargin)
                     .padding(.vertical, Spacing.lg)
@@ -139,7 +160,6 @@ public struct AuthFlowView: View {
                 }
             }
         }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: intro)
         .animation(Motion.standard(reduceMotion: reduceMotion), value: tapLine)
         .animation(Motion.snappy(reduceMotion: reduceMotion), value: choosing)
         .task { await playIntro() }
@@ -160,10 +180,6 @@ public struct AuthFlowView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Already have an account? Log in")
             .accessibilityIdentifier("auth.signIn")
-            Text("Free forever. No subscriptions.")
-                .font(Typography.caption)
-                .foregroundStyle(colors.textTertiary)
-                .frame(maxWidth: .infinity)
         }
     }
 
@@ -224,8 +240,25 @@ public struct AuthFlowView: View {
     }
 
     private func finishIntro() {
-        intro = max(intro, 3)
-        wordmarkVisible = true
+        intro = max(intro, 4)
+    }
+
+    /// Where Milo is while he circles in: an ellipse on the ground around his resting place that
+    /// tightens as he nears it, and a little larger on the near side of the loop so it reads as depth.
+    /// `offset` is in the garden's design units.
+    static func orbit(at date: Date, since start: Date?, settled: Bool) -> (offset: CGSize, scale: CGFloat, spin: Double) {
+        guard !settled, let start else { return (.zero, 1, 0) }
+        let t = date.timeIntervalSince(start)
+        let p = min(1, max(0, (t - 0.2) / 2.7))
+        let eased = 1 - pow(1 - p, 2.2)
+        let remaining = 1 - eased
+        let angle = remaining * 2 * .pi * 1.4 + .pi
+        // He spins his way in, small and far at first, turning a little slower as he arrives.
+        return (
+            CGSize(width: 150 * remaining * cos(angle), height: 24 * remaining * sin(angle)),
+            (0.45 + 0.55 * eased) * (1 + 0.12 * remaining * sin(angle)),
+            -720 * remaining
+        )
     }
 
     /// Milo waves, or jumps, and says something short. Never blocks anything.
@@ -246,20 +279,24 @@ public struct AuthFlowView: View {
         }
     }
 
-    /// The wordmark, a seed in the soil, Milo walking in, the seed sprouting, then the promise.
-    /// Each beat is short and a tap skips ahead.
+    /// Milo circles in toward the middle and stops to smile; the garden fades in around him; the
+    /// words appear; the buttons rise from the bottom. A tap anywhere skips to the end.
     private func playIntro() async {
         guard intro == 0 else { return }
         guard !reduceMotion else {
-            intro = 4
-            wordmarkVisible = true
+            intro = 5
             return
         }
-        withAnimation(.easeIn(duration: 0.6)) { wordmarkVisible = true }
-        for (step, pause) in [(1, 0.25), (2, 1.35), (3, 1.0), (4, 2.6)] {
+        circleStart = Date()
+        for (step, pause) in [(1, 3.0), (2, 0.8), (3, 1.3), (4, 0.9), (5, 2.6)] {
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled, intro < step else { return }
-            intro = step
+            withAnimation(.easeInOut(duration: 0.4)) { intro = step }
+            if step == 1 {
+                // He pops out smiling.
+                popScale = 1.22
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.45)) { popScale = 1 }
+            }
         }
     }
 }
@@ -332,29 +369,32 @@ private struct EmailAuthView: View {
         #endif
     }
 
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Namespace private var modeSpace
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.lg) {
+                // Milo, in the same garden as the welcome, saying hello.
+                HStack(alignment: .bottom, spacing: Spacing.sm) {
+                    MiloAvatarView(state: isSignUp ? .happy : .waving, size: 64, style: MiloStyle(headLeafID: "none"), grounded: true)
+                    SpeechBubble(isSignUp ? "Let's get you set up!" : "Welcome back! I missed you.", tail: .leading)
+                        .id(isSignUp)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .leading)))
+                }
+                .padding(.top, Spacing.md)
+
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(isSignUp ? "Create your account" : "Welcome back")
                         .font(Typography.display)
                         .foregroundStyle(colors.textPrimary)
+                        .contentTransition(.opacity)
                     Text(isSignUp ? "Your goals stay private until you choose to share them." : "Pick up right where you left off.")
                         .font(Typography.subheadline)
                         .foregroundStyle(colors.textSecondary)
                 }
-                .padding(.top, Spacing.lg)
 
-                HStack(spacing: Spacing.xs) {
-                    SelectableChip("Create account", isSelected: isSignUp) { isSignUp = true
-                        session.clearError()
-                    }
-                    .accessibilityIdentifier("auth.mode.signUp")
-                    SelectableChip("Sign in", isSelected: !isSignUp) { isSignUp = false
-                        session.clearError()
-                    }
-                    .accessibilityIdentifier("auth.mode.signIn")
-                }
+                modeSwitch
 
                 VStack(spacing: Spacing.md) {
                     if offersAutofill {
@@ -369,37 +409,86 @@ private struct EmailAuthView: View {
                     }
                     if isSignUp {
                         passwordRule
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
-
-                if let message = session.errorMessage {
-                    NoticeBanner(message, kind: .error)
-                }
-
-                Button {
-                    Task { isSignUp ? await session.signUp(email: email, password: password) : await session.signIn(
-                        email: email,
-                        password: password
-                    ) }
-                } label: {
-                    HStack {
-                        if session.isBusy {
-                            ProgressView().tint(colors.textOnAccent)
+                    if let message = session.errorMessage {
+                        NoticeBanner(message, kind: .error)
+                    }
+                    Button {
+                        Task { isSignUp ? await session.signUp(email: email, password: password) : await session.signIn(
+                            email: email,
+                            password: password
+                        ) }
+                    } label: {
+                        HStack {
+                            if session.isBusy {
+                                ProgressView().tint(colors.textOnAccent)
+                            }
+                            Text(isSignUp ? "Create account" : "Sign in")
                         }
-                        Text(isSignUp ? "Create account" : "Sign in")
                     }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .disabled(!canSubmit || session.isBusy)
+                    .accessibilityIdentifier("auth.submit")
                 }
-                .buttonStyle(.inIt(.primary, fullWidth: true))
-                .disabled(!canSubmit || session.isBusy)
-                .accessibilityIdentifier("auth.submit")
+                .padding(Spacing.lg)
+                .background(colors.surfaceElevated.opacity(0.94), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(
+                    colors.border,
+                    lineWidth: Size.hairline
+                ))
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+
+                Label("Private by default. Nothing is shared until you choose to.", systemImage: "lock.shield")
+                    .font(Typography.caption)
+                    .foregroundStyle(colors.textTertiary)
             }
             .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, Spacing.xl)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: isSignUp)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(colors.background)
+        .background {
+            ZStack {
+                colors.background
+                // The same living garden as the welcome, low behind the form.
+                OnboardingGardenScene(mood: 0.1, horizon: 0.215)
+                    .opacity(0.9)
+            }
+            .ignoresSafeArea()
+        }
         .inlineTitle()
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
+    }
+
+    /// Create account or sign in: one capsule, with the choice sliding between the two.
+    private var modeSwitch: some View {
+        HStack(spacing: 0) {
+            ForEach([true, false], id: \.self) { signUp in
+                Button {
+                    isSignUp = signUp
+                    session.clearError()
+                } label: {
+                    Text(signUp ? "Create account" : "Sign in")
+                        .font(Typography.bodyEmphasis)
+                        .foregroundStyle(isSignUp == signUp ? colors.textOnAccent : colors.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if isSignUp == signUp {
+                                Capsule().fill(colors.accent).matchedGeometryEffect(id: "mode", in: modeSpace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSignUp == signUp ? [.isSelected] : [])
+                .accessibilityIdentifier(signUp ? "auth.mode.signUp" : "auth.mode.signIn")
+            }
+        }
+        .padding(4)
+        .background(colors.surface.opacity(0.9), in: Capsule())
+        .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
     }
 
     /// The password rule, answered as it is typed: what is needed, how far there is to go, then a tick.

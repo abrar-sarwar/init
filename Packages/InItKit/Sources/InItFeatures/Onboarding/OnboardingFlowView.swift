@@ -17,9 +17,15 @@ public struct OnboardingFlowView: View {
         private var previewHealth: PreviewHealthState?
     #endif
     @State private var showEditor = false
-    @State private var showFindFriends = false
     /// Where the garden's ground line is on screen, so the world behind it meets it.
     @State private var groundY: CGFloat?
+    @State private var screenHeight: CGFloat = 900
+
+    /// How far the camera has lifted into the sky: all the way when the ending begins.
+    private var skyPan: CGFloat {
+        viewModel.scene == .ready && !reduceMotion ? screenHeight * 1.05 : 0
+    }
+
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -45,11 +51,18 @@ public struct OnboardingFlowView: View {
     public var body: some View {
         VStack(spacing: 0) {
             header
+                .opacity(viewModel.scene == .ready ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.6), value: viewModel.scene == .ready)
             if viewModel.isLoaded {
                 gardenBand
                 stage
                     .id(viewModel.scene)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
+                    // A slow, deliberate hand-off: the old page lets go first, then the new one rises in, so the
+                    // two are never on screen together and the garden has time to move between them.
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 30)).animation(.easeOut(duration: 0.85).delay(0.45)),
+                        removal: .opacity.animation(.easeIn(duration: 0.4))
+                    ))
                 // The ending has no footer: its one button appears only when the time-lapse is over.
                 if viewModel.scene != .ready {
                     footer
@@ -59,9 +72,14 @@ public struct OnboardingFlowView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // "I'm ready": the camera lifts away from the garden into the night sky above it, and the year
+        // begins up there before coming back down to the tree.
+        .offset(y: skyPan)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .background {
             ZStack {
                 colors.background
+                NightSky().equatable()
                 // The world behind the questions: one scene for the whole of onboarding, its light
                 // warming as the person gets further in.
                 OnboardingGardenScene(
@@ -69,10 +87,12 @@ public struct OnboardingFlowView: View {
                     horizon: 0.335,
                     horizonY: groundY
                 )
+                .offset(y: skyPan)
             }
             .ignoresSafeArea()
         }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.scene)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: viewModel.scene == .ready)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: viewModel.scene)
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
                 OnboardingEndingOverlay(viewModel: viewModel)
@@ -85,17 +105,6 @@ public struct OnboardingFlowView: View {
             await viewModel.start()
         }
         .onChange(of: reduceMotion) { _, new in viewModel.animator.reduceMotion = new }
-        .sheet(isPresented: $showFindFriends) {
-            // The Contacts prompt can only come from inside this sheet, after "Find my friends".
-            NavigationStack {
-                FindFriendsView(dependencies: dependencies)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showFindFriends = false }.accessibilityIdentifier("onboarding.friends.done")
-                        }
-                    }
-            }
-        }
         .sheet(isPresented: $showEditor) {
             GoalEditorView(viewModel: GoalEditorViewModel(
                 dependencies: dependencies,
@@ -155,7 +164,9 @@ public struct OnboardingFlowView: View {
             GardenView(
                 state: viewModel.garden,
                 milo: viewModel.animator.state,
-                miloX: OnboardingArt.miloX(for: viewModel.scene),
+                miloX: viewModel.scene == .circles && viewModel.participation == .independently
+                    ? OnboardingArt.miloX(for: .appleHealth)
+                    : OnboardingArt.miloX(for: viewModel.scene),
                 isWatering: viewModel.scene == .appleHealth || (viewModel.scene == .circles && viewModel.participation == .independently),
                 isWide: viewModel.scene == .ready,
                 zoom: gardenZoom,
@@ -170,7 +181,8 @@ public struct OnboardingFlowView: View {
                 let frame = proxy.frame(in: .global)
                 return (frame.minY + frame.height * 0.86).rounded()
             } action: { groundY = $0 }
-            if !viewModel.line.isEmpty {
+            // At the ending the year takes over; his last line would only ghost through the dissolve.
+            if !viewModel.line.isEmpty, viewModel.scene != .ready {
                 SpeechBubble(viewModel.line, tail: .bottom)
                     .frame(maxWidth: 290, alignment: .leading)
                     .id(viewModel.line)
@@ -192,9 +204,13 @@ public struct OnboardingFlowView: View {
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
         case .appleHealth: healthScene
         case .circles, .participation: CirclesScene(viewModel: viewModel)
-        case .friends: FriendsScene(viewModel: viewModel)
+        case .friends: EmptyView()
         case .habit: EmptyView()
-        case .ready: ReadyScene(viewModel: viewModel)
+        case .ready:
+            // No page here: the garden stays exactly as it is and the year begins around it.
+            Color.clear
+                .accessibilityElement()
+                .accessibilityIdentifier("onboarding.scene.ready")
         }
     }
 
@@ -295,18 +311,12 @@ public struct OnboardingFlowView: View {
     /// "Maybe later" under Connect. Where Health can't be used, moving on is the only choice.
     private var isQuietChoice: Bool {
         isSkipping || (viewModel.scene == .appleHealth && !viewModel.isAppleHealthUnavailable && !viewModel.healthCategories.isEmpty)
-            || (viewModel.scene == .friends && viewModel.canFindFriends)
     }
 
     private var footer: some View {
         VStack(spacing: Spacing.sm) {
             if let message = viewModel.errorMessage {
                 NoticeBanner(message, kind: .error)
-            }
-            if viewModel.scene == .friends, viewModel.canFindFriends {
-                Button("Find my friends") { showFindFriends = true }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("onboarding.friends.find")
             }
             // With nothing to connect there is no Connect button at all, just a normal Continue.
             if viewModel.scene == .appleHealth, !viewModel.healthCategories.isEmpty {
@@ -384,43 +394,54 @@ struct OnboardingProgress: View {
 struct OnboardingPage<Content: View>: View {
     let title: String
     let subtitle: String?
+    /// Sits at the bottom of the screen, by the keyboard, so the garden above gets the room (the
+    /// name and username questions).
+    let bottomAligned: Bool
     @ViewBuilder let content: Content
     @Environment(\.colors) private var colors
 
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: String, subtitle: String? = nil, bottomAligned: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.subtitle = subtitle
+        self.bottomAligned = bottomAligned
         self.content = content()
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    Text(title)
-                        .font(Typography.title)
-                        .tracking(Typography.tightTracking)
-                        .foregroundStyle(colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("onboarding.title")
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(Typography.subheadline)
-                            .foregroundStyle(colors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                content
+        GeometryReader { proxy in
+            ScrollView {
+                pageContent
+                    .frame(minHeight: proxy.size.height, alignment: bottomAligned ? .bottom : .top)
             }
-            .padding(.horizontal, Spacing.screenMargin)
-            .padding(.top, Spacing.sm)
-            .padding(.bottom, Spacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var pageContent: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                Text(title)
+                    .font(Typography.title)
+                    .tracking(Typography.tightTracking)
+                    .foregroundStyle(colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("onboarding.title")
+                if let subtitle {
+                    Text(subtitle)
+                        .font(Typography.subheadline)
+                        .foregroundStyle(colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            content
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.top, Spacing.sm)
+        .padding(.bottom, Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -429,3 +450,32 @@ struct OnboardingPage<Content: View>: View {
         OnboardingFlowView(session: SessionController(dependencies: .preview), dependencies: .preview).theme(.matcha)
     }
 #endif
+
+/// The night sky above the garden, with a scatter of stars: what the camera lifts into before the year
+/// begins. Drawn once.
+struct NightSky: View, Equatable {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    Gradient(colors: [Color(red: 0.03, green: 0.06, blue: 0.06), Color(red: 0.05, green: 0.1, blue: 0.08)]),
+                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)
+                )
+            )
+            var seed: UInt64 = 0x9E3779B9
+            func next() -> CGFloat {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return CGFloat((seed >> 33) % 10_000) / 10_000
+            }
+            for _ in 0 ..< 60 {
+                let x = next() * size.width, y = next() * size.height, r = 0.6 + next() * 1.3
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
+                    with: .color(.white.opacity(0.25 + 0.6 * Double(next())))
+                )
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

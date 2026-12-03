@@ -38,15 +38,17 @@ struct TimelapseTimelineTests {
         #expect(t.secondMessageAt < t.buttonAt)
     }
 
-    @Test("The counter reads the milestone days exactly")
+    @Test("The counter runs evenly from Day 1 to Day 365")
     func dayText() {
         #expect(TimelapseTimeline.dayText(atAge: 0) == "Day 1")
-        #expect(TimelapseTimeline.dayText(atAge: 1) == "Day 7")
-        #expect(TimelapseTimeline.dayText(atAge: 2) == "Day 30")
-        #expect(TimelapseTimeline.dayText(atAge: 3) == "Day 66")
-        #expect(TimelapseTimeline.dayText(atAge: 4) == "Day 100")
-        #expect(TimelapseTimeline.dayText(atAge: 5) == "Day 180")
+        #expect(TimelapseTimeline.dayText(atAge: 3) == "Day 183", "halfway through the story is halfway through the year")
         #expect(TimelapseTimeline.dayText(atAge: 6) == "Day 365")
+        var last = 0.0
+        for step in stride(from: 0.0, through: 6.0, by: 0.05) {
+            let day = TimelapseTimeline.day(atAge: step)
+            #expect(day >= last)
+            last = day
+        }
     }
 
     @Test("The ending is one continuous story of about fifteen seconds, narrated at every stage")
@@ -55,13 +57,15 @@ struct TimelapseTimelineTests {
         // Default: Day 365 by about 11 s and the button by about 15 s, including the garden flourish.
         #expect(abs(t.arrival(of: 6) - 11.0) < 0.6)
         #expect(t.buttonAt < 15)
-        // Every stage the brief names has a line, in order, and none is skipped over.
-        #expect(TimelapseTimeline.narration.map(\.milestone) == [0, 1, 2, 3, 5, 6])
-        #expect(t.narration(atAge: 0)?.line == "Every big change starts with a small decision.")
-        #expect(t.narration(atAge: 3.5)?.follow == "Small actions can become part of who you are.")
-        #expect(t.narration(atAge: 3.0)?.follow == nil, "the follow-up joins a moment after the stage arrives")
-        #expect(t.narration(atAge: 4.5)?.line == "Building a habit often takes around two months.", "Day 100 keeps the Day 66 line")
-        #expect(t.narration(atAge: 6)?.line == "Imagine where you could be one year from now.")
+        // A few short facts, hedged, one at a time, then the closing words take over.
+        #expect(TimelapseTimeline.narration.map(\.milestone) == [0, 2, 4])
+        #expect(t.narration(atAge: 0) == "Big changes start as small, repeated actions.")
+        #expect(t.narration(atAge: 1.5) == "Big changes start as small, repeated actions.", "a fact holds until the next one")
+        #expect(t.narration(atAge: 2)?.contains("around two months") == true)
+        #expect(t.narration(atAge: 4.5)?.contains("cheering you on") == true)
+        #expect(t.narration(atAge: 5.6) == nil, "the end belongs to the closing words")
+        let all = TimelapseTimeline.narration.map(\.line).joined(separator: " ").lowercased()
+        #expect(!all.contains("guarantee") && !all.contains("always") && !all.contains("will "), "facts stay hedged")
         // The counter advances continuously: never jumps and never goes back.
         var last = 0.0
         for step in stride(from: 0.0, through: 6.0, by: 0.05) {

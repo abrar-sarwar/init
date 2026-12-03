@@ -28,7 +28,7 @@ struct OnboardingEndingOverlay: View {
 
     /// How long the garden's own flourish plays before the time-lapse takes over.
     static func flourishDuration(reduceMotion: Bool) -> Double {
-        reduceMotion ? 0.8 : 1.2
+        reduceMotion ? 0.3 : 1.7
     }
 
     private var timeline: TimelapseTimeline {
@@ -74,7 +74,7 @@ struct OnboardingEndingOverlay: View {
     private func sceneLayer(elapsed: Double, now: Date) -> some View {
         let flourish = Self.flourishDuration(reduceMotion: reduceMotion)
         let t = elapsed - flourish
-        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.5)
+        let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.8)
         if t > -0.01 {
             let age = timeline.age(at: max(0, t))
             let showSecond = t >= timeline.secondMessageAt
@@ -108,9 +108,16 @@ struct OnboardingEndingOverlay: View {
                 #endif
 
                 FinaleLight(age: age)
+                #if DEBUG
+                    if !ProcessInfo.processInfo.arguments.contains("--ui-test-finale-nocinema") {
+                        CinematicFrame(cover: cover)
+                    }
+                #else
+                    CinematicFrame(cover: cover)
+                #endif
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(colors.background.ignoresSafeArea())
+            // No dark backing: while the year dissolves in, the garden it grows from shows through.
             .opacity(cover)
             // While it is covering the screen, nothing underneath is reachable.
             .contentShape(Rectangle())
@@ -130,8 +137,8 @@ struct OnboardingEndingOverlay: View {
             let showFirst = t >= timeline.firstMessageAt
             let showSecond = t >= timeline.secondMessageAt
             let showButton = t >= timeline.buttonAt
-            let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : TimelapseTimeline.smooth(t / 0.5)
-            VStack(spacing: Spacing.md) {
+            let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : pow(TimelapseTimeline.smooth(t / 1.8), 2)
+            VStack(spacing: Spacing.sm) {
                 dayCounter(age: age, milestone: milestone)
                 narrationView(age: age, showFirst: showFirst, showSecond: showSecond)
                 Spacer(minLength: 0)
@@ -175,54 +182,75 @@ struct OnboardingEndingOverlay: View {
         }
     }
 
-    /// Milo's words for the stage the story is at, then the closing lines. Each swaps for the next
-    /// in place, so the text changes alongside the garden rather than stacking up.
+    /// The title card for the stage the story is at, then the closing lines. Plain type straight on
+    /// the picture, over a soft scrim for legibility: no bubble, no box. Each card swaps for the next
+    /// in place with a slow dissolve.
     private func narrationView(age: Double, showFirst: Bool, showSecond: Bool) -> some View {
-        let narration = timeline.narration(atAge: age)
+        let line = timeline.narration(atAge: age)
         return VStack(spacing: Spacing.sm) {
             if showFirst {
+                Text("Your adventure starts today.")
+                    .font(Typography.hero)
+                    .tracking(Typography.tightTracking)
+                    .foregroundStyle(.white)
+                    .transition(.opacity.combined(with: .offset(y: 10)))
                 Text("Good things grow together.")
-                    .font(Typography.title)
-                    .foregroundStyle(GardenPalette.ink.color)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
-                Text("Your journey starts today.")
-                    .font(Typography.headline)
-                    .foregroundStyle(GardenPalette.ink.color.opacity(0.75))
+                    .font(Typography.title3)
+                    .foregroundStyle(.white.opacity(0.85))
                     .opacity(showSecond ? 1 : 0)
-            } else if let narration {
-                VStack(spacing: Spacing.xs) {
-                    // The finale is a fixed, sunlit illustration, so its bubbles are light too.
-                    SpeechBubble(narration.line, tail: .bottom, onIllustration: true)
-                        .id(narration.line)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    if let follow = narration.follow {
-                        SpeechBubble(follow, tail: .bottom, onIllustration: true)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    }
-                }
-                .accessibilityElement(children: .combine)
+            } else if let line {
+                TypewriterText(line, reduceMotion: reduceMotion)
+                    .font(Typography.title3)
+                    .lineSpacing(3)
+                    .foregroundStyle(.white)
+                    .id(line)
+                    // The old card leaves completely before the next one arrives: never two at once.
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeIn(duration: 0.8).delay(0.55)),
+                        removal: .opacity.animation(.easeOut(duration: 0.5))
+                    ))
             }
         }
         .multilineTextAlignment(.center)
-        .padding(typeSize.isAccessibilitySize ? Spacing.md : 0)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: narration?.line)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: narration?.follow)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.8), value: showFirst)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.8), value: showSecond)
+        .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+        .padding(.horizontal, Spacing.lg)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: line)
+        .animation(reduceMotion ? nil : .easeOut(duration: 1.0), value: showFirst)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.9), value: showSecond)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("onboarding.ending.message")
     }
 
+    /// The day, big: a small "DAY" over a large number that rolls up steadily through the year.
     private func dayCounter(age: Double, milestone: Int) -> some View {
-        Text(TimelapseTimeline.dayText(atAge: age))
-            .font(Typography.numeral)
-            .lineLimit(1)
-            .minimumScaleFactor(0.4)
-            .foregroundStyle(GardenPalette.ink.color)
-            .padding(.horizontal, Spacing.md)
-            .padding(.vertical, Spacing.xs)
-            .background(Capsule().fill(GardenPalette.paper.color.opacity(0.9)))
-            .accessibilityLabel(TimelapseTimeline.milestones[milestone].spoken)
-            .accessibilityIdentifier("onboarding.ending.day")
+        let day = Int(TimelapseTimeline.day(atAge: age).rounded())
+        let season = TimelapseTimeline.season(atAge: age)
+        return VStack(spacing: -4) {
+            // The season, in Milo's hand, changing with the light.
+            Text(season)
+                .font(Typography.scriptLarge)
+                .foregroundStyle(.white.opacity(0.92))
+                .id(season)
+                .transition(.opacity)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("onboarding.ending.season")
+            Text("DAY")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .tracking(5)
+                .foregroundStyle(.white.opacity(0.8))
+            Text("\(day)")
+                .font(.system(size: 78, weight: .heavy, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(day)))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 3)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: season)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(season). \(TimelapseTimeline.milestones[milestone].spoken)")
+        .accessibilityIdentifier("onboarding.ending.day")
     }
 
     /// One haptic per beat: soft at Day 7, light at 30, a subtle tap at 60, medium at 100, strong at
@@ -272,28 +300,87 @@ struct FinaleLight: View {
     let age: Double
 
     var body: some View {
-        ZStack {
-            // Night: strong at Day 1, gone by about Day 30.
-            Color(red: 0.12, green: 0.2, blue: 0.17)
-                .opacity(0.9 * (1 - TimelapseTimeline.smooth(age / 2.2)))
-                .blendMode(.multiply)
-            // A soft cool-to-warm morning haze while it brightens.
-            LinearGradient(
-                colors: [Color(red: 1, green: 0.93, blue: 0.78).opacity(0.0), Color(red: 1, green: 0.9, blue: 0.7)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .opacity(0.18 * TimelapseTimeline.smooth((age - 0.6) / 1.8) * (1 - TimelapseTimeline.smooth((age - 3) / 2)))
-            .blendMode(.softLight)
-            // Golden hour: from Day 66 to the end.
-            LinearGradient(
-                colors: [Color(red: 1, green: 0.78, blue: 0.4).opacity(0), Color(red: 1, green: 0.66, blue: 0.28)],
-                startPoint: .top, endPoint: .bottom
-            )
-            .opacity(0.34 * TimelapseTimeline.smooth((age - 3) / 3))
-            .blendMode(.multiply)
+        // The sky, ground and foliage carry the whole year's light themselves (`YearLook`); all that is
+        // added here is a few soft rays of low sun at the very end. Their shape never changes, so they
+        // are rasterised once and only their opacity moves.
+        FinaleRays()
+            .drawingGroup()
+            .opacity(0.3 * TimelapseTimeline.smooth((age - 4.9) / 1.1))
+            .blendMode(.plusLighter)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The look of a film: a soft vignette and a gentle scrim behind the words. Nothing black: the
+/// garden flows straight into the year. Plain gradients, composited on the GPU.
+struct CinematicFrame: View {
+    let cover: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                // The vignette and the title scrim never change, so they are drawn once.
+                ZStack {
+                    RadialGradient(
+                        colors: [.clear, .black.opacity(0.28)],
+                        center: .center,
+                        startRadius: proxy.size.width * 0.45,
+                        endRadius: proxy.size.height * 0.75
+                    )
+                    LinearGradient(colors: [.black.opacity(0.32), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.3))
+                }
+                .drawingGroup()
+            }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct FinaleRays: View {
+    var body: some View {
+        GeometryReader { proxy in
+            ForEach(0 ..< 3, id: \.self) { i in
+                LinearGradient(colors: [Color(red: 1, green: 0.88, blue: 0.55).opacity(0.5), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(width: proxy.size.width * (0.16 + 0.05 * Double(i)), height: proxy.size.height * 0.9)
+                    .rotationEffect(.degrees(-24 - Double(i) * 9), anchor: .top)
+                    .position(x: proxy.size.width * (0.72 + 0.1 * Double(i)), y: proxy.size.height * 0.42)
+                    .blur(radius: 14)
+            }
+        }
+    }
+}
+
+/// A line that types itself out, letter by letter, with a soft cursor, then stays. Under Reduce
+/// Motion it simply appears. Only this small view runs on its own clock, and only while typing.
+struct TypewriterText: View {
+    let text: String
+    let reduceMotion: Bool
+    @State private var start = Date()
+
+    init(_ text: String, reduceMotion: Bool) {
+        self.text = text
+        self.reduceMotion = reduceMotion
+    }
+
+    private static let lettersPerSecond = 38.0
+
+    var body: some View {
+        let duration = Double(text.count) / Self.lettersPerSecond
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let elapsed = context.date.timeIntervalSince(start)
+            let shown = reduceMotion ? text.count : min(text.count, Int(elapsed * Self.lettersPerSecond))
+            let typing = !reduceMotion && elapsed < duration + 0.6
+            // The full line is laid out invisibly underneath, so the block never jumps as it types.
+            ZStack(alignment: .center) {
+                Text(text).hidden()
+                Text(String(text.prefix(shown))) + Text(typing ? "|" : " ").foregroundColor(.white.opacity(0.6))
+            }
+        }
+        .accessibilityLabel(text)
+        .onAppear { start = Date() }
     }
 }

@@ -91,6 +91,8 @@ private struct Tone {
     static let wood = Tone(0xE6B982, 0xC98F58, 0x9A6639)
     static let terracotta = Tone(0xE79A74, 0xCB7650, 0x9D5334)
     static let steel = Tone(0xE5ECEF, 0xB9C6CC, 0x8797A0)
+    static let orange = Tone(0xFFB070, 0xF4863A, 0xC25F1C)
+    static let blossom = Tone(0xFFCFE0, 0xF59BBE, 0xC8628F)
 }
 
 private extension Shape {
@@ -247,26 +249,30 @@ private struct IconMusic: View {
     }
 }
 
+/// A paint tray with wells of colour and a brush resting across it, its tip loaded with paint.
 private struct IconCreative: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            // The palette, with its thumb hole and dabs of colour.
-            Ellipse().soft(.wood).frame(width: 46, height: 38).offset(x: -2, y: 4)
-            Circle().fill(Color(red: 0.12, green: 0.2, blue: 0.15)).frame(width: 7, height: 7).offset(x: 9, y: 12)
-            ForEach(
-                Array([(Tone.coral, -14.0, -2.0), (Tone.amber, -4.0, -9.0), (Tone.sky, 7.0, -6.0), (Tone.mint, -15.0, 11.0)].enumerated()),
-                id: \.offset
-            ) { _, dab in
-                Circle().soft(dab.0).frame(width: 8, height: 8).offset(x: dab.1, y: dab.2 + 4)
+            // The tray, seen from slightly above.
+            RoundedRectangle(cornerRadius: 7).soft(.cream).frame(width: 48, height: 26).offset(y: 10)
+            HStack(spacing: 3) {
+                ForEach(Array([Tone.coral, Tone.amber, Tone.mint, Tone.sky].enumerated()), id: \.offset) { _, tone in
+                    RoundedRectangle(cornerRadius: 3.5)
+                        .fill(LinearGradient(colors: [tone.light, tone.base], startPoint: .top, endPoint: .bottom))
+                        .overlay(RoundedRectangle(cornerRadius: 3.5).stroke(tone.deep.opacity(0.5), lineWidth: 0.8))
+                        .frame(width: 9, height: 14)
+                }
             }
-            // The brush, dipping toward the colours.
+            .offset(y: 10)
+            // The brush, lifting out of the coral well as it is picked.
             ZStack {
-                RoundedRectangle(cornerRadius: 2).soft(.cream).frame(width: 5, height: 24)
-                Capsule().fill(Tone.steel.base).frame(width: 6, height: 7).offset(y: 14)
-                Capsule().soft(.coral).frame(width: 7, height: 10).offset(y: 21)
+                RoundedRectangle(cornerRadius: 2.5).soft(.wood).frame(width: 6, height: 30)
+                Capsule().soft(.steel).frame(width: 7, height: 7).offset(y: 17)
+                Capsule().soft(.coral).frame(width: 8, height: 11).offset(y: 24)
             }
-            .rotationEffect(.degrees(36 - 12 * bump)).offset(x: 16, y: -2 + 3 * bump)
+            .rotationEffect(.degrees(-38 + 8 * bump))
+            .offset(x: 8, y: -14 - 4 * bump)
         }
     }
 }
@@ -295,62 +301,124 @@ private struct IconCooking: View {
     }
 }
 
+/// A little rocket lifting off: a side project getting off the ground.
 private struct IconIdea: View {
     let bump: CGFloat
     var body: some View {
         ZStack {
-            Circle().fill(Tone.amber.light.opacity(0.22 + 0.25 * bump)).frame(width: 54, height: 54).offset(y: -5)
-            Circle().soft(.amber).frame(width: 36, height: 36).offset(y: -6)
-            Circle().fill(Color.white.opacity(0.3)).frame(width: 9, height: 9).offset(x: -8, y: -14)
-            RoundedRectangle(cornerRadius: 3).soft(.steel).frame(width: 15, height: 11).offset(y: 16)
-            Capsule().fill(Tone.steel.deep.opacity(0.45)).frame(width: 15, height: 1.6).offset(y: 14)
-            Capsule().fill(Tone.steel.deep.opacity(0.45)).frame(width: 15, height: 1.6).offset(y: 18)
-            // A sprout where the filament would be: the idea is something growing.
-            Capsule().fill(Tone.leaf.deep).frame(width: 2.2, height: 12).offset(y: -2)
-            Ellipse().soft(.leaf).frame(width: 9, height: 5).rotationEffect(.degrees(-30)).offset(x: -5, y: -8 - 2 * bump)
-            Ellipse().soft(.leaf).frame(width: 9, height: 5).rotationEffect(.degrees(30)).offset(x: 5, y: -10 - 2 * bump)
+            // The flame, flaring as it lifts.
+            Ellipse().fill(LinearGradient(colors: [Tone.amber.light, Tone.coral.base.opacity(0)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 11, height: 16 + 8 * bump).offset(y: 22 + 4 * bump)
+            // Fins.
+            ForEach([-1.0, 1.0], id: \.self) { side in
+                RoundedRectangle(cornerRadius: 3).soft(.coral).frame(width: 9, height: 14)
+                    .rotationEffect(.degrees(side * 22)).offset(x: side * 11, y: 12)
+            }
+            // The body and its nose.
+            Capsule().soft(.cream).frame(width: 20, height: 40).offset(y: -2)
+            Ellipse().soft(.coral).frame(width: 20, height: 16).offset(y: -16).mask(Capsule().frame(width: 20, height: 40).offset(y: -2))
+            // The window.
+            Circle().soft(.sky).frame(width: 10, height: 10).offset(y: -1)
+            Circle().fill(.white.opacity(0.5)).frame(width: 3, height: 3).offset(x: -2, y: -3)
+            Star().fill(Tone.cream.light).frame(width: 7, height: 7).offset(x: 19, y: -18)
+            Star().fill(Tone.cream.light.opacity(0.8)).frame(width: 5, height: 5).offset(x: -19, y: -8)
         }
-        .scaleEffect(1 + 0.05 * bump)
+        .offset(y: -6 * bump)
+        .rotationEffect(.degrees(8))
     }
 }
 
 private struct IconSports: View {
     let bump: CGFloat
+    private struct Seams: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            let r = rect.width / 2, c = CGPoint(x: rect.midX, y: rect.midY)
+            p.move(to: CGPoint(x: c.x, y: rect.minY))
+            p.addLine(to: CGPoint(x: c.x, y: rect.maxY))
+            p.move(to: CGPoint(x: rect.minX, y: c.y))
+            p.addLine(to: CGPoint(x: rect.maxX, y: c.y))
+            // Each side seam is part of a circle centred outside the ball, meeting its edge near the
+            // top and bottom and bowing in toward the middle.
+            let radius = r * 1.167, angle = 46.7
+            p.move(to: CGPoint(x: c.x - r * 1.3 + radius * cos(-angle * .pi / 180), y: c.y + radius * sin(-angle * .pi / 180)))
+            p.addArc(
+                center: CGPoint(x: c.x - r * 1.3, y: c.y),
+                radius: radius,
+                startAngle: .degrees(-angle),
+                endAngle: .degrees(angle),
+                clockwise: false
+            )
+            p.move(to: CGPoint(
+                x: c.x + r * 1.3 + radius * cos((180 + angle) * .pi / 180),
+                y: c.y + radius * sin((180 + angle) * .pi / 180)
+            ))
+            p.addArc(
+                center: CGPoint(x: c.x + r * 1.3, y: c.y),
+                radius: radius,
+                startAngle: .degrees(180 + angle),
+                endAngle: .degrees(180 - angle),
+                clockwise: true
+            )
+            return p
+        }
+    }
+
     var body: some View {
         ZStack {
-            Circle().soft(.coral).frame(width: 42, height: 42)
-            Circle().stroke(Tone.coral.deep.opacity(0.8), lineWidth: 1.8).frame(width: 42, height: 42)
-            Capsule().fill(Tone.coral.deep.opacity(0.8)).frame(width: 1.8, height: 42)
-            Capsule().fill(Tone.coral.deep.opacity(0.8)).frame(width: 42, height: 1.8)
-            Circle().trim(from: 0.62, to: 0.88).stroke(Tone.coral.deep.opacity(0.8), lineWidth: 1.8)
-                .frame(width: 64, height: 64).offset(x: -41).frame(width: 42, height: 42).clipShape(Circle())
-            Capsule().fill(Color.white.opacity(0.3)).frame(width: 4, height: 13).rotationEffect(.degrees(35)).offset(x: -10, y: -11)
+            Circle().soft(.orange).frame(width: 42, height: 42)
+            Seams().stroke(Color(red: 0.36, green: 0.18, blue: 0.08).opacity(0.85), style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                .frame(width: 42, height: 42)
+                .clipShape(Circle())
+            Capsule().fill(Color.white.opacity(0.3)).frame(width: 4, height: 11).rotationEffect(.degrees(35)).offset(x: -11, y: -11)
         }
-        .rotationEffect(.degrees(-20 + 50 * bump))
-        .offset(y: -8 * bump * (1 - bump))
+        .rotationEffect(.degrees(-14 + 50 * bump))
+        .offset(y: -9 * bump * (1 - bump))
     }
 }
 
 private struct IconWellness: View {
     let bump: CGFloat
+    private struct Petal: Shape {
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+            p.addCurve(
+                to: CGPoint(x: rect.midX, y: rect.minY),
+                control1: CGPoint(x: rect.minX - rect.width * 0.2, y: rect.height * 0.7),
+                control2: CGPoint(x: rect.minX + rect.width * 0.1, y: rect.height * 0.15)
+            )
+            p.addCurve(
+                to: CGPoint(x: rect.midX, y: rect.maxY),
+                control1: CGPoint(x: rect.maxX - rect.width * 0.1, y: rect.height * 0.15),
+                control2: CGPoint(x: rect.maxX + rect.width * 0.2, y: rect.height * 0.7)
+            )
+            return p
+        }
+    }
+
     var body: some View {
         ZStack {
-            // A soft protective bubble around a sprout.
-            Circle().fill(RadialGradient(
-                colors: [Tone.mint.light.opacity(0.35), Tone.mint.base.opacity(0.5)],
-                center: .topLeading,
-                startRadius: 2,
-                endRadius: 40
-            ))
-            .frame(width: 50, height: 50).offset(y: -2)
-            Circle().stroke(Tone.mint.light.opacity(0.8), lineWidth: 1.6).frame(width: 50, height: 50).offset(y: -2)
-            Capsule().fill(Tone.leaf.deep).frame(width: 3, height: 20).offset(y: 6)
-            Ellipse().soft(.leaf).frame(width: 15, height: 8).rotationEffect(.degrees(-32)).offset(x: -8, y: -4 - 3 * bump)
-            Ellipse().soft(.leaf).frame(width: 15, height: 8).rotationEffect(.degrees(32)).offset(x: 8, y: -8 - 3 * bump)
-            Ellipse().fill(Tone.wood.base).frame(width: 18, height: 6).offset(y: 17)
-            Capsule().fill(Color.white.opacity(0.5)).frame(width: 3, height: 10).rotationEffect(.degrees(30)).offset(x: -15, y: -12)
+            // Still water, rippling a little when picked.
+            Ellipse().stroke(Tone.sky.light.opacity(0.7), lineWidth: 1.6).frame(width: 46 + 6 * bump, height: 12 + 2 * bump).offset(y: 18)
+            Ellipse().fill(Tone.sky.base.opacity(0.35)).frame(width: 40, height: 9).offset(y: 18)
+            // The petals, back to front.
+            ForEach([-62.0, 62.0], id: \.self) { angle in
+                Petal().soft(.blossom).frame(width: 15, height: 26).rotationEffect(
+                    .degrees(angle + (angle < 0 ? -6 : 6) * bump),
+                    anchor: .bottom
+                ).offset(y: -2)
+            }
+            ForEach([-32.0, 32.0], id: \.self) { angle in
+                Petal().soft(.blossom).frame(width: 16, height: 30).rotationEffect(
+                    .degrees(angle + (angle < 0 ? -5 : 5) * bump),
+                    anchor: .bottom
+                ).offset(y: -3)
+            }
+            Petal().soft(.blossom).frame(width: 17, height: 32).offset(y: -4 - 2 * bump)
+            Circle().soft(.amber).frame(width: 6, height: 6).offset(y: 9)
         }
-        .scaleEffect(1 + 0.06 * bump)
+        .offset(y: 2)
     }
 }
 

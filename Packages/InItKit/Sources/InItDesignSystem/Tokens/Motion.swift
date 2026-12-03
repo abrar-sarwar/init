@@ -29,7 +29,7 @@ public extension Motion {
 
     /// A slow settle for scene changes in onboarding.
     static func scene(reduceMotion: Bool) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.45)
+        reduceMotion ? nil : .easeInOut(duration: 1.1)
     }
 
     /// The guided tour moving from one stop to the next: a slower spring so Milo and the spotlight glide.
