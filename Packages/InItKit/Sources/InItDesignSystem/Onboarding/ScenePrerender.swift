@@ -102,6 +102,8 @@ final class ScenePrerender: @unchecked Sendable {
     private var inputs: Inputs?
     private var ready: [Key: SceneRecording] = [:]
     private var pending: Set<Key> = []
+    /// Where the story is, per layer (in thousandths of age): steps before it are not worth drawing.
+    private var storyFloor: [LifetimeLayer: Int] = [:]
     private var generation = 0
     private let queues: [LifetimeLayer: DispatchQueue] = Dictionary(
         uniqueKeysWithValues: LifetimeLayer.allCases.map {
@@ -127,18 +129,27 @@ final class ScenePrerender: @unchecked Sendable {
         inputs = nil
         ready = [:]
         pending = []
+        storyFloor = [:]
         generation += 1
     }
 
     /// The ready recording closest to `wanted`, never one from before `notBefore`, with the age it
     /// was recorded at. Used when the exact step is not ready yet, so the screen shows a picture a
     /// step away instead of stopping to build one.
-    func nearest(_ layer: LifetimeLayer, to wanted: Double, notBefore: Double = -.infinity) -> (age: Double, recording: SceneRecording)? {
+    /// Only one `within` of `wanted` counts, so a layer never shows a picture from another part of
+    /// the year.
+    func nearest(
+        _ layer: LifetimeLayer,
+        to wanted: Double,
+        within: Double,
+        notBefore: Double = -.infinity
+    ) -> (age: Double, recording: SceneRecording)? {
         lock.lock()
         defer { lock.unlock() }
         let target = Key(layer, wanted).milli
         let floor = notBefore.isFinite ? Key(layer, notBefore).milli : Int.min
-        let best = ready.filter { $0.key.layer == layer && $0.key.milli >= floor }
+        let reach = Int((within * 1000).rounded(.up))
+        let best = ready.filter { $0.key.layer == layer && $0.key.milli >= floor && abs($0.key.milli - target) <= reach }
             .min { abs($0.key.milli - target) < abs($1.key.milli - target) }
         return best.map { (Double($0.key.milli) / 1000, $0.value) }
     }
@@ -151,6 +162,7 @@ final class ScenePrerender: @unchecked Sendable {
             return
         }
         let floor = Key(layer, oldest).milli
+        storyFloor[layer] = floor
         for key in ready.keys where key.layer == layer && key.milli < floor {
             ready[key] = nil
         }
@@ -163,7 +175,7 @@ final class ScenePrerender: @unchecked Sendable {
         guard let queue = queues[layer] else { return }
         for (key, age) in wanted {
             queue.async { [weak self] in
-                guard let self, isCurrent(generation) else { return }
+                guard let self, isCurrent(generation), !isPassed(key) else { return }
                 var recording = SceneRecording()
                 LifetimeRenderer(
                     leaves: inputs.leaves, peas: inputs.peas, age: age, time: time, size: inputs.size, layer: layer
@@ -176,6 +188,15 @@ final class ScenePrerender: @unchecked Sendable {
                 lock.unlock()
             }
         }
+    }
+
+    /// A step the story has already gone past is not drawn late: the queue never falls behind.
+    private func isPassed(_ key: Key) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard key.milli < storyFloor[key.layer] ?? Int.min else { return false }
+        pending.remove(key)
+        return true
     }
 
     private func isCurrent(_ generation: Int) -> Bool {

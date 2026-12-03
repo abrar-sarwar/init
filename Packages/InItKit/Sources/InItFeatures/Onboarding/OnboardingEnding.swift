@@ -204,8 +204,27 @@ struct OnboardingEndingOverlay: View {
             let showButton = t >= timeline.buttonAt
             let cover = reduceMotion ? (t > 0 ? 1.0 : 0) : pow(TimelapseTimeline.smooth(t / 1.8), 2)
             VStack(spacing: Spacing.sm) {
-                dayCounter(age: age, milestone: milestone)
-                narrationView(age: age, showFirst: showFirst, showSecond: showSecond)
+                VStack(spacing: Spacing.sm) {
+                    dayCounter(age: age, milestone: milestone)
+                    narrationView(age: age, showFirst: showFirst, showSecond: showSecond)
+                }
+                // A soft shade behind the words, so they read over snow and bright sky alike: no box,
+                // just darkness fading out at the edges.
+                .background {
+                    // Deeper for the closing lines, which sit over the top of the tree (snow, the star).
+                    EllipticalGradient(
+                        colors: [.black.opacity(0.5), .black.opacity(0.3), .clear],
+                        center: .center,
+                        startRadiusFraction: 0,
+                        endRadiusFraction: 0.5
+                    )
+                    .opacity(showFirst ? 1 : 0.8)
+                    .padding(.horizontal, -80)
+                    .padding(.vertical, showFirst ? -90 : -60)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 1.0), value: showFirst)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 Spacer(minLength: 0)
                 if showButton {
                     finishButton
@@ -269,8 +288,8 @@ struct OnboardingEndingOverlay: View {
                     .foregroundStyle(.white)
                     .transition(.opacity.combined(with: .offset(y: 10)))
                 Text("Good things grow together.")
-                    .font(Typography.title3)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .font(Typography.title3.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.95))
                     .opacity(showSecond ? 1 : 0)
             } else if let line {
                 TypewriterText(line, reduceMotion: reduceMotion)

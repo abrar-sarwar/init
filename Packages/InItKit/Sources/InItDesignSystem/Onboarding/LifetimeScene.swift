@@ -127,9 +127,16 @@ public struct LifetimeScene: View {
     @ViewBuilder
     private func blended(_ layer: LifetimeLayer, toward: Double, then: Double, step: Double, size: CGSize) -> some View {
         let fade = then > toward ? max(0, min(1, 1 - (toward - age) / step)) : 0
-        let low = prerender.nearest(layer, to: toward, notBefore: age)
-        let found = prerender.nearest(layer, to: then, notBefore: age)
+        // The step itself; failing that (the background fell behind) a step either side of it, the
+        // see-through tree also from behind. Never a picture from further away in the year.
+        let low = prerender.nearest(layer, to: toward, within: step * 0.51, notBefore: age)
+            ?? prerender.nearest(layer, to: toward, within: step * 1.6, notBefore: layer == .tree ? -.infinity : age - step)
+        let found = prerender.nearest(layer, to: then, within: step * 0.51, notBefore: age)
         let high = found.flatMap { f in (low.map { f.age > $0.age } ?? true) ? f : nil }
+        // With nothing close enough ready, the layer is drawn here after all (correct, if slower),
+        // except in the first moments, while the scene is still fading in from nothing.
+        // A copy that records nothing (the warm-up held at the end) never draws on the spot either.
+        let lowOnlyRecorded = onlyRecorded && (age < 0.05 || !prepares)
         let lowAge = low?.age ?? toward
         let highAge = high?.age ?? then
         let lowSlot = Int((lowAge / step).rounded()) & 1
@@ -138,7 +145,8 @@ public struct LifetimeScene: View {
                 let isLow = slot == lowSlot
                 LifetimeLayerCanvas(
                     layer: layer, leaves: leaves, peas: peas, age: isLow ? lowAge : highAge, time: 0,
-                    recording: isLow ? low?.recording : high?.recording, onlyRecorded: onlyRecorded || (!isLow && high == nil)
+                    recording: isLow ? low?.recording : high?.recording,
+                    onlyRecorded: isLow ? lowOnlyRecorded : (onlyRecorded || high == nil)
                 )
                 .equatable()
                 .carried(from: isLow ? lowAge : highAge, to: age, size: size)
