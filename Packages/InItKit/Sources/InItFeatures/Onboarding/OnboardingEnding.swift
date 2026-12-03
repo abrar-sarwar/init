@@ -91,7 +91,8 @@ struct OnboardingEndingOverlay: View {
                             age: age,
                             time: reduceMotion ? 0 : now.timeIntervalSinceReferenceDate,
                             style: viewModel.style,
-                            milo: showSecond ? .waving : .happy
+                            milo: showSecond ? .waving : .happy,
+                            onlyRecorded: true
                         )
                         .ignoresSafeArea()
                     }
@@ -102,7 +103,8 @@ struct OnboardingEndingOverlay: View {
                         age: age,
                         time: reduceMotion ? 0 : now.timeIntervalSinceReferenceDate,
                         style: viewModel.style,
-                        milo: showSecond ? .waving : .happy
+                        milo: showSecond ? .waving : .happy,
+                        onlyRecorded: true
                     )
                     .ignoresSafeArea()
                 #endif
@@ -220,7 +222,8 @@ struct OnboardingEndingOverlay: View {
             }
         }
         .multilineTextAlignment(.center)
-        .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+        // A tight shadow: a wide blur has to be redone every time a letter is typed.
+        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
         .padding(.horizontal, Spacing.lg)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: line)
         .animation(reduceMotion ? nil : .easeOut(duration: 1.0), value: showFirst)
@@ -254,7 +257,8 @@ struct OnboardingEndingOverlay: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
         }
-        .shadow(color: .black.opacity(0.4), radius: 10, y: 3)
+        // A tight shadow: a wide blur would be redone every time the number rolls.
+        .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1.5)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: season)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(season). \(TimelapseTimeline.milestones[milestone].spoken)")
@@ -379,7 +383,8 @@ struct TypewriterText: View {
     var body: some View {
         let duration = Double(text.count) / Self.lettersPerSecond
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
-            let elapsed = context.date.timeIntervalSince(start)
+            // A frame's timestamp can be a moment before `start` was set: never count fewer than none.
+            let elapsed = max(0, context.date.timeIntervalSince(start))
             let shown = reduceMotion ? text.count : min(text.count, Int(elapsed * Self.lettersPerSecond))
             let typing = !reduceMotion && elapsed < duration + 0.6
             // The full line is laid out invisibly underneath, so the block never jumps as it types.

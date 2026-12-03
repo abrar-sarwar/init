@@ -30,8 +30,10 @@ public struct LifetimeScene: View {
         age: Double,
         time: Double = 0,
         style: MiloStyle? = nil,
-        milo: MiloAnimationState = .happy
+        milo: MiloAnimationState = .happy,
+        onlyRecorded: Bool = false
     ) {
+        self.onlyRecorded = onlyRecorded
         self.leaves = leaves
         self.peas = peas
         self.age = min(6, max(0, age))
@@ -39,6 +41,14 @@ public struct LifetimeScene: View {
         self.style = style
         self.milo = milo
     }
+
+    /// Live playback: never build a layer on the main thread. Until a layer's first recording is ready
+    /// (the first few frames, while the scene is still fading in from nothing) it is left empty.
+    /// Still pictures (previews, renders) draw directly.
+    let onlyRecorded: Bool
+
+    /// Records the layers a little ahead of the story, off the main thread (see `ScenePrerender`).
+    @State private var prerender = ScenePrerender()
 
     public var body: some View {
         GeometryReader { proxy in
@@ -50,35 +60,55 @@ public struct LifetimeScene: View {
             // Different, unrelated steps per layer, so their heavy frames rarely land together.
             let step = LifetimeLayerCanvas.backStep
             let frontStep = LifetimeLayerCanvas.backStep * 1.3
-            let ahead = min(6, (age / step).rounded(.up) * step)
+            let wantedBack = min(6, (age / step).rounded(.up) * step)
             // The front layer redraws half a step out of phase with the back one, so the two never
             // land on the same frame.
-            let frontAhead = min(6, ((age - frontStep / 3) / frontStep).rounded(.up) * frontStep + frontStep / 3)
+            let wantedFront = min(6, ((age - frontStep / 3) / frontStep).rounded(.up) * frontStep + frontStep / 3)
             // While the tree grows fast its picture is refreshed in small steps; once it is mostly grown
             // (only the seasons' colours still change, slowly) bigger steps look the same and cost far less.
-            let treeStep = age < LifetimeLayerCanvas.grownAge ? 0.04 : LifetimeLayerCanvas.grownStep
-            let treeAhead = min(6, (age / treeStep).rounded(.up) * treeStep)
+            let treeStep = Self.treeStep(at: age)
+            let wantedTree = min(6, (age / treeStep).rounded(.up) * treeStep)
             // The layers behind and in front of the tree hold still between redraws (no sway of their
             // own): what moves there is the drifting light, drawn separately.
             let slowTime = 0.0
             let frontTime = 0.0
+            let _ = prepareAhead(size: proxy.size, back: (wantedBack, step), front: (wantedFront, frontStep), tree: wantedTree)
+            // Each layer shows its recording for this step, or the nearest one that is ready: the
+            // layers behind and in front never one from behind the camera (so no edge shows), the
+            // see-through tree any. Only if nothing at all is ready yet (the very first frame) is a
+            // layer drawn on the spot.
+            let back = prerender.nearest(.back, to: wantedBack, notBefore: age)
+            let tree = prerender.nearest(.tree, to: wantedTree)
+            let front = prerender.nearest(.front, to: wantedFront, notBefore: age)
+            let ahead = back?.age ?? wantedBack
+            let treeAhead = tree?.age ?? wantedTree
+            let frontAhead = front?.age ?? wantedFront
             ZStack(alignment: .topLeading) {
-                LifetimeLayerCanvas(layer: .back, leaves: leaves, peas: peas, age: ahead, time: slowTime)
-                    .equatable()
-                    .carried(from: ahead, to: age, size: proxy.size)
+                LifetimeLayerCanvas(
+                    layer: .back, leaves: leaves, peas: peas, age: ahead, time: slowTime,
+                    recording: back?.recording, onlyRecorded: onlyRecorded
+                )
+                .equatable()
+                .carried(from: ahead, to: age, size: proxy.size)
                 // The tree redraws in small growth steps, a hair ahead of the clock, and carries to the
                 // exact camera like the other layers; its sway is the whole tree rocking from its
                 // roots on the GPU, so it costs nothing per frame.
-                LifetimeLayerCanvas(layer: .tree, leaves: leaves, peas: peas, age: treeAhead, time: 0)
-                    .equatable()
-                    .carried(from: treeAhead, to: age, size: proxy.size)
-                    .rotationEffect(
-                        .degrees(reducedClock ? 0 : 0.9 * sin(time * 1.1) * min(1, age / 1.5)),
-                        anchor: UnitPoint(x: 0.5, y: camera.groundY / max(1, proxy.size.height))
-                    )
-                LifetimeLayerCanvas(layer: .front, leaves: leaves, peas: peas, age: frontAhead, time: frontTime)
-                    .equatable()
-                    .carried(from: frontAhead, to: age, size: proxy.size)
+                LifetimeLayerCanvas(
+                    layer: .tree, leaves: leaves, peas: peas, age: treeAhead, time: 0,
+                    recording: tree?.recording, onlyRecorded: onlyRecorded
+                )
+                .equatable()
+                .carried(from: treeAhead, to: age, size: proxy.size)
+                .rotationEffect(
+                    .degrees(reducedClock ? 0 : 0.9 * sin(time * 1.1) * min(1, age / 1.5)),
+                    anchor: UnitPoint(x: 0.5, y: camera.groundY / max(1, proxy.size.height))
+                )
+                LifetimeLayerCanvas(
+                    layer: .front, leaves: leaves, peas: peas, age: frontAhead, time: frontTime,
+                    recording: front?.recording, onlyRecorded: onlyRecorded
+                )
+                .equatable()
+                .carried(from: frontAhead, to: age, size: proxy.size)
                 // Three friends walk to the tree, climb into it and become its first pod: a Circle.
                 PodGathering(age: age, camera: camera, reducedClock: reducedClock)
                 // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
@@ -94,6 +124,39 @@ public struct LifetimeScene: View {
 
     private var reducedClock: Bool {
         time == 0
+    }
+
+    /// The tree's refresh step at a point in the story: small while it grows fast, larger once grown.
+    static func treeStep(at age: Double) -> Double {
+        age < LifetimeLayerCanvas.grownAge ? 0.04 : LifetimeLayerCanvas.grownStep
+    }
+
+    /// Asks for the next stretch of each layer to be recorded in the background, well before it is on
+    /// screen, so by the time the story gets there the picture is ready and only has to be painted.
+    private func prepareAhead(size: CGSize, back: (Double, Double), front: (Double, Double), tree: Double) {
+        guard size.width > 0, size.height > 0 else { return }
+        prerender.use(.init(leaves: leaves, peas: peas, size: size))
+        let horizon = 1.2
+        func run(_ start: Double, _ step: Double) -> [Double] {
+            stride(from: start, through: min(6, start + horizon), by: step).map { min(6, $0) }
+        }
+        var treeAges: [Double] = []
+        var next = tree
+        while next <= min(6, tree + horizon) + 0.0001 {
+            treeAges.append(min(6, next))
+            let step = Self.treeStep(at: next)
+            next = min(6.0001, ((next + step) / step).rounded(.up) * step)
+            if next > 6 {
+                break
+            }
+        }
+        if treeAges.last.map({ $0 < 6 }) ?? true, tree + horizon >= 6 {
+            treeAges.append(6)
+        }
+        let keep = age - 0.05
+        prerender.prepare(.tree, ages: treeAges, time: 0, forgetBefore: min(tree, keep))
+        prerender.prepare(.back, ages: run(back.0, back.1), time: 0, forgetBefore: min(back.0, keep))
+        prerender.prepare(.front, ages: run(front.0, front.1), time: 0, forgetBefore: min(front.0, keep))
     }
 }
 
@@ -135,10 +198,27 @@ struct LifetimeLayerCanvas: View, Equatable {
     let peas: [GardenState.Pea]
     let age: Double
     let time: Double
+    /// The layer recorded ahead of time, when it is ready: then painting it is all that is left to do.
+    var recording: SceneRecording?
+    /// Draw nothing rather than build the layer here when it has not been recorded yet.
+    var onlyRecorded = false
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.onlyRecorded == b.onlyRecorded && a.layer == b.layer && a.age == b.age && a.time == b.time && a.leaves == b.leaves && a.peas == b
+            .peas
+            && (a.recording == nil) == (b.recording == nil)
+    }
 
     var body: some View {
-        Canvas(rendersAsynchronously: true) { context, size in
-            LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size, layer: layer).draw(into: &context)
+        Canvas { context, size in
+            if let recording {
+                recording.replay(into: &context)
+            } else if !onlyRecorded {
+                LifetimeRenderer(leaves: leaves, peas: peas, age: age, time: time, size: size, layer: layer).draw(into: &context)
+            }
+            #if DEBUG
+                ScenePrerender.count(layer, replayed: recording != nil)
+            #endif
         }
     }
 }
@@ -462,7 +542,7 @@ enum LifetimeLayer: CaseIterable {
     case front
 }
 
-private struct LifetimeRenderer {
+struct LifetimeRenderer {
     let leaves: [GardenState.Leaf]
     let peas: [GardenState.Pea]
     let age: Double
@@ -496,7 +576,7 @@ private struct LifetimeRenderer {
         )
     }
 
-    func draw(into context: inout GraphicsContext) {
+    func draw(into context: inout some ScenePainter) {
         let cam = camera
         let dawn = L.clamp(age / 6)
         func timed(_ name: String, _ body: () -> Void) {
@@ -548,7 +628,7 @@ private struct LifetimeRenderer {
 
     // MARK: Sky and land
 
-    private func drawSky(into context: inout GraphicsContext, dawn _: Double) {
+    private func drawSky(into context: inout some ScenePainter, dawn _: Double) {
         let look = look
         context.fill(
             Path(CGRect(origin: .zero, size: size)),
@@ -576,7 +656,7 @@ private struct LifetimeRenderer {
     }
 
     /// A few soft clouds drifting slowly, from Day 30.
-    private func drawClouds(into context: inout GraphicsContext) {
+    private func drawClouds(into context: inout some ScenePainter) {
         let reveal = L.grow(age, from: 0.4, over: 1.2)
         guard reveal > 0 else { return }
         let look = look
@@ -601,7 +681,7 @@ private struct LifetimeRenderer {
 
     /// Two ranges of soft hills that move less than the foreground as the camera pulls back, with a
     /// row of tiny pea trees along the far one once the world is old enough.
-    private func drawHills(into context: inout GraphicsContext, cam: LifetimeCamera) {
+    private func drawHills(into context: inout some ScenePainter, cam: LifetimeCamera) {
         let reveal = L.grow(age, from: 0.0, over: 1.2)
         let look = look
         for (layer, spec) in [(0, (look.hillFar, 0.34, 0.55)), (1, (look.hillNear, 0.22, 0.75))] {
@@ -635,7 +715,7 @@ private struct LifetimeRenderer {
         }
     }
 
-    private func drawGround(into context: inout GraphicsContext) {
+    private func drawGround(into context: inout some ScenePainter) {
         let half = Double(size.width) / Double(camera.scale) / 2 + 40
         let depth = Double(size.height) / Double(camera.scale)
         context.fill(
@@ -659,7 +739,7 @@ private struct LifetimeRenderer {
 
     // MARK: Small plants, gardens, village
 
-    private func drawSmallPlants(into context: inout GraphicsContext) {
+    private func drawSmallPlants(into context: inout some ScenePainter) {
         let m = L.spriteScale(age: age)
         for i in 0 ..< 48 {
             let appear = L.grow(age, from: 0.6 + 4.6 * L.rnd(i, 11), over: 0.8)
@@ -684,7 +764,7 @@ private struct LifetimeRenderer {
     }
 
     /// Raised garden beds with rows of sprouts: small gardens, from Day 30.
-    private func drawGardenBeds(into context: inout GraphicsContext) {
+    private func drawGardenBeds(into context: inout some ScenePainter) {
         let m = L.spriteScale(age: age)
         for i in 0 ..< 8 {
             let appear = L.grow(age, from: 3.2 + 0.35 * Double(i), over: 0.8)
@@ -720,7 +800,7 @@ private struct LifetimeRenderer {
     }
 
     /// Small huts: where the community lives, from Day 100 on.
-    private func drawVillage(into context: inout GraphicsContext) {
+    private func drawVillage(into context: inout some ScenePainter) {
         let m = L.spriteScale(age: age)
         for i in 0 ..< 10 {
             let appear = L.grow(age, from: 3.9 + 0.16 * Double(i), over: 0.7)
@@ -744,7 +824,7 @@ private struct LifetimeRenderer {
 
     /// Younger pea trees around the original, in three generations: the same tree's offspring.
     /// Generation 0 stands in front, 1 beside, 2 far behind; each is smaller than the one before.
-    private func drawGenerations(into context: inout GraphicsContext, generations: [Int]) {
+    private func drawGenerations(into context: inout some ScenePainter, generations: [Int]) {
         let s = L.treeScale(age: age)
         for gen in generations {
             let start = 3.8 + 0.5 * Double(gen)
@@ -771,7 +851,7 @@ private struct LifetimeRenderer {
 
     private static let miloColors: [Int] = [0x9CCB5E, 0x9CCB5E, 0x9CCB5E, 0xF2A98A, 0xBFA6E0, 0xEFD472, 0x8EC3E0]
 
-    private func drawMilos(into context: inout GraphicsContext, cam: LifetimeCamera, behindTree: Bool) {
+    private func drawMilos(into context: inout some ScenePainter, cam: LifetimeCamera, behindTree: Bool) {
         let m = L.spriteScale(age: age)
         let pxPerUnit = Double(cam.scale)
         // Milos in the back half of the ground stand behind the tree, the rest in front of it.
@@ -798,7 +878,7 @@ private struct LifetimeRenderer {
     }
 
     /// Friends sitting on the branches, at the same places the branches are, scaled with the tree.
-    private func drawPerched(_ context: inout GraphicsContext, m: Double, px: Double) {
+    private func drawPerched(_ context: inout some ScenePainter, m: Double, px: Double) {
         let s = L.treeScale(age: age)
         for b in L.branches where b.index.isMultiple(of: 3) {
             let appear = L.grow(age, from: 3.2 + 0.18 * Double(b.index), over: 0.7)
@@ -820,7 +900,7 @@ private struct LifetimeRenderer {
     }
 
     private func drawSprite(
-        _ context: inout GraphicsContext,
+        _ context: inout some ScenePainter,
         _ sprite: L.Sprite,
         px: Double,
         atY: Double? = nil,
@@ -904,7 +984,7 @@ private struct LifetimeRenderer {
 
     /// What a Milo is doing: lifting, reading, waving, watering a plant, cheering, chatting.
     private func drawActivity(
-        _ context: inout GraphicsContext,
+        _ context: inout some ScenePainter,
         _ sprite: L.Sprite,
         size: Double,
         w: Double,
@@ -1010,7 +1090,7 @@ private struct LifetimeRenderer {
     /// What drifts through the air, by season: fireflies in the dark garden, blossom petals in spring,
     /// pollen in summer, falling leaves in autumn, snow in winter, petals again at the end. At most
     /// 26 in all, drawn in screen space, and none at all under Reduce Motion.
-    private func drawSeasonParticles(into context: inout GraphicsContext) {
+    private func drawSeasonParticles(into context: inout some ScenePainter) {
         guard time != 0 else { return }
         let p = age / 6
         func window(_ lo: Double, _ hi: Double, fadeIn: Double = 0.04, fadeOut: Double = 0.04) -> Double {
@@ -1066,7 +1146,7 @@ private struct LifetimeRenderer {
 
     /// Dark grass at the bottom corners, in screen space: a layer in front of everything that moves
     /// less than the world does, from Day 100.
-    private func drawForeground(into context: inout GraphicsContext, cam _: LifetimeCamera) {
+    private func drawForeground(into context: inout some ScenePainter, cam _: LifetimeCamera) {
         let reveal = L.grow(age, from: 3.8, over: 1.5)
         guard reveal > 0 else { return }
         for i in 0 ..< 26 {
@@ -1126,7 +1206,7 @@ struct TreeArtist {
     /// lit and the underside shows as a darker edge, with a midrib on the larger ones. Leaves lie
     /// closer to horizontal than the branch they grow from, as real ones do.
     func fillLeaf(
-        _ context: inout GraphicsContext,
+        _ context: inout some ScenePainter,
         base: CGPoint,
         dir rawDir: CGPoint,
         length rawLength: Double,
@@ -1184,7 +1264,7 @@ struct TreeArtist {
 
     /// Winter dresses the tree: a string of warm lights along each branch, baubles at the branch ends
     /// and a star on top. The lights twinkle as the tree is redrawn through the season.
-    func drawFestive(_ context: inout GraphicsContext, top: CGPoint) {
+    func drawFestive(_ context: inout some ScenePainter, top: CGPoint) {
         let f = look.festive * L.grow(age, from: 2.2, over: 0.8)
         guard f > 0.02 else { return }
         let bulbs: [Color] = [
@@ -1259,7 +1339,7 @@ struct TreeArtist {
     }
 
     /// Fills everything gathered so far, then starts afresh.
-    func flushFoliage(_ context: inout GraphicsContext) {
+    func flushFoliage(_ context: inout some ScenePainter) {
         for slot in 0 ..< 4 where !batch.blades[slot].isEmpty {
             context.fill(batch.blades[slot], with: .color(look.leaf(slot)))
         }
@@ -1279,14 +1359,14 @@ struct TreeArtist {
     }
 
     /// One leaf, filled at once (for the odd leaf outside the tree, like a sprout on a pea).
-    func fillLeafNow(_ context: inout GraphicsContext, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
+    func fillLeafNow(_ context: inout some ScenePainter, base: CGPoint, dir: CGPoint, length: Double, width: Double, tone: Int) {
         fillLeaf(&context, base: base, dir: dir, length: length, width: width, tone: tone)
         flushFoliage(&context)
     }
 
     /// A cluster of individual leaves fanned around `center`, layered so the ones at the top catch the
     /// light, with a few small five-petal blossoms among them when the tree is in flower.
-    func foliage(_ context: inout GraphicsContext, center: CGPoint, radius: Double, seed: Int, full: Double) {
+    func foliage(_ context: inout some ScenePainter, center: CGPoint, radius: Double, seed: Int, full: Double) {
         guard radius > 1.5, full > 0.05 else { return }
         let count = min(16, 7 + Int(radius / 3))
         for i in 0 ..< count {
@@ -1316,7 +1396,7 @@ struct TreeArtist {
     }
 
     /// A branch as a filled shape that tapers from `w0` to `w1`, so it reads as wood, not a line.
-    private func taper(_ context: inout GraphicsContext, _ c: L.Curve, w0: Double, w1: Double, tone: Color) {
+    private func taper(_ context: inout some ScenePainter, _ c: L.Curve, w0: Double, w1: Double, tone: Color) {
         let steps = 7
         var left: [CGPoint] = [], right: [CGPoint] = []
         for i in 0 ... steps {
@@ -1341,7 +1421,7 @@ struct TreeArtist {
 
     /// A fan of leaves around a point, pointing the way the branch does.
     private func cluster(
-        _ context: inout GraphicsContext,
+        _ context: inout some ScenePainter,
         at p: CGPoint,
         direction t: CGPoint,
         count: Int,
@@ -1359,7 +1439,7 @@ struct TreeArtist {
         }
     }
 
-    func drawHero(into context: inout GraphicsContext) {
+    func drawHero(into context: inout some ScenePainter) {
         let isHero = detail == .hero
         let bark = color(0x4F7A33)
         let dark = color(0x3E6228)
@@ -1598,7 +1678,7 @@ struct TreeArtist {
     /// A pea pod hanging on its stalk: a plump, curved shell, shaded so it has volume, split open
     /// along the top to show three round peas with little sleepy faces (the friends who became it),
     /// and a tiny curled sepal where it meets the stalk.
-    private func drawPod(_ context: inout GraphicsContext, from anchor: CGPoint, size: Double, swing: Double) {
+    private func drawPod(_ context: inout some ScenePainter, from anchor: CGPoint, size: Double, swing: Double) {
         var pod = context
         pod.translateBy(x: anchor.x, y: anchor.y)
         pod.rotate(by: .radians(swing))
