@@ -226,9 +226,9 @@ struct OnboardingEndingOverlay: View {
         let day = Int(TimelapseTimeline.day(atAge: age).rounded())
         let season = TimelapseTimeline.season(atAge: age)
         return VStack(spacing: -4) {
-            // The season, in Milo's hand, changing with the light.
+            // The season, changing with the light. A label, not Milo speaking, so the system face.
             Text(season)
-                .font(Typography.scriptLarge)
+                .font(Typography.title3.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.92))
                 .id(season)
                 .transition(.opacity)
