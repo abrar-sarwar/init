@@ -211,7 +211,8 @@ struct OnboardingEndingOverlay: View {
                     finishButton
                         .disabled(viewModel.isWorking)
                         .transition(.opacity.combined(with: .offset(y: 10)))
-                        .accessibilityIdentifier("onboarding.continue")
+                        // A warm-up copy's button is not the button: it never answers to the real name.
+                        .accessibilityIdentifier(warmup == nil ? "onboarding.continue" : "onboarding.warmup.continue")
                 }
             }
             // The same button, built out of sight while the year plays: the first time a view is
