@@ -68,47 +68,25 @@ public struct LifetimeScene: View {
             // (only the seasons' colours still change, slowly) bigger steps look the same and cost far less.
             let treeStep = Self.treeStep(at: age)
             let wantedTree = min(6, (age / treeStep).rounded(.up) * treeStep)
-            // The layers behind and in front of the tree hold still between redraws (no sway of their
-            // own): what moves there is the drifting light, drawn separately.
-            let slowTime = 0.0
-            let frontTime = 0.0
             let _ = prepareAhead(size: proxy.size, back: (wantedBack, step), front: (wantedFront, frontStep), tree: wantedTree)
-            // Each layer shows its recording for this step, or the nearest one that is ready: the
-            // layers behind and in front never one from behind the camera (so no edge shows), the
-            // see-through tree any. Only if nothing at all is ready yet (the very first frame) is a
-            // layer drawn on the spot.
-            let back = prerender.nearest(.back, to: wantedBack, notBefore: age)
-            let tree = prerender.nearest(.tree, to: wantedTree)
-            let front = prerender.nearest(.front, to: wantedFront, notBefore: age)
-            let ahead = back?.age ?? wantedBack
-            let treeAhead = tree?.age ?? wantedTree
-            let frontAhead = front?.age ?? wantedFront
+            // Each layer is two pictures recorded ahead of time: the step the story is heading for and
+            // the one after it, the second fading in over the first as the story moves between them.
+            // So growth and the seasons' colours change smoothly on every frame, never in jumps.
             ZStack(alignment: .topLeading) {
-                LifetimeLayerCanvas(
-                    layer: .back, leaves: leaves, peas: peas, age: ahead, time: slowTime,
-                    recording: back?.recording, onlyRecorded: onlyRecorded
+                blended(.back, toward: wantedBack, then: min(6, wantedBack + step), step: step, size: proxy.size)
+                // The tree sways as a whole from its roots, on the GPU, so it costs nothing per frame.
+                blended(
+                    .tree,
+                    toward: wantedTree,
+                    then: min(6, wantedTree + Self.treeStep(at: wantedTree)),
+                    step: treeStep,
+                    size: proxy.size
                 )
-                .equatable()
-                .carried(from: ahead, to: age, size: proxy.size)
-                // The tree redraws in small growth steps, a hair ahead of the clock, and carries to the
-                // exact camera like the other layers; its sway is the whole tree rocking from its
-                // roots on the GPU, so it costs nothing per frame.
-                LifetimeLayerCanvas(
-                    layer: .tree, leaves: leaves, peas: peas, age: treeAhead, time: 0,
-                    recording: tree?.recording, onlyRecorded: onlyRecorded
-                )
-                .equatable()
-                .carried(from: treeAhead, to: age, size: proxy.size)
                 .rotationEffect(
                     .degrees(reducedClock ? 0 : 0.9 * sin(time * 1.1) * min(1, age / 1.5)),
                     anchor: UnitPoint(x: 0.5, y: camera.groundY / max(1, proxy.size.height))
                 )
-                LifetimeLayerCanvas(
-                    layer: .front, leaves: leaves, peas: peas, age: frontAhead, time: frontTime,
-                    recording: front?.recording, onlyRecorded: onlyRecorded
-                )
-                .equatable()
-                .carried(from: frontAhead, to: age, size: proxy.size)
+                blended(.front, toward: wantedFront, then: min(6, wantedFront + frontStep), step: frontStep, size: proxy.size)
                 // Three friends walk to the tree, climb into it and become its first pod: a Circle.
                 PodGathering(age: age, camera: camera, reducedClock: reducedClock)
                 // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
@@ -124,6 +102,35 @@ public struct LifetimeScene: View {
 
     private var reducedClock: Bool {
         time == 0
+    }
+
+    /// One layer as a blend of two recordings: `toward`, the step the story is heading for, under
+    /// `then`, the step after, which fades in as the story closes on `toward`. When the story reaches
+    /// it the pair moves on by one, and the picture on screen is the same just before and just after.
+    /// The two pictures live in two slots that alternate, so each recording is painted only once.
+    /// Both are always ahead of the story, so the camera only ever shrinks them to fit: no edge shows.
+    @ViewBuilder
+    private func blended(_ layer: LifetimeLayer, toward: Double, then: Double, step: Double, size: CGSize) -> some View {
+        let fade = then > toward ? max(0, min(1, 1 - (toward - age) / step)) : 0
+        let low = prerender.nearest(layer, to: toward, notBefore: age)
+        let found = prerender.nearest(layer, to: then, notBefore: age)
+        let high = found.flatMap { f in (low.map { f.age > $0.age } ?? true) ? f : nil }
+        let lowAge = low?.age ?? toward
+        let highAge = high?.age ?? then
+        let lowSlot = Int((lowAge / step).rounded()) & 1
+        ZStack(alignment: .topLeading) {
+            ForEach(0 ..< 2, id: \.self) { slot in
+                let isLow = slot == lowSlot
+                LifetimeLayerCanvas(
+                    layer: layer, leaves: leaves, peas: peas, age: isLow ? lowAge : highAge, time: 0,
+                    recording: isLow ? low?.recording : high?.recording, onlyRecorded: onlyRecorded || (!isLow && high == nil)
+                )
+                .equatable()
+                .carried(from: isLow ? lowAge : highAge, to: age, size: size)
+                .opacity(isLow ? 1 : fade)
+                .zIndex(isLow ? 0 : 1)
+            }
+        }
     }
 
     /// The tree's refresh step at a point in the story: small while it grows fast, larger once grown.
@@ -1262,6 +1269,54 @@ struct TreeArtist {
         }
     }
 
+    /// Snow settled on the tree in winter: a soft drift on top of every leafy cluster and along the
+    /// crown, white over a faint blue shade, all in two fills. Drawn under the lights and baubles.
+    func drawSnowOnBoughs(_ context: inout some ScenePainter, canopy: Double, lush: Double) {
+        let snow = look.snow * L.grow(age, from: 1.2, over: 0.8)
+        guard snow > 0.05, canopy > 0 else { return }
+        var white = Path()
+        var shade = Path()
+        func drift(_ center: CGPoint, _ r: Double, _ k: Int) {
+            guard r > 2.5 else { return }
+            let w = r * (0.75 + 0.45 * L.rnd(k, 81))
+            let h = r * (0.22 + 0.12 * L.rnd(k, 83))
+            let top = CGPoint(x: center.x + (L.rnd(k, 82) - 0.5) * r * 0.4, y: center.y - r * 0.52)
+            let left = CGPoint(x: top.x - w / 2, y: top.y + h * 0.3)
+            let right = CGPoint(x: top.x + w / 2, y: top.y + h * 0.3)
+            // A rounded top and a gently scalloped underside, like snow sitting on leaves.
+            var p = Path()
+            p.move(to: left)
+            p.addQuadCurve(to: right, control: CGPoint(x: top.x, y: top.y - h * 1.2))
+            p.addQuadCurve(
+                to: CGPoint(x: top.x + w * 0.12, y: top.y + h * 0.55),
+                control: CGPoint(x: top.x + w * 0.35, y: top.y + h * 0.75)
+            )
+            p.addQuadCurve(to: left, control: CGPoint(x: top.x - w * 0.3, y: top.y + h * 0.95))
+            p.closeSubpath()
+            white.addPath(p)
+            shade.addEllipse(in: CGRect(x: top.x - w * 0.44, y: top.y + h * 0.1, width: w * 0.88, height: h * 0.75))
+        }
+        for b in L.branches {
+            let f = L.grow(age, from: b.starts, over: 1.4)
+            guard f > 0 else { continue }
+            let c = swayedCurve(L.branchCurve(b, growth: f))
+            let r = (15 + 9 * L.rnd(b.index + seed, 51)) * canopy * f * (1 + 0.4 * lush)
+            drift(c.end, r, b.index * 7 + seed)
+            if detail == .hero {
+                drift(L.quad(c, 0.62), r * 0.5, b.index * 7 + seed + 3)
+            }
+        }
+        let crown = L.grow(age, from: 3.4, over: 2)
+        for k in 0 ..< 7 where crown > 0 {
+            let p = swayed(L.stemPoint(0.6 + 0.062 * Double(k)))
+            let r = (14 + 8 * L.rnd(k + seed, 55)) * crown * (1 + 0.3 * lush)
+            let dx = (L.rnd(k + seed, 56) - 0.5) * 26 * crown
+            drift(CGPoint(x: p.x + dx, y: p.y), r, k * 11 + seed + 40)
+        }
+        context.fill(shade, with: .color(Color(red: 0.72, green: 0.8, blue: 0.9).opacity(0.75 * snow)))
+        context.fill(white, with: .color(Color(red: 0.97, green: 0.98, blue: 1).opacity(0.96 * snow)))
+    }
+
     /// Winter dresses the tree: a string of warm lights along each branch, baubles at the branch ends
     /// and a star on top. The lights twinkle as the tree is redrawn through the season.
     func drawFestive(_ context: inout some ScenePainter, top: CGPoint) {
@@ -1549,6 +1604,7 @@ struct TreeArtist {
 
         // Everything gathered so far goes down now: canopy, branch leaves and blossoms over the wood.
         flushFoliage(&context)
+        drawSnowOnBoughs(&context, canopy: canopy, lush: lush)
         guard isHero else { return }
         drawFestive(&context, top: swayed(L.stemPoint(reach)))
 

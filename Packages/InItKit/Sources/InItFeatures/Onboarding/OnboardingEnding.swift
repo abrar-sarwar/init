@@ -128,6 +128,21 @@ struct OnboardingEndingOverlay: View {
         }
     }
 
+    /// The button that ends onboarding.
+    private var finishButton: some View {
+        Button {
+            Task { await viewModel.advance() }
+        } label: {
+            HStack(spacing: Spacing.sm) {
+                if viewModel.isWorking {
+                    ProgressView().tint(colors.textOnAccent)
+                }
+                Text("I'm InIt")
+            }
+        }
+        .buttonStyle(.inIt(.primary, fullWidth: true))
+    }
+
     /// The day counter, Milo's words and the button.
     @ViewBuilder
     private func textLayer(elapsed: Double) -> some View {
@@ -145,20 +160,20 @@ struct OnboardingEndingOverlay: View {
                 narrationView(age: age, showFirst: showFirst, showSecond: showSecond)
                 Spacer(minLength: 0)
                 if showButton {
-                    Button {
-                        Task { await viewModel.advance() }
-                    } label: {
-                        HStack(spacing: Spacing.sm) {
-                            if viewModel.isWorking {
-                                ProgressView().tint(colors.textOnAccent)
-                            }
-                            Text("I'm InIt")
-                        }
-                    }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .disabled(viewModel.isWorking)
-                    .transition(.opacity.combined(with: .offset(y: 10)))
-                    .accessibilityIdentifier("onboarding.continue")
+                    finishButton
+                        .disabled(viewModel.isWorking)
+                        .transition(.opacity.combined(with: .offset(y: 10)))
+                        .accessibilityIdentifier("onboarding.continue")
+                }
+            }
+            // The same button, built out of sight while the year plays: the first time a view is
+            // made costs a frame of setup, and this way that frame is spent here, not as it appears.
+            .background(alignment: .bottom) {
+                if !showButton {
+                    finishButton
+                        .hidden()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, Spacing.screenMargin)
