@@ -111,10 +111,11 @@ public struct TimelapseTimeline: Sendable, Equatable {
     public static func season(atAge age: Double) -> String {
         let p = min(1, max(0, age / 6))
         switch p {
-        case ..<0.4: return "Spring"
-        case ..<0.56: return "Summer"
-        case ..<0.74: return "Autumn"
-        case ..<0.88: return "Winter"
+        // Where each season's look is strongest (`YearLook` keyframes), so the name matches the picture.
+        case ..<0.37: return "Spring"
+        case ..<0.55: return "Summer"
+        case ..<0.705: return "Autumn"
+        case ..<0.835: return "Winter"
         default: return "Spring again"
         }
     }

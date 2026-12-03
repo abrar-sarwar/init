@@ -48,16 +48,18 @@ public struct LifetimeScene: View {
             // camera of this frame by a transform the GPU applies for free. The tree is drawn every
             // frame, so its growth never steps; the zoom never steps either, because of the transform.
             // Different, unrelated steps per layer, so their heavy frames rarely land together.
-            let step = 0.07
-            let frontStep = 0.09
+            let step = LifetimeLayerCanvas.backStep
+            let frontStep = LifetimeLayerCanvas.backStep * 1.3
             let ahead = min(6, (age / step).rounded(.up) * step)
             // The front layer redraws half a step out of phase with the back one, so the two never
             // land on the same frame.
             let frontAhead = min(6, ((age - frontStep / 3) / frontStep).rounded(.up) * frontStep + frontStep / 3)
             let treeStep = 0.04
             let treeAhead = min(6, (age / treeStep).rounded(.up) * treeStep)
-            let slowTime = reducedClock ? 0 : (time / 0.14).rounded(.down) * 0.14
-            let frontTime = reducedClock ? 0 : ((time - 0.05) / 0.17).rounded(.down) * 0.17 + 0.05
+            // The layers behind and in front of the tree hold still between redraws (no sway of their
+            // own): what moves there is the drifting light, drawn separately.
+            let slowTime = 0.0
+            let frontTime = 0.0
             ZStack(alignment: .topLeading) {
                 LifetimeLayerCanvas(layer: .back, leaves: leaves, peas: peas, age: ahead, time: slowTime)
                     .equatable()
@@ -97,6 +99,17 @@ public struct LifetimeScene: View {
 /// redraw it) while its inputs are unchanged.
 struct LifetimeLayerCanvas: View, Equatable {
     static let step = 0.05
+
+    /// How far the story moves between redraws of the layers behind and in front of the tree.
+    static var backStep: Double {
+        #if DEBUG
+            if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-test-back-step=") }),
+               let value = Double(arg.dropFirst("--ui-test-back-step=".count)) {
+                return value
+            }
+        #endif
+        return 0.14
+    }
 
     let layer: LifetimeLayer
     let leaves: [GardenState.Leaf]
@@ -499,6 +512,8 @@ private struct LifetimeRenderer {
         tree.scaleBy(x: s, y: s)
         if wants(.tree) {
             timed("TREE") { TreeArtist(age: age, time: time, leaves: leaves, peas: peas, look: look).drawHero(into: &tree) }
+            // The peas sitting in its branches are part of the tree's layer, so they sway with it.
+            timed("perched") { drawPerched(&world, m: L.spriteScale(age: age), px: Double(cam.scale)) }
         }
 
         if wants(.front) {
@@ -747,7 +762,6 @@ private struct LifetimeRenderer {
                 drawSprite(&context, sprite, px: pxPerUnit)
             }
         } else {
-            drawPerched(&context, m: m, px: pxPerUnit)
             for sprite in L.sprites where sprite.spawns <= age && sprite.ground >= midGround {
                 drawSprite(&context, sprite, px: pxPerUnit)
             }

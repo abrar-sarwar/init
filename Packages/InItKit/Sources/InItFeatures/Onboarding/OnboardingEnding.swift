@@ -166,6 +166,14 @@ struct OnboardingEndingOverlay: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .opacity(cover)
+            // A soft tick for every week the counter passes, so the year is felt as it rolls by, growing
+            // firmer through the seasons toward Day 365. At most one per update, never a burst.
+            .onChange(of: Int(TimelapseTimeline.day(atAge: age) / 7)) { old, new in
+                guard new > old, t > 0, t < timeline.arrival(of: 6) else { return }
+                let day = TimelapseTimeline.day(atAge: age)
+                haptic = day < 120 ? .soft : (day < 270 ? .light : .medium)
+                hapticCount += 1
+            }
             .onChange(of: beatIndex(at: elapsed)) { old, new in
                 // One beat at a time, and never a catch-up of beats already passed.
                 if new == old + 1 {
