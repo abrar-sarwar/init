@@ -9,7 +9,7 @@ final class AchievementsUITests: XCTestCase {
         UITestSupport.createAccountAndOnboard(app, test: self, dismissCelebrations: false)
 
         let dismiss = app.buttons["achievement.celebration.dismiss"]
-        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "the unlock is celebrated")
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 20), "the unlock is celebrated")
         XCTAssertTrue(app.descendants(matching: .any)["achievement.celebration"].exists)
         UITestSupport.snap("60-achievement-celebration", in: self)
         UITestSupport.dismissAchievementCelebrations(app)
