@@ -344,10 +344,42 @@ public struct CommitmentCalendar: Sendable {
 
     // MARK: Status
 
-    /// Entries that can count toward `goal` at `now`: its own, positive, from its start, not in the future.
-    private func counted(_ entries: [ProgressEntry], for goal: Goal, asOf now: Date) -> [ProgressEntry] {
-        entries.filter { $0.goalID == goal.id && $0.recordedAt >= goal.startDate && $0.recordedAt <= now }
+    /// Entries that can count toward `goal` at `now`: its own, from its start, not in the future.
+    ///
+    /// This is the one place entries become progress, so everything that totals a period (status,
+    /// history, completions, the engine's snapshot and streak) counts the same way. For a goal that
+    /// counts once per day (`GoalTarget.countsOncePerDay`) each day's first positive entry counts as
+    /// one and the rest of that day's entries stay in the history without adding to the period.
+    public func countable(_ entries: [ProgressEntry], for goal: Goal, asOf now: Date) -> [ProgressEntry] {
+        let sorted = entries.filter { $0.goalID == goal.id && $0.recordedAt >= goal.startDate && $0.recordedAt <= now }
             .sorted { ($0.recordedAt, $0.id.description) < ($1.recordedAt, $1.id.description) }
+        guard goal.target.countsOncePerDay else { return sorted }
+        let own = ownCalendar(for: goal)
+        var days = Set<String>()
+        return sorted.compactMap { entry in
+            guard entry.value > 0, days.insert(Self.dayKey(entry.recordedAt, own)).inserted else { return nil }
+            var day = entry
+            day.value = 1
+            return day
+        }
+    }
+
+    private func counted(_ entries: [ProgressEntry], for goal: Goal, asOf now: Date) -> [ProgressEntry] {
+        countable(entries, for: goal, asOf: now)
+    }
+
+    /// True when a day-counted goal already has its day: logging again on `date` would add nothing.
+    public func dayAlreadyCounted(on date: Date, for goal: Goal, existing: [ProgressEntry]) -> Bool {
+        guard goal.target.countsOncePerDay else { return false }
+        let own = ownCalendar(for: goal)
+        let key = Self.dayKey(date, own)
+        return existing.contains { $0.goalID == goal.id && $0.value > 0 && Self.dayKey($0.recordedAt, own) == key }
+    }
+
+    /// The identifier of the one manual entry a day-counted goal can have for a day. Like
+    /// `checkOffID`, a second tap, a retry or another device produce the same identifier.
+    public static func dayCheckInID(goal: GoalID, dayKey: String) -> ProgressEntryID {
+        ProgressEntryID(StableID.uuid("\(goal.rawValue.uuidString)|day|\(dayKey)"))
     }
 
     /// The moment a run of entries first reached `target`, if it did.

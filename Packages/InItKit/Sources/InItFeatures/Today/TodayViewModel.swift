@@ -147,6 +147,17 @@ public final class TodayViewModel {
         items.filter { !$0.snapshot.isComplete && !$0.isResting }
     }
 
+    /// Open commitments that are waiting on the person: they can be checked in by hand right now.
+    /// The "Check in" menu lists exactly these.
+    public var needsAction: [GoalProgressItem] {
+        open.filter { $0.policy.needsAction($0.commitment) }
+    }
+
+    /// Open commitments InIt is counting by itself (Apple Health, gym visits, the focus timer).
+    public var trackedAutomatically: [GoalProgressItem] {
+        open.filter(\.policy.isAutomatic)
+    }
+
     /// Goals nothing is asked of today: a scheduled rest day, not started yet, or ended.
     public var resting: [GoalProgressItem] {
         items.filter { !$0.snapshot.isComplete && $0.isResting }
@@ -446,14 +457,26 @@ public final class TodayViewModel {
     ///
     /// A yes/no goal that is already answered for the period, or resting today, is left alone:
     /// the tap is taken as handled, nothing is written, and the row already says why.
+    ///
+    /// Taps that arrive while one for the same goal is still saving are absorbed: the person pressed
+    /// once, the screen was slow. A goal InIt tracks by itself takes no tap at all, and a goal that is
+    /// already complete for its period isn't offered an ordinary check-in again.
     public func quickCheckIn(_ goal: Goal) async -> Bool {
+        let policy = TrackingPolicy(for: goal)
+        guard policy.allowsManualCheckIn, !policy.isAutomatic || policy.input == .tap, !checkingIn.contains(goal.id) else { return true }
+        checkingIn.insert(goal.id)
+        defer { checkingIn.remove(goal.id) }
         let commitments = CommitmentService(dependencies: dependencies)
-        guard let entry = CheckInViewModel.quickEntry(for: goal, now: dependencies.dateProvider.now(), calendar: commitments.calendar)
+        let now = dependencies.dateProvider.now()
+        if let status = items.first(where: { $0.goal.id == goal.id })?.commitment, status.isComplete, status.period.contains(now) {
+            return true
+        }
+        guard let entry = CheckInViewModel.quickEntry(for: goal, now: now, calendar: commitments.calendar)
         else { return false }
         do {
-            try await commitments.record(entry, for: goal)
+            let logged = try await commitments.log(entry, for: goal)
             lastQuickCheckIn = goal.id
-            await progressRecorded(on: goal)
+            await progressRecorded(on: goal, completedPeriod: logged.completedAPeriod)
             return true
         } catch is CommitmentError {
             await load()
@@ -462,6 +485,9 @@ public final class TodayViewModel {
             return false
         }
     }
+
+    /// Goals with a quick check-in still saving.
+    private var checkingIn: Set<GoalID> = []
 
     // MARK: Days
 
@@ -535,7 +561,11 @@ public final class TodayViewModel {
 
     /// Reloads after progress was recorded anywhere (a row, the check-in sheet, a timer) and lets
     /// Milo react to what actually changed.
-    public func progressRecorded(on goal: Goal) async {
+    /// - Parameter completedPeriod: the write that just happened recorded the period as complete
+    ///   (`CommitmentService.Logged`). That record is written once per period, so this is true once,
+    ///   and it is what Milo celebrates. Without it the load below would find the period already
+    ///   recorded and the finish would go uncelebrated.
+    public func progressRecorded(on goal: Goal, completedPeriod: Bool = false) async {
         let wasComplete = items.first { $0.goal.id == goal.id }?.snapshot.isComplete ?? false
         let hadEntries = totalEntries
         holdsReactionFeed = true
@@ -544,7 +574,7 @@ public final class TodayViewModel {
         guard let item = items.first(where: { $0.goal.id == goal.id }) else { return }
         // Completing is celebrated when the period is recorded as complete, which happens once.
         // Removing an entry and logging it again shows the goal as done without a second cheer.
-        let completed = !wasComplete && item.snapshot.isComplete && newlyCompleted.contains(goal.id)
+        let completed = !wasComplete && item.snapshot.isComplete && (completedPeriod || newlyCompleted.contains(goal.id))
         let checkIn = MiloMoments.checkIn(.init(
             isFirstEver: hadEntries == 0 && totalEntries > 0,
             completedGoal: completed,

@@ -41,11 +41,26 @@ public struct CommitmentService: Sendable {
         await status(for: goal, entries: (try? dependencies.goals.entries(for: goal.id)) ?? [])
     }
 
+    /// What a write did: the entry as stored, and the periods it completed just now. A period is
+    /// in `completed` at most once ever, so it is what decides whether to celebrate.
+    public struct Logged: Sendable {
+        public let entry: ProgressEntry
+        public let completed: [PeriodCompletion]
+
+        public var completedAPeriod: Bool {
+            !completed.isEmpty
+        }
+    }
+
     /// Checks off a yes/no goal for the period `date` falls in (now, unless an earlier day is being
     /// corrected). Refuses when the period is already answered, the day is a rest day, or the goal
     /// is outside its dates.
     @discardableResult
     public func checkOff(_ goal: Goal, on date: Date? = nil, note: String? = nil) async throws -> ProgressEntry {
+        try await logCheckOff(goal, on: date, note: note).entry
+    }
+
+    private func logCheckOff(_ goal: Goal, on date: Date?, note: String?) async throws -> Logged {
         let moment = min(date ?? now, now)
         let entries = try await dependencies.goals.entries(for: goal.id)
         let status = status(for: goal, entries: entries, on: moment)
@@ -59,31 +74,56 @@ public struct CommitmentService: Sendable {
         let entry = calendar.checkOff(for: goal, at: moment, note: note)
         try await dependencies.goals.record(entry)
         await AchievementEventPublisher(dependencies: dependencies).progressRecorded(entry, for: goal)
-        await settle(goal)
-        return entry
+        let completed = await settle(goal)
+        return Logged(entry: entry, completed: completed)
     }
 
     /// Records an entry. A yes/no goal is routed to `checkOff`, so it can only ever be answered
     /// once for the period; anything else is recorded as it is.
     @discardableResult
     public func record(_ entry: ProgressEntry, for goal: Goal) async throws -> ProgressEntry {
+        try await log(entry, for: goal).entry
+    }
+
+    /// Records a person's own entry, following the goal's `TrackingPolicy`:
+    /// - an automatically tracked goal with no manual fallback refuses it;
+    /// - a day-counted goal takes one entry per day, under a stable identifier, and refuses a second;
+    /// - a yes/no goal is answered once per period.
+    /// Automatic imports don't come through here: they write their own entries and are settled.
+    @discardableResult
+    public func log(_ entry: ProgressEntry, for goal: Goal) async throws -> Logged {
+        let policy = TrackingPolicy(for: goal)
+        if entry.source == .manual, !policy.allowsManualCheckIn {
+            throw CommitmentError.trackedAutomatically
+        }
         if goal.target.metric == .completion {
-            return try await checkOff(goal, on: entry.recordedAt, note: entry.note)
+            return try await logCheckOff(goal, on: entry.recordedAt, note: entry.note)
         }
         let known = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+        var entry = entry
+        if goal.target.countsOncePerDay, entry.source == .manual {
+            let moment = min(entry.recordedAt, now)
+            if calendar.dayAlreadyCounted(on: moment, for: goal, existing: known) {
+                throw CommitmentError.alreadyCountedToday(next: calendar.nextCommitment(for: goal, after: moment))
+            }
+            entry = ProgressEntry(
+                id: CommitmentCalendar.dayCheckInID(goal: goal.id, dayKey: calendar.dayKey(moment, for: goal)),
+                goalID: goal.id, value: 1, recordedAt: moment, source: .manual, note: entry.note
+            )
+        }
         let before = status(for: goal, entries: known, on: entry.recordedAt)
         try await dependencies.goals.record(entry)
         let publisher = AchievementEventPublisher(dependencies: dependencies)
         await publisher.progressRecorded(entry, for: goal)
-        let after = status(for: goal, entries: known + [entry], on: entry.recordedAt)
+        let after = status(for: goal, entries: known.filter { $0.id != entry.id } + [entry], on: entry.recordedAt)
         if !after.isLimit, after.target > 0 {
             await publisher.progressMilestone(
                 for: goal, periodKey: after.period.key,
                 from: min(1, before.accumulated / before.target), to: min(1, after.accumulated / after.target)
             )
         }
-        await settle(goal)
-        return entry
+        let completed = await settle(goal)
+        return Logged(entry: entry, completed: completed)
     }
 
     /// Whether writing `entry` would answer a yes/no commitment that is already answered. Used by
@@ -186,6 +226,22 @@ public enum CommitmentFormatter {
         case .whole:
             return period.end.map { "By \($0.formatted(day.weekday(.omitted).month(.abbreviated).day().year(.omitted)))" } ?? "One-time target"
         }
+    }
+
+    /// "3 of 5 sessions this week", "1,200 of 10,000 steps today", "Done today". One sentence for
+    /// where a period stands, used by rows and the goal's page.
+    public static func progressLine(_ status: CommitmentStatus, metric: GoalMetric) -> String {
+        let period = periodWord(status.period)
+        if status.isBinary {
+            return status.isComplete ? "Done \(period)" : "Not done \(period)"
+        }
+        let amount: (Double) -> String = { value in
+            switch metric {
+            case .duration: (value / 60).formatted(.number.precision(.fractionLength(0)))
+            default: value.formatted(.number.precision(.fractionLength(0 ... 1)))
+            }
+        }
+        return "\(amount(status.accumulated)) of \(amount(status.target)) \(metric.unitLabel) \(period)"
     }
 
     /// The one line a row shows instead of "Today" once there is something more exact to say.

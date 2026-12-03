@@ -88,6 +88,11 @@ public struct CheckInSheet: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("How much?").font(Typography.headline)
             switch viewModel.goal.target.metric {
+            case .count where viewModel.isSingleTap:
+                // A goal that counts days: the day counts once, so there's no amount to choose.
+                Text("Counts this day toward \(CommitmentFormatter.periodWord(viewModel.goalPeriod))'s goal.")
+                    .font(Typography.body).foregroundStyle(colors.textSecondary)
+                    .accessibilityIdentifier("checkin.oncePerDay")
             case .count:
                 Stepper(value: $viewModel.count, in: 1 ... 99) {
                     Text("\(viewModel.count) \(viewModel.unitLabel)").font(Typography.numeral)

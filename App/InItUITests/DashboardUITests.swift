@@ -68,7 +68,10 @@ final class DashboardUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 5))
         UITestSupport.snap("today-06-notifications", in: self)
         app.buttons["notifications.done"].tap()
-        UITestSupport.tap("today.quick.log", in: app)
+        // The full activity log lives in Settings (Profile), not on Today.
+        XCTAssertFalse(everything(app)["today.quick.log"].exists, "Today no longer carries a Log button")
+        UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.tap("profile.activityLog", in: app)
         XCTAssertTrue(everything(app)["screen.activityLog"].waitForExistence(timeout: 6))
         UITestSupport.snap("today-07-activity-log", in: self)
     }

@@ -22,8 +22,10 @@ ProgressionEngine (unchanged: never imports a device framework)
 - `TrackingCoordinator.sync()` runs when Today loads, after connecting a source, and from
   "Sync now". It is idempotent: the entry id is a pure function of goal, source and dedup key, and
   `record` replaces by id.
-- Manual check-ins always work. A source that is unavailable, denied or empty is skipped; it never
-  produces a zero.
+- Manual check-ins follow `TrackingPolicy` (ADR 0031): a goal fed by a measured source (steps, distance, sleep,
+  energy, minutes) takes none, so nothing is counted twice; a goal fed by workouts or gym visits keeps a one-tap
+  manual fallback on its page; manual goals always take check-ins. A source that is unavailable, denied or empty is
+  skipped; it never produces a zero.
 
 ## Apple Health in onboarding
 

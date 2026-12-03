@@ -15,6 +15,11 @@ public final class CheckInViewModel {
     public var recordedAt = Date()
     public private(set) var errorMessage: String?
     public private(set) var isSaving = false
+    /// True after a save that completed the period. Each period completes once, so this is what
+    /// tells the screen behind the sheet to celebrate.
+    public private(set) var completedPeriod = false
+    /// A goal that counts days already has the chosen day.
+    public private(set) var dayAlreadyCounted = false
     /// Where the commitment stands for the day chosen in the sheet. `nil` until loaded.
     public private(set) var status: CommitmentStatus?
     private let dependencies: AppDependencies
@@ -37,8 +42,29 @@ public final class CheckInViewModel {
         goal.target.metric == .completion
     }
 
+    /// How this goal may be checked in, from the one policy every screen uses.
+    public var policy: TrackingPolicy {
+        TrackingPolicy(for: goal)
+    }
+
+    /// The period the chosen day falls in.
+    public var goalPeriod: CommitmentPeriod {
+        status?.period ?? service.calendar.period(for: goal, containing: recordedAt)
+    }
+
+    /// One tap is all the sheet asks for: a yes/no goal, or a goal that counts days.
+    public var isSingleTap: Bool {
+        policy.input == .tap
+    }
+
     /// A yes/no commitment that can't be answered for the chosen day, and why. `nil` when it can.
     public var lockedReason: String? {
+        if !policy.allowsManualCheckIn {
+            return CommitmentError.trackedAutomatically.errorDescription
+        }
+        if dayAlreadyCounted {
+            return "This day already counts toward \(CommitmentFormatter.periodWord(goalPeriod))'s goal."
+        }
         guard isBinary, let status, !status.acceptsCompletion else { return nil }
         let calendar = service.calendar.ownCalendar(for: goal)
         let next = CommitmentFormatter.next(status, now: dependencies.dateProvider.now(), calendar: calendar)
@@ -51,6 +77,7 @@ public final class CheckInViewModel {
     public func refreshStatus() async {
         let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
         status = service.status(for: goal, entries: entries, on: recordedAt)
+        dayAlreadyCounted = service.calendar.dayAlreadyCounted(on: recordedAt, for: goal, existing: entries)
     }
 
     /// The entry value in the metric's base unit (seconds for duration), or nil when invalid.
@@ -71,12 +98,19 @@ public final class CheckInViewModel {
     }
 
     public func save() async -> ProgressEntry? {
-        guard let value else {
+        // A second tap while the first is saving is the same check-in, not another one.
+        guard !isSaving else { return nil }
+        guard policy.allowsManualCheckIn else {
+            errorMessage = CommitmentError.trackedAutomatically.errorDescription
+            return nil
+        }
+        guard let value = isSingleTap ? 1 : value else {
             errorMessage = "Enter an amount greater than zero."
             return nil
         }
         isSaving = true
         defer { isSaving = false }
+        completedPeriod = false
         let entry = ProgressEntry(
             goalID: goal.id,
             value: value,
@@ -87,9 +121,10 @@ public final class CheckInViewModel {
         do {
             // A yes/no goal comes back as the period's one check-off; a period that is already
             // answered is refused rather than answered again.
-            let saved = try await service.record(entry, for: goal)
+            let logged = try await service.log(entry, for: goal)
+            completedPeriod = logged.completedAPeriod
             await refreshStatus()
-            return saved
+            return logged.entry
         } catch let error as CommitmentError {
             await refreshStatus()
             errorMessage = lockedReason ?? error.errorDescription

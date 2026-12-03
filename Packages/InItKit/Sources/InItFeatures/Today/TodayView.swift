@@ -15,6 +15,8 @@ public struct TodayView: View {
     private let dependencies: AppDependencies
     @State private var showEditor = false
     @State private var checkInGoal: Goal?
+    /// A goal opened from a dashboard tile rather than a row.
+    @State private var openedGoal: Goal?
     /// The day a check-in is for, when it isn't today (a correction made from an earlier day).
     @State private var checkInDate: Date?
     @State private var showDone = false
@@ -155,6 +157,9 @@ public struct TodayView: View {
             .clearingFloatingTabBar()
             .reloadingWhenPeopleChange { await viewModel.load() }
             .task { await GoalMatchingService(dependencies: dependencies).syncAll() }
+            .navigationDestination(item: $openedGoal) { goal in
+                GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.progressRecorded(on: goal) } }
+            }
             .navigationDestination(for: Goal.self) { goal in
                 GoalDetailView(goal: goal, dependencies: dependencies) { Task { await viewModel.progressRecorded(on: goal) } }
             }
@@ -192,8 +197,9 @@ public struct TodayView: View {
             GoalMatchDiscoveryView(viewModel: route.model)
         })
         .sheet(item: $checkInGoal, onDismiss: { checkInDate = nil }, content: { goal in
-            CheckInSheet(viewModel: CheckInViewModel(goal: goal, dependencies: dependencies, date: checkInDate)) { _ in
-                Task { await viewModel.progressRecorded(on: goal) }
+            let sheet = CheckInViewModel(goal: goal, dependencies: dependencies, date: checkInDate)
+            CheckInSheet(viewModel: sheet) { _ in
+                Task { await viewModel.progressRecorded(on: goal, completedPeriod: sheet.completedPeriod) }
             }
         })
         // The day changed while the app was open (midnight, or the clock or time zone moved): the
@@ -358,12 +364,13 @@ public struct TodayView: View {
             QuickAction(title: "New goal", systemImage: "plus", isPrimary: true) { showEditor = true }
                 .tutorialTarget(.newGoal)
                 .accessibilityIdentifier("today.newGoal")
-            if viewModel.open.count == 1, let only = viewModel.open.first {
+            // Only goals waiting on the person: automatically tracked ones count themselves.
+            if viewModel.needsAction.count == 1, let only = viewModel.needsAction.first {
                 QuickAction(title: "Check in", systemImage: "checkmark") { checkIn(only.goal) }
                     .accessibilityIdentifier("today.quick.checkIn")
-            } else if !viewModel.open.isEmpty {
+            } else if !viewModel.needsAction.isEmpty {
                 Menu {
-                    ForEach(viewModel.open) { item in
+                    ForEach(viewModel.needsAction) { item in
                         Button(item.goal.title, systemImage: item.goal.category.symbolName) { checkIn(item.goal) }
                     }
                 } label: {
@@ -371,10 +378,8 @@ public struct TodayView: View {
                 }
                 .accessibilityIdentifier("today.quick.checkIn")
             }
-            QuickAction(title: "Meal", systemImage: "fork.knife") { showNutrition = true }
-                .accessibilityIdentifier("today.quick.meal")
-            QuickAction(title: "Log", systemImage: "list.bullet") { showLog = true }
-                .accessibilityIdentifier("today.quick.log")
+            // Meals and the full activity log live in Settings (Profile > Settings) now; a dashboard
+            // tile the person added still opens them from here.
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.quickActions")
@@ -428,8 +433,13 @@ public struct TodayView: View {
     private func open(_ destination: DashboardModuleState.Destination) {
         switch destination {
         case let .goal(id):
-            if let goal = viewModel.items.first(where: { $0.goal.id == id })?.goal {
-                checkInGoal = goal
+            if let item = viewModel.items.first(where: { $0.goal.id == id }) {
+                // A goal tracked automatically has nothing to log by hand: open its page instead.
+                if item.policy.needsAction(item.commitment) {
+                    checkInGoal = item.goal
+                } else {
+                    openedGoal = item.goal
+                }
             }
         case .nutrition: showNutrition = true
         case .trackingSettings: showTracking = true
@@ -444,7 +454,13 @@ public struct TodayView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Today", subtitle: commitmentsSubtitle)
             ForEach(viewModel.open) { item in
-                GoalCard(item, trailing: quickAction(for: item.goal), now: viewModel.now, opensGoal: true)
+                // A goal InIt counts by itself (Apple Health, gym visits, the focus timer) has no check-in button.
+                GoalCard(
+                    item,
+                    trailing: item.policy.isAutomatic ? trackedMark(item) : quickAction(for: item.goal),
+                    now: viewModel.now,
+                    opensGoal: true
+                )
             }
             // Nothing is asked of these today, so there is nothing to tap: the row says why and what is next.
             ForEach(viewModel.resting) { item in
@@ -466,6 +482,19 @@ public struct TodayView: View {
             parts.append("\(viewModel.resting.count) resting")
         }
         return parts.joined(separator: viewModel.open.isEmpty ? " " : " · ")
+    }
+
+    /// Shown instead of a check-in button on a goal that is tracked automatically.
+    private func trackedMark(_ item: GoalProgressItem) -> AnyView {
+        let source = item.policy.source.flatMap { id in TrackingSource.all.first { $0.id == id } }
+        return AnyView(
+            Image(systemName: source?.symbolName ?? "arrow.triangle.2.circlepath")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(colors.textTertiary)
+                .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                .accessibilityLabel("Tracked automatically\(source.map { " from \($0.title)" } ?? "")")
+                .accessibilityIdentifier("today.tracked.\(item.goal.id.rawValue.uuidString)")
+        )
     }
 
     private var restingMark: AnyView {
