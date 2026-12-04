@@ -98,10 +98,21 @@ public struct GoalSuggestion: Identifiable, Sendable, Hashable {
         case .completion:
             return cadence == .weekly ? "once a week" : (cadence == .monthly ? "once a month" : "once a day")
         case .duration:
-            return "\(Self.number(amount)) \(amount == 1 ? "minute" : "minutes") \(period)"
+            return "\(Self.duration(minutes: amount)) \(period)"
         case let .count(unit), let .quantity(unit):
             return "\(Self.number(amount)) \(amount == 1 ? Self.singular(unit) : unit) \(period)"
         }
+    }
+
+    /// "15 minutes", "1 hour", "7 hours", "1 hour 30 minutes": an hour or more is said in hours, as people say it.
+    public static func duration(minutes amount: Double) -> String {
+        let total = Int(amount.rounded())
+        guard total >= 60 else {
+            return "\(Self.number(amount)) \(amount == 1 ? "minute" : "minutes")"
+        }
+        let hours = total / 60, minutes = total % 60
+        let hourText = "\(hours) \(hours == 1 ? "hour" : "hours")"
+        return minutes == 0 ? hourText : "\(hourText) \(minutes) \(minutes == 1 ? "minute" : "minutes")"
     }
 
     public func target(for amount: Double) -> GoalTarget {

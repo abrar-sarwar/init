@@ -36,40 +36,23 @@ struct TodayStat: View {
     }
 }
 
-/// The face of a quick action: a symbol over a word, equal width with its neighbours.
-struct QuickActionLabel: View {
-    let title: String
-    let systemImage: String
-    let isPrimary: Bool
+/// The full-width Check in button on Today, saying how many commitments are still waiting.
+struct CheckInBarLabel: View {
+    let detail: String
     @Environment(\.colors) private var colors
 
     var body: some View {
-        VStack(spacing: Spacing.xs) {
-            Image(systemName: systemImage).font(Typography.headline)
-            Text(title).font(Typography.caption).lineLimit(1).minimumScaleFactor(0.8)
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: "checkmark.circle.fill").font(Typography.title3)
+            Text("Check in").font(Typography.headline)
+            Spacer(minLength: Spacing.xs)
+            Text(detail).font(Typography.subheadline)
         }
-        .foregroundStyle(isPrimary ? colors.textOnAccent : colors.textPrimary)
+        .foregroundStyle(colors.textOnAccent)
+        .padding(.horizontal, Spacing.md)
         .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget + Spacing.md)
-        .background(isPrimary ? colors.accentStrong : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            if !isPrimary {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
-            }
-        }
+        .background(colors.accentStrong, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-    }
-}
-
-struct QuickAction: View {
-    let title: String
-    let systemImage: String
-    var isPrimary = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) { QuickActionLabel(title: title, systemImage: systemImage, isPrimary: isPrimary) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
     }
 }
 

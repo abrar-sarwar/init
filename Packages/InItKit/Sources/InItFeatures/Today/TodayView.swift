@@ -358,8 +358,7 @@ public struct TodayView: View {
                         .foregroundStyle(colors.textSecondary)
                 }
                 if viewModel.items.isEmpty {
-                    // One way to start: the New goal quick action below, the same with or without goals.
-                    Text("Pick one thing that matters to you. Tap New goal and Milo will help you shape it.")
+                    Text("Pick one thing that matters to you. Milo will help you shape it.")
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
                         .accessibilityIdentifier("today.empty.hint")
                 } else {
@@ -383,6 +382,14 @@ public struct TodayView: View {
                         .accessibilityIdentifier("today.summary.streak")
                     }
                 }
+                // The one way to start a goal, beside Milo, who helps shape it. With no goals yet it is the
+                // main action; once there are goals it steps back so Check in below leads.
+                Button { showEditor = true } label: {
+                    Label("New goal", systemImage: "plus")
+                }
+                .buttonStyle(.inIt(viewModel.items.isEmpty ? .primary : .secondary, fullWidth: true))
+                .tutorialTarget(.newGoal)
+                .accessibilityIdentifier("today.newGoal")
             }
         }
         .accessibilityElement(children: .contain)
@@ -420,30 +427,28 @@ public struct TodayView: View {
 
     // MARK: Quick actions
 
+    /// Check in, where New goal used to be: one tap for a single goal waiting on the person, a list for several.
+    /// Goals tracked automatically count themselves, so with nothing waiting there is no button at all.
+    @ViewBuilder
     private var quickActions: some View {
-        HStack(spacing: Spacing.sm) {
-            QuickAction(title: "New goal", systemImage: "plus", isPrimary: true) { showEditor = true }
-                .tutorialTarget(.newGoal)
-                .accessibilityIdentifier("today.newGoal")
-            // Only goals waiting on the person: automatically tracked ones count themselves.
-            if viewModel.needsAction.count == 1, let only = viewModel.needsAction.first {
-                QuickAction(title: "Check in", systemImage: "checkmark") { checkIn(only.goal) }
-                    .accessibilityIdentifier("today.quick.checkIn")
-            } else if !viewModel.needsAction.isEmpty {
-                Menu {
-                    ForEach(viewModel.needsAction) { item in
-                        Button(item.goal.title, systemImage: item.goal.category.symbolName) { checkIn(item.goal) }
-                    }
-                } label: {
-                    QuickActionLabel(title: "Check in", systemImage: "checkmark", isPrimary: false)
-                }
+        let waiting = viewModel.needsAction
+        let detail = waiting.count == 1 ? "1 left for now" : "\(waiting.count) left for now"
+        if waiting.count == 1, let only = waiting.first {
+            Button { checkIn(only.goal) } label: { CheckInBarLabel(detail: detail) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Check in, \(only.goal.title)")
                 .accessibilityIdentifier("today.quick.checkIn")
+        } else if !waiting.isEmpty {
+            Menu {
+                ForEach(waiting) { item in
+                    Button(item.goal.title, systemImage: item.goal.category.symbolName) { checkIn(item.goal) }
+                }
+            } label: {
+                CheckInBarLabel(detail: detail)
             }
-            // Meals and the full activity log live in Settings (Profile > Settings) now; a dashboard
-            // tile the person added still opens them from here.
+            .accessibilityLabel("Check in, \(detail)")
+            .accessibilityIdentifier("today.quick.checkIn")
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.quickActions")
     }
 
     /// Counts it straight away when a tap is all it takes; otherwise opens the check-in sheet.

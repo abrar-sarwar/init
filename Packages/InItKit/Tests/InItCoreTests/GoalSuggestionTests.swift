@@ -174,4 +174,14 @@ struct GoalSuggestionTests {
         let long = UserProfile.suggestedHandle(from: "a.very.long.email.address.indeed@example.com")
         #expect(long.map(UserProfile.isValidHandle) == true)
     }
+
+    @Test("An hour or more is said in hours: sleep reads 7 hours a day, not 420 minutes")
+    func durationsReadInHours() {
+        let sleep = GoalSuggestion.custom(title: "Sleep")
+        #expect(GoalSuggestion.duration(minutes: 420) == "7 hours")
+        #expect(GoalSuggestion.duration(minutes: 60) == "1 hour")
+        #expect(GoalSuggestion.duration(minutes: 90) == "1 hour 30 minutes")
+        #expect(GoalSuggestion.duration(minutes: 45) == "45 minutes")
+        #expect(sleep.summary(for: 1) == "1 minute a day")
+    }
 }

@@ -29,12 +29,13 @@ final class StabilizationShowcaseUITests: XCTestCase {
         // A broad goal: Milo proposes commitments, none picked.
         UITestSupport.tap("today.newGoal", in: app)
         UITestSupport.type("Lose weight", into: app.textFields["goal.title"])
-        UITestSupport.dismissKeyboard(app)
+        // Milo's card appears while typing; the keyboard is left up so nothing else on the sheet is touched.
         let card = app.descendants(matching: .any)["goal.objective"]
         XCTAssertTrue(card.waitForExistence(timeout: 6), "Milo's suggestions for a broad goal")
         shoot("02-new-goal-objective")
         UITestSupport.tap("goal.objective.objective-walk", in: app)
         UITestSupport.tap("goal.objective.objective-sleep", in: app)
+        XCTAssertTrue(app.buttons["goal.save"].label.contains("2 more"), "save says \(app.buttons["goal.save"].label)")
         shoot("03-new-goal-two-picked")
         UITestSupport.tap("goal.save", in: app)
         UITestSupport.dismissAchievementCelebrations(app)

@@ -134,7 +134,7 @@ final class DashboardUITests: XCTestCase {
             UITestSupport.tap("developer.today.\(scenario)", in: app)
             XCTAssertTrue(everything(app)["today.summary"].waitForExistence(timeout: 10), "\(scenario) preview opens Today")
             // Give modules and the pod a moment to load before the picture is taken.
-            _ = everything(app)["today.quickActions"].waitForExistence(timeout: 4)
+            _ = everything(app)["today.newGoal"].waitForExistence(timeout: 4)
             Thread.sleep(forTimeInterval: 1.2)
             UITestSupport.snap("preview-today-\(scenario)", in: self)
             app.swipeUp()
