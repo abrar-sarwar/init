@@ -1,5 +1,25 @@
 # Action registry
 
+## Conversational actions (`MiloActionKind`, ADR 0038)
+
+What Milo can offer in a conversation. Availability comes from `MiloCapabilityRegistry` (what this build and this person
+actually have); the gateway drops anything else. The model names a kind, a goal reference and a qualifier; InIt builds
+the action (`MiloActionPlanner`) with its own numbers and the person confirms it in a native card (`MiloActionCard`).
+
+| Kind | Needs | Qualifiers | Built by InIt as | Carried out (after a tap) by |
+|---|---|---|---|---|
+| `create_goal` | goals | | "set up a goal" card | `goals.generate` draft → proposal card → **Add this goal** |
+| `adjust_goal` | goals, a goal | `easier`, `harder` | AdaptiveAccountability's computed target, else ~60% (5 → 3) / +1 step, bounded by per-period ceilings; reason shown | `GoalRepository.save`, refused if the target changed since |
+| `start_focus` | focus sessions | `short` 15, `standard` 25, `long` 50 min (else the person's preference) | focus card | opens `FocusHomeView` preset; the timer starts on **Start** |
+| `weekly_summary` | progress history | | `MiloWeekSummarizer` from the person's entries | read-only card |
+| `add_reminder` | a reminder scheduler, a recurring goal | `morning` 8:00, `midday` 12:30, `evening` 19:00 (else preference) | reminder card | notification permission → `GoalSchedule.reminders` → save → `GoalReminderService.refresh` |
+| `shared_goal` | membership of a circle, a goal | | card with the count of people with a related discoverable goal (`GoalMatchingService`: consent both ways, blocks respected) | opens `CreateGroupCommitmentView`; invitations happen there |
+| `show_achievements` | achievements | | card | opens `AchievementsView` |
+
+Never offered: deleting goals, messaging people, changing visibility or sharing, recording progress, booking anything.
+
+## Proposals (`AIActionKind`, ADR 0033)
+
 `AIActionKind` (`InItCore/AI/AIActionRegistry.swift`) lists everything InIt AI may ever propose.
 
 | Action | Changes state | Implemented | How it happens today |

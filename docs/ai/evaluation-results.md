@@ -20,6 +20,11 @@ Everything below ran on the development Mac (Apple silicon, macOS 27, machine lo
 | UI: consent → plain-words goal → proposal → add → on Today (`MiloAIUITests`) | `xcodebuild … AI_MODE=mock -only-testing:InItUITests/MiloAIUITests test` on the simulator "InIt AI Verify" (iPhone 17 Pro, iOS 27.2) | pass |
 | UI regression: existing `MiloUITests` in the same build | same | pass |
 
+## Intelligent actions phase (2026-12-04)
+
+110 scenarios, grounding and actions: results, routing decision and capacity in `intelligent-actions.md`; runtime checks
+in `e2e-verification.md`. Gateway: 230/230 offline tests.
+
 ## Live: Cloudflare Workers AI (2026-12-04, synthetic data)
 
 `AI_EVAL_TARGETS="cloudflare:@cf/openai/gpt-oss-20b,cloudflare:@cf/openai/gpt-oss-120b" node --test …/milo-evals.test.ts`:
