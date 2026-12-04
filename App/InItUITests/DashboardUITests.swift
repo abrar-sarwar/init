@@ -28,7 +28,8 @@ final class DashboardUITests: XCTestCase {
         // One goal by name, then a check-in from the quick action: the summary follows.
         UITestSupport.tap("today.newGoal", in: app)
         UITestSupport.type("Stretch", into: app.textFields["goal.title"])
-        app.buttons["goal.save"].tap()
+        // Through the helper, like every other tap here: it waits until the sheet has settled and the button is reachable.
+        UITestSupport.tap("goal.save", in: app)
         XCTAssertTrue(app.staticTexts["Stretch"].waitForExistence(timeout: 8))
         // A first goal unlocks "First step"; its celebration sits over Today until it is dismissed.
         UITestSupport.dismissAchievementCelebrations(app)
