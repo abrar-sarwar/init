@@ -2,6 +2,7 @@
     import Foundation
     import InItCore
     import InItFeatures
+    import Intents
     import OSLog
     import UIKit
     import UserNotifications
@@ -17,7 +18,11 @@
         @unchecked Sendable {
         public static let shared = PushNotificationController()
 
-        private let logger = Logger(subsystem: "com.initapp.ios", category: "push")
+        private static let logger = Logger(subsystem: "com.initapp.ios", category: "push")
+        private var logger: Logger {
+            Self.logger
+        }
+
         private let lock = NSLock()
         private var token: String?
 
@@ -34,26 +39,67 @@
             center.setNotificationCategories(Self.categories)
         }
 
+        /// One category per `PushPayload.Category`, with the buttons it lists. Text shown when previews are hidden says
+        /// what it is without saying who.
         static var categories: Set<UNNotificationCategory> {
-            let accept = UNNotificationAction(identifier: NotificationAction.acceptFriend.rawValue, title: "Accept", options: [.foreground])
-            let decline = UNNotificationAction(
-                identifier: NotificationAction.declineFriend.rawValue, title: "Not now", options: [.foreground, .destructive]
-            )
-            let view = UNNotificationAction(identifier: NotificationAction.view.rawValue, title: "View", options: [.foreground])
-            return [
+            Set(PushPayload.Category.allCases.map { category in
                 UNNotificationCategory(
-                    identifier: PushPayload.Category.friendRequest.rawValue, actions: [accept, decline], intentIdentifiers: [],
-                    hiddenPreviewsBodyPlaceholder: "Someone wants to lock in with you", options: []
-                ),
-                UNNotificationCategory(
-                    identifier: PushPayload.Category.circleInvite.rawValue, actions: [view], intentIdentifiers: [],
-                    hiddenPreviewsBodyPlaceholder: "An invitation", options: []
-                ),
-                UNNotificationCategory(
-                    identifier: PushPayload.Category.general.rawValue, actions: [], intentIdentifiers: [],
-                    hiddenPreviewsBodyPlaceholder: "Something new in InIt", options: []
-                ),
-            ]
+                    identifier: category.rawValue,
+                    actions: category.actions.map(systemAction),
+                    intentIdentifiers: category == .message ? [INSendMessageIntentIdentifier] : [],
+                    hiddenPreviewsBodyPlaceholder: hiddenPlaceholder(category),
+                    options: []
+                )
+            })
+        }
+
+        static func systemAction(_ action: NotificationAction) -> UNNotificationAction {
+            let id = action.rawValue
+            switch action {
+            case .reply:
+                // Sent from the background, as the person signed in (NotificationEventBridge.reply).
+                return UNTextInputNotificationAction(
+                    identifier: id, title: action.title, options: [],
+                    icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
+                    textInputButtonTitle: "Send", textInputPlaceholder: "Message"
+                )
+            case .later:
+                return UNNotificationAction(
+                    identifier: id, title: action.title, options: [], icon: UNNotificationActionIcon(systemImageName: "clock")
+                )
+            case .acceptFriend:
+                return UNNotificationAction(
+                    identifier: id, title: action.title, options: [.foreground],
+                    icon: UNNotificationActionIcon(systemImageName: "person.badge.plus")
+                )
+            case .declineFriend:
+                return UNNotificationAction(identifier: id, title: action.title, options: [.foreground])
+            case .joinCircle:
+                // Opens the join screen: what's shared is chosen there.
+                return UNNotificationAction(
+                    identifier: id, title: action.title, options: [.foreground],
+                    icon: UNNotificationActionIcon(systemImageName: "person.2")
+                )
+            case .cheer:
+                return UNNotificationAction(
+                    identifier: id, title: action.title, options: [.foreground],
+                    icon: UNNotificationActionIcon(systemImageName: "hands.clap")
+                )
+            case .view:
+                return UNNotificationAction(identifier: id, title: action.title, options: [.foreground])
+            }
+        }
+
+        static func hiddenPlaceholder(_ category: PushPayload.Category) -> String {
+            switch category {
+            case .friendRequest: "A friend request"
+            case .circleInvite: "An invitation"
+            case .message: "A message"
+            case .progress: "News from your people"
+            case .achievement: "Something you earned"
+            case .reminder: "A reminder"
+            case .general: "Something new in InIt"
+            }
         }
 
         // MARK: SystemNotificationControlling
@@ -114,18 +160,87 @@
             return shownInApp ? [] : [.banner, .list, .sound]
         }
 
-        public func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        /// The response is read here, synchronously; the work runs afterwards and the system's completion is called on the
+        /// main thread, which UIKit requires (it updates the app's snapshot; the app crashed when it ran elsewhere).
+        public func userNotificationCenter(
+            _: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+            withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+        ) {
             let content = response.notification.request.content
             let parsed = PushPayload.notification(
                 userInfo: content.userInfo, title: content.title, body: content.body,
                 receivedAt: response.notification.date
             )
-            let identifier = response.actionIdentifier
-            if let parsed, let action = NotificationAction(rawValue: identifier) {
-                await NotificationEventBridge.shared.perform(action, on: parsed)
-            } else if let destination = parsed?.destination {
-                await NotificationEventBridge.shared.open(destination)
+            let action = NotificationAction(rawValue: response.actionIdentifier)
+            let typed = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            let later = action == .later ? Self.snoozeRequest(for: response.notification.request) : nil
+            logger.info("Notification response: \(action?.rawValue ?? "open", privacy: .public)")
+            Task { @MainActor in
+                await Self.respond(to: parsed, action: action, typed: typed, later: later)
+                completionHandler()
             }
+        }
+
+        private static func respond(
+            to parsed: InItNotification?, action: NotificationAction?, typed: String, later: SendableRequest?
+        ) async {
+            switch (parsed, action) {
+            case let (parsed?, .reply?):
+                if await !NotificationEventBridge.shared.reply(typed, to: parsed) {
+                    await notifyReplyNotSent(for: parsed)
+                }
+            case (_, .later?):
+                if let later {
+                    await snooze(later)
+                }
+            case let (parsed?, action?):
+                await NotificationEventBridge.shared.perform(action, on: parsed)
+            default:
+                if let destination = parsed?.destination {
+                    await NotificationEventBridge.shared.open(destination)
+                }
+            }
+        }
+
+        /// A request made on the delegate's thread and only handed to the notification center afterwards.
+        struct SendableRequest: @unchecked Sendable {
+            let value: UNNotificationRequest
+        }
+
+        /// "In an hour": the same reminder, once more, an hour from now.
+        static func snoozeRequest(for request: UNNotificationRequest) -> SendableRequest? {
+            guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+            return SendableRequest(value: UNNotificationRequest(
+                identifier: request.identifier + "|later",
+                content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)
+            ))
+        }
+
+        private static func snooze(_ request: SendableRequest) async {
+            do {
+                try await UNUserNotificationCenter.current().add(request.value)
+                logger.info("Reminder moved an hour later")
+            } catch {
+                logger.error("Couldn't move a reminder to later")
+            }
+        }
+
+        /// Says so when a typed reply couldn't be sent, instead of sending it whenever the app is next opened.
+        private static func notifyReplyNotSent(for message: InItNotification) async {
+            let content = UNMutableNotificationContent()
+            content.title = "Your reply didn't send"
+            content.body = "Open the conversation to try again."
+            content.categoryIdentifier = PushPayload.Category.general.rawValue
+            content.threadIdentifier = "reply-failed"
+            content.userInfo = PushPayload.userInfo(for: InItNotification(
+                kind: .directMessage, title: content.title, body: content.body, artwork: .symbol("bubble.left"),
+                destination: message.kind == .circleMessage ? message.circleID.map { .circle($0) } : .messages,
+                createdAt: Date(), dedupeKey: "reply-failed|" + message.id, recipientID: message.recipientID
+            ))
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "reply-failed|" + message.id, content: content, trigger: nil)
+            )
         }
     }
 

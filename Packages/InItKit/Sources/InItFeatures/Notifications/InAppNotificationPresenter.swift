@@ -58,6 +58,8 @@ public final class InAppNotificationPresenter {
     @ObservationIgnored public var open: @MainActor (NotificationDestination) -> Void = { _ in }
     /// Longer banners for people using VoiceOver. Set by the overlay from the environment.
     @ObservationIgnored public var voiceOverRunning = false
+    /// Debug demo only: keeps each item up long enough to be captured on a slow machine.
+    @ObservationIgnored var holdScale = 1
 
     /// Most banners queued; past it the rest become one "more updates" banner.
     public nonisolated static let maximumQueue = 3
@@ -89,7 +91,7 @@ public final class InAppNotificationPresenter {
     public func confirm(_ feedback: MicroFeedback) {
         self.feedback = feedback
         feedbackTask?.cancel()
-        let duration = Self.displayDuration(for: .micro, voiceOver: voiceOverRunning)
+        let duration = Self.displayDuration(for: .micro, voiceOver: voiceOverRunning) * holdScale
         feedbackTask = Task { [weak self, sleep] in
             try? await sleep(duration)
             guard !Task.isCancelled else { return }
@@ -191,7 +193,7 @@ public final class InAppNotificationPresenter {
     private func scheduleAutoDismiss(for notification: InItNotification) {
         bannerTask?.cancel()
         guard !isPaused else { return }
-        let duration = Self.displayDuration(for: notification.level, voiceOver: voiceOverRunning)
+        let duration = Self.displayDuration(for: notification.level, voiceOver: voiceOverRunning) * holdScale
         bannerTask = Task { [weak self, sleep] in
             try? await sleep(duration)
             guard !Task.isCancelled else { return }
@@ -258,10 +260,20 @@ public final class InAppNotificationPresenter {
     /// An inline action on a banner or in the notification center.
     public func perform(_ action: NotificationAction, on notification: InItNotification) async {
         let viewer = dependencies.currentUserID
+        logger.info("Action \(action.rawValue, privacy: .public) on \(notification.kind.rawValue, privacy: .public)")
+        guard isForCurrentAccount(notification) else {
+            logger.info("Action refused: notification is for another account")
+            confirm(MicroFeedback("That was for another account on this phone.", symbolName: "person.crop.circle", tone: .info))
+            return
+        }
         do {
             switch action {
             case .acceptFriend, .declineFriend:
-                guard let friends = dependencies.friends, let person = notification.actorID else { return }
+                // Without friends on a server (offline development), the request is answered on the Friends screen.
+                guard let friends = dependencies.friends, let person = notification.actorID else {
+                    open(.friends)
+                    return
+                }
                 try await friends.apply(action == .acceptFriend ? .accept : .decline, to: person, viewer: viewer)
                 confirm(MicroFeedback(action == .acceptFriend ? "You're friends now." : "Request declined.", symbolName: "person.2"))
             case .cheer:
@@ -277,9 +289,13 @@ public final class InAppNotificationPresenter {
                 )
                 confirm(MicroFeedback("Cheer sent.", symbolName: "hands.clap"))
             case .joinCircle, .view:
+                // Joining always goes through the join screen, so what's shared is chosen there, never assumed.
                 if let destination = notification.destination {
                     open(destination)
                 }
+            case .reply, .later:
+                // Outside the app only: replies arrive with their text (`reply`), "later" is handled by the system side.
+                return
             }
             let now = dependencies.dateProvider.now()
             await dependencies.notificationBook.update(for: viewer) {
@@ -291,8 +307,45 @@ public final class InAppNotificationPresenter {
                 await dismiss(notification.id, response: .opened)
             }
         } catch {
+            logger.error("Action \(action.rawValue, privacy: .public) failed")
             confirm(MicroFeedback("That didn't go through. Try again in a moment.", symbolName: "arrow.clockwise", tone: .info))
         }
+    }
+
+    /// A push addressed to someone else (the phone switched accounts after it was sent) is never acted on.
+    func isForCurrentAccount(_ notification: InItNotification) -> Bool {
+        notification.recipientID.map { $0 == dependencies.currentUserID } ?? true
+    }
+
+    /// Sends a reply typed under a message notification, as the person signed in: to the friend it came from, or to the
+    /// circle's chat (the server checks membership). Anything addressed to another account is refused. `true` once sent.
+    public func reply(_ text: String, to notification: InItNotification) async -> Bool {
+        let body = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(DirectMessage.maxLength))
+        guard !body.isEmpty, isForCurrentAccount(notification) else { return false }
+        let viewer = dependencies.currentUserID
+        do {
+            switch notification.kind {
+            case .directMessage:
+                guard let friend = notification.actorID, let messages = dependencies.directMessages,
+                      let conversation = try await messages.conversation(with: friend, viewer: viewer)
+                else { return false }
+                try await messages.send(body, id: UUID(), in: conversation, viewer: viewer)
+            case .circleMessage:
+                guard let circle = notification.circleID, let messages = dependencies.messages else { return false }
+                try await messages.send(CircleMessage(circleID: circle, authorID: viewer, text: body, kind: .message))
+            default:
+                return false
+            }
+        } catch {
+            return false
+        }
+        let now = dependencies.dateProvider.now()
+        await dependencies.notificationBook.update(for: viewer) {
+            $0.markRead([notification.id], at: now)
+            $0.logResponse(EngagementRecord(kind: notification.kind, response: .opened, at: now))
+        }
+        NotificationCenter.default.post(name: .inItNotificationsChanged, object: nil)
+        return true
     }
 
     // MARK: Held while focusing

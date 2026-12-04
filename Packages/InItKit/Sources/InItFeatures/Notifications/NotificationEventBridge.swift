@@ -55,6 +55,10 @@ public final class NotificationEventBridge {
     @discardableResult
     public func presentInApp(_ notification: InItNotification) async -> Bool {
         guard let presenter else { return false }
+        // Addressed to another account (the phone switched after it was sent): shown nowhere, stored nowhere.
+        if let recipient = notification.recipientID, recipient != attachedUser {
+            return true
+        }
         await presenter.post(notification)
         return true
     }
@@ -77,13 +81,25 @@ public final class NotificationEventBridge {
         await presenter.perform(action, on: notification)
     }
 
+    /// "Reply" typed under a message notification. Sent only by the account the message was for, and only while the
+    /// app is running (it usually is, in the background); otherwise nothing is sent and `false` comes back, so the caller
+    /// can say so rather than send it hours later.
+    public func reply(_ text: String, to notification: InItNotification) async -> Bool {
+        var waited = 0
+        while presenter == nil, waited < 30 {
+            try? await Task.sleep(for: .milliseconds(100))
+            waited += 1
+        }
+        guard let presenter else { return false }
+        return await presenter.reply(text, to: notification)
+    }
+
     /// A Level 1 confirmation from anywhere in the app. Quietly does nothing when the shell isn't up.
     public func confirm(_ feedback: MicroFeedback) {
         presenter?.confirm(feedback)
     }
 
-    /// Who the attached presenter belongs to. A pending action runs as whoever is signed in; the server authorizes it,
-    /// so accepting a request meant for another account on this phone is refused there.
+    /// Who the attached presenter belongs to. Actions also check the push's recipient against it (`perform`, `reply`).
     var currentUser: UserID? {
         attachedUser
     }

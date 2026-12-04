@@ -10,7 +10,10 @@ final class NotificationUITests: XCTestCase {
 
     private func relaunch(_ level: String? = nil, frameProbe: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["--ui-test-local-backend", "--ui-test-no-tour", "-AppleLanguages", "(en)"]
+        // Held 3x as long as usual, so a loaded machine can't miss the 1.6-second confirmation; it still leaves on its own.
+        app.launchArguments += [
+            "--ui-test-local-backend", "--ui-test-no-tour", "-AppleLanguages", "(en)", "--ui-test-notification-hold=3",
+        ]
         if let level {
             app.launchArguments.append("--ui-test-notification-demo=\(level)")
         }
@@ -18,7 +21,10 @@ final class NotificationUITests: XCTestCase {
             app.launchArguments.append("--ui-test-frame-probe")
         }
         app.launch()
-        UITestSupport.dismissAchievementCelebrations(app, timeout: 2)
+        // Not for the milestone level: the helper would close the very celebration this test is waiting for.
+        if level != "milestone" {
+            UITestSupport.dismissAchievementCelebrations(app, timeout: 2)
+        }
         return app
     }
 

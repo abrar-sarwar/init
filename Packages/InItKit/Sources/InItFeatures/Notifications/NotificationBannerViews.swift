@@ -1,5 +1,6 @@
 import InItCore
 import InItDesignSystem
+import InItNotificationUI
 import SwiftUI
 
 // MARK: - Artwork
@@ -9,59 +10,14 @@ struct NotificationArtworkView: View {
     let notification: InItNotification
     var size: CGFloat = Size.miloRow
     var animated = true
-    @Environment(\.colors) private var colors
 
+    /// The same art as outside the app (InItNotificationUI), so a banner and its lock-screen twin always match.
     var body: some View {
-        Group {
-            switch notification.artwork {
-            case let .person(name, url):
-                Avatar(initials: Self.initials(name), url: url, size: size)
-            case let .circle(_, name):
-                circleArt(name)
-            case let .milo(mood):
-                MiloAvatarView(state: Self.miloState(mood, kind: notification.kind), size: size * 1.15, animated: animated)
-                    .frame(width: size, height: size)
-            case let .achievement(artworkID, _):
-                AchievementBadgeView(artworkID: artworkID, rarity: .rare, size: size, animated: animated)
-            case let .symbol(name):
-                Image(systemName: name)
-                    .font(.system(size: size * 0.42, weight: .bold, design: .rounded))
-                    .foregroundStyle(colors.textOnSelected)
-                    .frame(width: size, height: size)
-                    .background(colors.selected, in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// A circle's mark: its initials on the forest-green squircle, with a pea tucked in the corner.
-    private func circleArt(_ name: String) -> some View {
-        Text(Self.initials(name))
-            .font(.system(size: size * 0.36, weight: .heavy, design: .rounded))
-            .foregroundStyle(colors.textOnSelected)
-            .frame(width: size, height: size)
-            .background(colors.selected, in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
-            .overlay(alignment: .bottomTrailing) {
-                PeaGlyph(size: size * 0.38)
-                    .offset(x: size * 0.1, y: size * 0.1)
-            }
+        NotificationArtView(kind: notification.kind, artwork: notification.artwork, size: size, animated: animated)
     }
 
     static func initials(_ name: String) -> String {
-        let words = name.split(separator: " ").prefix(2)
-        let letters = words.compactMap(\.first).map(String.init).joined()
-        return letters.isEmpty ? "?" : letters.uppercased()
-    }
-
-    static func miloState(_ mood: MiloMood, kind: NotificationKind) -> MiloAnimationState {
-        switch (mood, kind) {
-        case (_, .milo): .waving
-        case (_, .focusComplete): .excited
-        case (.cheering, _): .celebrating
-        case (.thinking, _): .curious
-        case (.sleepy, _): .sleepy
-        case (.happy, _): .happy
-        }
+        NotificationArtView.initials(name)
     }
 }
 

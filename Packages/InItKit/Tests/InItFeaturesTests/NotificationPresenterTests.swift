@@ -220,7 +220,93 @@ struct NotificationPresenterTests {
     func milestoneTier() {
         let major = AchievementCatalog.definitions.filter(\.isMajorMilestone).map(\.title)
         #expect(major.contains("Still Growing"))
+        #expect(!major.contains("Day One"), "rare but one step: the ordinary card")
         #expect(AchievementCatalog.definitions.filter { $0.rule == .streak && $0.target < 30 }.allSatisfy { !$0.isMajorMilestone })
         #expect(major.count < AchievementCatalog.definitions.count / 3, "kept special")
+    }
+
+    // MARK: Outside the app
+
+    /// Records sends; knows one friendship.
+    final class FakeDirectMessages: DirectMessageRepository, @unchecked Sendable {
+        let friend: UserID
+        let conversationID = DirectConversationID()
+        private(set) var sent: [(String, UserID)] = []
+
+        init(friend: UserID) {
+            self.friend = friend
+        }
+
+        func conversations(viewer _: UserID) async throws -> [DirectConversation] {
+            []
+        }
+
+        func conversation(with other: UserID, viewer _: UserID) async throws -> DirectConversationID? {
+            other == friend ? conversationID : nil
+        }
+
+        func messages(in _: DirectConversationID, viewer _: UserID) async throws -> [DirectMessage] {
+            []
+        }
+
+        func send(_ body: String, id _: UUID, in _: DirectConversationID, viewer: UserID) async throws {
+            sent.append((body, viewer))
+        }
+    }
+
+    @Test("Reply from a message notification sends as the person signed in, to the friend it came from")
+    func replyFromNotification() async {
+        let friend = UserID()
+        let fake = FakeDirectMessages(friend: friend)
+        var deps = AppDependencies.preview
+        deps.directMessages = fake
+        let (presenter, _) = Self.make(dependencies: deps)
+        var message = Self.notice(.directMessage, key: "dm", actor: friend, destination: .messages, now: deps.dateProvider.now())
+        message.recipientID = deps.currentUserID
+        #expect(await presenter.reply("  On my way  ", to: message))
+        #expect(fake.sent.count == 1)
+        #expect(fake.sent.first?.0 == "On my way")
+        #expect(fake.sent.first?.1 == deps.currentUserID)
+        #expect(await !presenter.reply("   ", to: message), "nothing to send")
+        var notAFriend = message
+        notAFriend.actorID = UserID()
+        #expect(await !presenter.reply("hi", to: notAFriend), "only an existing conversation")
+    }
+
+    @Test("A push addressed to another account on this phone is never acted on, shown or stored")
+    func otherAccount() async {
+        let friend = UserID()
+        let fake = FakeDirectMessages(friend: friend)
+        var deps = AppDependencies.preview
+        deps.directMessages = fake
+        let (presenter, _) = Self.make(dependencies: deps)
+        var message = Self.notice(.directMessage, key: "dm2", actor: friend, destination: .messages, now: deps.dateProvider.now())
+        message.recipientID = UserID()
+        #expect(await !presenter.reply("hi", to: message))
+        #expect(fake.sent.isEmpty)
+
+        var request = Self.notice(.friendRequest, key: "fr2", actor: friend, now: deps.dateProvider.now())
+        request.recipientID = UserID()
+        await presenter.perform(.acceptFriend, on: request)
+        #expect(presenter.feedback?.text == "That was for another account on this phone.")
+
+        let bridge = NotificationEventBridge()
+        bridge.attach(presenter, userID: deps.currentUserID) { _ in }
+        #expect(await bridge.presentInApp(request), "handled: the system shows nothing either")
+        #expect(presenter.banner == nil)
+        #expect(await deps.notificationBook.book(for: deps.currentUserID).items.isEmpty)
+        bridge.detach(presenter)
+    }
+
+    @Test("Accept without a friends server opens Friends instead of doing nothing")
+    func acceptOffline() async {
+        var deps = AppDependencies.preview
+        deps.friends = nil
+        let (presenter, _) = Self.make(dependencies: deps)
+        var opened: NotificationDestination?
+        presenter.open = { opened = $0 }
+        let request = Self.notice(.friendRequest, key: "fr3", actor: UserID(), now: deps.dateProvider.now())
+        await presenter.perform(.acceptFriend, on: request)
+        #expect(opened == .friends)
     }
 }

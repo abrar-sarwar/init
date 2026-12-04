@@ -13,7 +13,7 @@
 
         static func social(_ presenter: InAppNotificationPresenter, now: Date) async {
             await presenter.post(InItNotification(
-                kind: .friendRequest, title: "Alex wants to lock in with you", body: "Say yes to see each other's progress.",
+                kind: .friendRequest, title: "Alex sent you a friend request.", body: "Accept to see each other's progress.",
                 artwork: .person(name: "Alex Rivera", avatarURL: nil), destination: .friends, createdAt: now,
                 dedupeKey: "demo|friend|\(now.timeIntervalSince1970)", actorID: UserID(), actions: [.acceptFriend, .declineFriend]
             ))
@@ -68,6 +68,15 @@
                     Text("Open this from inside the app to see banners.")
                 }
                 Button("Level 4: 30-day milestone") { showsMilestone = true }
+                #if canImport(UIKit)
+                    Section {
+                        Button("Outside the app: sample pushes in 8 s") {
+                            Task { await SamplePushes.schedule(recipient: dependencies.currentUserID) }
+                        }
+                    } footer: {
+                        Text("Leave the app after pressing. Made-up people and a stock photo; nothing is sent to anyone.")
+                    }
+                #endif
             }
             .navigationTitle("Notifications")
             .fullScreenCoverIfAvailable(isPresented: $showsMilestone) {
@@ -79,6 +88,7 @@
     /// Plays the levels in order when the app is launched with `--ui-test-notification-demo=<level>`.
     struct NotificationDemoLauncher: ViewModifier {
         let presenter: InAppNotificationPresenter
+        @Environment(\.dependencies) private var dependencies
         @State private var showsMilestone = false
 
         static var requested: String? {
@@ -89,7 +99,18 @@
         func body(content: Content) -> some View {
             content
                 .task {
+                    #if canImport(UIKit)
+                        if let samples = SamplePushes.requested {
+                            await SamplePushes.schedule(samples, recipient: dependencies.currentUserID)
+                        }
+                    #endif
                     guard let level = Self.requested else { return }
+                    // `--ui-test-notification-hold=<n>` keeps each one up n times longer: for screenshots, and for UI tests
+                    // on a loaded machine, where a 1.6-second confirmation can come and go between two checks.
+                    if let hold = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-test-notification-hold=") })
+                        .flatMap({ Int($0.dropFirst("--ui-test-notification-hold=".count)) }), (1 ... 10).contains(hold) {
+                        presenter.holdScale = hold
+                    }
                     try? await Task.sleep(for: .seconds(2))
                     let now = Date()
                     switch level {

@@ -444,8 +444,9 @@ public struct AppContainer: Sendable {
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
                 wired.focusNotifier = LocalFocusNotifier()
-                wired.systemNotifications = PushNotificationController.shared
             }
+            // Asks for permission only when the person presses "Turn on", so it is safe in UI tests too.
+            wired.systemNotifications = PushNotificationController.shared
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)
         let trackingLinks = LocalGroupCommitmentTrackingLinks(store: store)

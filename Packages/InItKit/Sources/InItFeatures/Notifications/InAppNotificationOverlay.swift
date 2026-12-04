@@ -96,7 +96,9 @@ public struct InAppNotificationOverlay: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bannerFrame = $0 }
         .contentShape(Rectangle())
         .onTapGesture { Task { await presenter.openBanner() } }
-        .gesture(
+        // High priority: a swipe that starts on Accept or Not now still dismisses (the buttons used to swallow it). A tap
+        // never moves 6 points, so it still reaches the buttons.
+        .highPriorityGesture(
             DragGesture(minimumDistance: 6)
                 .onChanged { value in
                     presenter.pause()
@@ -141,8 +143,12 @@ public struct InAppNotificationOverlay: View {
     final class NotificationOverlayWindow: UIWindow {
         var interactiveFrames: [CGRect] = []
 
+        /// Touches outside a banner fall through to the app underneath. Only real touches: accessibility asks without an
+        /// event, and refusing it too would hide the banners from VoiceOver (and UI tests).
         override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-            guard interactiveFrames.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) else { return nil }
+            if event != nil, !interactiveFrames.contains(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) {
+                return nil
+            }
             return super.hitTest(point, with: event)
         }
     }

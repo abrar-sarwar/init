@@ -247,9 +247,11 @@ enum UITestSupport {
     /// Unlock celebrations appear over everything, once, and wait for a tap. Tests that aren't about
     /// them dismiss whatever is queued so the screen underneath can be reached.
     static func dismissAchievementCelebrations(_ app: XCUIApplication, timeout: TimeInterval = 4) {
-        let dismiss = app.buttons["achievement.celebration.dismiss"]
-        while dismiss.waitForExistence(timeout: timeout) {
-            dismiss.tap()
+        // The ordinary unlock card, or the full-screen milestone for a big one.
+        let card = app.buttons["achievement.celebration.dismiss"]
+        let milestone = app.buttons["milestone.celebration.dismiss"]
+        while card.waitForExistence(timeout: timeout) || milestone.exists {
+            (card.exists ? card : milestone).tap()
         }
     }
 

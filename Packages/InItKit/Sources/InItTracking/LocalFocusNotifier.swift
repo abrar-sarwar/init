@@ -31,7 +31,7 @@
                     artwork: .milo(.cheering), destination: .focus, createdAt: item.at, dedupeKey: Self.prefix + item.id
                 ))
                 content.threadIdentifier = "focus"
-                content.categoryIdentifier = PushPayload.Category.general.rawValue
+                content.categoryIdentifier = PushPayload.Category.reminder.rawValue
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: Self.prefix + item.id, content: content, trigger: trigger))
             }

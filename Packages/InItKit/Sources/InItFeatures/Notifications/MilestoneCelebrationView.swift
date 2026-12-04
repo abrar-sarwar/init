@@ -6,7 +6,8 @@ public extension AchievementDefinition {
     /// Big enough for the full-screen moment: the rarest tiers, a streak of a month or more, a hundred of something.
     /// Everything else gets the regular celebration card, so this stays special.
     var isMajorMilestone: Bool {
-        rarity >= .epic || (rule == .streak && target >= 30) || (category == .consistency && target >= 100)
+        // Effort, not rarity: a rare unlock that takes one step (being early, meeting Milo) gets the ordinary card.
+        (rarity >= .epic && target > 1) || (rule == .streak && target >= 30) || (category == .consistency && target >= 100)
     }
 }
 
@@ -44,9 +45,18 @@ public struct MilestoneCelebrationView: View {
     }
 
     public var body: some View {
-        ZStack {
+        // Short screens (iPhone SE): a smaller number and Milo, so everything fits between the status bar and the
+        // buttons. Measured, not guessed from the device.
+        GeometryReader { proxy in
+            content(compact: proxy.size.height < 700)
+        }
+    }
+
+    private func content(compact: Bool) -> some View {
+        let miloSize = compact ? Size.miloCompanion : Size.miloStage
+        return ZStack {
             backdrop
-            VStack(spacing: Spacing.lg) {
+            VStack(spacing: compact ? Spacing.md : Spacing.lg) {
                 Spacer(minLength: Spacing.xl)
                 Text(eyebrow)
                     .font(Typography.label).tracking(Typography.eyebrowTracking).textCase(.uppercase)
@@ -55,7 +65,7 @@ public struct MilestoneCelebrationView: View {
                 if let number {
                     VStack(spacing: 0) {
                         Text("\(shown)")
-                            .font(Typography.hero(size: 112))
+                            .font(Typography.hero(size: compact ? 84 : 112))
                             .monospacedDigit()
                             .contentTransition(.numericText(value: Double(shown)))
                             .foregroundStyle(colors.textOnSelected)
@@ -71,12 +81,18 @@ public struct MilestoneCelebrationView: View {
                 ZStack {
                     ConfettiBurst(isActive: stage >= 2 && !reduceMotion, spread: 190, pieceCount: 36)
                         .allowsHitTesting(false)
-                    MiloAvatarView(state: .celebrating, size: Size.miloStage, animated: !reduceMotion)
+                    MiloAvatarView(state: .celebrating, size: miloSize, animated: !reduceMotion)
                         .accessibilityHidden(true)
                 }
-                .frame(height: Size.miloStage)
+                // Celebrating, his arms and sprout reach above his body: the extra height keeps them inside his own
+                // space instead of over the caption above.
+                .frame(height: miloSize * 1.45, alignment: .bottom)
                 .offset(y: stage >= 2 || reduceMotion ? 0 : 60)
                 .opacity(stage >= 2 ? 1 : 0)
+                // Milo's own words, right under him with the tail pointing at him; the card below holds the facts. (The
+                // bubble used to sit inside the card, its tail poking into the card's text and Milo standing on its edge.)
+                SpeechBubble(miloLine, tail: .top, emphasized: true)
+                    .opacity(stage >= 2 ? 1 : 0)
                 card
                     .offset(y: stage >= 3 || reduceMotion ? 0 : 40)
                     .opacity(stage >= 3 ? 1 : 0)
@@ -114,9 +130,6 @@ public struct MilestoneCelebrationView: View {
                 .font(Typography.title2).foregroundStyle(colors.textPrimary).multilineTextAlignment(.center)
             Text(detail)
                 .font(Typography.subheadline).foregroundStyle(colors.textSecondary).multilineTextAlignment(.center)
-            // Milo's own words, in his speech bubble.
-            SpeechBubble(miloLine, tail: .top, emphasized: true)
-                .padding(.top, Spacing.xxs)
         }
         .padding(Spacing.lg)
         .frame(maxWidth: .infinity)

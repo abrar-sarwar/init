@@ -88,8 +88,8 @@ public extension DevelopmentFixtures {
         let circle = memberCircles.first
         let samples: [InItNotification] = [
             InItNotification(
-                id: "sample-friend-request", kind: .friendRequest, title: "Alex wants to lock in with you",
-                body: "Say yes to see each other's progress.", artwork: .person(name: "Alex", avatarURL: nil),
+                id: "sample-friend-request", kind: .friendRequest, title: "Alex sent you a friend request.",
+                body: "Accept to see each other's progress.", artwork: .person(name: "Alex", avatarURL: nil),
                 destination: .friends, createdAt: now.addingTimeInterval(-600), actions: [.acceptFriend, .declineFriend]
             ),
             InItNotification(
@@ -106,7 +106,7 @@ public extension DevelopmentFixtures {
                 destination: .today, createdAt: now.addingTimeInterval(-5 * 3600)
             ),
             InItNotification(
-                id: "sample-achievement", kind: .achievement, title: "Seven days. No small thing.",
+                id: "sample-achievement", kind: .achievement, title: "Seven days of showing up.",
                 body: "You kept a commitment every day this week.", artwork: .milo(.cheering),
                 destination: .achievements, createdAt: now.addingTimeInterval(-26 * 3600), readAt: now.addingTimeInterval(-25 * 3600)
             ),
