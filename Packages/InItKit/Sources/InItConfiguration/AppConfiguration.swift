@@ -15,12 +15,17 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// full profile nor check a username, so profiles stay on the device, as they did before.
     public let syncsProfiles: Bool
     public let syncsFriends: Bool
+    /// Profile photos and banners are uploaded to the `profile-media` bucket so other people can see them. Off until
+    /// the project has `supabase/migrations/0034_profile_media.sql`; without it pictures stay on the device. Needs
+    /// profile sync.
+    public let storesProfileMedia: Bool
 
-    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false) {
+    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false, storesProfileMedia: Bool = false) {
         self.url = url
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
         self.syncsFriends = syncsProfiles && syncsFriends
+        self.storesProfileMedia = syncsProfiles && storesProfileMedia
     }
 }
 

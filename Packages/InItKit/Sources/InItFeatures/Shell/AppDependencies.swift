@@ -47,6 +47,9 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Where a person's own photo and banner go so other people can see them (the `profile-media` bucket). `nil` keeps
+    /// pictures on this device only (no sync, previews).
+    public var profileMediaUploads: (any ProfileMediaUploading)?
     /// Device step counts for step goals made before a tracking source could be chosen. `nil` where unsupported.
     public var activity: (any ActivityTrackingProviding)?
     /// Short clips linked to journeys. `nil` where unavailable.

@@ -203,6 +203,7 @@ public struct AppContainer: Sendable {
         var circleAchievementsRemote: (any CircleAchievementRepository)?
         var rewardRemote: (any RewardRemoteSyncing)?
         let localBlocks = LocalBlockRepository(store: store)
+        var profileMediaUploads: (any ProfileMediaUploading)?
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
         let backendDescription: String
@@ -263,6 +264,16 @@ public struct AppContainer: Sendable {
                     },
                     saveLocalPictures: { await store.save($1, key: "profile-pictures-\($0.description)", excludedFromBackup: true) }
                 )
+                if supabase.storesProfileMedia {
+                    // Pictures other people can see (0034): uploaded to the owner's folder; the device file stays as
+                    // the owner's cached copy.
+                    profileMediaUploads = SupabaseProfileMediaStore(
+                        client: client,
+                        configuration: supabase,
+                        loadLocalCopies: { await store.load([URL: URL].self, key: "profile-media-copies") ?? [:] },
+                        saveLocalCopies: { await store.save($0, key: "profile-media-copies", excludedFromBackup: true) }
+                    )
+                }
                 backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
             } else {
                 // The project has not been given the profile-sync migration: signing in works, but
@@ -353,6 +364,7 @@ public struct AppContainer: Sendable {
         let onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.onboardingDrafts = onboardingDrafts
         wired.blocks = blocks
+        wired.profileMediaUploads = profileMediaUploads
         wired.phoneAuth = phoneAuth
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
@@ -470,6 +482,7 @@ public struct AppContainer: Sendable {
                 ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
                 ClosureDataWiper { await store.remove(key: "profile-cosmetics-\($0.description)") },
                 ClosureDataWiper { await store.remove(key: "profile-pictures-\($0.description)") },
+                ClosureDataWiper { _ in await store.remove(key: "profile-media-copies") },
                 ClosureDataWiper { await onboardingDrafts.clear(for: $0) },
                 ClosureDataWiper { _ in UserDefaultsSavedIdeas.clear() },
             ] + sharedWorlds + (localProfiles.map { [$0 as any LocalDataWiping] } ?? [])

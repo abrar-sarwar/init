@@ -105,6 +105,21 @@ public final class ProfileEditorViewModel {
         !unsaved.isEmpty
     }
 
+    /// A picture picked in this edit, uploaded when profile media is on the server; any other URL as it is.
+    private func publishStaged(
+        _ url: URL?,
+        kind: MediaKind,
+        service: ProfileMediaService,
+        into published: inout [URL]
+    ) async throws -> URL? {
+        guard let url, unsaved.contains(url) else { return url }
+        let saved = try await service.publish(url, kind: kind, owner: original.id)
+        if let saved, saved != url {
+            published.append(saved)
+        }
+        return saved
+    }
+
     /// Cancel: pictures stored for this edit and never saved are removed again.
     public func discardUnsaved() async {
         let leftovers = unsaved
@@ -138,22 +153,42 @@ public final class ProfileEditorViewModel {
         profile.bio = bio.isEmpty ? nil : bio
         profile.themeID = themeID
         profile.interests = Array(interests)
-        let replaced = [profile.avatarURL, profile.bannerURL].compactMap(\.self).filter { $0 != avatarURL && $0 != bannerURL }
-        profile.avatarURL = avatarURL
-        profile.bannerURL = bannerURL
+        // With profile media on the server, new pictures are uploaded first and the profile saves their https URLs;
+        // the files on this device stay as the owner's cached copies. A failed upload changes nothing.
+        let service = ProfileMediaService(dependencies: dependencies)
+        let owner = original.id
+        var published: [URL] = []
+        let newAvatar: URL?
+        let newBanner: URL?
+        do {
+            newAvatar = try await publishStaged(avatarURL, kind: .avatar, service: service, into: &published)
+            newBanner = try await publishStaged(bannerURL, kind: .banner, service: service, into: &published)
+        } catch {
+            for url in published {
+                await service.unpublish(url, owner: owner)
+            }
+            errorMessage = ProfilePhotoEditor.message(for: error)
+            return nil
+        }
+        let replaced = [profile.avatarURL, profile.bannerURL].compactMap(\.self).filter { $0 != newAvatar && $0 != newBanner }
+        profile.avatarURL = newAvatar
+        profile.bannerURL = newBanner
         do {
             try await dependencies.profiles.update(profile)
             original = profile
             // The pictures this save replaced, and any picked during this edit and then removed or replaced, are no
             // longer used anywhere.
-            let kept = Set([avatarURL, bannerURL].compactMap(\.self))
+            let kept = Set([avatarURL, bannerURL, newAvatar, newBanner].compactMap(\.self))
             let unused = Set(replaced).union(unsaved).subtracting(kept)
             unsaved = []
             for url in unused {
-                await dependencies.media.delete(url)
+                await service.removePicture(url, owner: owner)
             }
             return profile
         } catch {
+            for url in published {
+                await service.unpublish(url, owner: owner)
+            }
             errorMessage = "Couldn't save your profile."
             return nil
         }

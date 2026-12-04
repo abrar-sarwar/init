@@ -7,6 +7,8 @@ public struct Avatar: View {
     private let url: URL?
     private let size: CGFloat
     @Environment(\.colors) private var colors
+    @Environment(\.pictureURLResolver) private var resolver
+    @State private var resolved: URL?
 
     public init(initials: String, url: URL? = nil, size: CGFloat = 44) {
         self.initials = initials
@@ -16,7 +18,7 @@ public struct Avatar: View {
 
     public var body: some View {
         ZStack {
-            if let url {
+            if let url = resolver.isIdentity ? url : resolved {
                 // A picture that can't be loaded (moved, deleted, offline) falls back to the initials, never to a
                 // broken-image glyph.
                 AsyncImage(url: url) { phase in
@@ -36,6 +38,7 @@ public struct Avatar: View {
             }
         }
         .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
+        .modifier(ResolvedPictureURL(url: url, resolved: $resolved))
         .accessibilityLabel("Profile picture")
     }
 

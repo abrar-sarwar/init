@@ -358,10 +358,8 @@ Branch `stabilize/settings` (worktree `~/dev/init-stab-settings`), cut from `sta
   (it is per goal; goals start private), data export, and clearing this device's data without signing out.
 - **Support:** Help, Report a problem and Feedback have no destination (no support URL or address is configured).
   Adding one is a product decision.
-- **Profile media on the server:** pictures are files on the owner's device and are no longer sent to the server (see
-  the review fixes below). Other people see initials and the pattern banner. Showing pictures to others needs a
-  profile-media storage bucket with owner-folder policies, like `circle-avatars`, plus a migration whose
-  `save_own_profile` accepts only https URLs. That waits for the owner's approval.
+- ~~**Profile media on the server**~~ (closed in the fourth commit, see "Profile pictures other people can see" below).
+  It goes live only once 0034 is deployed and `SUPABASE_PROFILE_MEDIA = YES` is set.
 - ~~**Blocked people in sync mode**~~ (closed in the third commit, see "Blocked people's names" below): a person you
   blocked was listed as "Someone you blocked" because a blocked profile can no longer be read.
 - **Developer info** stays on Profile (development builds only).
@@ -462,10 +460,57 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
     fixed on stabilize/core) and `LifetimePerformanceTests` "Frame cost…" (timing under load).
   - `make lint`: 0/652 files need formatting.
 
+### Profile pictures other people can see (fourth commit, approved by the product owner)
+- **Server: migration 0034.**
+  - A private `profile-media` bucket: JPEG only, 8 MB, objects at `<owner uuid>/(avatar|banner)-<random>.jpg`.
+  - Owner-only insert, update and delete in their own folder. Signed-in people can read, except across a block in
+    either direction (same rule as `public_profiles`).
+  - `save_own_profile` saves only an https URL in the caller's own folder; anything else becomes no picture.
+  - Table constraints accept only null or https URLs.
+  - Device paths already saved on profiles are cleared.
+- **Client.**
+  - `ProfileMediaUploading` (InItCore) and `ProfileMediaPath` (the object and URL rules). In-memory
+    `InMemoryProfileMediaStore` (InItFixtures). `SupabaseProfileMediaStore` uses supabase-swift Storage, already a
+    dependency, so nothing new was added.
+  - Wired in `AppContainer` only when profile sync is on and `SUPABASE_PROFILE_MEDIA = YES`. The new key goes through
+    `Shared.xcconfig`, `project.yml`, `Info.plist` and `ConfigurationKey`, and defaults to NO.
+  - `ProfileMediaService` and the profile editor upload first, then save the https URL. The device file is kept as a
+    cache, mapped in `profile-media-copies` (excluded from backup, wiped on deletion).
+  - A failed upload or save leaves the old picture. The replaced object is removed only after a successful save.
+  - `PictureURLResolver` (design system, set in `RootTabView`) shows stored pictures through the device copy or a
+    signed link in `Avatar` and `RemoteImage`.
+  - Local-only mode is unchanged.
+- **Tests:**
+  - `ProfileMediaUploadTests` (8): upload-then-save ordering, a failed upload, a failed save, owner-only paths,
+    another person's folder refused, the path shape, local-only unchanged, editor upload and failure, and display
+    across a block.
+  - `ProfileMediaContractTests` (2).
+  - `supabase/tests/profile_media.sql`, which covers the bucket, name rules, owner-only writes, reads across a block,
+    the `save_own_profile` https and own-folder check, and the table constraint.
+- **SQL run:** in a throwaway local container with the shim described above (plus storage grants), every migration
+  0001–0034 applied.
+  - Passed (psql exit 0): `profile_media.sql`, `blocked_people_names.sql`, `profile_sync.sql`,
+    `blocked_relationship_visibility.sql`.
+  - `circle_identity.sql` fails in this shim environment ("owner uploads a picture") with and without 0034, so it is
+    the shim (no real Storage service), not this change.
+- **Limits:**
+  - A signed link someone already has keeps working until it expires (6 hours), even after a block.
+  - Nothing sweeps objects left behind by a crash between upload and save.
+  - Not tested against a real Storage service: no hosted or shared project was used.
+- **Package results:**
+  - Affected suites (profile media and upload tests, ShareableLook, PhotoCrop, Settings, BlockedPeople, the
+    registry, the account wipe, AppContainer, ConfigurationLoader, the schema contract, BannerSeed): 120 tests,
+    1 failure. The failure was a double delete in the failed-save path, which I fixed; then `ProfileMediaTests` and
+    `ProfileMediaUploadTests` passed (21 tests).
+  - Full `swift test`: 1,371 tests, 1 failure (`MiloTests` "approves exactly once", from the base).
+  - `make lint`: 0/658 files need formatting.
+  - iOS `build-for-testing` (generic simulator): TEST BUILD SUCCEEDED.
+
 ### Migrations (Phase 6)
 | Migration | What | Status |
 |-----------|------|--------|
 | `0033_blocked_people_names.sql` | `my_blocked_people()`: the caller's own blocks with handle and display name | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval.** |
+| `0034_profile_media.sql` | Private `profile-media` bucket (JPEG, 8 MB, owner-folder writes, reads blocked across a block); https-only `avatar_url` / `banner_url` (constraint plus `save_own_profile`); clears stored device paths | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval; then set `SUPABASE_PROFILE_MEDIA = YES`.** |
 
 ### Verification (Phase 6)
 - **Package tests** (`swift test`, final sources): 1,347 tests, 1,345 passed, 2 failed (both explained below). New suites: `PhotoCropTests` (8),

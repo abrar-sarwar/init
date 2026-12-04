@@ -54,8 +54,12 @@ public struct ProfileMediaService: Sendable {
     }
 
     /// Makes `url` the profile's picture of this kind (`nil` restores the default: initials or the pattern banner),
-    /// written onto the latest stored profile so nothing else on it is disturbed. The picture it replaced is removed
-    /// only after the profile is saved; if saving fails, the new file is removed instead and the old one kept.
+    /// written onto the latest stored profile so nothing else on it is disturbed.
+    ///
+    /// With profile media on the server, a picture on this device is uploaded first and the profile saves its https
+    /// URL; the device file stays as the owner's cached copy. If the upload fails, nothing changes. The picture it
+    /// replaced (on the server and on this device) is removed only after the profile is saved; if saving fails, the
+    /// new picture is removed instead and the old one kept.
     @discardableResult
     public func apply(_ url: URL?, kind: MediaKind, to owner: UserID) async throws -> UserProfile {
         guard canEdit(owner) else { throw Failure.notOwner }
@@ -65,29 +69,74 @@ public struct ProfileMediaService: Sendable {
             profile = try await dependencies.profiles.profile(for: owner)
         } catch {
             if let url {
-                await dependencies.media.delete(url)
+                await discard(url)
             }
             throw Failure.saveFailed
         }
         let previous = kind == .avatar ? profile.avatarURL : profile.bannerURL
         guard previous != url else { return profile }
+        let saved: URL?
+        do {
+            saved = try await publish(url, kind: kind, owner: owner)
+        } catch {
+            if let url {
+                await discard(url)
+            }
+            throw error
+        }
         if kind == .avatar {
-            profile.avatarURL = url
+            profile.avatarURL = saved
         } else {
-            profile.bannerURL = url
+            profile.bannerURL = saved
         }
         do {
             try await persist(profile)
         } catch {
+            if let saved, saved != url {
+                await unpublish(saved, owner: owner)
+            }
             if let url {
-                await dependencies.media.delete(url)
+                await discard(url)
             }
             throw Failure.saveFailed
         }
-        if let previous {
-            await dependencies.media.delete(previous)
+        if let previous, previous != saved {
+            await removePicture(previous, owner: owner)
         }
         return profile
+    }
+
+    /// The URL to save on the profile for a picture: with profile media on the server, a file on this device is
+    /// uploaded to the owner's own folder (kept here as its cached copy) and its https URL returned. Otherwise the
+    /// URL as it is.
+    public func publish(_ url: URL?, kind: MediaKind, owner: UserID) async throws -> URL? {
+        guard canEdit(owner) else { throw Failure.notOwner }
+        guard let url, url.isFileURL, let uploads = dependencies.profileMediaUploads else { return url }
+        do {
+            let data = try Data(contentsOf: url)
+            return try await uploads.upload(data, kind: kind, owner: owner, localCopy: url)
+        } catch {
+            throw Failure.storage("Couldn't upload the picture. Your previous picture is unchanged. Try again.")
+        }
+    }
+
+    /// Takes back an upload that never made it onto the profile; the file on this device is left alone.
+    public func unpublish(_ url: URL, owner: UserID) async {
+        guard canEdit(owner), let uploads = dependencies.profileMediaUploads, uploads.manages(url) else { return }
+        await uploads.remove(url, owner: owner)
+    }
+
+    /// Removes a picture that is no longer on the profile: from the server (with its copy on this device) or, for a
+    /// device-only picture, from this device.
+    public func removePicture(_ url: URL, owner: UserID) async {
+        guard canEdit(owner) else { return }
+        if let uploads = dependencies.profileMediaUploads, uploads.manages(url) {
+            if let local = await uploads.remove(url, owner: owner) {
+                await dependencies.media.delete(local)
+            }
+        } else {
+            await dependencies.media.delete(url)
+        }
     }
 
     /// Removes a stored picture that never made it onto the profile.

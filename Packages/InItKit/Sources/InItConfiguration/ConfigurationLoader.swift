@@ -34,6 +34,8 @@ public enum ConfigurationKey {
     /// "YES" once the Supabase project has the profile-sync migration. Anything else keeps profiles on the device.
     public static let supabaseProfileSync = "InItSupabaseProfileSync"
     public static let supabaseFriendsSync = "InItSupabaseFriendsSync"
+    /// "YES" once the Supabase project has the profile-media migration (0034). Anything else keeps pictures on the device.
+    public static let supabaseProfileMedia = "InItSupabaseProfileMedia"
     public static let googleClientID = "GIDClientID"
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
@@ -114,11 +116,13 @@ public struct ConfigurationLoader: Sendable {
             }
             let sync = trimmed(ConfigurationKey.supabaseProfileSync)?.lowercased()
             let friends = trimmed(ConfigurationKey.supabaseFriendsSync)?.lowercased()
+            let media = trimmed(ConfigurationKey.supabaseProfileMedia)?.lowercased()
             let enabled = ["yes", "true", "1"]
             return SupabaseConfiguration(
                 url: url, anonKey: keyRaw,
                 syncsProfiles: enabled.contains(sync ?? ""),
-                syncsFriends: enabled.contains(friends ?? "")
+                syncsFriends: enabled.contains(friends ?? ""),
+                storesProfileMedia: enabled.contains(media ?? "")
             )
         }
     }

@@ -33,7 +33,8 @@ privacy, notification or support section.
 - **The camera hands over after it closes.** A captured photo is held (`pendingCapture`) until the camera's
   full-screen cover has finished closing, and the crop screen opens from its `onDismiss`. Presenting the crop sheet
   while the cover is still closing is dropped by SwiftUI.
-- **Local pictures never go to the server.** Until pictures have a storage bucket they are files on one device. With
+- **Device paths never go to the server.** A picture that is only a file on one device (local-only mode, or before
+  0034 is enabled) is never sent. With
   profile sync on, `ShareableLookProfileRepository` sends an https picture URL as it is and anything else as no
   picture. It keeps the owner's choice in a device copy (`profile-pictures-<id>`, wiped on account deletion), the same
   way it keeps frames and banners. Reading the profile back shows that copy while the server holds no picture; a
@@ -48,11 +49,29 @@ privacy, notification or support section.
   belong to the notification-system branch (ADR 0034), not to Settings.
 
 ## Consequences
-- Profile pictures are still files on this device, so other people see initials and the pattern banner. Showing
-  pictures to others needs two things: a storage bucket for profile media with owner-folder policies, like
-  `circle-avatars`, and a migration whose `save_own_profile` accepts only https URLs (`avatar_url` / `banner_url`
-  check). Both are backend changes and wait for the owner's approval; neither is made here. Rows saved before this
-  change may still hold a `file://` URL. Clients fall back to initials for it, and the owner's next save replaces it.
+- **Pictures other people can see (migration 0034, approved by the product owner).**
+  - **Bucket:** `profile-media` is private, JPEG only and 8 MB (`MediaKind.maxBytes`). Objects are named
+    `<owner uuid>/(avatar|banner)-<random>.jpg`; `public.profile_media_owner` refuses any other shape.
+  - **Writes:** only the owner can insert, update or delete, and only in their own folder.
+  - **Reads:** any signed-in person can read, except across a block in either direction
+    (`init_authorization.is_blocked_with`, as `public_profiles` does since 0004).
+  - **Server-side URL check:** `save_own_profile` now saves a picture URL only if it is an https URL in the caller's
+    own `profile-media` folder; anything else becomes no picture. Table constraints accept only null or https.
+  - **Existing rows:** device paths already saved are cleared first. Nobody else could load them, and the owner's
+    device keeps its own copy.
+  - **Client upload flow:** in sync mode, with `SUPABASE_PROFILE_MEDIA = YES`, the crop result is stored on the
+    device, uploaded (`ProfileMediaUploading`, implemented by `SupabaseProfileMediaStore` on the existing
+    supabase-swift Storage client), and only then is the profile saved, with the stable URL
+    `…/storage/v1/object/authenticated/profile-media/<path>`.
+  - **Failures:** a failed upload changes nothing. A failed save removes the new object. The replaced object (and its
+    device copy) is removed only after the save succeeds.
+  - **Showing pictures:** pictures are shown through `PictureURLResolver`, set at the app root. It uses the owner's
+    device copy while it exists, otherwise a signed link (6 hours, refreshed 10 minutes before it ends). Signing is
+    refused across a block.
+  - **Without the flag:** with `SUPABASE_PROFILE_MEDIA = NO`, or in local-only mode, behaviour is unchanged.
+  - **Not applied to any hosted database**; deploying it needs approval, and the flag stays NO until then.
+  - **Limitation:** a person who keeps a signed link can still load the picture until the link expires, even after
+    a block or a change. Nothing sweeps objects orphaned by a crash between upload and save.
 - Default pattern banners are now seeded from a stable hash of the handle (`Banner.seed(for:)`), not
   `String.hashValue`, which changed every launch. An existing person's default banner changes colour once.
 - **Blocked people keep their names (migration 0033).** A blocked person's profile is hidden from the blocker
