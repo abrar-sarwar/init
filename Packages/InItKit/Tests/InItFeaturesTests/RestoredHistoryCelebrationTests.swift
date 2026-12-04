@@ -150,4 +150,17 @@ struct RestoredHistoryCelebrationTests {
         #expect(await w.deps.completions.completions(for: goal.id).count == 11)
         #expect(today.reaction?.flourish == .confetti, "today's check-in is celebrated")
     }
+
+    @Test("the timed shared refresh never settles periods or celebrates; only a real load does")
+    func sharedRefreshIsQuiet() async throws {
+        let w = world(at: at(0, 9))
+        let today = TodayViewModel(dependencies: w.deps)
+        await today.load()
+        let goal = try await restore(w, days: [-1, 0])
+        await today.refreshShared()
+        #expect(await w.deps.completions.completions(for: goal.id).isEmpty, "nothing settled by the timer")
+        #expect(today.reaction?.flourish != .confetti)
+        await today.load()
+        #expect(await w.deps.completions.completions(for: goal.id).count == 2, "the next load settles both days")
+    }
 }

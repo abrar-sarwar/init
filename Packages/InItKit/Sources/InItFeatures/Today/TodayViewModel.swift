@@ -526,6 +526,19 @@ public final class TodayViewModel {
         return moments
     }
 
+    /// How often the shared parts of Today (circle moments, group totals, friends right now) refresh while the app is
+    /// in front, so friends' progress appears without reopening the app.
+    public static let sharedRefreshInterval: Duration = .seconds(60)
+
+    /// Only what other people change: no reconciliation, no celebrations, no reminders. Cheap enough to run on a timer.
+    public func refreshShared() async {
+        guard case .loaded = state else { return }
+        let now = dependencies.dateProvider.now()
+        circleMoments = await loadCircleMoments(now: now)
+        contributions = await CollectiveService(dependencies: dependencies).contributions()
+        await loadFriendsRightNow(now: now)
+    }
+
     // MARK: Friends right now
 
     private func loadFriendsRightNow(now: Date) async {
