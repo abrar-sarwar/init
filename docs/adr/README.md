@@ -35,3 +35,4 @@
 | [0037](0037-editable-today-layout.md) | Today's section order, hidden sections and goals put first extend the per-account dashboard record on the device; not synced (no backend table) |
 | [0039](0039-personal-goal-sync.md) | Personal goals and check-ins get an owner-only server copy (whole JSON documents, outbox, no HealthKit readings); the phone stays the working copy |
 | [0038](0038-milo-grounded-numbers-and-actions.md) | Milo's numbers come from InIt as whole InIt-written sentences; actions are typed, built by InIt and confirmed |
+| [0040](0040-milo-conversations-and-ai-alpha-access.md) | Milo conversations stay on the device per account; InIt AI alpha access (allowlist, pause) is enforced by the server before any provider call |
