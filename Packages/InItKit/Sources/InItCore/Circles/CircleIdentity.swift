@@ -146,10 +146,7 @@ public struct CircleIdentity: Sendable, Codable, Hashable {
     }
 
     public static func initials(from name: String) -> String {
-        let words = name.split(whereSeparator: { $0.isWhitespace })
-            .filter { $0.contains(where: \.isLetter) || $0.contains(where: \.isNumber) }
-        let letters = words.prefix(2).compactMap { $0.first(where: { $0.isLetter || $0.isNumber }) }
-        let result = String(letters).uppercased()
+        let result = PersonInitials.letters(from: name)
         return result.isEmpty ? "·" : result
     }
 }

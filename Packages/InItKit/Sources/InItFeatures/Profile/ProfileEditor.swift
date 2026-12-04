@@ -220,8 +220,7 @@ public struct ProfileEditorView: View {
     }
 
     private var initials: String {
-        let parts = viewModel.displayName.split(separator: " ").prefix(2).compactMap(\.first)
-        return parts.isEmpty ? "?" : parts.map { String($0).uppercased() }.joined()
+        PersonInitials.display(for: viewModel.displayName)
     }
 
     @ViewBuilder

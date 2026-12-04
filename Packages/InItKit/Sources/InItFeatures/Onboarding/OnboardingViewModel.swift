@@ -240,8 +240,7 @@ public final class OnboardingViewModel {
     }
 
     public var initials: String {
-        let parts = displayName.split(separator: " ").prefix(2).compactMap(\.first)
-        return parts.isEmpty ? "?" : parts.map { String($0).uppercased() }.joined()
+        PersonInitials.display(for: displayName)
     }
 
     public var firstName: String? {

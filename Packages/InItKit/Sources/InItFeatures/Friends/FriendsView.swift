@@ -320,9 +320,8 @@ struct FriendAvatar: View {
     let presence: FriendPresence?
 
     var body: some View {
-        let letters = person.displayName.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
         FramedAvatar(
-            initials: letters.isEmpty ? "?" : letters, url: person.avatarURL, size: Size.minimumTouchTarget,
+            initials: PersonInitials.display(for: person.displayName), url: person.avatarURL, size: Size.minimumTouchTarget,
             frameID: person.equippedFrameID
         )
         .overlay(alignment: .bottomTrailing) {
