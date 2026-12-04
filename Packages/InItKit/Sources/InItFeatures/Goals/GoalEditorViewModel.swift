@@ -57,8 +57,25 @@ public final class GoalEditorViewModel {
         didSet {
             suggestCategory()
             inferShape()
+            recognizeObjective()
         }
     }
+
+    // MARK: Objectives and similar goals
+
+    /// A broad outcome in the name ("Lose weight"). Milo then proposes a few commitments that work toward it.
+    public private(set) var objective: GoalObjective?
+    /// Milo's commitments for `objective`, each with an existing goal that already covers it, if any.
+    public private(set) var recommendations: [ObjectiveRecommendation] = []
+    /// The commitments the person picked. Starts empty: nothing is added without an explicit choice.
+    public private(set) var chosenRecommendations: Set<String> = []
+    /// The person said "not now" to Milo's suggestions for this goal.
+    public private(set) var objectiveDismissed = false
+    /// An active goal that looks like the one about to be created. Saving waits for the person's choice.
+    public private(set) var similarGoal: Goal?
+    /// The person chose to create a separate goal although a similar one exists.
+    private var createsDespiteSimilar = false
+    private var activeGoals: [Goal] = []
 
     public var detail = ""
     public private(set) var healthKind: HealthGoalKind?
@@ -397,6 +414,8 @@ public final class GoalEditorViewModel {
     }
 
     public func loadTrackingContext() async {
+        activeGoals = await loadActiveGoals()
+        refreshRecommendations()
         let settings = await trackingStore.gymSettings()
         workoutPlace = settings.preference
         gymLocations = settings.locations
@@ -1044,14 +1063,21 @@ public final class GoalEditorViewModel {
         }
     }
 
-    /// Saves and returns the goal, or nil when validation failed.
+    /// Saves and returns the goal, or nil when validation failed or a similar goal needs the person's decision
+    /// first (`similarGoal`).
     public func save() async -> Goal? {
         guard let goal = buildGoal() else { return nil }
         isSaving = true
         defer { isSaving = false }
+        if !isEditing, !createsDespiteSimilar,
+           let similar = await GoalSimilarity.similar(to: goal, among: loadActiveGoals()).first {
+            similarGoal = similar
+            return nil
+        }
         do {
             try await repository.save(goal)
             await AchievementEventPublisher(dependencies: dependencies).goalCreated(goal)
+            await saveChosenCommitments(toward: goal)
             if let direction = healthKind?.weightDirection {
                 await saveWeightPlan(for: goal, direction: direction)
             }
@@ -1077,6 +1103,98 @@ public final class GoalEditorViewModel {
         } catch {
             validationMessage = "Couldn't save the goal. Please try again."
             return nil
+        }
+    }
+
+    private func loadActiveGoals() async -> [Goal] {
+        await ((try? repository.goals(ownedBy: ownerID)) ?? []).filter { !$0.isArchived && $0.id != existing?.id }
+    }
+
+    private func recognizeObjective() {
+        guard !isEditing, !objectiveDismissed else { return }
+        var found = GoalObjective.recognize(title)
+        // Picking a specialised health setup replaces the name; keep the suggestions it belongs to.
+        if found == nil, let healthKind, let current = objective, current.healthKind == healthKind {
+            found = current
+        }
+        guard found != objective else { return }
+        objective = found
+        chosenRecommendations = []
+        refreshRecommendations()
+    }
+
+    private func refreshRecommendations() {
+        recommendations = objective?.recommendations(ownerID: ownerID, existing: activeGoals, now: now()) ?? []
+    }
+
+    public func toggleRecommendation(_ id: String) {
+        if chosenRecommendations.contains(id) {
+            chosenRecommendations.remove(id)
+        } else if recommendations.contains(where: { $0.id == id }) {
+            chosenRecommendations.insert(id)
+        }
+    }
+
+    /// "Not now": the goal is made on its own, with no suggestions.
+    public func dismissObjective() {
+        objectiveDismissed = true
+        objective = nil
+        recommendations = []
+        chosenRecommendations = []
+    }
+
+    /// Opens the specialised weight setup the objective suits (optional current and target weight).
+    public func setUpObjectiveHealthPlan() async {
+        guard let kind = objective?.healthKind else { return }
+        await selectHealthGoal(kind)
+    }
+
+    /// The person chose to create this goal next to the similar one.
+    public func createSeparately() async -> Goal? {
+        createsDespiteSimilar = true
+        similarGoal = nil
+        return await save()
+    }
+
+    public func dismissSimilar() {
+        similarGoal = nil
+    }
+
+    /// An editor for the similar goal, so the person can change it instead of adding another.
+    public func editorForSimilarGoal() -> GoalEditorViewModel? {
+        guard let similarGoal else { return nil }
+        return GoalEditorViewModel(dependencies: dependencies, goal: similarGoal, now: now)
+    }
+
+    /// Adds the commitments the person picked, each linked to `objectiveGoal`. An existing goal that already covers
+    /// one is linked rather than duplicated; its target and progress are untouched.
+    private func saveChosenCommitments(toward objectiveGoal: Goal) async {
+        guard !isEditing else { return }
+        let coordinator = TrackingCoordinator(dependencies: dependencies)
+        for recommendation in recommendations where chosenRecommendations.contains(recommendation.id) {
+            if var linked = recommendation.existing {
+                linked.objectiveID = objectiveGoal.id
+                try? await repository.save(linked)
+                continue
+            }
+            var goal = recommendation.suggestion.makeGoal(ownerID: ownerID, now: now())
+            goal.objectiveID = objectiveGoal.id
+            // Like any new goal: filled in by Apple Health when that reading is already connected.
+            let healthSource = TrackingImporter.suitableSources(metric: goal.target.metric, category: goal.category)
+                .compactMap(TrackingSource.source).first { $0.permission == .health }
+            if let healthSource, let status = await coordinator.status(for: healthSource.id), status.isEnabled,
+               status.authorization.mayHaveAccess {
+                goal.tracking = .automaticWhenAuthorized
+                goal.trackingSource = healthSource.id
+                goal.trackingSince = now()
+            }
+            do {
+                try await repository.save(goal)
+                await AchievementEventPublisher(dependencies: dependencies).goalCreated(goal)
+                await GoalReminderService(dependencies: dependencies).refresh(goal)
+            } catch {
+                validationMessage = "Some of the suggested goals couldn't be added. You can add them later."
+            }
         }
     }
 

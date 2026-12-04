@@ -248,9 +248,21 @@ public final class OnboardingViewModel {
         MiloInteractionEngine.firstName(from: displayName)
     }
 
-    /// Starter goals for the interests that were explicitly picked.
+    /// A broad outcome the person typed ("I want to lose weight"). While set, the ideas are Milo's supporting
+    /// commitments for it instead of the interest starters. Nothing is added until the person adds one.
+    public private(set) var objective: GoalObjective?
+
+    /// Starter goals for the interests that were explicitly picked, or the commitments for a typed objective.
     public var suggestions: [GoalSuggestion] {
-        GoalSuggestionCatalog.suggestions(for: interests, limit: 8)
+        if let objective {
+            return (objective.healthKind.map { [$0.commitment] } ?? []) + objective.commitments
+        }
+        return GoalSuggestionCatalog.suggestions(for: interests, limit: 8)
+    }
+
+    /// Goes back to the ideas for the person's interests.
+    public func clearObjective() {
+        objective = nil
     }
 
     public var commitmentSummary: String? {
@@ -878,6 +890,13 @@ public final class OnboardingViewModel {
         let title = customGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
             apply(engine.handle(.validationFailed("Type what you'd like to do and I'll help shape it.")))
+            return
+        }
+        // An outcome, not a commitment: offer the habits that work toward it, and let the person pick.
+        if let recognized = GoalObjective.recognize(title) {
+            objective = recognized
+            customGoalTitle = ""
+            apply(MiloReaction(line: recognized.intro, cue: .encouraging))
             return
         }
         isWorking = true

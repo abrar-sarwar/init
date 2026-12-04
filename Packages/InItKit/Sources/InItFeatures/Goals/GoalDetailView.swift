@@ -12,6 +12,10 @@ public final class GoalDetailViewModel {
     public private(set) var healthAccess: TrackingAccess = .unavailable
     /// Where the current commitment stands on the goal's own calendar.
     public private(set) var commitment: CommitmentStatus?
+    /// The broader goal this one works toward, when it was added as part of one (ADR 0035).
+    public private(set) var objective: Goal?
+    /// Commitments added to work toward this goal.
+    public private(set) var supporting: [Goal] = []
     private let dependencies: AppDependencies
 
     /// The moment the screen was last read at.
@@ -61,6 +65,9 @@ public final class GoalDetailViewModel {
         // Whatever brought the entries here, a period that reached its target is recorded once.
         await CommitmentService(dependencies: dependencies).settle(goal, entries: entries)
         healthAccess = await dependencies.activity?.access ?? .unavailable
+        let active = await ((try? dependencies.goals.goals(ownedBy: goal.ownerID)) ?? []).filter { !$0.isArchived }
+        objective = goal.objectiveID.flatMap { id in active.first { $0.id == id } }
+        supporting = active.filter { $0.objectiveID == goal.id }
     }
 
     public var canUseHealth: Bool {
@@ -126,6 +133,7 @@ public struct GoalDetailView: View {
                 actions
                 miloLine
                 stats
+                relatedGoals
                 GoalCalendarCard(
                     goal: viewModel.goal, entries: viewModel.entries, now: viewModel.now, commitments: viewModel.commitments
                 ) { day in
@@ -237,6 +245,36 @@ public struct GoalDetailView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// The objective this goal works toward, or the commitments that work toward it, one tap from either side.
+    @ViewBuilder private var relatedGoals: some View {
+        if viewModel.objective != nil || !viewModel.supporting.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                SectionHeader(viewModel.objective == nil ? "Working toward this" : "Part of")
+                VStack(spacing: 0) {
+                    ForEach(viewModel.objective.map { [$0] } ?? viewModel.supporting) { related in
+                        NavigationLink(value: related) {
+                            HStack(spacing: Spacing.md) {
+                                Image(systemName: related.category.symbolName).foregroundStyle(colors.accentStrong).frame(width: 22)
+                                Text(related.title).font(Typography.body).foregroundStyle(colors.textPrimary)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: Spacing.sm)
+                                Image(systemName: "chevron.right").font(Typography.footnote.weight(.bold))
+                                    .foregroundStyle(colors.textTertiary)
+                            }
+                            .padding(.horizontal, Spacing.md)
+                            .frame(minHeight: Size.minimumTouchTarget)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("goal.related.\(related.title)")
+                    }
+                }
+                .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            }
+            .accessibilityIdentifier("goal.related")
         }
     }
 

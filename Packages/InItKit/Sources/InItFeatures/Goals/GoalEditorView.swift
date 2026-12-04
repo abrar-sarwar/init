@@ -85,6 +85,9 @@ public struct GoalEditorView: View {
                     .accessibilityLabel("Area: \(viewModel.category.displayName)")
                     .accessibilityIdentifier("goal.category")
                 }
+                if let objective = viewModel.objective {
+                    GoalObjectiveCard(viewModel: viewModel, objective: objective)
+                }
                 if !viewModel.isEditing {
                     healthGoalPicker
                 }
@@ -155,7 +158,36 @@ public struct GoalEditorView: View {
         .background(colors.background)
         .safeAreaInset(edge: .bottom) { saveBar }
         .keyboardDoneButton()
-        .task { await viewModel.loadTrackingContext() }
+        // Keyed by the model: "Edit the similar goal" swaps in another one, which loads its own context.
+        .task(id: ObjectIdentifier(viewModel)) { await viewModel.loadTrackingContext() }
+        .confirmationDialog(
+            "It looks like you're already working toward something similar!",
+            isPresented: Binding(get: { viewModel.similarGoal != nil }, set: {
+                if !$0 {
+                    viewModel.dismissSimilar()
+                }
+            }),
+            titleVisibility: .visible,
+            presenting: viewModel.similarGoal
+        ) { _ in
+            Button("Edit existing goal") {
+                if let editor = viewModel.editorForSimilarGoal() {
+                    viewModel = editor
+                }
+            }
+            Button("Use existing goal") { dismiss() }
+            Button("Create a separate goal") {
+                Task {
+                    if let goal = await viewModel.createSeparately() {
+                        onSaved(goal)
+                        dismiss()
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { viewModel.dismissSimilar() }
+        } message: { similar in
+            Text("You already have \u{201C}\(similar.title)\u{201D}.")
+        }
         .onChange(of: viewModel.metricKind) { _, _ in viewModel.shapeChanged() }
         .onChange(of: viewModel.category) { _, _ in viewModel.shapeChanged() }
         .onChange(of: viewModel.unitLabel) { _, _ in viewModel.shapeChanged() }
@@ -230,6 +262,14 @@ public struct GoalEditorView: View {
         return parts.joined(separator: " · ")
     }
 
+    private var saveTitle: String {
+        if viewModel.isEditing {
+            return "Save changes"
+        }
+        let more = viewModel.chosenRecommendations.count
+        return more == 0 ? "Create goal" : "Create goal and \(more) more"
+    }
+
     private var saveBar: some View {
         VStack(spacing: Spacing.sm) {
             if let message = viewModel.validationMessage {
@@ -247,7 +287,7 @@ public struct GoalEditorView: View {
                     if viewModel.isSaving {
                         ProgressView().tint(colors.textOnAccent)
                     }
-                    Text(viewModel.isEditing ? "Save changes" : "Create goal")
+                    Text(saveTitle)
                 }
             }
             .buttonStyle(.inIt(.primary, fullWidth: true))
