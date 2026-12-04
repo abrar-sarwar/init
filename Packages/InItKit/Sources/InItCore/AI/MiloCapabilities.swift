@@ -350,7 +350,7 @@ public struct MiloActionPlanner: Sendable {
             default: nil
             }
             guard let value, value > 0, value != goal.target.value else { return nil }
-            let to = GoalTarget(metric: goal.target.metric, value: value, cadence: goal.target.cadence, bound: goal.target.bound)
+            let to = goal.target.changingValue(to: value)
             let period = goal.target.cadence == .daily ? "days" : goal.target.cadence == .weekly ? "weeks" : "months"
             let reason = if let suggestion, suggestion.to == value {
                 "Target met in \(suggestion.periodsMet) of the last \(suggestion.periodsLooked) \(period)."

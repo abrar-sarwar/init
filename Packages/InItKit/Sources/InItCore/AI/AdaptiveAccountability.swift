@@ -42,12 +42,27 @@ public struct AccountabilityAdjustment: Sendable, Hashable, Identifiable {
         kind != .restart && to != from
     }
 
-    /// The goal with the suggested target. Only called after the person confirms.
-    public func applied(to goal: Goal) -> Goal? {
-        guard goal.id == goalID, changesTarget, to > 0 else { return nil }
+    /// The goal with the suggested target. Only called after the person confirms. Only the number changes: how the
+    /// goal is counted stays as it was, and earlier periods keep the target they had (`targetSince`, as the goal editor).
+    public func applied(to goal: Goal, now: Date = Date()) -> Goal? {
+        guard goal.id == goalID, changesTarget, to > 0, goal.target.value == from else { return nil }
         var updated = goal
-        updated.target = GoalTarget(metric: goal.target.metric, value: to, cadence: goal.target.cadence, bound: goal.target.bound)
+        updated.target = goal.target.changingValue(to: to)
+        updated.targetSince = now
         return updated
+    }
+}
+
+public extension GoalTarget {
+    /// The same commitment with a different number. Metric, cadence, bound and whether it counts once per day are kept,
+    /// so a change Milo offers can never silently change how a commitment is tracked.
+    func changingValue(to value: Double) -> GoalTarget {
+        GoalTarget(metric: metric, value: value, cadence: cadence, bound: bound, countsOncePerDay: countsOncePerDay)
+    }
+
+    /// True when `other` differs from this target in its number at most.
+    func differsOnlyInValue(from other: GoalTarget) -> Bool {
+        self == other.changingValue(to: value)
     }
 }
 

@@ -209,4 +209,36 @@ struct MiloActionsFlowTests {
         }
         #expect(title == "Gym (sample)" && from.value == 5 && to.value < 5)
     }
+
+    @Test("A Milo adjustment changes only the number: the counting rule stays, and earlier periods keep their target")
+    func adjustmentKeepsHowTheGoalCounts() async throws {
+        let (deps, _, gym) = await setup()
+        var everyCheckIn = gym
+        everyCheckIn.target = GoalTarget(metric: .count(unitLabel: "workouts"), value: 5, cadence: .weekly, countsOncePerDay: false)
+        try await deps.goals.save(everyCheckIn)
+        let viewModel = MiloViewModel(dependencies: deps)
+        await viewModel.load()
+        await viewModel.send("the gym is too much")
+        let message = try #require(viewModel.messages.last)
+        guard case let .adjustGoal(_, _, from, to, _) = try #require(message.action) else {
+            Issue.record("no adjust card")
+            return
+        }
+        #expect(from.countsOncePerDay == false && to.countsOncePerDay == false, "the card shows the same kind of commitment")
+        await viewModel.confirm(message)
+        let saved = try #require(await (try? deps.goals.goals(ownedBy: deps.currentUserID))?.first { $0.id == gym.id })
+        #expect(saved.target.value == 3)
+        #expect(saved.target.countsOncePerDay == false)
+        #expect(saved.target.cadence == .weekly && saved.target.bound == .atLeast && saved.target.metric == everyCheckIn.target.metric)
+        #expect(saved.targetSince == deps.dateProvider.now(), "set like the goal editor does")
+    }
+
+    @Test("A card whose target differs in more than its number is refused")
+    func adjustmentCannotChangeTracking() {
+        let from = GoalTarget(metric: .count(unitLabel: "workouts"), value: 5, cadence: .weekly, countsOncePerDay: false)
+        #expect(from.changingValue(to: 3).differsOnlyInValue(from: from))
+        #expect(!GoalTarget(metric: .count(unitLabel: "workouts"), value: 3, cadence: .weekly, countsOncePerDay: true)
+            .differsOnlyInValue(from: from))
+        #expect(!GoalTarget(metric: .count(unitLabel: "workouts"), value: 3, cadence: .daily).differsOnlyInValue(from: from))
+    }
 }

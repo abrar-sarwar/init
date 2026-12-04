@@ -259,8 +259,10 @@ struct AdaptiveAccountabilityTests {
         #expect(suggestion.periodsMet == 0)
         #expect(AdaptiveAccountability.message(for: suggestion, goal: goal)
             == "You've been managing about 2 workouts most weeks. Want to make 3 workouts your target for Gym and build from there?")
-        let applied = try #require(suggestion.applied(to: goal))
+        let applied = try #require(suggestion.applied(to: goal, now: AITestData.now))
         #expect(applied.target.value == 3)
+        #expect(applied.target.countsOncePerDay == goal.target.countsOncePerDay)
+        #expect(applied.targetSince == AITestData.now)
         #expect(applied.id == goal.id && applied.title == goal.title && applied.visibility == goal.visibility)
     }
 
