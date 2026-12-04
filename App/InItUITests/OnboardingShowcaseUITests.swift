@@ -137,8 +137,8 @@ final class OnboardingShowcaseUITests: XCTestCase {
             Thread.sleep(forTimeInterval: max(0, at - Date().timeIntervalSince(started)))
             UITestSupport.snap("57-\(name)", in: self)
         }
+        XCTAssertTrue(app.staticTexts["This is what your tree could look like."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Your adventure starts today."].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Good things grow together."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 8))
         UITestSupport.snap("57-final", in: self)
         XCTAssertEqual(app.buttons["onboarding.continue"].label, "I'm InIt")

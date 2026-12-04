@@ -4,8 +4,10 @@ import SwiftUI
 
 /// The welcome: the first scene of the onboarding garden, then sign-in.
 ///
-/// Milo walks in carrying a seed, plants it in a patch of soil and turns to say hello; the name
-/// and two choices follow. A tap anywhere skips straight to the finished picture, and under Reduce
+/// It opens on the app icon: the two friends' loop pulls in, their heads come together into one
+/// lime circle, and that circle becomes Milo, who spins down to his place in the garden. Then he
+/// plants a seed in a patch of soil and turns to say hello; the name and two choices follow. A tap anywhere skips straight to the finished
+/// picture, and under Reduce
 /// Motion that picture is all there is. "Let's grow" and "I already have an account" open the
 /// same two ways in (Google or email), the email form set to create or to sign in accordingly.
 @MainActor
@@ -18,7 +20,9 @@ public struct AuthFlowView: View {
     @State private var choosing: Bool?
     /// 0 nothing yet · 1 Milo walks in with the seed · 2 he plants it · 3 he says hello.
     @State private var intro = 0
-    @State private var circleStart: Date?
+    /// The icon before it: 1 as the splash left it · 2 the heads join · 3 they become Milo ·
+    /// 4 he spins down to his place in the garden · 5 the garden's Milo takes over.
+    @State private var logoStep = 1
     /// The little pop as he stops and smiles.
     @State private var popScale: CGFloat = 1
     @State private var tapLine: String?
@@ -87,26 +91,21 @@ public struct AuthFlowView: View {
                             .offset(y: intro >= 3 ? 0 : -8)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.9), value: intro >= 3)
                         ZStack(alignment: .topLeading) {
-                            // Milo circles in toward the middle (about 2.6 s), then stops. The orbit is the only
-                            // thing on a per-frame clock, and only while it lasts.
-                            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: intro > 0 || reduceMotion)) { context in
-                                let orbit = Self.orbit(at: context.date, since: circleStart, settled: intro > 0 || reduceMotion)
-                                GardenView(
-                                    state: GardenState(isPlanted: intro >= 2, growth: intro >= 3 ? 0.3 : 0),
-                                    milo: miloState,
-                                    // New people meet a Milo without his head leaf: it is earned.
-                                    miloStyle: MiloStyle(headLeafID: "none"),
-                                    miloX: 0.44,
-                                    showsMilo: true,
-                                    zoom: 1.5,
-                                    headroom: 64,
-                                    miloOffset: orbit.offset,
-                                    miloScale: orbit.scale * popScale,
-                                    miloSpin: orbit.spin,
-                                    groundOpacity: intro >= 2 ? 1 : 0
-                                )
-                                .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: intro >= 2)
-                            }
+                            GardenView(
+                                state: GardenState(isPlanted: intro >= 2, growth: intro >= 3 ? 0.3 : 0),
+                                milo: miloState,
+                                // New people meet a Milo without his head leaf: it is earned.
+                                miloStyle: MiloStyle(headLeafID: "none"),
+                                miloX: 0.44,
+                                showsMilo: true,
+                                zoom: 1.5,
+                                headroom: 64,
+                                // Shrunk to nothing, not removed, while the icon turns into him: the garden keeps the
+                                // framing it has with him in it, so he lands exactly where he then stands.
+                                miloScale: logoStep >= 5 ? popScale : 0.001,
+                                groundOpacity: intro >= 2 ? 1 : 0
+                            )
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: intro >= 2)
                             if intro >= 1 {
                                 SpeechBubble(miloLine, tail: .bottom)
                                     .id(miloLine)
@@ -158,6 +157,16 @@ public struct AuthFlowView: View {
                     waysIn
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+        }
+        .overlayPreferenceValue(GardenMiloAnchorKey.self) { anchor in
+            if logoStep < 5 {
+                // Touches pass through: any tap or button skips the whole intro, as before.
+                GeometryReader { proxy in
+                    LogoBecomesMilo(step: logoStep, target: anchor.map { proxy[$0] }, insets: proxy.safeAreaInsets, size: proxy.size)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: tapLine)
@@ -241,24 +250,7 @@ public struct AuthFlowView: View {
 
     private func finishIntro() {
         intro = max(intro, 4)
-    }
-
-    /// Where Milo is while he circles in: an ellipse on the ground around his resting place that
-    /// tightens as he nears it, and a little larger on the near side of the loop so it reads as depth.
-    /// `offset` is in the garden's design units.
-    static func orbit(at date: Date, since start: Date?, settled: Bool) -> (offset: CGSize, scale: CGFloat, spin: Double) {
-        guard !settled, let start else { return (.zero, 1, 0) }
-        let t = date.timeIntervalSince(start)
-        let p = min(1, max(0, (t - 0.2) / 2.7))
-        let eased = 1 - pow(1 - p, 2.2)
-        let remaining = 1 - eased
-        let angle = remaining * 2 * .pi * 1.4 + .pi
-        // He spins his way in, small and far at first, turning a little slower as he arrives.
-        return (
-            CGSize(width: 150 * remaining * cos(angle), height: 24 * remaining * sin(angle)),
-            (0.45 + 0.55 * eased) * (1 + 0.12 * remaining * sin(angle)),
-            -720 * remaining
-        )
+        logoStep = 5
     }
 
     /// Milo waves, or jumps, and says something short. Never blocks anything.
@@ -279,24 +271,69 @@ public struct AuthFlowView: View {
         }
     }
 
-    /// Milo circles in toward the middle and stops to smile; the garden fades in around him; the
+    /// The icon becomes Milo, who spins down to his place and stops to smile; the garden fades in around him; the
     /// words appear; the buttons rise from the bottom. A tap anywhere skips to the end.
     private func playIntro() async {
         guard intro == 0 else { return }
         guard !reduceMotion else {
+            logoStep = 5
             intro = 5
             return
         }
-        circleStart = Date()
-        for (step, pause) in [(1, 3.0), (2, 0.8), (3, 1.3), (4, 0.9), (5, 2.6)] {
+        // The splash's icon stays a moment, its two friends come together, they become Milo, and he
+        // spins down to where he stands in the garden.
+        let logo: [(step: Int, pause: Double, animation: Animation)] = [
+            (2, 0.9, .easeInOut(duration: 0.9)),
+            (3, 1.0, .spring(response: 0.6, dampingFraction: 0.6)),
+            (4, 1.0, .easeInOut(duration: 1.2))
+        ]
+        for (step, pause, animation) in logo {
+            try? await Task.sleep(for: .seconds(pause))
+            guard !Task.isCancelled, logoStep < step else { return }
+            withAnimation(animation) { logoStep = step }
+        }
+        try? await Task.sleep(for: .seconds(1.25))
+        guard !Task.isCancelled, logoStep < 5 else { return }
+        // He has landed: the garden's Milo, in the same pose and place, takes over with a little pop.
+        logoStep = 5
+        intro = 1
+        popScale = 1.22
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.45)) { popScale = 1 }
+        for (step, pause) in [(2, 0.8), (3, 1.3), (4, 0.9), (5, 2.6)] {
             try? await Task.sleep(for: .seconds(pause))
             guard !Task.isCancelled, intro < step else { return }
             withAnimation(.easeInOut(duration: 0.4)) { intro = step }
-            if step == 1 {
-                // He pops out smiling.
-                popScale = 1.22
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.45)) { popScale = 1 }
-            }
+        }
+    }
+}
+
+/// The app icon turning into Milo, at the start of the welcome. `step` as in `AuthFlowView.logoStep`.
+/// The mark sits where the splash had it, in the middle of the whole screen; Milo grows out of the
+/// joined head and spins down to `target`, the spot where the garden's Milo stands, at his size there.
+private struct LogoBecomesMilo: View {
+    let step: Int
+    let target: CGRect?
+    let insets: EdgeInsets
+    let size: CGSize
+    private let side = BrandMark.introSide
+    private let miloSize: CGFloat = 100
+
+    var body: some View {
+        let center = CGPoint(x: size.width / 2, y: (size.height + insets.bottom - insets.top) / 2)
+        let meet = CGPoint(
+            x: center.x + (BrandMark.mergePoint.x - 0.5) * side,
+            y: center.y + (BrandMark.mergePoint.y - 0.5) * side
+        )
+        let landing = step >= 4 ? target : nil
+        ZStack {
+            BrandMark(merge: step >= 2 ? 1 : 0, release: step >= 3 ? 1 : 0, showsTile: false)
+                .frame(width: side, height: side)
+                .position(center)
+            MiloAvatarView(state: .celebrating, size: miloSize, style: MiloStyle(headLeafID: "none"))
+                .scaleEffect(landing.map { $0.width / miloSize } ?? (step >= 3 ? 1 : 0.4))
+                .rotationEffect(.degrees(landing == nil ? 0 : -720))
+                .opacity(step >= 3 ? 1 : 0)
+                .position(landing.map { CGPoint(x: $0.midX, y: $0.midY) } ?? meet)
         }
     }
 }
