@@ -4,8 +4,10 @@ import SwiftUI
 
 /// The welcome: the first scene of the onboarding garden, then sign-in.
 ///
-/// Milo walks in carrying a seed, plants it in a patch of soil and turns to say hello; the name
-/// and two choices follow. A tap anywhere skips straight to the finished picture, and under Reduce
+/// It opens on the app icon: the two friends' loop pulls in, their heads come together into one
+/// lime circle, and that circle becomes Milo, who spins off into the garden. Then Milo walks in
+/// carrying a seed, plants it in a patch of soil and turns to say hello; the name and two choices
+/// follow. A tap anywhere skips straight to the finished picture, and under Reduce
 /// Motion that picture is all there is. "Let's grow" and "I already have an account" open the
 /// same two ways in (Google or email), the email form set to create or to sign in accordingly.
 @MainActor
@@ -18,6 +20,8 @@ public struct AuthFlowView: View {
     @State private var choosing: Bool?
     /// 0 nothing yet · 1 Milo walks in with the seed · 2 he plants it · 3 he says hello.
     @State private var intro = 0
+    /// The icon before it: 1 as the splash left it · 2 the heads join · 3 they become Milo · 4 done.
+    @State private var logoStep = 1
     @State private var circleStart: Date?
     /// The little pop as he stops and smiles.
     @State private var popScale: CGFloat = 1
@@ -97,7 +101,8 @@ public struct AuthFlowView: View {
                                     // New people meet a Milo without his head leaf: it is earned.
                                     miloStyle: MiloStyle(headLeafID: "none"),
                                     miloX: 0.44,
-                                    showsMilo: true,
+                                    // Held back while the icon is turning into him.
+                                    showsMilo: logoStep >= 4,
                                     zoom: 1.5,
                                     headroom: 64,
                                     miloOffset: orbit.offset,
@@ -151,6 +156,16 @@ public struct AuthFlowView: View {
                 .scrollDisabled(true)
                 .allowsHitTesting(choosing == nil)
                 .accessibilityHidden(choosing != nil)
+                if logoStep < 4 {
+                    // Touches pass through: any tap or button skips the whole intro, as before.
+                    // Centred like the splash's icon, so the hand-off from the splash doesn't move it.
+                    LogoBecomesMilo(step: logoStep)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.asymmetric(insertion: .identity, removal: .spinAway))
+                }
                 if choosing != nil {
                     colors.background.opacity(0.55).ignoresSafeArea()
                         .onTapGesture { choosing = nil }
@@ -241,6 +256,7 @@ public struct AuthFlowView: View {
 
     private func finishIntro() {
         intro = max(intro, 4)
+        logoStep = 4
     }
 
     /// Where Milo is while he circles in: an ellipse on the ground around his resting place that
@@ -284,8 +300,20 @@ public struct AuthFlowView: View {
     private func playIntro() async {
         guard intro == 0 else { return }
         guard !reduceMotion else {
+            logoStep = 4
             intro = 5
             return
+        }
+        // The splash's icon stays a moment, its two friends come together, and they become Milo.
+        let logo: [(step: Int, pause: Double, animation: Animation)] = [
+            (2, 0.9, .easeInOut(duration: 0.9)),
+            (3, 1.0, .spring(response: 0.6, dampingFraction: 0.6)),
+            (4, 1.3, .easeIn(duration: 0.55))
+        ]
+        for (step, pause, animation) in logo {
+            try? await Task.sleep(for: .seconds(pause))
+            guard !Task.isCancelled, logoStep < step else { return }
+            withAnimation(animation) { logoStep = step }
         }
         circleStart = Date()
         for (step, pause) in [(1, 3.0), (2, 0.8), (3, 1.3), (4, 0.9), (5, 2.6)] {
@@ -298,6 +326,43 @@ public struct AuthFlowView: View {
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.45)) { popScale = 1 }
             }
         }
+    }
+}
+
+/// The app icon turning into Milo, at the start of the welcome. `step` as in `AuthFlowView.logoStep`.
+private struct LogoBecomesMilo: View {
+    let step: Int
+    private let side = BrandMark.introSide
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            BrandMark(merge: step >= 2 ? 1 : 0, release: step >= 3 ? 1 : 0)
+                .frame(width: side, height: side)
+            // He grows out of the joined head, right where it was.
+            MiloAvatarView(state: .celebrating, size: side * 0.5, style: MiloStyle(headLeafID: "none"))
+                .scaleEffect(step >= 3 ? 1 : 0.4)
+                .opacity(step >= 3 ? 1 : 0)
+                .position(x: side * BrandMark.mergePoint.x, y: side * BrandMark.mergePoint.y)
+        }
+        .frame(width: side, height: side)
+    }
+}
+
+private extension AnyTransition {
+    /// Milo spins away small, as the garden's Milo spins in from far off.
+    static var spinAway: AnyTransition {
+        .modifier(active: SpinAway(progress: 1), identity: SpinAway(progress: 0))
+    }
+}
+
+private struct SpinAway: ViewModifier {
+    let progress: Double
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(-360 * progress))
+            .scaleEffect(1 - 0.7 * progress)
+            .opacity(1 - progress)
     }
 }
 

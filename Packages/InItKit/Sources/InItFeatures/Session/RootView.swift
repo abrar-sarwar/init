@@ -103,10 +103,11 @@ public struct RootView: View {
     private var splash: some View {
         ZStack {
             colors.background.ignoresSafeArea()
-            VStack(spacing: Spacing.lg) {
-                MiloAvatarView(state: .happy, size: 96, style: .classic)
-                Wordmark(size: 40)
-            }
+            // The app icon, where the welcome picks it up and turns it into Milo.
+            BrandMark()
+                .frame(width: BrandMark.introSide, height: BrandMark.introSide)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.splash")
