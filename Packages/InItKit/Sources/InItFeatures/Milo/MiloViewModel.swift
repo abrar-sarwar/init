@@ -13,6 +13,8 @@ public final class MiloViewModel {
     public internal(set) var messages: [MiloChatMessage] = []
     public private(set) var expression: MiloExpression = .happy
     public private(set) var isThinking = false
+    /// When the current request started, so the screen can say honestly that it's taking a while.
+    public private(set) var thinkingSince: Date?
     public var draft = ""
     /// Milo's one piece of advice for today, from the person's own goals and progress.
     public private(set) var advice: MiloSuggestion?
@@ -246,6 +248,7 @@ public final class MiloViewModel {
         activeReplyID = message.id
         messages.append(message)
         isThinking = true
+        thinkingSince = Date()
         expression = .thinking
         animator.react(.thinking)
         let query = content.lowercased()
@@ -319,6 +322,7 @@ public final class MiloViewModel {
         pendingMemory = nil
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
+        thinkingSince = nil
         conversationChanged()
         animator.rest(in: expression == .cheering ? .happy : expression.animationState)
         if reply.proposal != nil {
@@ -383,12 +387,19 @@ public final class MiloViewModel {
     }
 
     /// Stops waiting for a reply. The message stays; nothing is half-applied.
+    /// "Stop": nothing is waited for any more, and the message goes back into the box to edit or send again. A late
+    /// answer to it is dropped (the gateway still counts the request; the same id is never sent twice).
     public func cancelReply() {
         guard isThinking else { return }
         replyTask?.cancel()
         replyTask = nil
+        if let id = activeReplyID, let index = messages.lastIndex(where: { $0.id == id }), messages[index].role == .user {
+            draft = messages[index].text
+            messages.remove(at: index)
+        }
         activeReplyID = nil
         isThinking = false
+        thinkingSince = nil
         expression = .happy
         animator.rest(in: .happy)
     }

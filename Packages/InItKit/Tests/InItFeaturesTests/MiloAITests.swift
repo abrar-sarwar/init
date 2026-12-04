@@ -93,7 +93,7 @@ struct MiloAITests {
         #expect(viewModel.messages.last?.source == .live)
     }
 
-    @Test("Stopping a slow reply leaves no half answer")
+    @Test("Stopping a slow reply leaves no half answer and gives the message back to edit or resend")
     func cancel() async throws {
         let (deps, _, _) = dependencies(behavior: .slow(.seconds(10)))
         let viewModel = MiloViewModel(dependencies: deps)
@@ -106,7 +106,17 @@ struct MiloAITests {
         viewModel.cancelReply()
         await sending.value
         #expect(!viewModel.isThinking)
-        #expect(viewModel.messages.count == count + 1, "only the person's own message")
+        #expect(viewModel.messages.count == count, "no half answer, and the message is back in the box")
+        #expect(viewModel.draft == "plan my day")
+        #expect(viewModel.thinkingSince == nil)
+    }
+
+    @Test("The waiting line is honest and only changes with time")
+    func thinkingLines() {
+        let start = Date()
+        #expect(MiloView.thinkingLine(since: start, now: start.addingTimeInterval(1)) == "Milo is thinking…")
+        #expect(MiloView.thinkingLine(since: start, now: start.addingTimeInterval(5)) == "Still thinking…")
+        #expect(MiloView.thinkingLine(since: start, now: start.addingTimeInterval(10)).contains("longer than usual"))
     }
 
     @Test("A memory is kept only after the person says yes, and sensitive ones are never offered")

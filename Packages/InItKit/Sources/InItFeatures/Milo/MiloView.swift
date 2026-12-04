@@ -627,11 +627,28 @@ public struct MiloView: View {
         }
     }
 
+    public static func thinkingLine(since: Date?, now: Date) -> String {
+        let elapsed = since.map { now.timeIntervalSince($0) } ?? 0
+        if elapsed >= 9 {
+            return "Taking longer than usual. You can stop and ask again."
+        }
+        if elapsed >= 4 {
+            return "Still thinking…"
+        }
+        return "Milo is thinking…"
+    }
+
     private var typing: some View {
         HStack(spacing: Spacing.sm) {
             MiloAvatarView(state: .thinking, size: Size.miloInline)
             ThinkingDots()
-            Text("Milo is thinking…").font(Typography.footnote).foregroundStyle(colors.textTertiary)
+            // Honest, by elapsed time only: no percentages, nothing that pretends an answer exists yet.
+            TimelineView(.periodic(from: viewModel.thinkingSince ?? .now, by: 1)) { timeline in
+                Text(Self.thinkingLine(since: viewModel.thinkingSince, now: timeline.date))
+                    .font(Typography.footnote).foregroundStyle(colors.textTertiary)
+                    .contentTransition(.opacity)
+                    .accessibilityIdentifier("milo.thinkingLine")
+            }
             Spacer()
             Button("Stop") { viewModel.cancelReply() }
                 .buttonStyle(.inItTertiary)

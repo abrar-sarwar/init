@@ -54,6 +54,23 @@ export type GatewaySuccess = {
   repaired?: number;
   model?: string;
   usage: { inputTokens: number; outputTokens: number; costMicros: number };
+  /** Where the time went, in milliseconds. Numbers only, never content (docs/ai/latency.md). */
+  timing?: Timing;
+};
+
+export type Timing = {
+  /** Consent, caches, memories and the budget reservation (database). */
+  prepMs: number;
+  /** Provider calls including retries and backoff. */
+  providerMs: number;
+  attempts: number;
+  /** Output checks and grounding. */
+  checkMs: number;
+  /** Usage settlement and caching (database). */
+  settleMs: number;
+  totalMs: number;
+  outputTokens: number;
+  reasoningTokens: number;
 };
 
 export type GatewayErrorCode =
@@ -119,6 +136,7 @@ async function callWithRetry(
   deps: OrchestratorDeps,
   request: Parameters<AIProvider["generate"]>[0],
   deadline: number,
+  counter: { attempts: number } = { attempts: 0 },
 ): Promise<ProviderResult> {
   const models = [request.model, ...(deps.config.fallbackModel ? [deps.config.fallbackModel] : [])];
   let lastError: ProviderError = new ProviderError("unavailable", "no attempt");
@@ -129,6 +147,7 @@ async function callWithRetry(
     for (let i = 0; i < tries; i++) {
       const remaining = deadline - deps.now();
       if (remaining < 1_000) throw new ProviderError("timeout", "deadline reached");
+      counter.attempts++;
       try {
         return await deps.provider.generate({ ...request, model, timeoutMs: Math.min(request.timeoutMs, remaining) });
       } catch (error) {
@@ -214,6 +233,9 @@ export async function handleGatewayRequest(userId: string, rawBody: unknown, dep
     };
   };
 
+  const providerStarted = deps.now();
+  const prepMs = providerStarted - started;
+  const counter = { attempts: 0 };
   let result: ProviderResult;
   try {
     result = await callWithRetry(deps, {
@@ -225,25 +247,29 @@ export async function handleGatewayRequest(userId: string, rawBody: unknown, dep
       reasoning: task.reasoning,
       reasoningHeadroomTokens: config.reasoningHeadroomTokens,
       timeoutMs: task.timeoutMs,
-    }, started + task.timeoutMs + 6_000);
+    }, started + task.timeoutMs + 6_000, counter);
   } catch (error) {
     const kind = error instanceof ProviderError ? error.kind : "unavailable";
     await store.settle(userId, reserved, record(kind));
-    deps.log({ event: "failed", task: task.id, kind, ms: deps.now() - started });
+    deps.log({ event: "failed", task: task.id, kind, ms: deps.now() - started, providerMs: deps.now() - providerStarted, attempts: counter.attempts });
     if (kind === "timeout") return fail(504, "timeout", true);
     if (kind === "quota_exhausted") return fail(503, "quota_exhausted");
     if (kind === "blocked" || kind === "malformed") return fail(502, "invalid_response", true);
     return fail(503, "provider_unavailable", true);
   }
 
+  const providerMs = deps.now() - providerStarted;
+  const checkStarted = deps.now();
   const checked = checkModelOutput(result.text, task, request.context);
+  const checkMs = deps.now() - checkStarted;
   if (!checked.ok) {
     await store.settle(userId, reserved, record(`rejected_${checked.reason}`, result));
-    deps.log({ event: "rejected_output", task: task.id, reason: checked.reason });
+    deps.log({ event: "rejected_output", task: task.id, reason: checked.reason, ms: deps.now() - started, providerMs, attempts: counter.attempts });
     return fail(502, "invalid_response", true);
   }
 
   const usageRecord = record("ok", result);
+  const settleStarted = deps.now();
   await store.settle(userId, reserved, usageRecord);
   const body: GatewaySuccess = {
     ok: true,
@@ -261,8 +287,18 @@ export async function handleGatewayRequest(userId: string, rawBody: unknown, dep
   };
   await store.cachePut(userId, dedupeKey, body, 600);
   if (cacheKey) await store.cachePut(userId, cacheKey, body, Math.min(task.cacheSeconds, config.cacheTtlSeconds));
-  deps.log({ event: "ok", task: task.id, ms: usageRecord.latencyMs, in: usageRecord.inputTokens, out: usageRecord.outputTokens });
-  return { status: 200, body };
+  const timing: Timing = {
+    prepMs,
+    providerMs,
+    attempts: counter.attempts,
+    checkMs,
+    settleMs: deps.now() - settleStarted,
+    totalMs: deps.now() - started,
+    outputTokens: result.usage.outputTokens,
+    reasoningTokens: result.usage.reasoningTokens,
+  };
+  deps.log({ event: "ok", task: task.id, in: usageRecord.inputTokens, ...timing });
+  return { status: 200, body: { ...body, timing } };
 }
 
 // MARK: In-memory store (tests and local development without a database)

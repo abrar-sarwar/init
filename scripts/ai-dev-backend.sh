@@ -21,7 +21,8 @@ STACK="$HOME_DIR/stack"
 PROJECT=initai-dev
 API_PORT=56421
 DB_CONTAINER="supabase_db_$PROJECT"
-SECRETS_SRC="$REPO/supabase/functions/.env"
+# The Cloudflare credentials file. Another worktree can point at the one it already has (INIT_AI_SECRETS=...).
+SECRETS_SRC="${INIT_AI_SECRETS:-$REPO/supabase/functions/.env}"
 ENV_FILE="$HOME_DIR/gateway.env"
 SETTINGS="$HOME_DIR/settings"
 PID_FILE="$HOME_DIR/serve.pid"
@@ -58,6 +59,9 @@ EOF
   if ! running; then
     echo "== Starting the separate stack $PROJECT (first run downloads images and applies all migrations)"
     (cd "$STACK" && supabase start >/dev/null)
+  else
+    # Already running: apply only migrations this stack hasn't seen (never a reset).
+    (cd "$STACK" && supabase migration up --local >/dev/null) || die "a new migration failed on the dev stack"
   fi
 }
 
