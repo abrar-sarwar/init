@@ -92,6 +92,7 @@ public final class SessionController {
         case .signedOut:
             await dependencies.reminders?.activate(for: nil)
             await dependencies.goalSync?.activate(for: nil)
+            await dependencies.diagnostics?.setUser(nil)
             await dependencies.tracking.store.bindAccount(nil)
             profile = nil
             phase = .signedOut
@@ -99,6 +100,7 @@ public final class SessionController {
             // Being able to sign in proves the account exists: an unfinished deletion mark for it no longer applies.
             await dependencies.deletionMarker.clear(session.userID)
             await dependencies.reminders?.activate(for: session.userID)
+            await dependencies.diagnostics?.setUser(session.userID)
             await dependencies.tracking.store.bindAccount(session.userID)
             do {
                 let loaded = try await dependencies.profiles.profile(for: session.userID)
@@ -116,6 +118,13 @@ public final class SessionController {
                 await reconcileFirstLeaf(for: session)
             }
         }
+    }
+
+    /// A failure as its type and case only: never the message, which can hold an email address.
+    static func label(_ error: any Error) -> String {
+        let text = String(describing: error)
+        let caseName = text.prefix { $0 != "(" && $0 != ":" && $0 != " " }
+        return "\(type(of: error)).\(caseName) \((error as NSError).code)"
     }
 
     /// Tries the profile again after `.profileUnavailable`.
@@ -160,8 +169,10 @@ public final class SessionController {
             // The user closed the sheet. Nothing to say.
         } catch let error as AuthError {
             errorMessage = error.errorDescription
+            await dependencies.diagnostics?.record(.error, area: "sign-in.\(provider.rawValue)", detail: Self.label(error))
         } catch {
             errorMessage = "Couldn't sign in with \(provider.displayName). Please try again."
+            await dependencies.diagnostics?.record(.error, area: "sign-in.\(provider.rawValue)", detail: Self.label(error))
         }
     }
 
@@ -181,8 +192,13 @@ public final class SessionController {
             await apply(.signedIn(session))
         } catch let error as AuthError {
             errorMessage = error.errorDescription
+            // Wrong passwords and taken emails are the person's to fix; service failures are the owner's to know about.
+            if case .unavailable = error {
+                await dependencies.diagnostics?.record(.error, area: "sign-in.email", detail: Self.label(error))
+            }
         } catch {
             errorMessage = "Something went wrong. Please try again."
+            await dependencies.diagnostics?.record(.error, area: "sign-in.email", detail: Self.label(error))
         }
     }
 

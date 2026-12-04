@@ -62,6 +62,7 @@ public enum LocalDataRegistry {
         // Per-account partitions, cleaned for the account on deletion.
         Entry("goals", .wipedOnDeletion),
         Entry("goal-sync-outbox-", prefix: true, .wipedOnDeletion),
+        Entry("diagnostics-queue", .wipedOnDeletion),
         Entry("achievements", .wipedOnDeletion),
         Entry("achievement-ledger", .wipedOnDeletion),
         Entry("reward-inventory", .wipedOnDeletion),

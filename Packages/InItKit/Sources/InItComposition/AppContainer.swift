@@ -214,7 +214,10 @@ public struct AppContainer: Sendable {
         var phoneAuth: (any PhoneAuthenticating)?
         var passwordRecovery: (any PasswordRecovering)?
         var goalSync: GoalSyncEngine?
+        var goalSyncRemote: SupabaseGoalBackup?
         let goalSyncOutbox = LocalGoalSyncOutboxStore(store: store)
+        var betaReporting: SupabaseBetaReporting?
+        let diagnosticsQueue = LocalDiagnosticsQueueStore(store: store)
         let backendDescription: String
         var aiServices: AIServices?
         if let supabase = configuration.supabase {
@@ -236,11 +239,10 @@ public struct AppContainer: Sendable {
             }
             passwordRecovery = supabaseAuth
             if supabase.syncsGoals {
-                goalSync = GoalSyncEngine(
-                    remote: SupabaseGoalBackup(client: client, configuration: supabase),
-                    local: goals,
-                    outboxStore: goalSyncOutbox
-                )
+                goalSyncRemote = SupabaseGoalBackup(client: client, configuration: supabase)
+            }
+            if supabase.collectsBetaReports {
+                betaReporting = SupabaseBetaReporting(client: client, configuration: supabase)
             }
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
@@ -387,7 +389,25 @@ public struct AppContainer: Sendable {
         wired.blocks = blocks
         wired.phoneAuth = phoneAuth
         wired.passwordRecovery = passwordRecovery
+        let diagnostics = DiagnosticsReporter(
+            uploader: betaReporting,
+            queue: diagnosticsQueue,
+            context: .current(appVersion: configuration.appVersion, build: configuration.buildNumber)
+        )
+        #if os(iOS) && canImport(MetricKit)
+            MetricKitCollector.install(reporter: diagnostics)
+        #endif
+        if let goalSyncRemote {
+            goalSync = GoalSyncEngine(
+                remote: goalSyncRemote,
+                local: goals,
+                outboxStore: goalSyncOutbox,
+                reportFailure: { label in await diagnostics.record(.error, area: "goal-sync", detail: label) }
+            )
+        }
         wired.goalSync = goalSync
+        wired.diagnostics = diagnostics
+        wired.feedback = betaReporting
         goalChangeRelay.connect(goalSync)
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
@@ -495,7 +515,7 @@ public struct AppContainer: Sendable {
                     UserDefaultsFocusTimerStore().removeTimers(for: owned)
                 },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
-                circleAchievementCache, circleCelebrations, localMedia, goalSyncOutbox,
+                circleAchievementCache, circleCelebrations, localMedia, goalSyncOutbox, diagnosticsQueue,
                 ClosureDataWiper { _ in await store.removeQuarantined() },
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),

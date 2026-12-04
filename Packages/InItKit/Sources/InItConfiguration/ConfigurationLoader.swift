@@ -36,6 +36,7 @@ public enum ConfigurationKey {
     public static let supabaseFriendsSync = "InItSupabaseFriendsSync"
     public static let supabasePhoneAuth = "InItSupabasePhoneAuth"
     public static let supabaseGoalSync = "InItSupabaseGoalSync"
+    public static let supabaseBetaReports = "InItSupabaseBetaReports"
     /// `off` (default), `gateway` or `mock` (development only). See `AIClientMode`.
     public static let aiMode = "InItAIMode"
     public static let googleClientID = "GIDClientID"
@@ -121,13 +122,15 @@ public struct ConfigurationLoader: Sendable {
             let friends = trimmed(ConfigurationKey.supabaseFriendsSync)?.lowercased()
             let phone = trimmed(ConfigurationKey.supabasePhoneAuth)?.lowercased()
             let goals = trimmed(ConfigurationKey.supabaseGoalSync)?.lowercased()
+            let reports = trimmed(ConfigurationKey.supabaseBetaReports)?.lowercased()
             let enabled = ["yes", "true", "1"]
             return SupabaseConfiguration(
                 url: url, anonKey: keyRaw,
                 syncsProfiles: enabled.contains(sync ?? ""),
                 syncsFriends: enabled.contains(friends ?? ""),
                 offersPhoneSignIn: enabled.contains(phone ?? ""),
-                syncsGoals: enabled.contains(goals ?? "")
+                syncsGoals: enabled.contains(goals ?? ""),
+                collectsBetaReports: enabled.contains(reports ?? "")
             )
         }
     }

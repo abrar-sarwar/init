@@ -416,6 +416,20 @@ public struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.replayTutorial")
+            if let feedback = dependencies.feedback, let diagnostics = dependencies.diagnostics {
+                Divider().padding(.leading, Spacing.xxxl)
+                NavigationLink {
+                    FeedbackView(model: FeedbackViewModel(
+                        service: feedback,
+                        user: session?.phase.session?.userID,
+                        context: diagnostics.deviceContext
+                    ))
+                } label: {
+                    SettingsRow(systemImage: "envelope.open", title: "Send feedback", detail: "Beta")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.feedback")
+            }
         }
     }
 

@@ -21,6 +21,8 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// Personal goals and check-ins are copied to the owner's server rows (migration 0041). Off until the project
     /// has that migration.
     public let syncsGoals: Bool
+    /// Beta feedback and crash/error reports go to the project (migration 0043).
+    public let collectsBetaReports: Bool
 
     public init(
         url: URL,
@@ -28,7 +30,8 @@ public struct SupabaseConfiguration: Sendable, Hashable {
         syncsProfiles: Bool = false,
         syncsFriends: Bool = false,
         offersPhoneSignIn: Bool = false,
-        syncsGoals: Bool = false
+        syncsGoals: Bool = false,
+        collectsBetaReports: Bool = false
     ) {
         self.url = url
         self.anonKey = anonKey
@@ -36,6 +39,7 @@ public struct SupabaseConfiguration: Sendable, Hashable {
         self.syncsFriends = syncsProfiles && syncsFriends
         self.offersPhoneSignIn = offersPhoneSignIn
         self.syncsGoals = syncsGoals
+        self.collectsBetaReports = collectsBetaReports
     }
 }
 

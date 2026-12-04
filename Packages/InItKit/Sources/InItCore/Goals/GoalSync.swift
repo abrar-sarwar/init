@@ -139,6 +139,8 @@ public actor GoalSyncEngine {
     private let local: any GoalSyncLocal
     private let outboxStore: any GoalSyncOutboxStoring
     private let now: @Sendable () -> Date
+    /// Told about failures (a short label, never data), for beta diagnostics.
+    private let reportFailure: (@Sendable (String) async -> Void)?
 
     private var owner: UserID?
     private var outbox = GoalSyncOutbox()
@@ -154,12 +156,14 @@ public actor GoalSyncEngine {
         remote: any GoalRemoteBackup,
         local: any GoalSyncLocal,
         outboxStore: any GoalSyncOutboxStoring,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        reportFailure: (@Sendable (String) async -> Void)? = nil
     ) {
         self.remote = remote
         self.local = local
         self.outboxStore = outboxStore
         self.now = now
+        self.reportFailure = reportFailure
     }
 
     /// The account on this device. Pulls the server copy (restoring goals on a new phone), queues anything
@@ -227,6 +231,7 @@ public actor GoalSyncEngine {
                 lastPull = now()
             } catch {
                 failed()
+                await reportFailure?("pull: \(type(of: error)) \((error as NSError).code)")
                 return
             }
         }
@@ -314,6 +319,7 @@ public actor GoalSyncEngine {
         } catch {
             isFlushing = false
             failed()
+            await reportFailure?("push: \(type(of: error)) \((error as NSError).code)")
         }
     }
 
