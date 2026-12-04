@@ -39,8 +39,8 @@ public struct CircleCreatedCelebrationView: View {
     private let stageWidth: CGFloat = 260
 
     public var body: some View {
-        // Sized to the screen so the spacers centre the pod; on a compact phone or at large text the
-        // content is taller than that, and it scrolls instead of running under the bar and the edge.
+        // Sized to the space above the buttons so the spacers centre the pod; on a compact phone or at
+        // large text it is taller than that and scrolls, while Invite and Enter stay pinned at the bottom.
         ScrollsWhenNeeded {
             VStack(spacing: Spacing.lg) {
                 Spacer(minLength: Spacing.md)
@@ -57,27 +57,11 @@ public struct CircleCreatedCelebrationView: View {
                     .opacity(settled ? 1 : 0)
                     .accessibilityIdentifier("circle.celebration.line")
                 Spacer(minLength: Spacing.md)
-                VStack(spacing: Spacing.sm) {
-                    if let inviteCode {
-                        ShareLink(item: CircleOverviewInvite.message(circle: circle, code: inviteCode)) {
-                            Label("Invite friends", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("circle.celebration.invite")
-                    } else {
-                        Button("Invite friends", action: onEnter)
-                            .buttonStyle(.inIt(.primary, fullWidth: true))
-                            .accessibilityIdentifier("circle.celebration.invite")
-                    }
-                    Button("Enter the circle", action: onEnter)
-                        .buttonStyle(.inIt(.secondary, fullWidth: true))
-                        .accessibilityIdentifier("circle.celebration.enter")
-                }
             }
             .padding(.horizontal, Spacing.screenMargin)
-            .padding(.bottom, Spacing.lg)
             .frame(maxWidth: .infinity)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
         .background(colors.background)
         .navigationBarBackButtonHidden()
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", action: onClose) } }
@@ -86,6 +70,30 @@ public struct CircleCreatedCelebrationView: View {
         .deferAchievementCelebrations(.editing)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.circleCreated")
+    }
+
+    /// Invite and Enter, pinned to the bottom of the screen.
+    private var actions: some View {
+        VStack(spacing: Spacing.sm) {
+            if let inviteCode {
+                ShareLink(item: CircleOverviewInvite.message(circle: circle, code: inviteCode)) {
+                    Label("Invite friends", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.inIt(.primary, fullWidth: true))
+                .accessibilityIdentifier("circle.celebration.invite")
+            } else {
+                Button("Invite friends", action: onEnter)
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .accessibilityIdentifier("circle.celebration.invite")
+            }
+            Button("Enter the circle", action: onEnter)
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("circle.celebration.enter")
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.top, Spacing.md)
+        .padding(.bottom, Spacing.lg)
+        .background(colors.background)
     }
 
     /// An empty pod; Milo hops in from the side, then the pod shows him seated.

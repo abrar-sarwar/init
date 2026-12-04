@@ -14,11 +14,12 @@ public struct FlowLayout: Layout {
         for view in subviews {
             var size = view.sizeThatFits(.unspecified)
             if size.width > maxWidth {
-                // Wider than a whole row (a long label at a large text size): offer it the row, so text
-                // that can wrap does, and never report more than the row. Otherwise the stack around it
-                // grows past the screen and pushes every sibling off the edge with it.
+                // Wider than a whole row (a long label at a large text size): offer it the row. Chips
+                // compress to one truncated line, text wraps. The answer is not clamped: an item that
+                // cannot get that narrow reports its real width, so the layout's own minimum stays
+                // honest (asked for zero width, it is the widest item's compressed width) and a stack
+                // never places a sibling on top of it.
                 size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
-                size.width = min(size.width, maxWidth)
             }
             if x > 0, x + size.width > maxWidth {
                 x = 0

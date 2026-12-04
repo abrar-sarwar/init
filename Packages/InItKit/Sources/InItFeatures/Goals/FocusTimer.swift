@@ -305,9 +305,9 @@ public struct FocusTimerView: View {
 
     public var body: some View {
         NavigationStack {
-            // The ring is a fixed size: with a session's three buttons, a notice or large text, a compact
-            // phone has less height than this needs, so it scrolls instead of spilling past both edges.
-            ScrollsWhenNeeded {
+            // Only the title and ring scroll, and only when they need to (a compact phone, large text, a
+            // notice); Start, Finish and Cancel stay pinned above the bottom edge.
+            ScrollView {
                 VStack(spacing: Spacing.xl) {
                     Text(viewModel.goal.title).font(Typography.headline).foregroundStyle(colors.textSecondary).padding(.top, Spacing.lg)
                     ZStack {
@@ -346,38 +346,12 @@ public struct FocusTimerView: View {
                     if let message = viewModel.errorMessage {
                         NoticeBanner(message, kind: .info).padding(.horizontal, Spacing.screenMargin)
                     }
-                    Spacer()
-                    VStack(spacing: Spacing.sm) {
-                        if !viewModel.isCountdownComplete {
-                            Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
-                                viewModel.isRunning ? viewModel.pause() : viewModel.start()
-                            }
-                            .buttonStyle(.inIt(.primary, fullWidth: true))
-                            .accessibilityIdentifier("timer.toggle")
-                        }
-                        if viewModel.hasSession {
-                            Button("Finish and log") { Task { await viewModel.finish()
-                                if viewModel.savedEntry != nil {
-                                    onLogged()
-                                    dismiss()
-                                }
-                            } }
-                            .buttonStyle(.inIt(.secondary, fullWidth: true))
-                            .accessibilityIdentifier("timer.finish")
-                            Button("Cancel session") { Task { await viewModel.cancel() } }
-                                .buttonStyle(.inIt(.destructive, fullWidth: true))
-                                .accessibilityIdentifier("timer.cancel")
-                        }
-                        HStack(spacing: Spacing.xs) {
-                            EvidenceBadge(.deviceCorroborated)
-                            Text("Timed on this device.").font(Typography.caption).foregroundStyle(colors.textTertiary)
-                        }
-                    }
-                    .padding(.horizontal, Spacing.screenMargin)
-                    .padding(.bottom, Spacing.lg)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.bottom, Spacing.lg)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom, spacing: 0) { controls }
             .background(colors.background)
             .navigationTitle("Focus timer")
             .inlineTitle()
@@ -399,6 +373,40 @@ public struct FocusTimerView: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+    }
+
+    /// The session's buttons, pinned to the bottom of the sheet.
+    private var controls: some View {
+        VStack(spacing: Spacing.sm) {
+            if !viewModel.isCountdownComplete {
+                Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
+                    viewModel.isRunning ? viewModel.pause() : viewModel.start()
+                }
+                .buttonStyle(.inIt(.primary, fullWidth: true))
+                .accessibilityIdentifier("timer.toggle")
+            }
+            if viewModel.hasSession {
+                Button("Finish and log") { Task { await viewModel.finish()
+                    if viewModel.savedEntry != nil {
+                        onLogged()
+                        dismiss()
+                    }
+                } }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("timer.finish")
+                Button("Cancel session") { Task { await viewModel.cancel() } }
+                    .buttonStyle(.inIt(.destructive, fullWidth: true))
+                    .accessibilityIdentifier("timer.cancel")
+            }
+            HStack(spacing: Spacing.xs) {
+                EvidenceBadge(.deviceCorroborated)
+                Text("Timed on this device.").font(Typography.caption).foregroundStyle(colors.textTertiary)
+            }
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.top, Spacing.md)
+        .padding(.bottom, Spacing.lg)
+        .background(colors.background)
     }
 
     private var modePicker: some View {

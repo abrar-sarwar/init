@@ -151,18 +151,12 @@ public struct GroupChallengeEditorView: View {
                         systemImage: "text.alignleft",
                         identifier: "groupChallenge.detail"
                     )
-                    // Three kinds side by side are wider than a phone: they wrap rather than push the form off screen.
-                    FlowLayout(spacing: Spacing.xs) {
-                        ForEach(ChallengeKind.allCases) { kind in
-                            SelectableChip(kind.title, isSelected: viewModel.kind == kind) { viewModel.kind = kind }
-                                .disabled(kind == .competitive &&
-                                    (viewModel.category.isSensitiveByDefault || SensitiveMetricTag.looksBodyRelated(
-                                        title: viewModel.title + " " + viewModel.detail,
-                                        unit: viewModel.unitWord
-                                    )))
-                                .accessibilityIdentifier("groupChallenge.kind.\(kind.rawValue)")
-                        }
-                    }
+                    ChallengeKindChips(selection: $viewModel.kind, isDisabled: { kind in
+                        kind == .competitive && (viewModel.category.isSensitiveByDefault || SensitiveMetricTag.looksBodyRelated(
+                            title: viewModel.title + " " + viewModel.detail,
+                            unit: viewModel.unitWord
+                        ))
+                    })
                     Text(viewModel.kind.detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
                     if viewModel.needsTarget {
                         HStack(spacing: Spacing.sm) {
@@ -225,6 +219,23 @@ public struct GroupChallengeEditorView: View {
         } else {
             Text("Inviting friends needs an InIt account. You can still take this challenge on yourself.")
                 .font(Typography.caption).foregroundStyle(colors.textTertiary)
+        }
+    }
+}
+
+/// The three kinds of challenge with friends. Side by side they are wider than any phone, so they
+/// wrap rather than push the form off the screen.
+struct ChallengeKindChips: View {
+    @Binding var selection: ChallengeKind
+    var isDisabled: (ChallengeKind) -> Bool = { _ in false }
+
+    var body: some View {
+        FlowLayout(spacing: Spacing.xs) {
+            ForEach(ChallengeKind.allCases) { kind in
+                SelectableChip(kind.title, isSelected: selection == kind) { selection = kind }
+                    .disabled(isDisabled(kind))
+                    .accessibilityIdentifier("groupChallenge.kind.\(kind.rawValue)")
+            }
         }
     }
 }

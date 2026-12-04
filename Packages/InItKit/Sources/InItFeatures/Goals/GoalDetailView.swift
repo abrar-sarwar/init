@@ -235,12 +235,13 @@ public struct GoalDetailView: View {
                             .foregroundStyle(colors.textPrimary)
                         Text(ProgressFormatter.cadence(viewModel.goal.target.cadence)).font(Typography.subheadline)
                             .foregroundStyle(colors.textSecondary)
-                        if s.isComplete {
+                    }
+                    // Beside the ring there is little room: the chips wrap onto further lines instead of
+                    // running past the card.
+                    FlowLayout(spacing: Spacing.xs) {
+                        if viewModel.snapshot?.isComplete == true {
                             Chip("Done for this period", systemImage: "checkmark", tone: .success)
                         }
-                    }
-                    // Beside the ring there is little room: a long area name wraps the chips onto two lines.
-                    FlowLayout(spacing: Spacing.xs) {
                         Chip(viewModel.goal.category.displayName, systemImage: viewModel.goal.category.symbolName)
                         VisibilityChip(viewModel.goal.visibility)
                     }
