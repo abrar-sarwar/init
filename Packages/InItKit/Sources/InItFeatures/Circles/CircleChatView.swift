@@ -414,8 +414,9 @@ private struct MessageBubble: View {
         } label: {
             Label("React with Milo", systemImage: "face.smiling")
         }
-        ForEach(CircleMessage.reactionChoices, id: \.self) { emoji in
-            Button(emoji) { onReact(emoji) }
+        ForEach(MessageReactionChoice.allCases) { choice in
+            Button { onReact(choice.key) } label: { Label(choice.label, systemImage: choice.icon.systemName) }
+                .accessibilityIdentifier("chat.react.\(choice.rawValue)")
         }
         Button { onReply() } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
         if isMine && !message.isDeleted {
@@ -428,13 +429,17 @@ private struct MessageBubble: View {
             ForEach(message.reactions.keys.sorted(), id: \.self) { emoji in
                 let users = message.reactions[emoji] ?? []
                 let milo = MiloChatReaction(key: emoji)
+                let choice = MessageReactionChoice(key: emoji)
                 Button { onReact(emoji) } label: {
                     HStack(spacing: Spacing.xxs) {
                         if let milo {
                             // A reaction drawn with Milo's face, in the reader's own Milo.
                             MiloAvatarView(state: MiloAnimationState(cue: milo.cue.rawValue), size: 18, animated: false)
                                 .frame(width: 22, height: 22)
+                        } else if let choice {
+                            InItSymbol(choice.icon, tone: .inherited)
                         } else {
+                            // A key this build doesn't know (an older build, another client): shown as stored.
                             Text(emoji)
                         }
                         Text("\(users.count)")
@@ -447,7 +452,7 @@ private struct MessageBubble: View {
                     .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(milo?.label ?? emoji), \(users.count)")
+                .accessibilityLabel("\(milo?.label ?? choice?.label ?? emoji), \(users.count)")
             }
         }
     }

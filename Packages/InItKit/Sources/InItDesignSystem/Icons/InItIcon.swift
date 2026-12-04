@@ -15,13 +15,15 @@ public enum InItIcon: String, CaseIterable, Sendable {
     /// A community or sponsored challenge in Explore.
     case communityChallenge
 
-    // MARK: Reactions to circle activity
+    // MARK: Reactions (circle activity and chat messages)
 
     case reactionCheer
     case reactionHeart
     case reactionFire
     case reactionClap
     case reactionStrong
+    case reactionLaugh
+    case reactionPraise
 
     // MARK: Milo's flourishes
 
@@ -54,6 +56,8 @@ public enum InItIcon: String, CaseIterable, Sendable {
         case .reactionFire: "flame.fill"
         case .reactionClap: "hands.clap.fill"
         case .reactionStrong: "dumbbell.fill"
+        case .reactionLaugh: "face.smiling.inverse"
+        case .reactionPraise: "hands.sparkles.fill"
         case .musicNote: "music.note"
         case .musicNotes: "music.quarternote.3"
         case .guitar: "guitars.fill"
@@ -78,7 +82,7 @@ public enum InItIcon: String, CaseIterable, Sendable {
 /// default; pass a label when the symbol is the only thing that says what a control does.
 public struct InItSymbol: View {
     /// Sizes follow the type ramp, so symbols scale with Dynamic Type next to their text.
-    public enum Scale: Sendable, CaseIterable {
+    public enum Scale: Sendable, Hashable {
         /// Inside a line of text, a chip or a small button.
         case inline
         /// The leading glyph of a list row or a compact card.
@@ -87,6 +91,8 @@ public struct InItSymbol: View {
         case title
         /// The single large glyph at the top of a detail screen.
         case hero
+        /// A glyph inside a drawn shape that sets its own size (`IconBadge`), in points.
+        case fixed(CGFloat)
 
         var font: Font {
             switch self {
@@ -94,9 +100,13 @@ public struct InItSymbol: View {
             case .row: Typography.title3
             case .title: Typography.title
             case .hero: Typography.display
+            case let .fixed(size): Font.system(size: size, design: Typography.design)
             }
         }
     }
+
+    /// The one stroke weight for interface symbols, whatever their size.
+    public static let weight: Font.Weight = .semibold
 
     /// Which theme colour the symbol takes.
     public enum Tone: Sendable, CaseIterable {
@@ -130,7 +140,7 @@ public struct InItSymbol: View {
     public var body: some View {
         let image = Image(systemName: systemName)
             .font(scale.font)
-            .fontWeight(.semibold)
+            .fontWeight(Self.weight)
             .symbolRenderingMode(.hierarchical)
         Group {
             switch tone {

@@ -16,3 +16,17 @@ extension ReactionKind {
         }
     }
 }
+
+extension MessageReactionChoice {
+    /// The registered icon for this chat reaction. Stored under its emoji `key`; the icon is display only.
+    var icon: InItIcon {
+        switch self {
+        case .love: .reactionHeart
+        case .fire: .reactionFire
+        case .clap: .reactionClap
+        case .strong: .reactionStrong
+        case .laugh: .reactionLaugh
+        case .praise: .reactionPraise
+        }
+    }
+}
