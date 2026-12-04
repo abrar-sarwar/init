@@ -49,7 +49,7 @@ final class DashboardUITests: XCTestCase {
 
         // Edit Dashboard: add water, and it says nothing is logged rather than showing a zero. Hide
         // recent activity; today's commitments can't be hidden.
-        UITestSupport.tap("today.dashboard.edit", in: app)
+        UITestSupport.tap("today.customize", in: app)
         XCTAssertTrue(app.navigationBars["Edit dashboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(everything(app)["dashboard.section.commitments"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["dashboard.show.commitments"].exists, "today's commitments are always shown")

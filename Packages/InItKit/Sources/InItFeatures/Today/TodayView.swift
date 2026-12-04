@@ -155,7 +155,7 @@ public struct TodayView: View {
         }
     }
 
-    /// The quiet way into Edit Dashboard that stays when the dashboard tiles are hidden.
+    /// The one way into Edit Dashboard: tiles, sections and order. Always at the end of Today, whatever is hidden.
     private var editTodayLink: some View {
         Button { showDashboardEditor = true } label: {
             Label("Edit Today", systemImage: "slider.horizontal.3")
@@ -466,25 +466,12 @@ public struct TodayView: View {
 
     // MARK: Modules
 
-    private var dashboard: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Dashboard", actionTitle: "Edit") { showDashboardEditor = true }
-                .accessibilityIdentifier("today.dashboard.edit")
-            if viewModel.modules.isEmpty {
-                Button { showDashboardEditor = true } label: {
-                    HStack(spacing: Spacing.md) {
-                        Image(systemName: "square.grid.2x2").foregroundStyle(colors.accentStrong)
-                        Text("Choose what to keep an eye on: steps, sleep, focus time, meals and more.")
-                            .font(Typography.footnote).foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(Typography.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
-                    }
-                    .padding(Spacing.md)
-                    .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("today.dashboard.empty")
-            } else {
+    /// The tiles the person chose. Edit Today, at the end of the screen, is the one way to change them; with no tiles
+    /// there is no section, so nothing on Today repeats it.
+    @ViewBuilder private var dashboard: some View {
+        if !viewModel.modules.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                SectionHeader("Dashboard")
                 LazyVGrid(columns: columns, spacing: Spacing.sm) {
                     ForEach(viewModel.modules) { module in
                         Button { open(module.destination) } label: { ModuleTile(state: module) }
