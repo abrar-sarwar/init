@@ -208,6 +208,8 @@ public struct AppContainer: Sendable {
         var phoneAuth: (any PhoneAuthenticating)?
         let backendDescription: String
         var aiServices: AIServices?
+        // Milo's explicit preferences: on this device, per account, removed with the account.
+        let miloPreferences = UserDefaultsMiloPreferenceStore()
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
             if configuration.aiMode == .gateway {
@@ -217,7 +219,8 @@ public struct AppContainer: Sendable {
                     settings: SupabaseAISettingsStore(client: client, configuration: supabase),
                     memories: SupabaseMiloMemoryRepository(client: client, configuration: supabase),
                     label: "InIt AI",
-                    isMock: false
+                    isMock: false,
+                    preferences: miloPreferences
                 )
             }
             let supabaseAuth = SupabaseAuthRepository(client: client, configuration: supabase)
@@ -326,7 +329,8 @@ public struct AppContainer: Sendable {
                 settings: InMemoryAISettingsStore(),
                 memories: InMemoryMiloMemoryRepository(),
                 label: "Development mock (no AI model)",
-                isMock: true
+                isMock: true,
+                preferences: miloPreferences
             )
         }
         wired.ai = aiServices
@@ -438,6 +442,9 @@ public struct AppContainer: Sendable {
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
                 wired.focusNotifier = LocalFocusNotifier()
+            } else if ProcessInfo.processInfo.arguments.contains("--ui-test-reminders") {
+                // UI tests that need reminders get an in-memory scheduler: no system permission prompt.
+                wired.reminders = InMemoryReminderScheduler(authorization: .authorized)
             }
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)
@@ -473,7 +480,7 @@ public struct AppContainer: Sendable {
                     UserDefaultsFocusTimerStore().removeTimers(for: owned)
                 },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
-                circleAchievementCache, circleCelebrations, localMedia,
+                circleAchievementCache, circleCelebrations, localMedia, miloPreferences,
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),
                 ClosureDataWiper { user in

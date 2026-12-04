@@ -264,6 +264,15 @@ struct AdaptiveAccountabilityTests {
         #expect(applied.id == goal.id && applied.title == goal.title && applied.visibility == goal.visibility)
     }
 
+    @Test("A goal that starts in the future gets no suggestion (and doesn't crash)")
+    func futureStart() {
+        var goal = AITestData.goal()
+        goal.startDate = AITestData.now.addingTimeInterval(3 * 86_400)
+        #expect(AdaptiveAccountability.analyze(goal: goal, entries: [], calendar: calendar, now: AITestData.now) == nil)
+        goal.startDate = AITestData.now
+        #expect(AdaptiveAccountability.analyze(goal: goal, entries: [], calendar: calendar, now: AITestData.now) == nil)
+    }
+
     @Test("Comfortably beating the target every week: offer one more")
     func raise() throws {
         let goal = AITestData.goal("Gym", .count(unitLabel: "workouts"), 2)
@@ -475,7 +484,7 @@ struct GatewayMiloProviderTests {
         )
         #expect(reply.source == .live)
         #expect(await gateway.requests.map(\.task) == [.miloChat])
-        #expect(reply.text.contains("Gym"))
+        #expect(await gateway.requests.first?.context.goals?.map(\.title) == ["Gym"], "the person's goal went with the request")
     }
 
     @Test("A goal request becomes a validated proposal that is not yet a goal")

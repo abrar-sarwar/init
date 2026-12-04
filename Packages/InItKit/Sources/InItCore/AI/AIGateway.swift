@@ -6,6 +6,8 @@ public enum AITask: String, Codable, Sendable, CaseIterable {
     case miloChat = "milo.chat"
     case dailyCheckIn = "milo.daily_checkin"
     case goalsGenerate = "goals.generate"
+    /// Fitting several commitments together. Same contract as chat; the gateway may route it to a larger model.
+    case miloPlan = "milo.plan"
 }
 
 /// What the app sends to the InIt AI gateway. Never contains a user id (identity comes from the
@@ -79,6 +81,17 @@ public struct AIContextPayload: Codable, Sendable, Hashable {
     public var goals: [GoalLine]?
     public var today: Today?
     public var adjustments: [Adjustment]?
+    /// Action kinds this person can use (`MiloCapabilityRegistry.actions`). The gateway drops any other action.
+    public var can: [String]?
+    /// What InIt offers this person, so Milo never describes a feature they don't have.
+    public var features: [String]?
+    /// Patterns InIt inferred on the device, by kind only; never free text.
+    public var patterns: [Pattern]?
+
+    public struct Pattern: Codable, Sendable, Hashable {
+        public let kind: String
+        public let ref: String?
+    }
 
     public init() {}
 }
@@ -134,12 +147,17 @@ public struct AIGatewayResponse: Decodable, Sendable, Hashable {
     public let line: String?
     public let intent: String?
     public let goal: AIGoalDraft?
+    /// One typed action, already checked by the gateway against `can`. Checked again on the device.
+    public let action: AIWireAction?
+    /// Model sentences the gateway removed (invented numbers, claims of changes).
+    public let repaired: Int?
     public let model: String?
     public let usage: Usage
 
     public init(
         task: AITask, requestId: UUID, source: Source, reply: String? = nil, line: String? = nil, intent: String? = nil,
-        goal: AIGoalDraft? = nil, model: String? = nil, usage: Usage = Usage(inputTokens: 0, outputTokens: 0, costMicros: 0)
+        goal: AIGoalDraft? = nil, action: AIWireAction? = nil, repaired: Int? = nil, model: String? = nil,
+        usage: Usage = Usage(inputTokens: 0, outputTokens: 0, costMicros: 0)
     ) {
         self.task = task
         self.requestId = requestId
@@ -148,6 +166,8 @@ public struct AIGatewayResponse: Decodable, Sendable, Hashable {
         self.line = line
         self.intent = intent
         self.goal = goal
+        self.action = action
+        self.repaired = repaired
         self.model = model
         self.usage = usage
     }
