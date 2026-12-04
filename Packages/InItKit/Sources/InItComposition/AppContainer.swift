@@ -45,6 +45,7 @@ public struct AppContainer: Sendable {
                         environment: configuration.environment,
                         supabase: nil,
                         google: nil,
+                        aiMode: configuration.aiMode, // without a backend only the development mock stays on
                         appVersion: configuration.appVersion,
                         buildNumber: configuration.buildNumber
                     )
@@ -207,8 +208,19 @@ public struct AppContainer: Sendable {
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
         let backendDescription: String
+        var aiServices: AIServices?
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
+            if configuration.aiMode == .gateway {
+                // The app talks only to InIt's authenticated gateway; the provider and its key are server-side.
+                aiServices = AIServices(
+                    gateway: SupabaseAIGateway(client: client),
+                    settings: SupabaseAISettingsStore(client: client, configuration: supabase),
+                    memories: SupabaseMiloMemoryRepository(client: client, configuration: supabase),
+                    label: "InIt AI",
+                    isMock: false
+                )
+            }
             let supabaseAuth = SupabaseAuthRepository(client: client, configuration: supabase)
             auth = supabaseAuth
             phoneAuth = supabaseAuth
@@ -310,6 +322,18 @@ public struct AppContainer: Sendable {
             messages: localMessages
         )
         wired.rewardInventoryTrust = inventoryTrust
+        if configuration.aiMode == .mock, isDevelopment {
+            // Development only: deterministic answers on the device, no model, labelled as such in the app.
+            aiServices = AIServices(
+                gateway: MockAIGateway(),
+                settings: InMemoryAISettingsStore(),
+                memories: InMemoryMiloMemoryRepository(),
+                label: "Development mock (no AI model)",
+                isMock: true
+            )
+        }
+        wired.ai = aiServices
+        let checkIns = aiServices?.dailyCheckIn
         wired.circlesSyncedWithServer = remoteCircles != nil
         wired.friends = friends
         // Without the backend, focus rooms live on this device and are solo: nobody else can be
@@ -467,6 +491,8 @@ public struct AppContainer: Sendable {
                 ClosureDataWiper { await store.remove(key: "profile-cosmetics-\($0.description)") },
                 ClosureDataWiper { await onboardingDrafts.clear(for: $0) },
                 ClosureDataWiper { _ in UserDefaultsSavedIdeas.clear() },
+                // Server-side AI data (settings, memories, usage, cache) goes with the account (migration 0031 cascades).
+                ClosureDataWiper { _ in await checkIns?.clear() },
             ] + sharedWorlds + (localProfiles.map { [$0 as any LocalDataWiping] } ?? [])
         )
         wired.deletionMarker = UserDefaultsAccountDeletionMarker()

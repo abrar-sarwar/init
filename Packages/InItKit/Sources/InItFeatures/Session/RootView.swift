@@ -103,10 +103,11 @@ public struct RootView: View {
     private var splash: some View {
         ZStack {
             colors.background.ignoresSafeArea()
-            VStack(spacing: Spacing.lg) {
-                MiloAvatarView(state: .happy, size: 96, style: .classic)
-                Wordmark(size: 40)
-            }
+            // The app icon's mark, where the welcome picks it up and turns it into Milo.
+            BrandMark(showsTile: false)
+                .frame(width: BrandMark.introSide, height: BrandMark.introSide)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.splash")
@@ -157,6 +158,13 @@ private extension View {
                     fresh.model.choose(preference)
                 }
                 preview = fresh
+                // Measurement control: press the scene's button by itself after this many seconds, so a
+                // hand-off (like "I'm ready" into the finale) can be measured exactly as a person sees it.
+                if let delay = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ui-test-auto-advance=") })
+                    .flatMap({ Double($0.dropFirst("--ui-test-auto-advance=".count)) }) {
+                    try? await Task.sleep(for: .seconds(delay))
+                    await fresh.model.advance()
+                }
             }
         }
     }

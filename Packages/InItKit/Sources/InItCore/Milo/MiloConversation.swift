@@ -154,6 +154,11 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
     public var proposalAccepted: Bool
     /// A group challenge Milo suggests. A draft only: nothing exists until the person confirms it.
     public var challengeProposal: GroupChallengeProposal?
+    /// Something Milo offers to remember. Saved only if the person says yes.
+    public var memoryProposal: MiloMemory?
+    public var memoryDecided: Bool = false
+    /// Where this reply came from (Milo's messages only).
+    public var source: MiloReplySource?
     public let sentAt: Date
 
     public init(
@@ -163,6 +168,8 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
         proposal: GoalProposal? = nil,
         proposalAccepted: Bool = false,
         challengeProposal: GroupChallengeProposal? = nil,
+        memoryProposal: MiloMemory? = nil,
+        source: MiloReplySource? = nil,
         sentAt: Date = Date()
     ) {
         self.id = id
@@ -171,6 +178,8 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
         self.proposal = proposal
         self.proposalAccepted = proposalAccepted
         self.challengeProposal = challengeProposal
+        self.memoryProposal = memoryProposal
+        self.source = source
         self.sentAt = sentAt
     }
 }
@@ -234,7 +243,12 @@ public struct MiloContext: Sendable {
     /// `nil` unless the person has turned nutrition tracking on.
     public var nutrition: NutritionGlance?
     /// How many accepted friends the person has. A count only: nothing about any of them.
+    /// Used by built-in rules on the device; never sent to an AI provider.
     public var friendCount: Int = 0
+    /// Target changes the person's own history suggests (`AdaptiveAccountability`). Computed, never guessed.
+    public var adjustments: [AccountabilityAdjustment] = []
+    /// Goals with something asked of them today. Empty means unknown.
+    public var dueToday: Set<GoalID> = []
 
     public init(
         displayName: String,
@@ -255,17 +269,37 @@ public struct MiloContext: Sendable {
     }
 }
 
+/// Where a reply came from, so the app can say so honestly.
+public enum MiloReplySource: Sendable, Hashable {
+    /// Built-in rules on this device.
+    case builtIn
+    /// A live model through InIt's AI gateway.
+    case live
+    /// A fixed, reviewed safety answer. Nothing was sent to any AI provider.
+    case safety
+    /// The live model was unavailable; built-in rules answered instead.
+    case fallback(AIGatewayError)
+}
+
 public struct MiloReply: Sendable, Hashable {
     public var text: String
     public var proposal: GoalProposal?
     public var challengeProposal: GroupChallengeProposal?
     public var mood: MiloMood
+    public var source: MiloReplySource
 
-    public init(text: String, proposal: GoalProposal? = nil, challengeProposal: GroupChallengeProposal? = nil, mood: MiloMood = .happy) {
+    public init(
+        text: String,
+        proposal: GoalProposal? = nil,
+        challengeProposal: GroupChallengeProposal? = nil,
+        mood: MiloMood = .happy,
+        source: MiloReplySource = .builtIn
+    ) {
         self.text = text
         self.proposal = proposal
         self.challengeProposal = challengeProposal
         self.mood = mood
+        self.source = source
     }
 }
 

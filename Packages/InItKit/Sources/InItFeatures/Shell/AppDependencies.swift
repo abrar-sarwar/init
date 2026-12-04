@@ -57,6 +57,15 @@ public struct AppDependencies: Sendable {
     public var identityProviders: [any FederatedSignInProviding] = []
     /// Milo's conversational brain. Offline rule-based by default; replaceable with a server-mediated model.
     public var miloProvider: any MiloModelProvider = RuleBasedMiloProvider()
+    /// InIt AI (the authenticated gateway, or the development mock). `nil` = AI is off in this build.
+    public var ai: AIServices?
+
+    /// Milo for the signed-in person: InIt AI when this build has it, built-in rules underneath and otherwise.
+    /// Views and view models use this; which gateway sits behind it is decided only in `AppContainer`.
+    public var conversationalMilo: any MiloModelProvider {
+        ai?.miloProvider(for: currentUserID, fallback: miloProvider) ?? miloProvider
+    }
+
     /// Circle conversations. `nil` where messaging isn't available.
     public var messages: (any MessageRepository)?
     public var friends: (any FriendRepository)?

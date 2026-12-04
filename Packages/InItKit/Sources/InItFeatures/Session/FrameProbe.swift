@@ -15,6 +15,9 @@ import Foundation
             private var link: CADisplayLink?
             private var last: CFTimeInterval = 0
             private var gaps: [Double] = []
+            /// Per second since the probe started: how many frames took longer than 25 ms.
+            private var lateBySecond: [Int] = []
+            private var startedAt: CFTimeInterval = 0
             private var lastWrite: CFTimeInterval = 0
 
             static func startIfRequested() {
@@ -34,6 +37,16 @@ import Foundation
                 defer { last = now }
                 guard last > 0 else { return }
                 let gap = now - last
+                if startedAt == 0 {
+                    startedAt = now
+                }
+                let second = Int(now - startedAt)
+                while lateBySecond.count <= second {
+                    lateBySecond.append(0)
+                }
+                if gap > 0.025, gap < 0.5 {
+                    lateBySecond[second] += 1
+                }
                 // Longer than half a second is the app being away, not a slow frame.
                 if gap < 0.5, gaps.count < 20_000 {
                     gaps.append(gap)
@@ -54,7 +67,7 @@ import Foundation
                 }
                 let late = Double(gaps.filter { $0 > 0.025 }.count) / Double(gaps.count) * 100
                 let slow = Double(gaps.filter { $0 > 0.05 }.count) / Double(gaps.count) * 100
-                return "frames:\(gaps.count) median:\(ms(0.5))ms p95:\(ms(0.95))ms max:\(ms(0.999))ms late(>25ms):\(String(format: "%.1f", late))% slow(>50ms):\(String(format: "%.1f", slow))%"
+                return "late per second: \(lateBySecond.map(String.init).joined(separator: " "))\nframes:\(gaps.count) median:\(ms(0.5))ms p95:\(ms(0.95))ms max:\(ms(0.999))ms late(>25ms):\(String(format: "%.1f", late))% slow(>50ms):\(String(format: "%.1f", slow))%"
             }
         }
     #endif

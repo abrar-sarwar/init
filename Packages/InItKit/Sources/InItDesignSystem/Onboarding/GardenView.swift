@@ -135,6 +135,15 @@ public struct GardenView: View {
                     .accessibilityHidden(true)
                 }
                 companions(k: k)
+                // Where Milo stands at rest, reported even while he is hidden, so a view outside the
+                // garden (the welcome's icon) can bring him to exactly this spot.
+                let restSize: CGFloat = featuresMilo ? 92 : 78
+                Color.clear
+                    .frame(width: restSize * k, height: restSize * k)
+                    .anchorPreference(key: GardenMiloAnchorKey.self, value: .bounds) { $0 }
+                    .position(x: miloX * Self.designSize.width * k, y: (Self.ground - restSize * 0.44) * k)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 if showsMilo, !state.companionsTogether || featuresMilo {
                     let size: CGFloat = featuresMilo ? 92 : 78
                     MiloAvatarView(state: milo, size: size * k, style: miloStyle, grounded: true)
@@ -1041,5 +1050,16 @@ private struct GardenPlot: View {
             }
             .scaleEffect(grown ? 1 : 0.05, anchor: .bottom)
         }
+    }
+}
+
+/// Where Milo stands in a `GardenView` when at rest: the frame a Milo of the garden's size fills there.
+public struct GardenMiloAnchorKey: PreferenceKey {
+    public static var defaultValue: Anchor<CGRect>? {
+        nil
+    }
+
+    public static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }

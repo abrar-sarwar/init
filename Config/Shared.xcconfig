@@ -25,6 +25,9 @@ SUPABASE_ANON_KEY =
 SUPABASE_PROFILE_SYNC = NO
 // Turn on only for an explicitly configured backend with the friendships migration.
 SUPABASE_FRIENDS_SYNC = NO
+// InIt AI (docs/ai/gemini-setup.md): off | gateway (the ai-gateway Edge Function) | mock (development only, on-device).
+// No AI key ever goes here: the provider key lives only in the Edge Function's secrets.
+AI_MODE = off
 DEVELOPMENT_TEAM =
 
 // Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.
