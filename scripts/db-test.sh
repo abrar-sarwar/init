@@ -20,5 +20,7 @@ SQL
 psqlc -c "drop schema if exists public cascade; create schema public; grant usage on schema public to anon, authenticated, service_role;" >/dev/null
 # The bare image has no GoTrue, so auth.users lacks the columns GoTrue adds. Test-only stand-ins.
 psqlc -c "alter table auth.users add column if not exists email text, add column if not exists email_confirmed_at timestamptz, add column if not exists phone text, add column if not exists phone_confirmed_at timestamptz, add column if not exists raw_user_meta_data jsonb, add column if not exists created_at timestamptz default now();" >/dev/null
+# auth.identities (Google/Apple identities; 0045 reads it), shaped like GoTrue's columns that the migrations use.
+psqlc -c "create table if not exists auth.identities (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users (id) on delete cascade, provider text not null, provider_id text not null, identity_data jsonb not null default '{}', created_at timestamptz default now(), updated_at timestamptz default now());" >/dev/null
 for f in supabase/migrations/*.sql; do echo "migrate $(basename "$f")"; psqlc <"$f" >/dev/null; done
 for t in "${@:2}"; do echo "test $t"; psqlc <"$t"; done
