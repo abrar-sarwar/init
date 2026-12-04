@@ -74,6 +74,13 @@ public struct FriendProfile: Identifiable, Sendable, Codable, Hashable {
 }
 
 public extension FriendProfile {
+    /// Their photo or banner to load, only when it is a picture in their own folder of the private bucket; never an
+    /// arbitrary link, whatever a server or cache returned.
+    func shownPicture(_ kind: MediaKind) -> URL? {
+        let url = kind == .banner ? bannerURL : avatarURL
+        return ProfileMediaPath.isStoredPath(url, kind: kind, owner: id) ? url : nil
+    }
+
     /// The same person with the frame and banner on `profile` (what the server returned for this viewer).
     func wearing(_ profile: UserProfile) -> FriendProfile {
         FriendProfile(

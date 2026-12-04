@@ -51,13 +51,15 @@ public struct FriendProfileWorld: Sendable {
             var result: [FriendProfileRules.ChallengeMembership] = []
             let overviews = await (try? repository.overviews(viewer: user, circleID: nil)) ?? []
             for overview in overviews where overview.viewerState == .joined || overview.viewerState == .paused {
-                guard overview.commitment.endedAt == nil, overview.commitment.completedAt == nil,
-                      let snapshot = try? await repository.snapshot(overview.id, viewer: user) else { continue }
+                guard let snapshot = try? await repository.snapshot(overview.id, viewer: user) else { continue }
                 let active = snapshot.participations.filter { $0.state == .joined || $0.state == .paused }
                 result.append(FriendProfileRules.ChallengeMembership(
                     challenge: FriendSharedChallenge(id: overview.id.rawValue, title: overview.commitment.title, isCommitment: true),
                     activeMembers: Set(active.map(\.userID)),
-                    hiddenNames: Set(active.filter(\.hidesName).map(\.userID))
+                    hiddenNames: Set(active.filter(\.hidesName).map(\.userID)),
+                    // The server's rule: running until the end day is over everywhere (the latest zone).
+                    endsAt: MemberCalendar.endOfDay(overview.commitment.endDay, timeZoneID: "Etc/GMT+12"),
+                    isOver: overview.commitment.endedAt != nil || overview.commitment.completedAt != nil
                 ))
             }
             return result
@@ -96,13 +98,15 @@ public struct InMemoryFriendProfileDetailsRepository: FriendProfileDetailsReposi
             areFriends: areFriends,
             blocked: blocked,
             hiddenFromViewer: hidden,
+            hiddenFromFriend: hiddenFromFriend,
             viewerCircles: world.circles(viewer),
             friendCircleIDs: friendCircles,
             challenges: world.challenges(viewer),
             viewerFriends: viewerFriends,
             friendFriendIDs: friendFriends,
             unlocks: world.unlocks(friend),
-            goals: goals
+            goals: goals,
+            now: now
         ))
     }
 }

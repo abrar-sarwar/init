@@ -303,8 +303,12 @@ public struct FriendsView: View {
             }
         ) { action in
             switch action {
-            case let .friendship(change): await viewModel.apply(change, to: person)
-            case .block: await viewModel.block(person)
+            case let .friendship(change):
+                await viewModel.apply(change, to: person)
+                return viewModel.status(of: person)
+            case .block:
+                await viewModel.block(person)
+                return nil
             }
         }
     }
@@ -330,7 +334,7 @@ struct FriendAvatar: View {
 
     var body: some View {
         FramedAvatar(
-            initials: PersonInitials.display(for: person.displayName), url: person.avatarURL, size: Size.minimumTouchTarget,
+            initials: PersonInitials.display(for: person.displayName), url: person.shownPicture(.avatar), size: Size.minimumTouchTarget,
             frameID: person.equippedFrameID
         )
         .overlay(alignment: .bottomTrailing) {

@@ -187,11 +187,28 @@ public enum FriendProfileRules {
         public let activeMembers: Set<UserID>
         /// Members who asked to be shown without a name. Being in it together is not revealed for them.
         public let hiddenNames: Set<UserID>
+        /// When it stops running (`nil`: no end known).
+        public let endsAt: Date?
+        /// Ended early or completed.
+        public let isOver: Bool
 
-        public init(challenge: FriendSharedChallenge, activeMembers: Set<UserID>, hiddenNames: Set<UserID> = []) {
+        public init(
+            challenge: FriendSharedChallenge,
+            activeMembers: Set<UserID>,
+            hiddenNames: Set<UserID> = [],
+            endsAt: Date? = nil,
+            isOver: Bool = false
+        ) {
             self.challenge = challenge
             self.activeMembers = activeMembers
             self.hiddenNames = hiddenNames
+            self.endsAt = endsAt
+            self.isOver = isOver
+        }
+
+        /// Running at `now`: not ended or completed, and its end still ahead.
+        public func isRunning(at now: Date) -> Bool {
+            !isOver && (endsAt.map { $0 > now } ?? true)
         }
     }
 
@@ -215,6 +232,8 @@ public enum FriendProfileRules {
         public var blocked: Bool
         /// Everyone the viewer must not see (blocked either way).
         public var hiddenFromViewer: Set<UserID>
+        /// Everyone blocked with the friend, either way. Never named as a mutual friend.
+        public var hiddenFromFriend: Set<UserID>
         public var viewerCircles: [Circle]
         public var friendCircleIDs: Set<CircleID>
         public var challenges: [ChallengeMembership]
@@ -223,6 +242,7 @@ public enum FriendProfileRules {
         public var friendFriendIDs: Set<UserID>
         public var unlocks: [FriendAchievement]
         public var goals: [GoalProgress]
+        public var now: Date
 
         public init(
             viewer: UserID,
@@ -230,19 +250,22 @@ public enum FriendProfileRules {
             areFriends: Bool,
             blocked: Bool,
             hiddenFromViewer: Set<UserID> = [],
+            hiddenFromFriend: Set<UserID> = [],
             viewerCircles: [Circle] = [],
             friendCircleIDs: Set<CircleID> = [],
             challenges: [ChallengeMembership] = [],
             viewerFriends: [FriendProfile] = [],
             friendFriendIDs: Set<UserID> = [],
             unlocks: [FriendAchievement] = [],
-            goals: [GoalProgress] = []
+            goals: [GoalProgress] = [],
+            now: Date = Date()
         ) {
             self.viewer = viewer
             self.friend = friend
             self.areFriends = areFriends
             self.blocked = blocked
             self.hiddenFromViewer = hiddenFromViewer
+            self.hiddenFromFriend = hiddenFromFriend
             self.viewerCircles = viewerCircles
             self.friendCircleIDs = friendCircleIDs
             self.challenges = challenges
@@ -250,6 +273,7 @@ public enum FriendProfileRules {
             self.friendFriendIDs = friendFriendIDs
             self.unlocks = unlocks
             self.goals = goals
+            self.now = now
         }
     }
 
@@ -275,14 +299,14 @@ public enum FriendProfileRules {
         let challenges = input.challenges
             .filter {
                 $0.activeMembers.contains(input.viewer) && $0.activeMembers.contains(input.friend)
-                    && !$0.hiddenNames.contains(input.friend)
+                    && !$0.hiddenNames.contains(input.friend) && $0.isRunning(at: input.now)
             }
             .map(\.challenge)
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let mutual = input.viewerFriends
             .filter {
                 $0.id != input.friend && $0.id != input.viewer && input.friendFriendIDs.contains($0.id)
-                    && !input.hiddenFromViewer.contains($0.id)
+                    && !input.hiddenFromViewer.contains($0.id) && !input.hiddenFromFriend.contains($0.id)
             }
             .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
         let achievements = input.unlocks.filter(isShownToFriends)

@@ -22,9 +22,16 @@ public struct SupabaseFriendProfileDetailsRepository: FriendProfileDetailsReposi
             headers: ["apikey": configuration.anonKey, "Authorization": "Bearer \(session.accessToken)"],
             logger: nil
         )
-        let response = try await api.rpc("friend_profile_details", params: ["friend": friend.description]).execute()
+        let response = try await api.rpc(Self.function, params: Self.parameters(friend: friend)).execute()
         guard client.auth.currentUser?.id == viewer.rawValue else { throw RepositoryError.unauthorized }
         return try Self.decode(response.data)
+    }
+
+    /// The function in migration 0035 and its one argument, `friend uuid`.
+    static let function = "friend_profile_details"
+
+    static func parameters(friend: UserID) -> [String: String] {
+        ["friend": friend.description]
     }
 
     /// `null` (not a friend, or blocked) is `nil`, not an error.

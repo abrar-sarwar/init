@@ -144,6 +144,55 @@ struct FriendProfileRulesTests {
         #expect(details.sharedChallenges.map(\.title) == ["A", "B", "C"])
     }
 
+    @Test("Challenges stop counting once they end, are completed or are past their end")
+    func runningChallenges() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func membership(_ title: String, endsAt: Date?, isOver: Bool = false) -> FriendProfileRules.ChallengeMembership {
+            .init(
+                challenge: .init(id: UUID(), title: title, isCommitment: true), activeMembers: [viewer, friend],
+                endsAt: endsAt, isOver: isOver
+            )
+        }
+        var input = input(challenges: [
+            membership("Running", endsAt: now.addingTimeInterval(3600)),
+            membership("Past", endsAt: now.addingTimeInterval(-1)),
+            membership("Ended", endsAt: now.addingTimeInterval(3600), isOver: true),
+            membership("Open-ended", endsAt: nil),
+        ])
+        input.now = now
+        let details = try #require(FriendProfileRules.details(input))
+        #expect(details.sharedChallenges.map(\.title) == ["Open-ended", "Running"])
+    }
+
+    @Test("Mutual friends never include someone blocked with the friend")
+    func mutualBlockedWithFriend() throws {
+        let ann = FriendProfile(id: UserID(), handle: "ann", displayName: "Ann")
+        let bob = FriendProfile(id: UserID(), handle: "bob", displayName: "Bob")
+        var input = input(viewerFriends: [ann, bob], friendFriends: [ann.id, bob.id])
+        input.hiddenFromFriend = [bob.id]
+        let details = try #require(FriendProfileRules.details(input))
+        #expect(details.mutualFriends.map(\.handle) == ["ann"])
+        #expect(details.mutualFriendCount == 1)
+    }
+
+    @Test("Only a path in the person's own folder is a picture to load")
+    func pictures() throws {
+        let id = UserID()
+        let folder = ProfileMediaPath.folder(of: id)
+        let banner = try #require(URL(string: "\(folder)/banner-abcdefgh.jpg"))
+        let avatar = try #require(URL(string: "\(folder)/avatar-abcdefgh.jpg"))
+        let person = FriendProfile(id: id, handle: "p", displayName: "P", avatarURL: avatar, bannerURL: banner)
+        #expect(person.shownPicture(.banner) == banner)
+        #expect(person.shownPicture(.avatar) == avatar)
+        let raw = try #require(URL(string: "https://attacker.example/\(folder)/banner-abcdefgh.jpg"))
+        let other = try #require(URL(string: "\(ProfileMediaPath.folder(of: UserID()))/banner-abcdefgh.jpg"))
+        let file = URL(fileURLWithPath: "/tmp/\(folder)/banner-abcdefgh.jpg")
+        for bad in [raw, other, file, avatar] {
+            #expect(FriendProfile(id: id, handle: "p", displayName: "P", bannerURL: bad).shownPicture(.banner) == nil, "\(bad)")
+        }
+        #expect(FriendProfile(id: id, handle: "p", displayName: "P", avatarURL: banner).shownPicture(.avatar) == nil)
+    }
+
     @Test("Mutual friends: the viewer's friends who are also the friend's, never someone hidden from the viewer")
     func mutualFriends() throws {
         let ann = FriendProfile(id: UserID(), handle: "ann", displayName: "Ann")
@@ -353,5 +402,11 @@ struct FriendProfileMigrationContractTests {
         #expect(sql.contains("not b.hides_name"))
         #expect(sql.contains("revoke execute on function public.friend_profile_details(uuid) from public, anon;"))
         #expect(!sql.contains(".email") && !sql.contains("auth.users"), "never reads email or the auth table")
+        #expect(sql.contains("public.is_profile_media_path(o.banner_url, o.id, 'banner')"), "banner returned only as an own path")
+        #expect(sql.contains("public.is_profile_media_path(o.avatar_url, o.id, 'avatar')"), "avatar returned only as an own path")
+        #expect(sql.contains("or init_authorization.is_accepted_friend(p.id) then p.banner_url end as banner_url"))
+        #expect(sql.contains("drop policy \"profile-media: current pictures readable unless blocked\" on storage.objects;"))
+        #expect(sql.contains("after insert on public.user_blocks"), "a block ends the friendship")
+        #expect(sql.contains("g.ends_at > now()"))
     }
 }

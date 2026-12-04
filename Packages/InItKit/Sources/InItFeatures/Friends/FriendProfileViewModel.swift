@@ -1,5 +1,6 @@
 import Foundation
 import InItCore
+import InItDesignSystem
 import Observation
 
 /// One person's profile as the viewer may see it. An accepted friend shows their banner, Milo (when they allow it), what
@@ -55,15 +56,22 @@ final class FriendProfileViewModel {
         status == .friends && !isBlocked && person.id != viewer
     }
 
+    /// The same order as the owner's own Profile (ADR 0036): an earned banner they wear, then their banner photo (only a
+    /// picture in their own folder, never an arbitrary link), then the default pattern. Only for an accepted friend.
     var banner: BannerChoice {
         guard isFriend else { return .pattern }
-        if let url = person.bannerURL {
-            return .photo(url)
-        }
-        if let reward = person.equippedBannerID {
+        if let reward = person.equippedBannerID, ProfileBannerStyle(rewardID: reward) != nil {
             return .reward(reward)
         }
+        if let url = person.shownPicture(.banner) {
+            return .photo(url)
+        }
         return .pattern
+    }
+
+    /// Their profile photo, only a picture in their own folder.
+    var avatar: URL? {
+        person.shownPicture(.avatar)
     }
 
     /// Their Milo in the look they wear, only when they let others see it. `nil`: no Milo section.
@@ -98,6 +106,13 @@ final class FriendProfileViewModel {
         if status != .friends {
             details = nil
         }
+    }
+
+    /// After an action on this screen (remove, accept, block): where the viewer now stands, so what needs a friendship
+    /// disappears or appears at once, without waiting for the list behind this screen.
+    func changed(to status: FriendConnection.Status?) async {
+        update(status: status)
+        await load()
     }
 
     func load() async {

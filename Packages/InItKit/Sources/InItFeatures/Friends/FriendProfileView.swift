@@ -17,7 +17,8 @@ struct FriendProfileView: View {
     let dependencies: AppDependencies
     /// Opens another person's profile (a mutual friend). `nil`: their names aren't links.
     var openPerson: ((FriendProfile) -> FriendProfileView)?
-    let perform: (Action) async -> Void
+    /// Carries out an action and answers where the viewer now stands with this person.
+    let perform: (Action) async -> FriendConnection.Status?
     @State private var viewModel: FriendProfileViewModel
     @State private var confirmBlock = false
     @Environment(\.dismiss) private var dismiss
@@ -29,7 +30,7 @@ struct FriendProfileView: View {
         presence: FriendPresence,
         dependencies: AppDependencies,
         openPerson: ((FriendProfile) -> FriendProfileView)? = nil,
-        perform: @escaping (Action) async -> Void
+        perform: @escaping (Action) async -> FriendConnection.Status?
     ) {
         self.person = person
         self.status = status
@@ -88,7 +89,7 @@ struct FriendProfileView: View {
         .confirmationDialog("Block @\(person.handle)?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Block", role: .destructive) {
                 Task {
-                    await perform(.block)
+                    await viewModel.changed(to: perform(.block))
                     dismiss()
                 }
             }
@@ -111,7 +112,7 @@ struct FriendProfileView: View {
                 .accessibilityLabel("\(person.displayName)'s banner")
                 .accessibilityIdentifier("friend.banner")
             FramedAvatar(
-                initials: PersonInitials.display(for: person.displayName), url: person.avatarURL, size: Size.profileAvatar,
+                initials: PersonInitials.display(for: person.displayName), url: viewModel.avatar, size: Size.profileAvatar,
                 frameID: person.equippedFrameID
             )
             .overlay(alignment: .bottomTrailing) {
@@ -130,13 +131,14 @@ struct FriendProfileView: View {
     @ViewBuilder
     private var banner: some View {
         switch viewModel.banner {
-        case let .photo(url):
-            RemoteImage(url: url)
-        case let .reward(id) where ProfileBannerStyle(rewardID: id) != nil:
+        case let .reward(id):
             ProfileBannerView(rewardID: id, height: Size.profileBanner)
-        case .reward, .pattern:
+        case let .photo(path):
+            // Loaded only through the app's picture resolver (a short-lived signed link), never as a raw link.
+            RemoteImage(url: path, resolvesProfilePicture: true)
+        case .pattern:
             // The same default as the owner's own profile.
-            Banner(seed: person.handle.hashValue, height: Size.profileBanner)
+            Banner(seed: Banner.seed(for: person.handle), height: Size.profileBanner)
         }
     }
 
@@ -163,8 +165,13 @@ struct FriendProfileView: View {
 
     private func miloCard(_ appearance: MiloAppearance) -> some View {
         HStack(spacing: Spacing.md) {
-            MiloAvatarView(state: .waving, size: Size.miloCompanion, style: MiloStyle(appearance), seed: person.id.hashValue)
-                .accessibilityHidden(true)
+            MiloAvatarView(
+                state: .waving,
+                size: Size.miloCompanion,
+                style: MiloStyle(appearance),
+                seed: Banner.seed(for: person.id.description)
+            )
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Their Milo").font(Typography.headline).foregroundStyle(colors.textPrimary)
                 Text("Dressed the way \(person.displayName) likes.")
@@ -282,16 +289,20 @@ struct FriendProfileView: View {
         }
     }
 
-    @ViewBuilder
     private func friendRow(_ friend: FriendProfile) -> some View {
-        if let openPerson {
-            NavigationLink { openPerson(friend) } label: {
-                linkLabel(friend.displayName)
+        HStack(spacing: Spacing.sm) {
+            // Their photo only through the picture resolver, and only a picture in their own folder.
+            Avatar(initials: PersonInitials.display(for: friend.displayName), url: friend.shownPicture(.avatar), size: Size.miloRow)
+                .accessibilityHidden(true)
+            if let openPerson {
+                NavigationLink { openPerson(friend) } label: {
+                    linkLabel(friend.displayName)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens their profile")
+            } else {
+                plainLabel(friend.displayName)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens their profile")
-        } else {
-            plainLabel(friend.displayName)
         }
     }
 
@@ -386,7 +397,7 @@ struct FriendProfileView: View {
 
     private var actions: some View {
         VStack(spacing: Spacing.sm) {
-            switch status {
+            switch viewModel.status {
             case .none:
                 button("Add friend", .friendship(.request), id: "friend.add")
             case .incoming:
@@ -413,7 +424,7 @@ struct FriendProfileView: View {
     }
 
     private func button(_ title: String, _ action: Action, variant: ButtonVariant = .primary, id: String) -> some View {
-        Button(title) { Task { await perform(action) } }
+        Button(title) { Task { await viewModel.changed(to: perform(action)) } }
             .buttonStyle(.inIt(variant, fullWidth: true))
             .accessibilityIdentifier(id)
     }
