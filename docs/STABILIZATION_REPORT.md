@@ -277,6 +277,30 @@ Nothing in that worktree was opened for editing or changed.
 - Not verified: physical device, real HealthKit, delivered notifications (the simulator test records them through the
   protocol), two devices. Device steps 13–16 were added to `docs/TRACKING.md`.
 
+## Phases 3 and 4: objectives, Milo's commitments and similar goals (commit bd73762, ADR 0035)
+| Requirement | Done | How | Verified by |
+|---|---|---|---|
+| 3.1 Outcome vs commitment | Yes | `GoalObjective.recognize`: 9 outcomes, each needing an improving verb. A name with an amount and unit is a commitment | `GoalObjectiveTests` (10 outcomes recognised; 11 names, such as "Walk 8000 steps", "Fitness habit 0" and "Cardio", not) |
+| 3.1 No goals without approval | Yes | Milo's 2–4 commitments start unpicked; "Not now" makes the goal alone; the button says "Create goal and N more" | `suggestionsNeedApproval`, `dismissingSuggestions` |
+| 3.2 Connected goals | Yes | `Goal.objectiveID` (optional, no migration). The goal page shows "Part of" and "Working toward this", linked both ways | `pickedCommitmentsAreLinked`, `oldGoalsDecode` |
+| 3.2 Reuse, don't duplicate | Yes | A recommendation covered by an active goal shows "You already have this. Link it"; linking changes only the link | `existingGoalIsLinked` (the target is unchanged) |
+| 3.3 Weight | Mostly existed | The existing weight plan already gave optional current and target weight, a trend chart, Apple Health import and manual weigh-ins. Added: the weight objective offers that setup (optional) and the "Eat balanced meals" check-in. No calories or meal logging | `weightAdviceIsBalanced`; no simulator screenshot yet |
+| 3.4 Conditional onboarding | Yes, minimal | Typing an outcome in onboarding swaps the idea list for its commitments ("Back to my ideas" returns). There are no extra questions or scenes, so the animations are untouched. Weight details are asked in the editor or on the goal's page, never in onboarding | `onboardingOffersCommitments`; a reading goal gets nothing (`readingGoalGetsNoWeightSetup`) |
+| 3.5 Milo intelligence | Rule-based | Deterministic and offline. No AI integration is claimed. The AI foundation (ADR 0033) is on another branch and switched off | — |
+| 4 Warn before creating | Yes | `GoalSimilarity` compares what is measured and the rhythm. Native dialog: edit existing, use existing, create separate, cancel. Never merges | `duplicateIsRaisedFirst` (nothing saved while deciding, the existing goal is byte-identical afterwards) |
+| 4 Legitimate overlaps | Yes | Daily steps and weekly runs, daily and weekly steps, and "Learn guitar" and "Learn Spanish" can all coexist | `distinctGoalsCoexist`, `distinctGoalsSaveDirectly` |
+| 4 Every creation path | Partly | Covered: editor, Health & Fitness templates (the editor), Milo's recommendations (reuse), Milo chat and clip journeys (sent to the editor). Onboarding keeps its existing same-title reuse. Circles and goal matching create no personal goals, so they have nothing to check | Editor paths tested; the Milo chat and clip routing is **not covered by a test or the simulator** |
+
+- **A bug caught by the full suite:** the first word list treated "Fitness habit 0" as an outcome, which broke the
+  onboarding eight-commitments test. Fixed by requiring a verb such as "improve" or "get". The word lists are
+  deliberately small: a miss means no suggestion, never a wrong goal.
+- **Not yet done for these phases:** simulator screenshots of the objective card and the similar-goal dialog, and a UI
+  test. Both are planned with the next simulator pass.
+
+## Phase 12: Beli-inspired feature (planning only)
+`docs/FUTURE_BELI_INSPIRED.md` covers the possible connections, three directions with none chosen, constraints, and
+prerequisites. Nothing was built.
+
 ## Inventory for later phases (located, not yet reproduced)
 - **Settings** is a block inside `ProfileView` (Appearance & theme, Health & location access, Friends, Appearance, Replay
   the tour, then Sign out / Delete account). There is no notification, privacy or support section yet (Phase 6.2).
@@ -288,9 +312,9 @@ Nothing in that worktree was opened for editing or changed.
 - **Dashboard editing** already supports reorder, remove, add and reset, and persists per account (Phase 8 is mostly audit).
 - **Profile photo and banner** use `PhotosPicker` and are only downscaled; there is no crop. A crop view exists for circles
   (`CircleCropView`) and can likely be reused (Phase 6.1).
-- **Duplicate goals:** no check runs before creation. `GoalSuggestion.matches(goalTitle:)` and `GoalMatchingEngine` are
+- ~~**Duplicate goals:**~~ done in Phase 4. Before: no check ran before creation. `GoalSuggestion.matches(goalTitle:)` and `GoalMatchingEngine` are
   reusable pieces (Phase 4).
-- **Objectives and supporting commitments:** no model exists (Phase 3).
+- ~~**Objectives and supporting commitments:**~~ done in Phase 3.
 - **Emoji in UI strings:** about 28 files match an emoji range scan; the list still has to be checked by eye (Phase 9).
 - **Possible overflow:** the check-in sheet's row of seven duration chips has no wrapping (Phase 10, to reproduce).
 
