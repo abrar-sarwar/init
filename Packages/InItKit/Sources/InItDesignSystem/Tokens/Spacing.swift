@@ -40,6 +40,9 @@ public enum Size {
     public static let progressBarHeight: CGFloat = 8
     public static let iconBadge: CGFloat = 44
     public static let tabBarHeight: CGFloat = 64
+    /// A person's banner across the top of their profile, and the picture that overlaps its lower edge.
+    public static let profileBanner: CGFloat = 140
+    public static let profileAvatar: CGFloat = 84
     /// Milo at the sizes he most often appears.
     public static let miloHero: CGFloat = 168
     public static let miloStage: CGFloat = 120

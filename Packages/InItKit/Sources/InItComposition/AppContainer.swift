@@ -190,6 +190,7 @@ public struct AppContainer: Sendable {
         // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
         let auth: any AuthRepository
         var friends: (any FriendRepository)?
+        var friendProfileDetails: (any FriendProfileDetailsRepository)?
         var focusRooms: (any FocusRoomRepository)?
         var contactMatcher: (any ContactMatching)?
         var groupChallenges: (any GroupChallengeRepository)?
@@ -213,6 +214,8 @@ public struct AppContainer: Sendable {
             phoneAuth = supabaseAuth
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
+                // Needs migration 0035; the server answers only for an accepted friend, never across a block.
+                friendProfileDetails = SupabaseFriendProfileDetailsRepository(client: client, configuration: supabase)
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
                 // With friends on the server, blocks have to be there too, where they're enforced.
                 blocks = SupabaseBlockRepository(client: client, configuration: supabase, local: localBlocks)
@@ -311,10 +314,7 @@ public struct AppContainer: Sendable {
         #if DEBUG
             // UI walkthroughs without a server: the sample people are already this account's friends.
             if friends == nil, ProcessInfo.processInfo.arguments.contains("--ui-test-sample-friends") {
-                let people = DevelopmentFixtures.sampleProfiles.map { profile in
-                    FriendProfile(id: profile.id, handle: profile.handle, displayName: profile.displayName, bio: profile.bio)
-                        .wearing(profile)
-                }
+                let people = DevelopmentFixtures.sampleFriendProfiles
                 friends = InMemoryFriendRepository(people: people, blocks: localBlocks, friendsOfEveryone: Set(people.map(\.id)))
             }
         #endif
@@ -393,6 +393,23 @@ public struct AppContainer: Sendable {
             save: { await store.save($0, key: "circle-activity") }
         )
         wired.circleActivity = circleActivity ?? localActivity
+        #if DEBUG
+            // UI walkthroughs without a server: the sample friends' profiles, worked out from what this device holds.
+            if friendProfileDetails == nil, let sampleFriends = friends,
+               ProcessInfo.processInfo.arguments.contains("--ui-test-sample-friends") {
+                let goalStore = goals
+                friendProfileDetails = InMemoryFriendProfileDetailsRepository(world: FriendProfileWorld(
+                    friends: FriendProfileWorld.friends(from: sampleFriends),
+                    hidden: { await blockStore.hidden(from: $0) },
+                    circles: { await (try? circleSource.circles(containing: $0)) ?? [] },
+                    challenges: FriendProfileWorld.challenges(from: wired.groupCommitments),
+                    goals: { await (try? goalStore.goals(ownedBy: $0)) ?? [] },
+                    entries: { await (try? goalStore.entries(for: $0)) ?? [] },
+                    unlocks: { DevelopmentFixtures.sampleFriendAchievements[$0] ?? [] }
+                ))
+            }
+        #endif
+        wired.friendProfileDetails = friendProfileDetails
         // Kept, not created inline: both are wiped with the rest of the account's data.
         let circleCelebrations = LocalCircleCelebrationStore(store: store)
         wired.circleCelebrations = circleCelebrations
