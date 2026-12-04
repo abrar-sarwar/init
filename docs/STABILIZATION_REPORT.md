@@ -298,3 +298,56 @@ Nothing in that worktree was opened for editing or changed.
 `TrackingPolicy` (1.4) is the base for: the health dashboard tile behavior (2.2), New Goal's "how should InIt track it" step
 (5.2), the completion-notification event source (7.1), and duplicate detection by tracking source (4). Completion results
 from `CommitmentService.log` (1.2) are the hook for the centralized completion event (7.1).
+
+## Phase 9: emoji out of the interface, one icon registry
+
+**Registry.** `InItDesignSystem/Icons/InItIcon.swift`: `InItIcon` names every app-level icon as an SF Symbol;
+`InItSymbol` is the one way to draw a symbol (size from the type ramp via `Scale`, one semibold weight, hierarchical
+rendering, colour from the theme via `Tone`, decorative unless labelled); `IconBadge(icon:)` puts a registered icon on the
+pea-shaped ground. Domain types that already carried an SF Symbol name in `InItCore` (`GoalCategory`, `ChallengeKind`,
+achievements, focus kinds, dashboard tiles) keep it, as the one source for that type, and are drawn through the same
+components. Where a domain type had only an emoji, its icon is chosen once in `InItFeatures/Shared/DomainIcons.swift`.
+
+**Audit** (Python scan of `Packages/InItKit/Sources`, `App/` and tests for U+1F000–1FAFF, U+2600–27BF, U+2B00–2BFF, U+FE0F):
+45 non-comment emoji lines in app sources before, 5 after. `web/` and `supabase/` have none.
+
+| Where | Before | Now |
+|---|---|---|
+| Circle activity reactions (`ReactionKind.emoji`) | 🎉 💚 🔥 👏 💪 on the reaction buttons | Registry symbols; the property is gone. Stored and sent by `rawValue`, unchanged |
+| Challenges: card, detail banner, group row, share text | `Challenge.emoji` (default 🎯), editor field for an emoji | `Challenge.symbolName` (first category, else kind). Editor no longer asks. Share text has no emoji |
+| Sponsored challenges (Explore rail, detail) | `SponsoredChallenge.emoji` (default 🏁, fixtures 📚 💻 🎓) | `SponsoredChallenge.symbolName` (its category) |
+| Milo's scripted replies | 🌱 💚 🎉 at the ends of three lines | Removed; Milo's art and voice are unchanged |
+| Milo's music flourish | ♪ ♫ as text | Registry symbols |
+| Development reels (`SampleClips`) | 14 emoji drawn into the rendered videos | Registry symbols drawn with UIKit; cache folder versioned (`sample-clips-v2`) so old clips render again |
+| Sample circles and challenges (fixtures) | Legacy `emoji:` arguments, never drawn | Removed |
+
+**Kept, on purpose.** Sample people's words in `DevelopmentFixtures` (a circle note, a message, two message reactions);
+the six chat reactions in `CircleMessage.reactionChoices`, which are people's reactions to people's messages and are stored
+under the emoji itself as the key (Milo reactions sit beside them under `milo.`); phone country flags, generated from the
+region code (no symbol equivalent; they identify a country, not decorate); ⚠️ in doc comments, never drawn.
+
+**Data.** `Challenge.emoji` and `SponsoredChallenge.emoji` stay in the model (default `""`) so challenges saved by older
+builds still decode; their value is ignored, as circles already ignore theirs. The server has no such column
+(`group_challenges`, migration 0012), so nothing to migrate.
+
+**Guard.** `InterfaceEmojiTests` scans every Swift file in the package (comments and the user-content lines above
+excepted) and the display catalogs (interests, goal templates, achievements, circle achievements, reactions,
+commitment kinds, challenge kinds). `IconRegistryTests` checks every registered name exists in the system symbol set.
+
+**Not done.** About 190 `Image(systemName:)` call sites still name their symbol inline. They were not emoji and moving
+them is a wide, UI-touching refactor; new code should use `InItIcon`/`InItSymbol`.
+
+### Verification (Phase 9)
+- `swift test`: 1,330 tests, 2 failures, neither from this phase. `MiloTests` "A proposal only becomes a goal when the user
+  approves it, exactly once" fails the same way on bd73762 without these changes (the similar-goal check from Phases 3–4
+  holds the proposal for review). `LifetimePerformanceTests` "Frame cost…" is the known load-sensitive timing test.
+  The new `InterfaceEmojiTests` (4) and `IconRegistryTests` (2) pass.
+- `make lint`: swiftformat clean; swiftlint at its known baseline.
+- `make generate` and a Debug-Development build for the "InIt Stabilize" simulator: succeeded.
+- UI: `ChallengeTimerUITests.testJoinSponsoredChallengeShowsDisclosureAndAddsPrivateGoal` passed.
+  `ChallengeUITests.testJoinChallengeFromExploreAndSeeLeaderboard` reached the joined challenge, then failed at "joined
+  challenges show on Today": the "Day One" achievement-unlock sheet still covered the screen. Main already has a UI-test
+  fix that dismisses unlock celebrations (merge 30027c9); this branch predates it.
+- Screenshots: `docs/verification/stabilization/phase9/` (Discover challenges, challenge detail, sponsored challenge
+  detail, achievement unlock).
+- Not seen on screen: circle activity reaction buttons, Milo's music flourish, rendered development reels.

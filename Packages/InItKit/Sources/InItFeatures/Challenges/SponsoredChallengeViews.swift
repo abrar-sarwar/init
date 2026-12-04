@@ -98,7 +98,7 @@ public struct SponsoredChallengeDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.xl) {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
-                    Text(challenge.emoji).font(Typography.display)
+                    InItSymbol(systemName: challenge.symbolName, scale: .hero)
                     Text(challenge.title).font(Typography.title).foregroundStyle(colors.textPrimary)
                     Text(challenge.summary).font(Typography.body).foregroundStyle(colors.textSecondary)
                     FlowLayout(spacing: Spacing.xs) {
@@ -214,7 +214,7 @@ public struct SponsoredChallengeCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack {
-                Text(challenge.emoji).font(Typography.title)
+                IconBadge(systemImage: challenge.symbolName)
                 Spacer()
                 if challenge.isSponsored {
                     Chip("Sponsored", tone: .info)

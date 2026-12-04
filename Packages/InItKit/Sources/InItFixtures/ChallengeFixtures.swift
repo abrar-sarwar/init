@@ -72,7 +72,7 @@ public extension DevelopmentFixtures {
                 id: challengeID(1), circleID: studyLockIn.id, creatorID: sampleMemberIDs[1],
                 title: "100 hours of focus",
                 detail: "Every focused minute from everyone adds to one shared total. Study, code, read: it all counts.",
-                emoji: "📚", startDate: day(-10), endDate: day(20), kind: .collective, measure: .duration, target: 100 * 3600,
+                startDate: day(-10), endDate: day(20), kind: .collective, measure: .duration, target: 100 * 3600,
                 categories: [.education, .programming, .reading, .career], visibility: .public, leaderboardEnabled: true,
                 createdAt: day(-12)
             ),
@@ -80,19 +80,19 @@ public extension DevelopmentFixtures {
                 id: challengeID(2), circleID: studyLockIn.id, creatorID: sampleMemberIDs[1],
                 title: "Two-week consistency sprint",
                 detail: "Bring your own goal. You're ranked on how fully you keep your own commitment, not on who does the most.",
-                emoji: "⚡️", startDate: day(-6), endDate: day(8), kind: .competitive, measure: .commitment,
+                startDate: day(-6), endDate: day(8), kind: .competitive, measure: .commitment,
                 visibility: .public, leaderboardEnabled: true, restDaysPerWeek: 1, createdAt: day(-8)
             ),
             Challenge(
                 id: challengeID(3), circleID: languageLearners.id, creatorID: sampleMemberIDs[2],
                 title: "30-day lock-in", detail: "Different goals, same thirty days. Pick what you're locking in on and keep showing up.",
-                emoji: "🔒", startDate: day(-4), endDate: day(26), kind: .parallel, measure: .commitment,
+                startDate: day(-4), endDate: day(26), kind: .parallel, measure: .commitment,
                 visibility: .public, restDaysPerWeek: 1, createdAt: day(-6)
             ),
             Challenge(
                 id: challengeID(4), circleID: nil, creatorID: sampleMemberIDs[1],
                 title: "Fifty coding sessions", detail: "A community-wide push: fifty logged coding sessions between all of us.",
-                emoji: "💻", startDate: day(-5), endDate: day(16), kind: .collective, measure: .sessions(unitLabel: "sessions"), target: 50,
+                startDate: day(-5), endDate: day(16), kind: .collective, measure: .sessions(unitLabel: "sessions"), target: 50,
                 categories: [.programming, .technology], visibility: .public, createdAt: day(-6)
             ),
         ]

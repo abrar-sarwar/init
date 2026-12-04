@@ -39,7 +39,8 @@ public final class ChallengeEditorViewModel {
 
     public var title = ""
     public var detail = ""
-    public var emoji = "🎯"
+    /// Legacy: carried through unchanged when an older challenge is edited. Never asked for.
+    public var emoji = ""
     public var startDate: Date
     public var endDate: Date
     public var kind: ChallengeKind = .collective {
@@ -192,7 +193,7 @@ public final class ChallengeEditorViewModel {
             creatorID: existing?.creatorID ?? dependencies.currentUserID,
             title: title,
             detail: detail.trimmingCharacters(in: .whitespacesAndNewlines),
-            emoji: emoji.isEmpty ? "🎯" : String(emoji.prefix(2)),
+            emoji: emoji,
             coverURL: coverURL,
             startDate: startDate,
             endDate: endDate,
@@ -316,10 +317,7 @@ public struct ChallengeEditorView: View {
 
     private var basics: some View {
         section("The challenge") {
-            HStack(spacing: Spacing.sm) {
-                InItTextField("🎯", text: $viewModel.emoji).frame(width: 64)
-                InItTextField("Challenge name", text: $viewModel.title, systemImage: "flag", identifier: "challenge.editor.title")
-            }
+            InItTextField("Challenge name", text: $viewModel.title, systemImage: "flag", identifier: "challenge.editor.title")
             InItTextField(
                 "What's it about? (optional)",
                 text: $viewModel.detail,
