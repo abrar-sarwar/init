@@ -54,7 +54,7 @@ What the triggers write. A name is the profile's display name, cut to 40 charact
 
 | Source | Kind | Title / body | Link |
 | --- | --- | --- | --- |
-| Friend request | `friend_request` | "<Name> wants to lock in with you" / "Say yes to see each other's progress." | `initapp://friends` |
+| Friend request | `friend_request` | "<Name> sent you a friend request" / "Accept to see each other's progress." | `initapp://friends` |
 | Request accepted | `friend_accepted` | "<Name> is in" / "You can see each other's progress now." | `initapp://friends` |
 | Join request | `circle_join_request` | "Someone wants into <Circle>" / "Open the circle to answer." | `initapp://circle/<id>` |
 | Direct message | `direct_message` | "<Name> sent you a message" / "Tap to read it." (never the message text) | `initapp://messages` |
@@ -87,19 +87,38 @@ Dedupe keys:
 ## Push payload (contract with the iOS client)
 
 ```json
-{"aps":{"alert":{"title":"...","body":"..."},"sound":"default","thread-id":"<category>|<circle_id or actor_id or kind>","category":"FRIEND_REQUEST|CIRCLE_INVITE|GENERAL","mutable-content":1},
- "init":{"v":1,"id":"<notification uuid>","kind":"friend_request","category":"social","link":"initapp://friends","actor_id":"<uuid or omitted>","actor_name":"<or omitted>","circle_id":"<uuid or omitted>","circle_name":"<or omitted>","dedupe":"<dedupe_key>"}}
+{"aps":{"alert":{"title":"...","body":"..."},"sound":"default","thread-id":"<category>|<circle_id or actor_id or kind>","category":"FRIEND_REQUEST","mutable-content":1},
+ "init":{"v":1,"id":"<notification uuid>","kind":"friend_request","category":"social","link":"initapp://friends","dedupe":"<dedupe_key>",
+         "to":"<recipient user id>","actor_id":"<uuid>","circle_id":"<uuid>",
+         "actor_name":"…","actor_avatar":"https://…","circle_name":"…","circle_art":{"kind":"emblem","emblem":"book","bg":"forest","fg":"cream"},
+         "circle_image":"<signed https url, 1 h>","progress":{"done":50,"total":100,"label":"of the goal"},"private":true}}
 ```
 
-- `aps.category`: `FRIEND_REQUEST` for `friend_request`; `CIRCLE_INVITE` for `circle_invitation` and
-  `circle_join_request`; `GENERAL` otherwise.
-- `actor_id`, `actor_name`, `circle_id` and `circle_name` are left out when they are null.
+- `aps.category` sets the buttons and the expanded view:
+  - `FRIEND_REQUEST` (Accept / Not now): `friend_request`
+  - `CIRCLE_INVITE` (Join): `circle_invitation`, `circle_join_request`
+  - `MESSAGE` (Reply): `direct_message`, `circle_message`
+  - `PROGRESS` (Cheer): `friend_accepted`, `shared_goal`, `accountability`, `challenge_update`, `milestone` and the
+    other shared-progress kinds
+  - `ACHIEVEMENT`
+  - `REMINDER` (In an hour): `goal_reminder`, `milo`, `focus_complete`
+  - `GENERAL` otherwise
+
+  `apsCategory` in `send-push` and `PushPayload.Category(kind:)` in the app must agree.
+- `to` is always sent. The app refuses to act on a push whose `to` isn't the signed-in account.
+- `actor_id` and `circle_id` are always sent when known: the app needs them for actions.
+- `actor_name`, `actor_avatar` (HTTPS only), `circle_name`, `circle_art` and `circle_image` are sent only when the
+  preview isn't private. `circle_image` is a one-hour signed URL to the private `circle-avatars` bucket, made by
+  `send-push`.
+- `progress` (`done`, `total` 1–10000, `label`) comes from `notifications.progress`. Milestones carry the circle's
+  percentage.
+- `private: true` means generic words. The device then downloads no photo and shows no name or face.
 - Headers:
   - `apns-push-type: alert`
   - `apns-topic: <bundle id>`
   - `apns-collapse-id`: the dedupe key, cut to 64 bytes
   - `apns-priority: 10` (`5` for the `summaries` category)
-- When `sensitive_previews` is false, `direct_message` and `goal_reminder` are sent with generic text: "New message" /
+- When `sensitive_previews` is false, `direct_message` and `goal_reminder` are sent with `private: true` and generic text: "New message" /
   "Open InIt to read it." and "A reminder from InIt" / "Open InIt to see it.". The full text stays in the in-app
   history.
 

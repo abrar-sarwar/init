@@ -74,3 +74,27 @@ only inside the banner's frame, so banners show over sheets and never shift or b
 - Two copies of the rules exist (Swift and SQL). Both are tested; the kind/category tables must change together.
 - A deep link can't present while another sheet is already up in the same window; the banner still marks the item read
   and it stays in the notification center.
+
+## Addendum (2026-12-04): rich notifications outside the app
+
+- **Two app extensions.**
+  - A Notification Service Extension adds a picture to every push: the actor's or the circle's photo when one loads,
+    otherwise InIt's own art for the kind.
+  - A Notification Content Extension draws the press-and-hold view.
+  - Both live in `project.yml`. Each links one new package product, `InItNotificationUI`, which depends only on
+    `InItCore` and `InItDesignSystem`, so the extensions stay small and never touch the app's data, session or
+    repositories.
+  - UserNotifications, UserNotificationsUI and Intents are linked explicitly: `import` alone didn't link
+    UserNotificationsUI, and the content extension crashed at launch.
+  - No third-party dependency was added.
+- **The art is drawn by the same SwiftUI views as the in-app banners** (`NotificationArtView`), rendered to PNG. So the
+  lock screen, the banner and the expanded view show the same initials, emblems, badges and Milo. No emoji anywhere.
+- **The picture logic lives in the package** (`NotificationEnricher`), not in the extension. A Debug-only harness
+  runs the same code and schedules the result as local notifications, because simulated pushes never launch a
+  service extension.
+- **Privacy.** The server decides whether a preview is private and says so in the payload (`private`). The device then
+  never downloads a photo or shows a name. Every action checks the recipient (`to`) against the signed-in account.
+- **Actions finish on the main thread.** The delegate reads the response synchronously and calls the system's
+  completion on the main actor. When it finished on another thread, UIKit asserted and the app crashed.
+- **Communication notifications** for messages are coded. They take effect only once the App ID has the capability and
+  the entitlement is added (not done; it would break signing today).
