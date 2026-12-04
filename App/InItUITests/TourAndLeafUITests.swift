@@ -60,6 +60,7 @@ final class TourAndLeafUITests: XCTestCase {
 
         // Replay from Profile, then skip: still no second reward.
         UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.openSettings(app)
         UITestSupport.tap("profile.replayTutorial", in: app)
         XCTAssertTrue(overlay(app).waitForExistence(timeout: 8), "the tour can be replayed from Profile")
         UITestSupport.snap("tour-replay", in: self)

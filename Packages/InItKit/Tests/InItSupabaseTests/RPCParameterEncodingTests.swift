@@ -49,3 +49,56 @@ struct RPCParameterEncodingTests {
         #expect(body.count == 10)
     }
 }
+
+@Suite("A profile save never sends a picture that lives on one device")
+struct ProfilePictureUploadGuardTests {
+    @Test("A file path is replaced by the server's https picture or none; https and removal go as they are")
+    func onlyHTTPS() {
+        let me = UserID()
+        let file = URL(fileURLWithPath: "/var/mobile/media/a.jpg")
+        let web = URL(string: "https://example.com/a.jpg")
+        var profile = UserProfile(id: me, handle: "ana", displayName: "Ana")
+        profile.avatarURL = file
+        profile.bannerURL = file
+
+        let noServer = SupabaseProfileRepository.withShareablePictures(profile, server: nil)
+        #expect(noServer.avatarURL == nil && noServer.bannerURL == nil)
+
+        var server = profile
+        server.avatarURL = web
+        server.bannerURL = file // an older row that already holds a path is not repeated
+        let kept = SupabaseProfileRepository.withShareablePictures(profile, server: server)
+        #expect(kept.avatarURL == web)
+        #expect(kept.bannerURL == nil)
+
+        let someoneElse = UserProfile(id: UserID(), handle: "bo", displayName: "Bo", avatarURL: web)
+        #expect(SupabaseProfileRepository.withShareablePictures(profile, server: someoneElse).avatarURL == nil)
+
+        var removed = profile
+        removed.avatarURL = nil
+        removed.bannerURL = web
+        let sent = SupabaseProfileRepository.withShareablePictures(removed, server: server)
+        #expect(sent.avatarURL == nil, "a removal is sent")
+        #expect(sent.bannerURL == web)
+    }
+}
+
+@Suite("my_blocked_people: how the server's answer is read")
+struct BlockedPeopleRPCTests {
+    @Test("Rows become blocked people with handle, name and time; a missing profile has no name")
+    func decodes() throws {
+        let json = """
+        [{"blocked_id":"b0000000-0002-4000-8000-0000000000b2","handle":"bao","display_name":"Bao Tran",
+          "blocked_at":"2026-12-04T10:15:00.123456+00:00"},
+         {"blocked_id":"c0000000-0003-4000-8000-0000000000c3","handle":null,"display_name":null,
+          "blocked_at":"2026-12-03T09:00:00+00:00"}]
+        """
+        let people = try SupabaseBlockRepository.decodeBlockedPeople(Data(json.utf8))
+        #expect(people.count == 2)
+        #expect(try people[0].id == UserID(#require(UUID(uuidString: "b0000000-0002-4000-8000-0000000000b2"))))
+        #expect(people[0].handle == "bao" && people[0].displayName == "Bao Tran" && people[0].isNamed)
+        #expect(people[0].blockedAt != nil)
+        #expect(!people[1].isNamed && people[1].blockedAt != nil)
+        #expect(try SupabaseBlockRepository.decodeBlockedPeople(Data("[]".utf8)).isEmpty)
+    }
+}

@@ -68,6 +68,52 @@ public actor SupabaseBlockRepository: BlockRepository {
         }
     }
 
+    /// One row of `my_blocked_people()` (migration 0033): the caller's own blocks, with handle and display name.
+    struct BlockedPersonRow: Decodable, Equatable {
+        let blockedID: UUID
+        let handle: String?
+        let displayName: String?
+        let blockedAt: Date?
+
+        enum CodingKeys: String, CodingKey {
+            case blockedID = "blocked_id"
+            case handle
+            case displayName = "display_name"
+            case blockedAt = "blocked_at"
+        }
+
+        var person: BlockedPerson {
+            BlockedPerson(id: UserID(blockedID), handle: handle, displayName: displayName, blockedAt: blockedAt)
+        }
+    }
+
+    static func decodeBlockedPeople(_ data: Data) throws -> [BlockedPerson] {
+        try SupabaseRPC.decoder().decode([BlockedPersonRow].self, from: data).map(\.person)
+    }
+
+    /// The caller's own blocks with names, from `my_blocked_people()`. Blocks made on this device and not yet on the
+    /// server are added without a name. If the function is not there (0033 not deployed) or the call fails, the
+    /// list falls back to the blocks the server returns without names.
+    public func blockedPeople(by blocker: UserID) async -> [BlockedPerson] {
+        var people: [BlockedPerson] = []
+        if let api = try? await database(blocker),
+           let data = try? await api.rpc("my_blocked_people").execute().data,
+           let rows = try? Self.decodeBlockedPeople(data) {
+            people = rows
+        } else {
+            var ids: [UserID] = []
+            for id in await hidden(from: blocker) where await isBlocked(id, by: blocker) {
+                ids.append(id)
+            }
+            return ids.map { BlockedPerson(id: $0) }
+        }
+        let known = Set(people.map(\.id))
+        for local in await local.blockedPeople(by: blocker) where !known.contains(local.id) {
+            people.append(local)
+        }
+        return people
+    }
+
     private func database(_ viewer: UserID) async throws -> PostgrestClient {
         let session = try await client.auth.session
         guard session.user.id == viewer.rawValue else { throw RepositoryError.unauthorized }

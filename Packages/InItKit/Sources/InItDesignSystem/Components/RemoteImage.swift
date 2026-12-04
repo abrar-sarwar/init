@@ -5,6 +5,8 @@ public struct RemoteImage: View {
     private let url: URL?
     private let contentMode: ContentMode
     @Environment(\.colors) private var colors
+    @Environment(\.pictureURLResolver) private var resolver
+    @State private var resolved: URL?
 
     public init(url: URL?, contentMode: ContentMode = .fill) {
         self.url = url
@@ -12,7 +14,7 @@ public struct RemoteImage: View {
     }
 
     public var body: some View {
-        AsyncImage(url: url) { phase in
+        AsyncImage(url: resolver.isIdentity ? url : resolved) { phase in
             switch phase {
             case let .success(image):
                 image.resizable().aspectRatio(contentMode: contentMode)
@@ -24,5 +26,6 @@ public struct RemoteImage: View {
                 colors.surfaceTinted
             }
         }
+        .modifier(ResolvedPictureURL(url: url, resolved: $resolved))
     }
 }

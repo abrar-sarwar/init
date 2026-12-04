@@ -180,7 +180,7 @@ struct ProfilePreviewHeader: View {
                 if ProfileBannerStyle(rewardID: cosmetics.bannerID) != nil {
                     ProfileBannerView(rewardID: cosmetics.bannerID, aspectRatio: 2.8)
                 } else {
-                    Banner(seed: (profile?.handle ?? "you").hashValue, height: 110)
+                    Banner(seed: Banner.seed(for: profile?.handle ?? "you"), height: 110)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))

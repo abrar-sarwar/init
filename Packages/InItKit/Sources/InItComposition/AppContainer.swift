@@ -203,6 +203,7 @@ public struct AppContainer: Sendable {
         var circleAchievementsRemote: (any CircleAchievementRepository)?
         var rewardRemote: (any RewardRemoteSyncing)?
         let localBlocks = LocalBlockRepository(store: store)
+        var profileMediaUploads: (any ProfileMediaUploading)?
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
         let backendDescription: String
@@ -250,8 +251,29 @@ public struct AppContainer: Sendable {
                     ownedRewardIDs: { await inventoryStore.inventory(for: $0).ownedRewardIDs },
                     loadLocalCosmetics: { await store.load(ProfileCosmetics.self, key: "profile-cosmetics-\($0.description)") },
                     saveLocalCosmetics: { await store.save($1, key: "profile-cosmetics-\($0.description)", excludedFromBackup: true) },
-                    inventoryIsComplete: { inventoryTrust.isComplete(for: $0) }
+                    inventoryIsComplete: { inventoryTrust.isComplete(for: $0) },
+                    // Photo and banner: a file on this device never goes to the server (ADR 0036); the owner's copy
+                    // stays here, pointed back into the media folder if the app's container moved.
+                    loadLocalPictures: { [mediaDirectory = store.mediaDirectory] in
+                        guard var pictures = await store.load(LocalProfilePictures.self, key: "profile-pictures-\($0.description)") else {
+                            return nil
+                        }
+                        pictures.avatarURL = MediaLocation.rebased(pictures.avatarURL, into: mediaDirectory)
+                        pictures.bannerURL = MediaLocation.rebased(pictures.bannerURL, into: mediaDirectory)
+                        return pictures
+                    },
+                    saveLocalPictures: { await store.save($1, key: "profile-pictures-\($0.description)", excludedFromBackup: true) }
                 )
+                if supabase.storesProfileMedia {
+                    // Pictures other people can see (0034): uploaded to the owner's folder; the device file stays as
+                    // the owner's cached copy.
+                    profileMediaUploads = SupabaseProfileMediaStore(
+                        client: client,
+                        configuration: supabase,
+                        loadLocalCopies: { await store.load([URL: URL].self, key: "profile-media-copies") ?? [:] },
+                        saveLocalCopies: { await store.save($0, key: "profile-media-copies", excludedFromBackup: true) }
+                    )
+                }
                 backendDescription = "Supabase auth and profiles · \(supabase.url.host() ?? "unknown host")"
             } else {
                 // The project has not been given the profile-sync migration: signing in works, but
@@ -297,7 +319,9 @@ public struct AppContainer: Sendable {
                 isDevelopment: isDevelopment,
                 version: configuration.appVersion,
                 build: configuration.buildNumber,
-                backendDescription: backendDescription
+                backendDescription: backendDescription,
+                supportURL: configuration.support.url,
+                supportEmail: configuration.support.email
             ),
             media: localMedia,
             videos: localVideos,
@@ -352,6 +376,7 @@ public struct AppContainer: Sendable {
         let onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.onboardingDrafts = onboardingDrafts
         wired.blocks = blocks
+        wired.profileMediaUploads = profileMediaUploads
         wired.phoneAuth = phoneAuth
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
@@ -468,6 +493,8 @@ public struct AppContainer: Sendable {
                 },
                 ClosureDataWiper { await store.remove(key: "milo-look-\($0.description)") },
                 ClosureDataWiper { await store.remove(key: "profile-cosmetics-\($0.description)") },
+                ClosureDataWiper { await store.remove(key: "profile-pictures-\($0.description)") },
+                ClosureDataWiper { _ in await store.remove(key: "profile-media-copies") },
                 ClosureDataWiper { await onboardingDrafts.clear(for: $0) },
                 ClosureDataWiper { _ in UserDefaultsSavedIdeas.clear() },
             ] + sharedWorlds + (localProfiles.map { [$0 as any LocalDataWiping] } ?? [])
