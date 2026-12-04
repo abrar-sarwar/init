@@ -116,9 +116,12 @@ struct CircleOverviewHeader: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             // A banner the circle chose is part of who it is. Without one, no filler is drawn.
             if let banner = circle.bannerURL {
-                RemoteImage(url: banner)
-                    .frame(height: Self.bannerHeight)
+                // Drawn inside a frame the width of the page: a wide picture framed directly reports its
+                // own width, and the page grows sideways with it.
+                Color.clear
                     .frame(maxWidth: .infinity)
+                    .frame(height: Self.bannerHeight)
+                    .overlay { RemoteImage(url: banner) }
                     .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                     .accessibilityHidden(true)
             }

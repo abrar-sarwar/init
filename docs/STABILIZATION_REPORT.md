@@ -327,6 +327,53 @@ for two reasons:
 - **Not yet done for these phases:** simulator screenshots of the objective card and the similar-goal dialog, and a UI
   test. Both are planned with the next simulator pass.
 
+## Phase 10: layout overflow (challenges, discover, circles, goals, check-ins)
+Scope: Challenges (list, detail, join sheet, editor, group editor/detail, sponsored), Discover, Circle details and editor,
+Goal details, New Goal (layout only), the check-in sheet, the focus timer, and group commitments. Today, Profile, Settings,
+Onboarding and icons belong to other passes and were not touched.
+
+The root cause behind "screens extend past the edge for no reason": a child that reports more width than its column
+(a non-wrapping row of `fixedSize` chips, or a fill-mode image framed only by height) makes the whole `VStack` inside the
+`ScrollView` wider than the screen. The stack is then centred, so content is cut on **both** sides, including text that
+has nothing to do with the culprit.
+
+| Screen | Issue | Root cause | Fix | Verified by |
+|---|---|---|---|---|
+| Check-in sheet (duration goals) | Seven duration chips (about 490 pt) are wider than any phone, so the sheet runs off both edges | `HStack` of `fixedSize` `SelectableChip`s | `FlowLayout` (wraps), extracted as `DurationPresetChips` | `LayoutOverflowTests.checkInDurationsFit` (the shipped view) |
+| New challenge with friends (`GroupChallengeEditor`) | "Together / Side by side / Friendly competition" (about 440 pt) overflow on every phone | Same: chip `HStack` | `FlowLayout`, extracted as `ChallengeKindChips` | `challengeKindsFit` (the shipped view) |
+| Challenge detail | A wide cover photo pushes the page sideways | `RemoteImage` (fill) framed only by height reports its aspect width | `Color.clear` frame with the photo as an overlay, clipped | `wideCoverStaysInColumn` |
+| Circle details header | Same for a wide circle banner (`.frame(maxWidth: .infinity)` does not cap a wider child) | Same | Same | `wideCoverStaysInColumn` (same pattern) |
+| Goal details hero | Area and visibility chips beside the 84 pt ring: "Habit reduction" + "Circles" is about 215 pt with about 203 pt available on an SE | Chip `HStack` (and "Done for this period" on its own line) | `FlowLayout`, now holding all three chips | Width arithmetic; same pattern as the tests above |
+| Group commitment detail | Reached milestones (25/50/75/100 %) beside the ring are about 280 pt with about 190 pt available | Chip `HStack` | `FlowLayout` | Width arithmetic |
+| Group commitment detail | "Pause / Rest tomorrow / Leave" squeezed into two-line labels on compact phones | Three padded buttons on one row | `ViewThatFits`: one row when it fits, otherwise Leave on its own line | Code review only |
+| Focus timer sheet | With a session running (three buttons), a notice or large text, an SE does not have the height: the content spills past the top and bottom | A non-scrolling `VStack` holding a fixed 268 pt ring | The title and ring scroll (`.scrollBounceBehavior(.basedOnSize)`). Start/Pause, Finish and Cancel are pinned in `.safeAreaInset(edge: .bottom)` | Code review only (needs the simulator) |
+| Circle created celebration | Avatar, name, 260 pt stage, bubble and two buttons are about 580 pt, more than an SE sheet has | Non-scrolling `VStack` with `maxHeight: .infinity` | Invite and Enter are pinned in `.safeAreaInset(edge: .bottom)`. Above them, `ScrollsWhenNeeded` (new, `InItFeatures/Shared`) fills the remaining height so the spacers still centre the pod, and scrolls only when the content is taller | Code review only (needs the simulator) |
+| Every chip and `FlowLayout` user | One chip wider than the whole row (a long label at accessibility sizes) still drew past the edge | `Chip` and `SelectableChip` were `.fixedSize()` and ignored the width they were offered | Chips compress: one line, `.truncationMode(.tail)`, `.fixedSize(horizontal: false, vertical: true)`, plus `.layoutPriority(1)` so text beside a chip still gives way first, as before. `FlowLayout` offers an oversized item the row width and reports what the item really takes, so its minimum is the widest item's compressed width, never 0 | `placedChipsStayInside` (placed frames, probed with anchors), `probeCatchesRigidChip` (a `.fixedSize()` chip is caught past the edge), `flowBesideButtonDoesNotOverlap`, `flowMinimumIsNotZero`, `chipsKeepIdealWidthWithRoom` (same width as before at default sizes) |
+
+Suspects checked and left alone (not real overflow):
+- Explore/Discover rails (`SponsoredChallengeCard` 210 pt, `TrendingTile` 168 pt, category chips, circle section chips) are inside horizontal `ScrollView`s, so they scroll by design.
+- `Spacing.tabBarClearance` (28 pt) on Circles, circle detail, goal detail, the circle editor and group commitments is a gap only. The bar itself is cleared once by `clearingFloatingTabBar()` (a navigation-controller safe-area inset). That is not counted twice.
+- Challenge detail `.padding(.bottom, Spacing.xxl)` is a gap of the same kind. The pushed screen inherits the stack's inset.
+- `GoalEditorView` already handles this: segmented choices share the width and wrap at accessibility sizes, the form scrolls only when needed, and the save bar is a `safeAreaInset`.
+- Fixed sizes that fit the SE column (335 pt): challenge pod 280 pt (`Size.podCompact`), circle editor pod preview 220 pt, celebration stage 260 pt, progress rings 52–96 pt, the 64 pt emoji field (its neighbour is flexible), and icon columns of 22–28 pt.
+- The circle pod (`onGeometryChange`, clamped to 160–360 pt) and the invite code (`minimumScaleFactor`) were already responsive.
+- `ignoresSafeArea` is used only on the full-screen camera picker, which is correct. There are no `presentationDetents` in these areas, and no nested `ScrollView`s on the same axis (the other hits are previews or separate sheets).
+- Text rows with `Spacer` and a trailing chip or button (leaderboards, invitations, members, calendar periods) compress or wrap their text. They do not overflow.
+
+Verification (second commit, after review): the `LayoutOverflowTests` suite has 8 tests and all pass. `probeCatchesRigidChip`
+shows the frame probe detects a chip drawing past the edge, so `placedChipsStayInside` would have failed with the old
+`.fixedSize()` chips. The affected suites all pass: Focus timer, Challenge features, the group commitment suites, the
+circle's home and the Component gallery. The full `swift test` ran 1,339 tests in 7 runs, and 1,338 passed. The one
+failure is the known timing-flaky `LifetimePerformanceTests` "Frame cost…" test: the onboarding scene, not touched here,
+under a load average of about 400–740. `make lint` reports 0 of 639 files needing formatting, and SwiftLint finds no
+errors and no body-length findings in the files changed by this commit. Still open and not investigated here: the
+"Invalid frame dimension" runtime warning noted under Phase 1. It was seen on Today, which another pass owns.
+
+Not verified: simulator screenshots on an SE and a Pro Max, before and after (`docs/verification/stabilization/phase10/`).
+They were skipped because the machine's load average stayed far above the limit of 100 (400–1000). The focus timer, the
+celebration (pinned buttons) and the group-commitment action row are verified only by code review. Accessibility text sizes were reasoned
+about, not rendered.
+
 ## Phase 12: Beli-inspired feature (planning only)
 `docs/FUTURE_BELI_INSPIRED.md` covers the possible connections, three directions with none chosen, constraints, and
 prerequisites. Nothing was built.
@@ -407,7 +454,7 @@ tile, and a way back into the editor if the dashboard was hidden. Reset was save
   reusable pieces (Phase 4).
 - ~~**Objectives and supporting commitments:**~~ done in Phase 3.
 - **Emoji in UI strings:** about 28 files match an emoji range scan; the list still has to be checked by eye (Phase 9).
-- **Possible overflow:** the check-in sheet's row of seven duration chips has no wrapping (Phase 10, to reproduce).
+- ~~**Possible overflow:**~~ done in Phase 10. The check-in sheet's seven duration chips now wrap.
 
 ## Dependencies between fixes
 `TrackingPolicy` (1.4) is the base for: the health dashboard tile behavior (2.2), New Goal's "how should InIt track it" step
