@@ -132,14 +132,14 @@
                 .overlay {
                     // A dimmed surround with a window of the picture's shape shows exactly what will be kept.
                     Canvas { context, canvasSize in
-                        let inner = CGRect(origin: .zero, size: canvasSize).insetBy(dx: 6, dy: 6)
+                        let inner = CGRect(origin: .zero, size: canvasSize).insetBy(dx: Size.cropWindowInset, dy: Size.cropWindowInset)
                         let window = isRound
                             ? Path(ellipseIn: inner)
                             : Path(roundedRect: inner, cornerRadius: Radius.md, style: .continuous)
                         var path = Path(CGRect(origin: .zero, size: canvasSize))
                         path.addPath(window)
-                        context.fill(path, with: .color(.black.opacity(0.45)), style: FillStyle(eoFill: true))
-                        context.stroke(window, with: .color(.white.opacity(0.9)), lineWidth: 2)
+                        context.fill(path, with: .color(Overlay.cropDim), style: FillStyle(eoFill: true))
+                        context.stroke(window, with: .color(Overlay.cropOutline), lineWidth: Size.selectionStroke)
                     }
                     .allowsHitTesting(false)
                 }
@@ -165,7 +165,7 @@
                 .accessibilityLabel("Photo crop area")
                 .accessibilityHint("Use the zoom slider to resize. Drag to reposition.")
                 .accessibilityAdjustableAction { direction in
-                    setZoom(crop.zoom + (direction == .increment ? 0.25 : -0.25))
+                    setZoom(crop.zoom + (direction == .increment ? Overlay.cropZoomStep : -Overlay.cropZoomStep))
                 }
                 .accessibilityIdentifier("\(identifierPrefix).window")
         }
@@ -206,6 +206,9 @@
             UIImagePickerController.isSourceTypeAvailable(.camera)
         }
 
+        /// The captured photo is re-encoded nearly losslessly; the crop pipeline compresses it afterwards.
+        static let captureQuality: CGFloat = 0.95
+
         func makeCoordinator() -> Coordinator {
             Coordinator(self)
         }
@@ -232,7 +235,8 @@
                 _: UIImagePickerController,
                 didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
             ) {
-                if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.95) {
+                if let image = info[.originalImage] as? UIImage,
+                   let data = image.jpegData(compressionQuality: CameraPicker.captureQuality) {
                     parent.onCapture(data)
                 } else {
                     parent.onCancel()

@@ -13,7 +13,9 @@ privacy, notification or support section.
 - **One crop geometry.** `PhotoCrop` (InItCore) is the crop for any window shape (`aspect` = width / height).
   `CircleCrop` keeps its API and delegates to the square case, so circle pictures are cut exactly as before.
 - **Fixed formats** (`ProfileImageFormat`): avatar 512 x 512 (shown round), banner 1500 x 600 (5 : 2, close to the
-  150-point banner across an iPhone). Each is re-encoded as JPEG, lowering quality toward 300 KB / 500 KB. The photo is
+  150-point banner across an iPhone). Each is re-encoded as JPEG, lowering quality in steps toward a
+  target of 300 KB / 500 KB. The target is not a cap: a picture that stays above it at the lowest quality is still
+  kept. The hard cap is `MediaKind.maxBytes` (8 MB), above which the picture is refused. The photo is
   redrawn into a fresh bitmap, so it comes out upright and without location or camera metadata. This is the circle
   pipeline's render step, made general.
 - **One flow, three entry points.** `ProfilePhotoEditor` (choose from library, take a photo, crop and preview, save,
@@ -22,10 +24,21 @@ privacy, notification or support section.
   stored), and by Settings.
 - **Owner only.** `ProfileMediaService` refuses any profile that isn't the signed-in person's before storing or
   writing anything. The server's `save_own_profile` already refuses a different account.
-- **Files follow the profile.** A replaced picture is deleted only after the profile that drops it is saved. If saving
-  fails, the new file is deleted and the old one kept. Every save gets a new file name, so no screen shows a cached old
+- **Files follow the profile.** A replaced picture is deleted only after the profile that drops it is saved, together
+  with any picture picked in the profile editor and then removed or replaced before saving. If saving fails, the new
+  file is deleted and the old one kept. `LocalMediaRepository.delete` removes only a file directly inside the media
+  folder, and `MediaLocation.rebased` leaves alone any URL with `..`, `.` or empty path components. Every save gets a new file name, so no screen shows a cached old
   picture. Stored file URLs are pointed back into the media folder when iOS moves the app container
   (`MediaLocation.rebased`). An avatar that can't be loaded falls back to initials.
+- **The camera hands over after it closes.** A captured photo is held (`pendingCapture`) until the camera's
+  full-screen cover has finished closing, and the crop screen opens from its `onDismiss`. Presenting the crop sheet
+  while the cover is still closing is dropped by SwiftUI.
+- **Local pictures never go to the server.** Until pictures have a storage bucket they are files on one device. With
+  profile sync on, `ShareableLookProfileRepository` sends an https picture URL as it is and anything else as no
+  picture. It keeps the owner's choice in a device copy (`profile-pictures-<id>`, wiped on account deletion), the same
+  way it keeps frames and banners. Reading the profile back shows that copy while the server holds no picture; a
+  picture set on another device wins. `SupabaseProfileRepository.update` also never sends a non-https URL: it keeps
+  the https picture it last read from the server, or none. The device copy is rebased like the local profile.
 - **Earned banners still win.** A banner reward (ADR 0024) is drawn over a photo banner, as before. The banner menu
   says so when one is worn.
 - **Settings** is a native `Form` reached from Profile, with Account, Health and Tracking, Notifications, Appearance,
@@ -35,9 +48,12 @@ privacy, notification or support section.
   belong to the notification-system branch (ADR 0034), not to Settings.
 
 ## Consequences
-- Profile pictures are still files on this device. With profile sync on, `avatar_url` and `banner_url` carry a
-  `file://` URL to the server, which other people can't load (their avatars now fall back to initials; a banner shows the image placeholder).
-  Sharing pictures needs a storage bucket for profile media with owner-folder policies, like `circle-avatars`. That is
-  a migration and a backend change, and it is not made here.
+- Profile pictures are still files on this device, so other people see initials and the pattern banner. Showing
+  pictures to others needs two things: a storage bucket for profile media with owner-folder policies, like
+  `circle-avatars`, and a migration whose `save_own_profile` accepts only https URLs (`avatar_url` / `banner_url`
+  check). Both are backend changes and wait for the owner's approval; neither is made here. Rows saved before this
+  change may still hold a `file://` URL. Clients fall back to initials for it, and the owner's next save replaces it.
+- Default pattern banners are now seeded from a stable hash of the handle (`Banner.seed(for:)`), not
+  `String.hashValue`, which changed every launch. An existing person's default banner changes colour once.
 - Sign out, account deletion, the tour and the activity log moved from Profile into Settings. UI tests open Settings
   first (`UITestSupport.openSettings`).

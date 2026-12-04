@@ -99,4 +99,31 @@ struct PhotoCropTests {
         #expect(MediaLocation.rebased(elsewhere, into: now) == elsewhere, "only files from a media folder move")
         #expect(MediaLocation.rebased(nil, into: now) == nil)
     }
+
+    @Test("rebasing leaves alone a URL with dot-dot, dot or empty path components")
+    func rebasingRejectsTricks() {
+        let now = URL(fileURLWithPath: "/containers/NEW/Library/InIt/media", isDirectory: true)
+        for path in [
+            "/containers/OLD/Library/InIt/media/../../../../etc/media/x.jpg",
+            "/containers/OLD/Library/InIt/media/./x.jpg",
+            "/containers/OLD/Library/InIt//media/x.jpg",
+            "/containers/OLD/media/..",
+        ] {
+            let url = URL(string: "file://" + path)
+            #expect(MediaLocation.rebased(url, into: now) == url, "\(path) is not moved")
+        }
+    }
+
+    @Test("only an https picture may be shown to others; a device copy shows a local one to its owner")
+    func localPictures() {
+        let file = URL(fileURLWithPath: "/media/a.jpg")
+        let web = URL(string: "https://example.com/a.jpg")
+        #expect(LocalProfilePictures.outgoing(file) == nil)
+        #expect(LocalProfilePictures.outgoing(URL(string: "http://example.com/a.jpg")) == nil)
+        #expect(LocalProfilePictures.outgoing(web) == web)
+        #expect(LocalProfilePictures.restored(local: file, published: nil) == file)
+        #expect(LocalProfilePictures.restored(local: file, published: web) == web, "a picture set on another device wins")
+        #expect(LocalProfilePictures.restored(local: nil, published: web) == web)
+        #expect(LocalProfilePictures.restored(local: nil, published: nil) == nil)
+    }
 }

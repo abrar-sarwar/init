@@ -144,9 +144,12 @@ public final class ProfileEditorViewModel {
         do {
             try await dependencies.profiles.update(profile)
             original = profile
+            // The pictures this save replaced, and any picked during this edit and then removed or replaced, are no
+            // longer used anywhere.
+            let kept = Set([avatarURL, bannerURL].compactMap(\.self))
+            let unused = Set(replaced).union(unsaved).subtracting(kept)
             unsaved = []
-            // The pictures this save replaced are no longer used anywhere.
-            for url in replaced {
+            for url in unused {
                 await dependencies.media.delete(url)
             }
             return profile

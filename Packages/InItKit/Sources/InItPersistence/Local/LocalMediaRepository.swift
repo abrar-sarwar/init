@@ -38,8 +38,18 @@ public struct LocalMediaRepository: MediaRepository, LocalDataWiping {
         return url
     }
 
+    /// Removes a file only when it sits directly in this media folder (after resolving `..` and `.`), so a stored URL
+    /// can never remove anything else.
     public func delete(_ url: URL) async {
-        guard url.isFileURL, url.path.hasPrefix(directory.path) else { return }
-        try? FileManager.default.removeItem(at: url)
+        guard Self.isInside(url, directory: directory) else { return }
+        try? FileManager.default.removeItem(at: url.standardizedFileURL)
+    }
+
+    static func isInside(_ url: URL, directory: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let file = url.standardizedFileURL
+        let name = file.lastPathComponent
+        guard !name.isEmpty, name != ".", name != "..", name != "/" else { return false }
+        return file.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path
     }
 }

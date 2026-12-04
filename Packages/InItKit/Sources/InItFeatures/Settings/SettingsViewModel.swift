@@ -185,11 +185,15 @@ public final class SettingsViewModel {
         return ProfilePhotoEditor(
             ownerID: owner,
             service: service,
+            // The change is always applied (service and owner are held strongly): if this screen went away mid-save,
+            // the picture is still saved, or, when saving fails, its file is removed. Only showing it needs `self`.
             onStored: { [weak self] kind, url in
-                self?.profile = try await service.apply(url, kind: kind, to: owner)
+                let saved = try await service.apply(url, kind: kind, to: owner)
+                self?.profile = saved
             },
             onRemove: { [weak self] kind in
-                self?.profile = try await service.apply(nil, kind: kind, to: owner)
+                let saved = try await service.apply(nil, kind: kind, to: owner)
+                self?.profile = saved
             }
         )
     }

@@ -93,16 +93,12 @@ private struct ProfilePhotoEditingModifier: ViewModifier {
             }
         #endif
         #if canImport(UIKit)
-            .fullScreenCover(isPresented: $editor.isUsingCamera) {
+            .fullScreenCover(isPresented: $editor.isUsingCamera, onDismiss: { editor.cameraDidDismiss() }) {
                 CameraPicker(
                     device: editor.kind == .banner ? .rear : .front,
-                    onCapture: { data in
-                        editor.isUsingCamera = false
-                        receive(data)
-                    },
-                    onCancel: { editor.isUsingCamera = false
-                        editor.cancelCrop()
-                    }
+                    // The photo is held until the camera has closed; the crop screen opens from onDismiss.
+                    onCapture: { data in editor.captured(data) },
+                    onCancel: { editor.cameraCancelled() }
                 )
                 .ignoresSafeArea()
         }
@@ -121,8 +117,8 @@ private struct ProfilePhotoEditingModifier: ViewModifier {
                             image: image,
                             aspect: format.aspect,
                             isRound: format.isRound,
-                            windowWidth: format.isRound ? 280 : 320,
-                            previewWidths: format.isRound ? [72, 44, 28] : [200],
+                            windowWidth: format.isRound ? Size.cropWindowRound : Size.cropWindowBanner,
+                            previewWidths: format.isRound ? Size.cropPreviewsRound : Size.cropPreviewsBanner,
                             useTitle: "Save",
                             identifierPrefix: "profile.crop",
                             isBusy: editor.isBusy,

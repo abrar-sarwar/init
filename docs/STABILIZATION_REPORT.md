@@ -325,7 +325,7 @@ Branch `stabilize/settings` (worktree `~/dev/init-stab-settings`), cut from `sta
 |---|--------|-----|--------|
 | 6.1a | Own photo/banner not tappable on Profile | Tapping either opens: Choose from library, Take photo (where a camera exists), Remove. Then a crop screen (drag, pinch or slider zoom, live preview), then Save. The change is saved at once through the session. | Fixed |
 | 6.1b | No crop | `PhotoCrop` (any aspect). `CircleCrop` delegates to its square case; circle output is unchanged. | Fixed |
-| 6.1c | Banner downscaled to any shape | Banner is cropped 5 : 2 and stored at 1500 x 600; photo at 512 x 512. JPEG, quality lowered toward 500 / 300 KB. Redrawn upright with no metadata (circle pipeline's render step). | Fixed |
+| 6.1c | Banner downscaled to any shape | Banner is cropped 5 : 2 and stored at 1500 x 600; photo at 512 x 512. JPEG, quality lowered in steps toward a 500 / 300 KB target (a target, not a cap; the hard cap is `MediaKind.maxBytes`, 8 MB). Redrawn upright with no metadata (circle pipeline's render step). | Fixed |
 | 6.1d | Replaced and cancelled pictures left on disk | A replaced file is deleted after the profile is saved. A failed save deletes the new file and keeps the old one. Cancelling the editor deletes what it stored. Swipe-to-dismiss is blocked while a new picture is unsaved. | Fixed |
 | 6.1e | Stored file URLs break if iOS moves the app container | `MediaLocation.rebased` points them back into the media folder when profiles are read from the local store | Fixed (local store) |
 | 6.1f | Unloadable avatar showed a broken-image glyph | `Avatar` falls back to initials | Fixed |
@@ -358,8 +358,13 @@ Branch `stabilize/settings` (worktree `~/dev/init-stab-settings`), cut from `sta
   (it is per goal; goals start private), data export, and clearing this device's data without signing out.
 - **Support:** Help, Report a problem and Feedback have no destination (no support URL or address is configured).
   Adding one is a product decision.
-- **Profile media on the server:** pictures still sync as `file://` URLs. Other people need a profile-media storage bucket
-  with owner-folder policies, like `circle-avatars`. That needs a migration and is not built here.
+- **Profile media on the server:** pictures are files on the owner's device and are no longer sent to the server (see
+  the review fixes below). Other people see initials and the pattern banner. Showing pictures to others needs a
+  profile-media storage bucket with owner-folder policies, like `circle-avatars`, plus a migration whose
+  `save_own_profile` accepts only https URLs. That waits for the owner's approval.
+- **Blocked people in sync mode:** a person you blocked is listed as "Someone you blocked". Once blocked, their profile
+  can no longer be read. Keeping their name and handle needs a new per-device store, written from the four block call
+  sites (Friends, circle overview, circle detail, clips). That is not small, so it is left for later.
 - **Developer info** stays on Profile (development builds only).
 
 ### Moved controls and UI tests
@@ -371,6 +376,53 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
 - The default (pattern) profile banner was seeded with `String.hashValue`, which Swift randomises per launch, so it
   changed colour every time the app started. Profile, the profile editor and Frames & banners now use
   `Banner.seed(for:)`, which is stable.
+
+### Review fixes (second commit)
+- **Orphaned pictures:** in the profile editor, a picture that is picked and then removed or replaced before Save is
+  deleted when the save succeeds. Only pictures still on the saved profile are kept.
+- **Camera → crop:** the captured photo is held (`ProfilePhotoEditor.pendingCapture`) until the camera's full-screen
+  cover has closed. The crop sheet then opens from the cover's `onDismiss`. Before, the sheet was presented while the
+  cover was still closing, and SwiftUI usually dropped it.
+- **Local paths never reach the server:**
+  - `ShareableLookProfileRepository` sends a picture only if it is an https URL, and otherwise sends no picture.
+  - It keeps the owner's choice in a device copy (`profile-pictures-<id>`). The copy is excluded from backup, wiped on
+    account deletion and listed in `LocalDataRegistry`.
+  - The copy is shown while the server holds no picture; a picture set on another device wins. It is rebased with
+    `MediaLocation.rebased`.
+  - `SupabaseProfileRepository.update` also never sends a non-https URL: it keeps the https picture it last read, or
+    sends none. A removal is still sent.
+  - No migration. ADR 0036 records the bucket and the https check that showing pictures to others needs.
+- **Replay the tour** from Settings first closes Settings, then starts the tour from Profile, so the tour's anchors are
+  on screen.
+- **Stale errors** are cleared by `cancelCrop()` and at the start of `storePrepared` and `commit`.
+- **Settings photo changes** are applied even if Settings is released mid-save. The service and owner are captured
+  strongly, so a failed save still removes the new file.
+- **Media deletion** removes only a file directly in the media folder (after resolving `..` and `.`). `rebased` leaves
+  alone any URL with `..`, `.` or empty components.
+- **Design tokens:**
+  - crop window sizes, inset and previews → `Size.crop*`;
+  - dim and outline colours and the zoom step → `Overlay.crop*`;
+  - the camera's capture quality is a named constant;
+  - the settings chevrons use `Typography.footnoteStrong` and are hidden from VoiceOver.
+- **Docs:** ADR 0036 now calls the 300/500 KB sizes a target, with the hard cap `maxBytes`.
+- **Tests:** `UITestSupport.openSettings` was moved, so `tab()` keeps its doc comment.
+- **Known side effects:**
+  - Existing people's default (pattern) banners change colour once, because the seed is now stable.
+  - A crash between storing a picture and saving the profile can leave an orphaned file in the media folder. Nothing
+    sweeps that folder yet.
+- **Verification (second commit):**
+  - The affected suites passed: `ProfileMediaTests`, `PhotoCropTests`, `ShareableLookTests`, `LocalMediaDeletionTests`,
+    `ProfilePictureUploadGuardTests`, `SettingsTests`, `BannerSeedTests`, `LocalAccountWipeTests`, the registry and
+    account-deletion suites, and `CircleIdentity`: 81 tests, 0 failures.
+  - Full `swift test`: 1,356 tests, 1 failure. It is `MiloTests` "approves exactly once", which fails on the base and is
+    fixed on stabilize/core.
+  - `make lint`: 0/650 files need formatting. swiftlint reports only its existing baseline; the errors it reports in
+    the changed files (`AppContainer` length and parameter count, `SupabaseProfileRepository` coding keys) were already
+    there.
+  - iOS: `make generate`, then `xcodebuild build-for-testing` (InIt-Development, Debug-Development,
+    `generic/platform=iOS Simulator`): TEST BUILD SUCCEEDED. The first attempt caught a `Self.captureQuality` scope
+    error in the camera coordinator, which is fixed.
+  - No simulator was run: the old one is gone, and the load average was above 600.
 
 ### Verification (Phase 6)
 - **Package tests** (`swift test`, final sources): 1,347 tests, 1,345 passed, 2 failed (both explained below). New suites: `PhotoCropTests` (8),

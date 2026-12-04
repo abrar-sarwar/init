@@ -106,6 +106,7 @@ public actor SupabaseProfileRepository: ProfileRepository {
     public func update(_ profile: UserProfile) async throws {
         let session = try await client.auth.session
         guard profile.id.rawValue == session.user.id else { throw RepositoryError.unauthorized }
+        let profile = Self.withShareablePictures(profile, server: ownProfile)
         let saved: Bool = try await database(for: session)
             .rpc("save_own_profile", params: SaveParameters(descriptor: profile)).execute().value
         guard saved else { throw RepositoryError.notFound }
@@ -121,6 +122,21 @@ public actor SupabaseProfileRepository: ProfileRepository {
         }
         try verifyViewer(profile.id)
         ownProfile = profile
+    }
+
+    /// The profile as it may be saved: a photo or banner that is not an https URL (a file on one device) is never sent;
+    /// the server keeps the https picture it last had from this device, or none.
+    static func withShareablePictures(_ profile: UserProfile, server: UserProfile?) -> UserProfile {
+        var outgoing = profile
+        let known = server?.id == profile.id ? server : nil
+        // `nil` is a removal and is sent as it is.
+        if profile.avatarURL != nil, !LocalProfilePictures.isShareable(profile.avatarURL) {
+            outgoing.avatarURL = LocalProfilePictures.outgoing(known?.avatarURL)
+        }
+        if profile.bannerURL != nil, !LocalProfilePictures.isShareable(profile.bannerURL) {
+            outgoing.bannerURL = LocalProfilePictures.outgoing(known?.bannerURL)
+        }
+        return outgoing
     }
 
     public func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool {

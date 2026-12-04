@@ -127,9 +127,42 @@ public enum MediaLocation {
     /// container path), else `url` unchanged. Remote URLs and files elsewhere are never touched.
     public static func rebased(_ url: URL?, into mediaDirectory: URL) -> URL? {
         guard let url, url.isFileURL else { return url }
+        // Only a plain file name directly in a folder is moved: never `..`, `.` or an empty component anywhere.
+        let components = url.path.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
+        guard !components.isEmpty, !components.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return url }
         let folder = url.deletingLastPathComponent()
         guard folder.lastPathComponent == mediaDirectory.lastPathComponent,
               folder.standardizedFileURL.path != mediaDirectory.standardizedFileURL.path else { return url }
         return mediaDirectory.appendingPathComponent(url.lastPathComponent)
+    }
+}
+
+/// The owner's own photo and banner as chosen on this device, for a profile that syncs. Until pictures have a storage
+/// bucket (ADR 0036), a picture is a file on this device: it never leaves it, so the server holds no picture and this
+/// copy shows it to its owner.
+public struct LocalProfilePictures: Sendable, Hashable, Codable {
+    public var avatarURL: URL?
+    public var bannerURL: URL?
+
+    public init(avatarURL: URL? = nil, bannerURL: URL? = nil) {
+        self.avatarURL = avatarURL
+        self.bannerURL = bannerURL
+    }
+
+    /// Whether a picture URL can be shown to other people: only an https URL. A file URL names a file on one device.
+    public static func isShareable(_ url: URL?) -> Bool {
+        url?.scheme?.lowercased() == "https"
+    }
+
+    /// What may be sent to the server for a picture: an https URL as it is, anything else as no picture.
+    public static func outgoing(_ url: URL?) -> URL? {
+        isShareable(url) ? url : nil
+    }
+
+    /// The picture to show the owner: the device's copy while the server holds no picture (it never holds a file
+    /// URL), otherwise the server's (a picture set on another device wins).
+    public static func restored(local: URL?, published: URL?) -> URL? {
+        guard published == nil, let local, !isShareable(local) else { return published }
+        return local
     }
 }

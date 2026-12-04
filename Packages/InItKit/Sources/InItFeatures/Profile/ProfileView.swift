@@ -11,6 +11,9 @@ public struct ProfileView: View {
     private let dependencies: AppDependencies
     @State private var showEditor = false
     @State private var showSettings = false
+    /// Replay the tour once Settings has closed (its anchors are on Profile and the tabs, not in Settings).
+    @State private var replayAfterSettings = false
+    @Environment(\.replayTutorial) private var replayTutorial
     @State private var archived: [Goal] = []
     @State private var showWardrobe = false
     @State private var showProfileRewards = false
@@ -118,9 +121,19 @@ public struct ProfileView: View {
                     viewModel: SettingsViewModel(dependencies: dependencies, hasSession: session != nil, persist: session.map { session in
                         { @Sendable profile in try await session.updateProfile(profile) }
                     }),
-                    session: session
+                    session: session,
+                    onReplayTour: {
+                        replayAfterSettings = true
+                        showSettings = false
+                    }
                 )
-                .onDisappear { Task { await reload() } }
+                .onDisappear {
+                    if replayAfterSettings {
+                        replayAfterSettings = false
+                        replayTutorial()
+                    }
+                    Task { await reload() }
+                }
             }
         }
         .sheet(isPresented: $showEditor) {

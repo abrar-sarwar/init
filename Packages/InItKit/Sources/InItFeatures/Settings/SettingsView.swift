@@ -22,9 +22,14 @@ public struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.default.rawValue
 
-    public init(viewModel: SettingsViewModel, session: SessionController?) {
+    /// Set by the screen that pushed Settings: it closes Settings and starts the tour once Settings is gone, so the tour's
+    /// first anchors are on screen. Without it the tour starts at once.
+    private let onReplayTour: (@MainActor () -> Void)?
+
+    public init(viewModel: SettingsViewModel, session: SessionController?, onReplayTour: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
         self.session = session
+        self.onReplayTour = onReplayTour
     }
 
     private var dependencies: AppDependencies {
@@ -224,7 +229,7 @@ public struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.blocked")
         case .replayTour:
-            Button { replayTutorial() } label: {
+            Button { (onReplayTour ?? replayTutorial)() } label: {
                 label("Replay the tour", systemImage: "sparkles")
             }
             .accessibilityIdentifier("profile.replayTutorial")
@@ -294,7 +299,8 @@ public struct SettingsView: View {
                 if let detail {
                     Text(detail).font(Typography.footnote).foregroundStyle(colors.textTertiary)
                 }
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(colors.textTertiary)
+                Image(systemName: "chevron.right").font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
@@ -357,7 +363,8 @@ struct CircleActivitySettingsList: View {
                     HStack {
                         Text(circle.name).font(Typography.body).foregroundStyle(colors.textPrimary)
                         Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(colors.textTertiary)
+                        Image(systemName: "chevron.right").font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                            .accessibilityHidden(true)
                     }
                     .contentShape(Rectangle())
                 }

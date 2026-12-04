@@ -309,15 +309,15 @@ enum UITestSupport {
         XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5))
     }
 
-    /// A destination in the floating tab bar, by its visible title ("Today", "Explore", ...).
-    /// The bar is the app's own, so its buttons are addressed directly rather than through the
-    /// system tab-bar query.
     /// Settings (sign out, delete account, the tour, the activity log) is opened from the gear on Profile.
     static func openSettings(_ app: XCUIApplication) {
         tap("profile.settings", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["screen.settings"].waitForExistence(timeout: 8), "Settings opens from Profile")
     }
 
+    /// A destination in the floating tab bar, by its visible title ("Today", "Explore", ...).
+    /// The bar is the app's own, so its buttons are addressed directly rather than through the
+    /// system tab-bar query.
     static func tab(_ title: String, in app: XCUIApplication) -> XCUIElement {
         clearAchievementCelebration(app)
         return app.buttons["tab.\(title.lowercased())"]

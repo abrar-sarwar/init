@@ -139,6 +139,9 @@ public final class ProfilePhotoEditor {
     public var isCropping = false
     public private(set) var isBusy = false
     public private(set) var errorMessage: String?
+    /// A photo taken with the camera, held until the camera has finished closing: presenting the crop screen while
+    /// the camera's full-screen cover is still going away would be dropped.
+    public private(set) var pendingCapture: Data?
     #if canImport(UIKit)
         public private(set) var cropImage: UIImage?
     #endif
@@ -219,6 +222,31 @@ public final class ProfilePhotoEditor {
         errorMessage = nil
     }
 
+    /// The camera returned a photo. The camera starts closing; the crop screen opens once it has closed.
+    public func captured(_ data: Data) {
+        guard canEdit, kind != nil else { return }
+        pendingCapture = data
+        isUsingCamera = false
+    }
+
+    /// The camera closed without a photo.
+    public func cameraCancelled() {
+        isUsingCamera = false
+        pendingCapture = nil
+        cancelCrop()
+    }
+
+    /// The camera's cover has finished closing: hands on the photo it took, if any. On iOS it goes to the crop screen.
+    @discardableResult
+    public func cameraDidDismiss() -> Data? {
+        guard let data = pendingCapture else { return nil }
+        pendingCapture = nil
+        #if canImport(UIKit)
+            receive(data)
+        #endif
+        return data
+    }
+
     func fail(_ message: String) {
         errorMessage = message
         isBusy = false
@@ -240,6 +268,7 @@ public final class ProfilePhotoEditor {
         /// Renders the chosen crop, stores it and hands it on.
         public func commit(_ crop: PhotoCrop) async {
             guard canEdit, let kind, let format, let image = cropImage else { return }
+            errorMessage = nil
             isBusy = true
             defer { isBusy = false }
             do {
@@ -255,6 +284,8 @@ public final class ProfilePhotoEditor {
 
     public func cancelCrop() {
         isCropping = false
+        errorMessage = nil
+        pendingCapture = nil
         #if canImport(UIKit)
             cropImage = nil
         #endif
@@ -268,6 +299,7 @@ public final class ProfilePhotoEditor {
             errorMessage = ProfileMediaService.Failure.notOwner.errorDescription
             return
         }
+        errorMessage = nil
         isBusy = true
         defer { isBusy = false }
         do {

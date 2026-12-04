@@ -251,4 +251,99 @@ struct ProfileMediaTests {
         #expect(await again.save()?.bannerURL == nil)
         #expect(await media.deleted.contains(banner))
     }
+
+    @Test("a picture picked and then removed in the editor is deleted when the profile is saved")
+    func pickedThenRemovedIsDeleted() async throws {
+        let media = RecordingMedia()
+        let deps = dependencies(media: media)
+        let me = deps.currentUserID
+        let editor = try await ProfileEditorViewModel(profile: deps.profiles.profile(for: me), dependencies: deps)
+        await editor.setImage(data: jpeg, kind: .avatar)
+        await editor.setImage(data: jpeg, kind: .banner)
+        let photo = try #require(editor.avatarURL)
+        let banner = try #require(editor.bannerURL)
+        editor.removeImage(kind: .avatar)
+        editor.removeImage(kind: .banner)
+        let saved = try #require(await editor.save())
+        #expect(saved.avatarURL == nil && saved.bannerURL == nil)
+        #expect(!editor.hasUnsavedPictures)
+        let deleted = await media.deleted
+        #expect(deleted.contains(photo) && deleted.contains(banner), "no orphaned file is left behind")
+
+        // A picture that is kept is never deleted.
+        let keeper = try await ProfileEditorViewModel(profile: deps.profiles.profile(for: me), dependencies: deps)
+        await keeper.setImage(data: jpeg, kind: .avatar)
+        let kept = try #require(keeper.avatarURL)
+        #expect(await keeper.save()?.avatarURL == kept)
+        #expect(await !media.deleted.contains(kept))
+    }
+
+    @Test("a photo from the camera reaches the crop step only after the camera has closed")
+    func cameraHandsOverAfterDismiss() {
+        let deps = dependencies(media: RecordingMedia())
+        let editor = ProfilePhotoEditor(
+            ownerID: deps.currentUserID, service: ProfileMediaService(dependencies: deps), onStored: { _, _ in }, onRemove: { _ in }
+        )
+        editor.begin(.avatar)
+        editor.choose(.camera)
+        #expect(editor.isUsingCamera)
+        editor.captured(jpeg)
+        #expect(!editor.isUsingCamera, "the camera starts closing")
+        #expect(!editor.isCropping, "the crop screen waits for the camera to close")
+        #expect(editor.pendingCapture == jpeg)
+        #expect(editor.cameraDidDismiss() == jpeg, "the photo is handed on once the camera has closed")
+        #expect(editor.pendingCapture == nil)
+        #expect(editor.cameraDidDismiss() == nil, "and only once")
+
+        // Cancelling the camera hands nothing on and ends the flow.
+        editor.cancelCrop()
+        editor.begin(.banner)
+        editor.choose(.camera)
+        editor.cameraCancelled()
+        #expect(!editor.isUsingCamera && editor.kind == nil)
+        #expect(editor.cameraDidDismiss() == nil)
+
+        // Nothing is held for someone else's profile.
+        let other = ProfilePhotoEditor(
+            ownerID: DevelopmentFixtures.sampleMemberIDs[0], service: ProfileMediaService(dependencies: deps),
+            onStored: { _, _ in }, onRemove: { _ in }
+        )
+        other.captured(jpeg)
+        #expect(other.pendingCapture == nil)
+    }
+
+    @Test("an old error is cleared when the crop is cancelled or a new picture is stored")
+    func staleErrorsCleared() async {
+        let media = RecordingMedia()
+        await media.setFails(true)
+        let deps = dependencies(media: media)
+        let editor = ProfilePhotoEditor(
+            ownerID: deps.currentUserID, service: ProfileMediaService(dependencies: deps), onStored: { _, _ in }, onRemove: { _ in }
+        )
+        await editor.storePrepared(jpeg, kind: .avatar)
+        #expect(editor.errorMessage != nil)
+        editor.cancelCrop()
+        #expect(editor.errorMessage == nil)
+        await editor.storePrepared(jpeg, kind: .avatar)
+        #expect(editor.errorMessage != nil)
+        await media.setFails(false)
+        await editor.storePrepared(jpeg, kind: .avatar)
+        #expect(editor.errorMessage == nil, "a successful retry shows no leftover error")
+    }
+
+    @Test("a photo changed from Settings is saved even if Settings closes mid-save")
+    func settingsAppliesWhenReleased() async throws {
+        let media = RecordingMedia()
+        let deps = dependencies(media: media)
+        let me = deps.currentUserID
+        var model: SettingsViewModel? = SettingsViewModel(dependencies: deps, hasSession: false)
+        let editor = try #require(model?.photoEditor)
+        weak var released = model
+        model = nil
+        #expect(released == nil, "the editor does not keep Settings alive")
+        await editor.storePrepared(jpeg, kind: .avatar)
+        let stored = await media.stored
+        #expect(try await deps.profiles.profile(for: me).avatarURL == stored.first)
+        #expect(editor.errorMessage == nil)
+    }
 }
