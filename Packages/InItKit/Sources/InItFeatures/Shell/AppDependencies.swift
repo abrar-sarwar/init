@@ -11,6 +11,9 @@ public struct BuildInfo: Sendable, Hashable {
     public let build: String
     /// Human-readable description of the backend, e.g. "Offline fixtures" or a Supabase host.
     public let backendDescription: String
+    /// Help page and problem-report address (build configuration). `nil` hides the row.
+    public let supportURL: URL?
+    public let supportEmail: String?
 
     var showsDeveloperTools: Bool {
         #if DEBUG
@@ -20,7 +23,17 @@ public struct BuildInfo: Sendable, Hashable {
         #endif
     }
 
-    public init(environmentName: String, isDevelopment: Bool, version: String, build: String, backendDescription: String) {
+    public init(
+        environmentName: String,
+        isDevelopment: Bool,
+        version: String,
+        build: String,
+        backendDescription: String,
+        supportURL: URL? = nil,
+        supportEmail: String? = nil
+    ) {
+        self.supportURL = supportURL
+        self.supportEmail = supportEmail
         self.environmentName = environmentName
         self.isDevelopment = isDevelopment
         self.version = version

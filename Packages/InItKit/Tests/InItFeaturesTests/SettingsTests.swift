@@ -8,7 +8,9 @@ import Testing
 @MainActor
 @Suite("Settings")
 struct SettingsTests {
-    private let everything = SettingsViewModel.Capabilities(hasSession: true, hasNotifications: true, hasCircles: true)
+    private let everything = SettingsViewModel.Capabilities(
+        hasSession: true, hasNotifications: true, hasCircles: true, hasHelp: true, hasReportAddress: true
+    )
 
     @Test("every row belongs to one section, in the spec's order, and says what it does")
     func everyRowHasAnAction() {

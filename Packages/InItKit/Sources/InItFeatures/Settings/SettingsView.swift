@@ -17,6 +17,7 @@ public struct SettingsView: View {
     @State private var showDashboard = false
     @State private var showAchievements = false
     @State private var confirmDelete = false
+    @State private var supportSheet: SupportSheet?
     @Environment(\.colors) private var colors
     @Environment(\.replayTutorial) private var replayTutorial
     @Environment(\.openURL) private var openURL
@@ -96,6 +97,7 @@ public struct SettingsView: View {
                 perform: { await session?.deleteAccount() ?? .ignored }
             ))
         }
+        .supportSheet($supportSheet)
         .accessibilityIdentifier("screen.settings")
     }
 
@@ -109,6 +111,8 @@ public struct SettingsView: View {
             accountRow(row)
         case .healthAndSources, .activityLog, .mealsAndWater, .notificationPermission, .goalReminders, .circleActivity:
             trackingRow(row)
+        case .help, .reportProblem:
+            supportRow(row)
         case .theme, .colorScheme, .dashboard, .showMilo, .achievementVisibility, .blockedPeople, .replayTour, .version:
             preferenceRow(row)
         }
@@ -288,6 +292,26 @@ public struct SettingsView: View {
             Text(title).font(Typography.body).foregroundStyle(colors.textPrimary)
         } icon: {
             Image(systemName: systemImage).foregroundStyle(colors.accentStrong)
+        }
+    }
+
+    /// Help and Report a problem. Each is shown only when its value is set in build configuration (see `capabilities`).
+    @ViewBuilder
+    private func supportRow(_ row: SettingsViewModel.Row) -> some View {
+        let info = viewModel.buildInfo
+        if row == .help, let url = info.supportURL {
+            button("Help", systemImage: "questionmark.circle", detail: nil) { supportSheet = .help(url) }
+                .accessibilityIdentifier("settings.help")
+        } else if row == .reportProblem, let address = info.supportEmail {
+            button("Report a problem", systemImage: "exclamationmark.bubble", detail: nil) {
+                let report = viewModel.problemReport
+                if SupportMail.canCompose {
+                    supportSheet = .report(address: address, report: report)
+                } else if let url = report.mailtoURL(to: address) {
+                    openURL(url)
+                }
+            }
+            .accessibilityIdentifier("settings.reportProblem")
         }
     }
 

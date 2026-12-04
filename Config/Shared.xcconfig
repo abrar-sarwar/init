@@ -28,6 +28,12 @@ SUPABASE_FRIENDS_SYNC = NO
 // Profile photos and banners on the server (supabase/migrations/0034_profile_media.sql). Turn on only after that
 // migration is applied; with NO, pictures stay on the device and other people see initials.
 SUPABASE_PROFILE_MEDIA = NO
+
+// Support (Settings › Support). Not secrets: the owner sets them here or in an environment xcconfig.
+// Empty hides the row. In an xcconfig "//" starts a comment, so write a URL as https:/$()/help.example.com.
+// INIT_SUPPORT_URL: an https help page, opened in the app. INIT_SUPPORT_EMAIL: where problem reports go.
+INIT_SUPPORT_URL =
+INIT_SUPPORT_EMAIL =
 DEVELOPMENT_TEAM =
 
 // Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.

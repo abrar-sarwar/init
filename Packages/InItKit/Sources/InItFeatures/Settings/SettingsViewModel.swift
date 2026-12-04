@@ -59,6 +59,8 @@ public final class SettingsViewModel {
         case achievementVisibility
         case blockedPeople
         // Support
+        case help
+        case reportProblem
         case replayTour
         case version
 
@@ -73,7 +75,7 @@ public final class SettingsViewModel {
             case .notificationPermission, .goalReminders, .circleActivity: .notifications
             case .theme, .colorScheme, .dashboard: .appearance
             case .showMilo, .achievementVisibility, .blockedPeople: .privacy
-            case .replayTour, .version: .support
+            case .help, .reportProblem, .replayTour, .version: .support
             }
         }
 
@@ -98,6 +100,8 @@ public final class SettingsViewModel {
             case .showMilo: "Sets whether others see this person's Milo"
             case .achievementVisibility: "Opens achievements, where each one's visibility is chosen"
             case .blockedPeople: "Lists blocked people and unblocks them"
+            case .help: "Opens the help page (build configuration) in the app"
+            case .reportProblem: "Writes a problem report: version, build, iOS version and device model only"
             case .replayTour: "Replays the app tour"
             case .version: "Shows the app version and build"
             }
@@ -109,11 +113,22 @@ public final class SettingsViewModel {
         public var hasSession: Bool
         public var hasNotifications: Bool
         public var hasCircles: Bool
+        /// A help page and a problem-report address are set in build configuration.
+        public var hasHelp: Bool
+        public var hasReportAddress: Bool
 
-        public init(hasSession: Bool, hasNotifications: Bool, hasCircles: Bool) {
+        public init(
+            hasSession: Bool,
+            hasNotifications: Bool,
+            hasCircles: Bool,
+            hasHelp: Bool = false,
+            hasReportAddress: Bool = false
+        ) {
             self.hasSession = hasSession
             self.hasNotifications = hasNotifications
             self.hasCircles = hasCircles
+            self.hasHelp = hasHelp
+            self.hasReportAddress = hasReportAddress
         }
     }
 
@@ -124,6 +139,8 @@ public final class SettingsViewModel {
             case .signedInAs, .signOut, .deleteAccount: capabilities.hasSession
             case .notificationPermission, .goalReminders: capabilities.hasNotifications
             case .circleActivity: capabilities.hasCircles
+            case .help: capabilities.hasHelp
+            case .reportProblem: capabilities.hasReportAddress
             default: true
             }
         }
@@ -202,8 +219,15 @@ public final class SettingsViewModel {
         Capabilities(
             hasSession: hasSession,
             hasNotifications: dependencies.reminders != nil,
-            hasCircles: !circles.isEmpty
+            hasCircles: !circles.isEmpty,
+            hasHelp: buildInfo.supportURL != nil,
+            hasReportAddress: buildInfo.supportEmail != nil
         )
+    }
+
+    /// The prefilled problem report for this device.
+    public var problemReport: ProblemReport {
+        ProblemReport.current(buildInfo: buildInfo)
     }
 
     public var sections: [(section: Section, rows: [Row])] {

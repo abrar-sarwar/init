@@ -319,7 +319,9 @@ public struct AppContainer: Sendable {
                 isDevelopment: isDevelopment,
                 version: configuration.appVersion,
                 build: configuration.buildNumber,
-                backendDescription: backendDescription
+                backendDescription: backendDescription,
+                supportURL: configuration.support.url,
+                supportEmail: configuration.support.email
             ),
             media: localMedia,
             videos: localVideos,

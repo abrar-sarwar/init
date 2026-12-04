@@ -345,7 +345,9 @@ Branch `stabilize/settings` (worktree `~/dev/init-stab-settings`), cut from `sta
   → `EditDashboardView`.
 - **Privacy:** Show my Milo to others → `showsMiloToOthers`. Who sees my achievements → `AchievementsView` (visibility per
   achievement). Blocked people (new list over `BlockRepository`) → lists only blocks you made, and unblocks.
-- **Support:** Replay the tour. Version → `BuildInfo` version (build).
+- **Support:** Help → the help page in an in-app Safari view. Report a problem → Mail, prefilled; `mailto:` when
+  Mail can't compose. Both are shown only when set in build configuration. Replay the tour. Version → `BuildInfo`
+  version (build).
 
 ### Gaps (left out on purpose: no implementation to wire)
 - **Account:** changing email or password, linked sign-in methods.
@@ -356,8 +358,9 @@ Branch `stabilize/settings` (worktree `~/dev/init-stab-settings`), cut from `sta
   switch.
 - **Privacy:** profile visibility (the server decides who sees `public_profiles`; no setting), a default goal visibility
   (it is per goal; goals start private), data export, and clearing this device's data without signing out.
-- **Support:** Help, Report a problem and Feedback have no destination (no support URL or address is configured).
-  Adding one is a product decision.
+- **Support:** Help and Report a problem are built (fifth commit) but stay hidden until the owner provides
+  `INIT_SUPPORT_URL` (an https page) and `INIT_SUPPORT_EMAIL`. **The owner must provide these values.** Feedback is
+  still not built.
 - ~~**Profile media on the server**~~ (closed in the fourth commit, see "Profile pictures other people can see" below).
   It goes live only once 0034 is deployed and `SUPABASE_PROFILE_MEDIA = YES` is set.
 - ~~**Blocked people in sync mode**~~ (closed in the third commit, see "Blocked people's names" below): a person you
@@ -505,6 +508,36 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
   - Full `swift test`: 1,371 tests, 1 failure (`MiloTests` "approves exactly once", from the base).
   - `make lint`: 0/658 files need formatting.
   - iOS `build-for-testing` (generic simulator): TEST BUILD SUCCEEDED.
+
+### Help and Report a problem (fifth commit, approved by the product owner)
+- **Configuration:**
+  - `INIT_SUPPORT_URL` and `INIT_SUPPORT_EMAIL` are new non-secret keys in `Config/Shared.xcconfig`, empty by
+    default. In an xcconfig, `//` starts a comment, so a URL is written `https:/$()/…`.
+  - They reach the app through `project.yml` (Info.plist keys `InItSupportURL` / `InItSupportEmail`), `ConfigurationKey`
+    and `AppConfiguration.support` (`SupportConfiguration`), then `BuildInfo.supportURL` / `supportEmail`.
+  - A non-https URL, or an address that doesn't look like one, counts as not set.
+- **Settings › Support:**
+  - Help opens the page in `SFSafariViewController`.
+  - Report a problem opens `MFMailComposeViewController` to that address. The subject is "InIt problem report". The
+    body has only the app version, build, iOS version and device model: no name, email, account id, logs, goals,
+    Health or location data.
+  - Without Mail, the same report opens as a `mailto:` link.
+  - Each row is hidden while its value is empty, so there is no placeholder.
+- **The owner must provide both values.** Until then, neither row appears.
+- **Tests:**
+  - `SupportRowsTests` (3): hidden when unset, each shown when set (and in order), and the report body limited to
+    the four fields, also as a `mailto:` link;
+  - `ConfigurationLoaderTests` "Support values…" (empty, https only, address shape);
+  - `SettingsTests` now includes both rows in its "everything" layout.
+- **Results:**
+  - Affected suites (`SupportRowsTests`, `SettingsTests`, `ConfigurationLoaderTests`, `AppContainerTests`,
+    `BlockedPeople*`): 39 tests, 0 failures.
+  - Full `swift test`: 1,375 tests, 2 failures, both already known: `MiloTests` (base) and `LifetimePerformanceTests`
+    "Frame cost…" (timing under load).
+  - `make lint`: 0/661 files need formatting.
+  - iOS `build-for-testing` (generic simulator): TEST BUILD SUCCEEDED. The first build flagged a Swift 6 isolation
+    warning in the Mail delegate; the fix (`MainActor.assumeIsolated`) builds without warnings in that file.
+  - Not run on a simulator or device: the Safari and Mail sheets were built but not opened.
 
 ### Migrations (Phase 6)
 | Migration | What | Status |

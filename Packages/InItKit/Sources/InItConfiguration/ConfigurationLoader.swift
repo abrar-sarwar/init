@@ -36,6 +36,9 @@ public enum ConfigurationKey {
     public static let supabaseFriendsSync = "InItSupabaseFriendsSync"
     /// "YES" once the Supabase project has the profile-media migration (0034). Anything else keeps pictures on the device.
     public static let supabaseProfileMedia = "InItSupabaseProfileMedia"
+    /// Help page (https) and problem-report address. Empty by default; set by the owner in build configuration.
+    public static let supportURL = "InItSupportURL"
+    public static let supportEmail = "InItSupportEmail"
     public static let googleClientID = "GIDClientID"
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
@@ -88,11 +91,24 @@ public struct ConfigurationLoader: Sendable {
                 ) : nil
             },
             appVersion: trimmed(ConfigurationKey.shortVersion) ?? "0.0.0",
-            buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0"
+            buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0",
+            support: loadSupport()
         )
     }
 
     // MARK: - Private
+
+    /// Help must be an https page; the address must look like one. Anything else is treated as not set, so its row is
+    /// hidden rather than broken.
+    private func loadSupport() -> SupportConfiguration {
+        let url = trimmed(ConfigurationKey.supportURL).flatMap(URL.init(string:)).flatMap { url in
+            url.scheme?.lowercased() == "https" && url.host() != nil ? url : nil
+        }
+        let email = trimmed(ConfigurationKey.supportEmail).flatMap { value in
+            value.wholeMatch(of: /[^@\s:\/?#]+@[^@\s:\/?#]+\.[A-Za-z]{2,}/) != nil ? value : nil
+        }
+        return SupportConfiguration(url: url, email: email)
+    }
 
     private func loadSupabase(environment: AppEnvironment) throws -> SupabaseConfiguration? {
         let urlRaw = trimmed(ConfigurationKey.supabaseURL)
