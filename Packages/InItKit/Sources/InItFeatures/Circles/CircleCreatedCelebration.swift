@@ -39,41 +39,45 @@ public struct CircleCreatedCelebrationView: View {
     private let stageWidth: CGFloat = 260
 
     public var body: some View {
-        VStack(spacing: Spacing.lg) {
-            Spacer(minLength: Spacing.md)
-            CircleAvatar(circle, size: .large)
-                .scaleEffect(arrived || reduceMotion ? 1 : 0.6)
-                .opacity(arrived || reduceMotion ? 1 : 0)
-            VStack(spacing: Spacing.xs) {
-                Text(circle.name).font(Typography.title).foregroundStyle(colors.textPrimary).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("circle.celebration.name")
-                Text("Your circle is ready").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-            }
-            stage
-            SpeechBubble(line, tail: .top, emphasized: true)
-                .opacity(settled ? 1 : 0)
-                .accessibilityIdentifier("circle.celebration.line")
-            Spacer(minLength: Spacing.md)
-            VStack(spacing: Spacing.sm) {
-                if let inviteCode {
-                    ShareLink(item: CircleOverviewInvite.message(circle: circle, code: inviteCode)) {
-                        Label("Invite friends", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("circle.celebration.invite")
-                } else {
-                    Button("Invite friends", action: onEnter)
+        // Sized to the screen so the spacers centre the pod; on a compact phone or at large text the
+        // content is taller than that, and it scrolls instead of running under the bar and the edge.
+        ScrollsWhenNeeded {
+            VStack(spacing: Spacing.lg) {
+                Spacer(minLength: Spacing.md)
+                CircleAvatar(circle, size: .large)
+                    .scaleEffect(arrived || reduceMotion ? 1 : 0.6)
+                    .opacity(arrived || reduceMotion ? 1 : 0)
+                VStack(spacing: Spacing.xs) {
+                    Text(circle.name).font(Typography.title).foregroundStyle(colors.textPrimary).multilineTextAlignment(.center)
+                        .accessibilityIdentifier("circle.celebration.name")
+                    Text("Your circle is ready").font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                }
+                stage
+                SpeechBubble(line, tail: .top, emphasized: true)
+                    .opacity(settled ? 1 : 0)
+                    .accessibilityIdentifier("circle.celebration.line")
+                Spacer(minLength: Spacing.md)
+                VStack(spacing: Spacing.sm) {
+                    if let inviteCode {
+                        ShareLink(item: CircleOverviewInvite.message(circle: circle, code: inviteCode)) {
+                            Label("Invite friends", systemImage: "person.badge.plus").frame(maxWidth: .infinity)
+                        }
                         .buttonStyle(.inIt(.primary, fullWidth: true))
                         .accessibilityIdentifier("circle.celebration.invite")
+                    } else {
+                        Button("Invite friends", action: onEnter)
+                            .buttonStyle(.inIt(.primary, fullWidth: true))
+                            .accessibilityIdentifier("circle.celebration.invite")
+                    }
+                    Button("Enter the circle", action: onEnter)
+                        .buttonStyle(.inIt(.secondary, fullWidth: true))
+                        .accessibilityIdentifier("circle.celebration.enter")
                 }
-                Button("Enter the circle", action: onEnter)
-                    .buttonStyle(.inIt(.secondary, fullWidth: true))
-                    .accessibilityIdentifier("circle.celebration.enter")
             }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, Spacing.lg)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, Spacing.screenMargin)
-        .padding(.bottom, Spacing.lg)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(colors.background)
         .navigationBarBackButtonHidden()
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", action: onClose) } }

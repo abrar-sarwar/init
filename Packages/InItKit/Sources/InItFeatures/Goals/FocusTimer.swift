@@ -305,75 +305,79 @@ public struct FocusTimerView: View {
 
     public var body: some View {
         NavigationStack {
-            VStack(spacing: Spacing.xl) {
-                Text(viewModel.goal.title).font(Typography.headline).foregroundStyle(colors.textSecondary).padding(.top, Spacing.lg)
-                ZStack {
-                    Circle().stroke(colors.progressTrack, lineWidth: Spacing.lg)
-                    Circle().trim(from: 0, to: viewModel.progress)
-                        .stroke(
-                            viewModel.progress >= 1 ? colors.success : colors.progress,
-                            style: StrokeStyle(lineWidth: Spacing.lg, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.progress)
-                    VStack(spacing: Spacing.xs) {
-                        // Milo keeps you company inside the ring: focused while it runs, never impatient.
-                        MiloAvatarView(
-                            state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging),
-                            size: Size.miloCompanion - Spacing.md
-                        )
-                        .accessibilityHidden(true)
-                        Text(viewModel.clockText).font(Typography.display).monospacedDigit()
-                            .foregroundStyle(colors.textPrimary)
-                            .accessibilityIdentifier("timer.clock")
-                        Text(viewModel
-                            .isCountdownComplete ? "Time's up" :
-                            (viewModel
-                                .isCountdown ? "left of \(Int(viewModel.targetSeconds / 60)) min" :
-                                "of \(Int(viewModel.targetSeconds / 60)) min"))
-                            .font(Typography.subheadline)
-                            .foregroundStyle(colors.textSecondary)
-                            .accessibilityIdentifier("timer.caption")
-                    }
-                }
-                .frame(width: Size.timerRing, height: Size.timerRing)
-                if !viewModel.hasSession {
-                    modePicker
-                }
-                if let message = viewModel.errorMessage {
-                    NoticeBanner(message, kind: .info).padding(.horizontal, Spacing.screenMargin)
-                }
-                Spacer()
-                VStack(spacing: Spacing.sm) {
-                    if !viewModel.isCountdownComplete {
-                        Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
-                            viewModel.isRunning ? viewModel.pause() : viewModel.start()
+            // The ring is a fixed size: with a session's three buttons, a notice or large text, a compact
+            // phone has less height than this needs, so it scrolls instead of spilling past both edges.
+            ScrollsWhenNeeded {
+                VStack(spacing: Spacing.xl) {
+                    Text(viewModel.goal.title).font(Typography.headline).foregroundStyle(colors.textSecondary).padding(.top, Spacing.lg)
+                    ZStack {
+                        Circle().stroke(colors.progressTrack, lineWidth: Spacing.lg)
+                        Circle().trim(from: 0, to: viewModel.progress)
+                            .stroke(
+                                viewModel.progress >= 1 ? colors.success : colors.progress,
+                                style: StrokeStyle(lineWidth: Spacing.lg, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.progress)
+                        VStack(spacing: Spacing.xs) {
+                            // Milo keeps you company inside the ring: focused while it runs, never impatient.
+                            MiloAvatarView(
+                                state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging),
+                                size: Size.miloCompanion - Spacing.md
+                            )
+                            .accessibilityHidden(true)
+                            Text(viewModel.clockText).font(Typography.display).monospacedDigit()
+                                .foregroundStyle(colors.textPrimary)
+                                .accessibilityIdentifier("timer.clock")
+                            Text(viewModel
+                                .isCountdownComplete ? "Time's up" :
+                                (viewModel
+                                    .isCountdown ? "left of \(Int(viewModel.targetSeconds / 60)) min" :
+                                    "of \(Int(viewModel.targetSeconds / 60)) min"))
+                                .font(Typography.subheadline)
+                                .foregroundStyle(colors.textSecondary)
+                                .accessibilityIdentifier("timer.caption")
                         }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("timer.toggle")
                     }
-                    if viewModel.hasSession {
-                        Button("Finish and log") { Task { await viewModel.finish()
-                            if viewModel.savedEntry != nil {
-                                onLogged()
-                                dismiss()
+                    .frame(width: Size.timerRing, height: Size.timerRing)
+                    if !viewModel.hasSession {
+                        modePicker
+                    }
+                    if let message = viewModel.errorMessage {
+                        NoticeBanner(message, kind: .info).padding(.horizontal, Spacing.screenMargin)
+                    }
+                    Spacer()
+                    VStack(spacing: Spacing.sm) {
+                        if !viewModel.isCountdownComplete {
+                            Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
+                                viewModel.isRunning ? viewModel.pause() : viewModel.start()
                             }
-                        } }
-                        .buttonStyle(.inIt(.secondary, fullWidth: true))
-                        .accessibilityIdentifier("timer.finish")
-                        Button("Cancel session") { Task { await viewModel.cancel() } }
-                            .buttonStyle(.inIt(.destructive, fullWidth: true))
-                            .accessibilityIdentifier("timer.cancel")
+                            .buttonStyle(.inIt(.primary, fullWidth: true))
+                            .accessibilityIdentifier("timer.toggle")
+                        }
+                        if viewModel.hasSession {
+                            Button("Finish and log") { Task { await viewModel.finish()
+                                if viewModel.savedEntry != nil {
+                                    onLogged()
+                                    dismiss()
+                                }
+                            } }
+                            .buttonStyle(.inIt(.secondary, fullWidth: true))
+                            .accessibilityIdentifier("timer.finish")
+                            Button("Cancel session") { Task { await viewModel.cancel() } }
+                                .buttonStyle(.inIt(.destructive, fullWidth: true))
+                                .accessibilityIdentifier("timer.cancel")
+                        }
+                        HStack(spacing: Spacing.xs) {
+                            EvidenceBadge(.deviceCorroborated)
+                            Text("Timed on this device.").font(Typography.caption).foregroundStyle(colors.textTertiary)
+                        }
                     }
-                    HStack(spacing: Spacing.xs) {
-                        EvidenceBadge(.deviceCorroborated)
-                        Text("Timed on this device.").font(Typography.caption).foregroundStyle(colors.textTertiary)
-                    }
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .padding(.bottom, Spacing.lg)
                 }
-                .padding(.horizontal, Spacing.screenMargin)
-                .padding(.bottom, Spacing.lg)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
             .background(colors.background)
             .navigationTitle("Focus timer")
             .inlineTitle()

@@ -239,7 +239,8 @@ public struct GoalDetailView: View {
                             Chip("Done for this period", systemImage: "checkmark", tone: .success)
                         }
                     }
-                    HStack(spacing: Spacing.xs) {
+                    // Beside the ring there is little room: a long area name wraps the chips onto two lines.
+                    FlowLayout(spacing: Spacing.xs) {
                         Chip(viewModel.goal.category.displayName, systemImage: viewModel.goal.category.symbolName)
                         VisibilityChip(viewModel.goal.visibility)
                     }

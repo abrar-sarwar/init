@@ -106,7 +106,7 @@ public struct GroupCommitmentDetailView: View {
                         ProgressBar(progress: today)
                     }
                     if !progress.milestones.isEmpty {
-                        HStack(spacing: Spacing.xs) {
+                        FlowLayout(spacing: Spacing.xs) {
                             ForEach(progress.milestones, id: \.self) { Chip("\($0)%", systemImage: "flag.fill", tone: .success) }
                         }
                     }
@@ -257,16 +257,7 @@ public struct GroupCommitmentDetailView: View {
                         if commitment.mode == .sideBySide, commitment.metric.sharing != .personalOnly {
                             individualTarget(detail)
                         }
-                        HStack(spacing: Spacing.sm) {
-                            Button(detail.viewerState == .paused ? "Resume" : "Pause") {
-                                Task { await model.setPaused(detail.viewerState != .paused) }
-                            }
-                            .buttonStyle(.inIt(.tertiary))
-                            restDayButton(detail)
-                            Spacer(minLength: 0)
-                            Button("Leave", role: .destructive) { confirmLeave = true }
-                                .buttonStyle(.inIt(.secondary))
-                        }
+                        viewerActions(detail)
                     }
                 }
                 .confirmationDialog("Leave this commitment?", isPresented: $confirmLeave, titleVisibility: .visible) {
@@ -402,6 +393,38 @@ public struct GroupCommitmentDetailView: View {
                 .pickerStyle(.segmented)
             }
         }
+    }
+
+    /// One row when the three fit (a Pro Max at default text); otherwise Leave moves to its own line
+    /// instead of every label being squeezed onto two.
+    private func viewerActions(_ detail: GroupCommitmentDetail) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.sm) {
+                pauseButton(detail)
+                restDayButton(detail)
+                Spacer(minLength: 0)
+                leaveButton
+            }
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                HStack(spacing: Spacing.sm) {
+                    pauseButton(detail)
+                    restDayButton(detail)
+                }
+                leaveButton
+            }
+        }
+    }
+
+    private func pauseButton(_ detail: GroupCommitmentDetail) -> some View {
+        Button(detail.viewerState == .paused ? "Resume" : "Pause") {
+            Task { await model.setPaused(detail.viewerState != .paused) }
+        }
+        .buttonStyle(.inIt(.tertiary))
+    }
+
+    private var leaveButton: some View {
+        Button("Leave", role: .destructive) { confirmLeave = true }
+            .buttonStyle(.inIt(.secondary))
     }
 
     /// One tap rests tomorrow (the allowance is enforced by the store); a second tap takes it back.

@@ -8,22 +8,29 @@ public struct FlowLayout: Layout {
         self.spacing = spacing
     }
 
-    private func arrange(maxWidth: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
-        var origins: [CGPoint] = []
+    private func arrange(maxWidth: CGFloat, subviews: Subviews) -> (size: CGSize, frames: [CGRect]) {
+        var frames: [CGRect] = []
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            var size = view.sizeThatFits(.unspecified)
+            if size.width > maxWidth {
+                // Wider than a whole row (a long label at a large text size): offer it the row, so text
+                // that can wrap does, and never report more than the row. Otherwise the stack around it
+                // grows past the screen and pushes every sibling off the edge with it.
+                size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+                size.width = min(size.width, maxWidth)
+            }
             if x > 0, x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            origins.append(CGPoint(x: x, y: y))
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
             x += size.width + spacing
             widest = max(widest, x - spacing)
             rowHeight = max(rowHeight, size.height)
         }
-        return (CGSize(width: widest, height: y + rowHeight), origins)
+        return (CGSize(width: widest, height: y + rowHeight), frames)
     }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
@@ -32,9 +39,12 @@ public struct FlowLayout: Layout {
     }
 
     public func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        let origins = arrange(maxWidth: bounds.width, subviews: subviews).origins
-        for (view, origin) in zip(subviews, origins) {
-            view.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+        let frames = arrange(maxWidth: bounds.width, subviews: subviews).frames
+        for (view, frame) in zip(subviews, frames) {
+            view.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
         }
     }
 }

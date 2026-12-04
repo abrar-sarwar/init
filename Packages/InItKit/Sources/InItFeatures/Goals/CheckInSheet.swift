@@ -99,7 +99,8 @@ public struct CheckInSheet: View {
                 }
                 .accessibilityIdentifier("checkin.count")
             case .duration:
-                HStack(spacing: Spacing.sm) {
+                // Seven chips are wider than any phone: they wrap instead of widening the whole sheet.
+                FlowLayout(spacing: Spacing.sm) {
                     ForEach([5, 10, 15, 20, 30, 45, 60], id: \.self) { m in
                         SelectableChip("\(m)m", isSelected: viewModel.minutes == m) { viewModel.minutes = m }
                     }

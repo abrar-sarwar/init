@@ -151,7 +151,8 @@ public struct GroupChallengeEditorView: View {
                         systemImage: "text.alignleft",
                         identifier: "groupChallenge.detail"
                     )
-                    HStack(spacing: Spacing.xs) {
+                    // Three kinds side by side are wider than a phone: they wrap rather than push the form off screen.
+                    FlowLayout(spacing: Spacing.xs) {
                         ForEach(ChallengeKind.allCases) { kind in
                             SelectableChip(kind.title, isSelected: viewModel.kind == kind) { viewModel.kind = kind }
                                 .disabled(kind == .competitive &&

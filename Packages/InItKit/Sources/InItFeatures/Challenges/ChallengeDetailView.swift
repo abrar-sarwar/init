@@ -262,7 +262,9 @@ public struct ChallengeDetailView: View {
         return VStack(alignment: .leading, spacing: Spacing.md) {
             ZStack(alignment: .bottomLeading) {
                 if let url = challenge.coverURL {
-                    RemoteImage(url: url).frame(height: 150).clipped()
+                    // The photo fills a frame the width of the page. Framed directly, a wide photo reported
+                    // its own width and pushed the whole screen sideways.
+                    Color.clear.frame(height: 150).overlay { RemoteImage(url: url) }.clipped()
                 } else {
                     Banner(seed: challenge.title.hashValue, height: 150)
                 }
