@@ -1,4 +1,4 @@
-# ADR 0038: A friend's profile shows only what a friendship earns, filtered on the server and again on the device
+# ADR 0041: A friend's profile shows only what a friendship earns, filtered on the server and again on the device
 
 - Status: Accepted (stabilization, friend profile)
 - Numbering: 0036 and 0037 are taken (profile pictures and settings, editable Today layout).

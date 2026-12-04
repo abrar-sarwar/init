@@ -1,5 +1,5 @@
 -- 0035_friend_profile_details.sql
--- A friend's profile (ADR 0038): their banner and Milo, what you share with them, the achievements they show their
+-- A friend's profile (ADR 0041): their banner and Milo, what you share with them, the achievements they show their
 -- friends and the goals they shared with a circle you are both in. Applies after 0034 (pictures are object paths in
 -- the private `profile-media` bucket). NOT applied to any database, local or hosted.
 -- supabase/tests/friend_profile_details.sql checks each rule on a disposable database.

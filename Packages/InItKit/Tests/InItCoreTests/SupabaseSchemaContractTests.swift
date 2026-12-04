@@ -423,7 +423,7 @@ struct SupabaseSchemaContractTests {
         let base = "p.id, p.handle, p.display_name, p.bio, p.avatar_url, p.banner_url"
         let guarded = base + ", init_authorization.visible_cosmetic(p.id, p.equipped_frame_id) as equipped_frame_id"
             + ", init_authorization.visible_cosmetic(p.id, p.equipped_banner_id) as equipped_banner_id"
-        // Since 0035 the banner photo is only for the owner and accepted friends (ADR 0038); nothing else changes.
+        // Since 0035 the banner photo is only for the owner and accepted friends (ADR 0041); nothing else changes.
         let friendsBanner = "p.id, p.handle, p.display_name, p.bio, p.avatar_url, case when p.id = (select auth.uid())"
             + " or init_authorization.is_accepted_friend(p.id) then p.banner_url end as banner_url"
             + ", init_authorization.visible_cosmetic(p.id, p.equipped_frame_id) as equipped_frame_id"
