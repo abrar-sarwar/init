@@ -19,6 +19,16 @@ REF="${SUPABASE_PROJECT_REF:-gsrjkyklwiviisdonncn}"
 SECRETS_SRC="${INIT_AI_SECRETS:-supabase/functions/.env}"
 STATE="${INIT_AI_HOSTED_HOME:-$HOME/.init-ai-hosted}"
 die() { echo "error: $*" >&2; exit 1; }
+# Pushes use a staging copy of the migrations: everything up to 0044 (0031, 0040, 0044 are the AI set), and nothing
+# later unless named in INIT_EXTRA_APPROVED (e.g. "0045"), so one push never carries another session's unapproved file.
+stage() {
+  local dir="$STATE/push"; rm -rf "$dir"; mkdir -p "$dir/supabase/migrations"
+  for f in supabase/migrations/*.sql; do
+    n="$(basename "$f" | cut -c1-4)"
+    if [ "$n" -le 44 ] 2>/dev/null || [[ " ${INIT_EXTRA_APPROVED:-} " == *" $n "* ]]; then cp "$f" "$dir/supabase/migrations/"; fi
+  done
+  echo "$dir"
+}
 need_yes() { [ "${2:-}" = "--yes" ] || die "'$1' changes the hosted project. Re-run with --yes only after the owner approved it."; }
 quiet() { grep -viE "new version of supabase|recommend updating|deprecated" || true; }
 
@@ -33,11 +43,14 @@ case "${1:-}" in
     echo "== AI migrations in this branch: $(ls supabase/migrations | grep -E '^(0031|0040|0044)_' | tr '\n' ' ')" ;;
   plan)
     # 0031 and 0040 are older than 0041-0043, which the hosted project already has: db push needs --include-all.
-    supabase db push --remote="$REF" --include-all --dry-run < /dev/null 2>&1 | quiet ;;
+    mkdir -p "$STATE"; chmod 700 "$STATE"; dir="$(stage)"
+    echo "== Staged (latest five): $(ls "$dir/supabase/migrations" | tail -5 | tr '\n' ' ')"
+    supabase db push --workdir "$dir" --remote="$REF" --include-all --dry-run < /dev/null 2>&1 | quiet ;;
   migrate)
     need_yes "$@"
     ( cd Packages/InItKit && swift test --filter SupabaseSchemaContractTests )
-    supabase db push --remote="$REF" --include-all --yes 2>&1 | quiet
+    mkdir -p "$STATE"; chmod 700 "$STATE"; dir="$(stage)"
+    supabase db push --workdir "$dir" --remote="$REF" --include-all --yes 2>&1 | quiet
     supabase migration list --remote="$REF" < /dev/null 2>&1 | quiet ;;
   secrets)
     need_yes "$@"
