@@ -128,7 +128,7 @@ public enum TodaySection: String, Sendable, Codable, CaseIterable, Identifiable 
     case dashboard
     /// A friend working toward something like one of your goals.
     case friendMatches
-    /// Challenge invitations, challenges with friends and the ones you joined.
+    /// Challenges with friends. Invitations waiting for an answer stay even when this is hidden.
     case challenges
     /// Your part in your circles. Circle commitments waiting on you stay even when this is hidden.
     case circles
@@ -136,6 +136,8 @@ public enum TodaySection: String, Sendable, Codable, CaseIterable, Identifiable 
     case recentActivity
     /// The link to the week's recap.
     case weeklyRecap
+    /// The challenges you joined. Last, where Today has always had them.
+    case yourChallenges
 
     public var id: String {
         rawValue
@@ -149,10 +151,11 @@ public enum TodaySection: String, Sendable, Codable, CaseIterable, Identifiable 
         case .commitments: "Today's commitments"
         case .dashboard: "Dashboard tiles"
         case .friendMatches: "Friends with similar goals"
-        case .challenges: "Challenges"
+        case .challenges: "Challenges with friends"
         case .circles: "Circle progress"
         case .recentActivity: "Recent activity"
         case .weeklyRecap: "Weekly recap"
+        case .yourChallenges: "Your challenges"
         }
     }
 
@@ -165,6 +168,7 @@ public enum TodaySection: String, Sendable, Codable, CaseIterable, Identifiable 
         case .circles: "circle.hexagongrid"
         case .recentActivity: "clock.arrow.circlepath"
         case .weeklyRecap: "leaf"
+        case .yourChallenges: "trophy"
         }
     }
 
@@ -237,19 +241,20 @@ public struct DashboardConfiguration: Sendable, Codable, Hashable {
         case priorityGoals
     }
 
-    /// Arrangements saved by earlier versions (tiles only) still load, and a tile or section this
-    /// version doesn't know is skipped rather than losing the whole arrangement.
+    /// Arrangements saved by earlier versions (tiles only) still load, and a tile, section or goal this
+    /// version can't read is skipped rather than losing the whole arrangement. A field of the wrong
+    /// shape falls back to its default.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let modules = try container.decodeIfPresent([Lossy<DashboardModule>].self, forKey: .modules) ?? []
-        let order = try container.decodeIfPresent([Lossy<TodaySection>].self, forKey: .sectionOrder)
-        let hidden = try container.decodeIfPresent([Lossy<TodaySection>].self, forKey: .hiddenSections) ?? []
-        try self.init(
-            modules: modules.compactMap(\.value),
-            isCustomized: container.decodeIfPresent(Bool.self, forKey: .isCustomized) ?? false,
-            sectionOrder: order?.compactMap(\.value) ?? TodaySection.defaultOrder,
-            hiddenSections: Set(hidden.compactMap(\.value)),
-            priorityGoals: container.decodeIfPresent([GoalID].self, forKey: .priorityGoals) ?? []
+        func list<Value: Decodable>(_: Value.Type, _ key: CodingKeys) -> [Value]? {
+            ((try? container.decodeIfPresent([Lossy<Value>].self, forKey: key)) ?? nil)?.compactMap(\.value)
+        }
+        self.init(
+            modules: list(DashboardModule.self, .modules) ?? [],
+            isCustomized: ((try? container.decodeIfPresent(Bool.self, forKey: .isCustomized)) ?? nil) ?? false,
+            sectionOrder: list(TodaySection.self, .sectionOrder) ?? TodaySection.defaultOrder,
+            hiddenSections: Set(list(TodaySection.self, .hiddenSections) ?? []),
+            priorityGoals: list(GoalID.self, .priorityGoals) ?? []
         )
     }
 

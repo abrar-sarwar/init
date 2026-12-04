@@ -16,7 +16,7 @@ final class GymGoalSetupUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
         let everything = app.descendants(matching: .any)
 
-        app.buttons["Create a goal"].firstMatch.tap()
+        UITestSupport.tap("today.newGoal", in: app)
         let title = app.textFields["goal.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 6))
         XCTAssertFalse(everything["goal.trackingSetup"].exists, "an untitled goal isn't about anything yet")
@@ -97,7 +97,7 @@ final class GymGoalSetupUITests: XCTestCase {
         UITestSupport.onboard(app, test: self, goalTitle: nil, handle: "run\(stamp)", connectHealth: true)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
 
-        app.buttons["Create a goal"].firstMatch.tap()
+        UITestSupport.tap("today.newGoal", in: app)
         UITestSupport.type("Run in the park", into: app.textFields["goal.title"])
         UITestSupport.dismissKeyboard(app)
         let headline = app.staticTexts["goal.health.headline"]

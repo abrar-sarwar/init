@@ -169,4 +169,63 @@ struct EditTodayTests {
         await editor.load()
         #expect(editor.priorityGoals.isEmpty)
     }
+
+    @Test("Done before the editor has loaded leaves the saved layout as it was")
+    func saveBeforeLoad() async throws {
+        let w = world()
+        let reading = goal(w.me, "Read", now: w.now, age: 2)
+        try await w.goals.save(reading)
+        let stored = DashboardConfiguration(
+            modules: [DashboardModule(.water)], isCustomized: true,
+            hiddenSections: [.recentActivity], priorityGoals: [reading.id]
+        )
+        await w.dependencies.dashboards.save(stored, for: w.me)
+        let editor = DashboardEditorViewModel(dependencies: w.dependencies)
+        #expect(!editor.isLoaded)
+        await editor.restoreDefault()
+        await editor.save()
+        #expect(await w.dependencies.dashboards.configuration(for: w.me) == stored)
+    }
+
+    /// Goals that can't be read, as when the connection drops.
+    private struct FailingGoals: GoalRepository {
+        func goals(ownedBy _: UserID) async throws -> [Goal] {
+            throw RepositoryError.unavailable(reason: "offline")
+        }
+
+        func goal(id _: GoalID) async throws -> Goal {
+            throw RepositoryError.unavailable(reason: "offline")
+        }
+
+        func save(_: Goal) async throws {
+            throw RepositoryError.unavailable(reason: "offline")
+        }
+
+        func entries(for _: GoalID) async throws -> [ProgressEntry] {
+            throw RepositoryError.unavailable(reason: "offline")
+        }
+
+        func record(_: ProgressEntry) async throws {
+            throw RepositoryError.unavailable(reason: "offline")
+        }
+    }
+
+    @Test("The stored layout applies even when the goals can't be read: hidden sections stay hidden")
+    func layoutWithoutGoals() async {
+        var w = world()
+        await w.dependencies.dashboards.save(
+            DashboardConfiguration(sectionOrder: [.circles], hiddenSections: [.recentActivity, .friendMatches]), for: w.me
+        )
+        w.dependencies.goals = FailingGoals()
+        let today = TodayViewModel(dependencies: w.dependencies)
+        #expect(!today.isLayoutKnown, "nothing below the top is drawn before the layout is known")
+        await today.load()
+        if case .failed = today.state {} else {
+            Issue.record("the goals fetch was expected to fail")
+        }
+        #expect(today.isLayoutKnown)
+        #expect(!today.layout.isVisible(.recentActivity))
+        #expect(!today.layout.isVisible(.friendMatches))
+        #expect(today.layout.sectionOrder == [.circles])
+    }
 }

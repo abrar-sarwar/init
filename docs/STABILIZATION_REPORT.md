@@ -64,7 +64,7 @@ and period, and one check-off per period for yes/no goals.
 |---|---|---|---|---|
 | C1 | ADR 0031 approved; a workout logged by hand and then imported from Apple Health counted twice | The manual fallback and the import are different entries on the same day | On a day the device recorded a workout or visit, a manual fallback on an occasion-source goal no longer qualifies. Both entries stay in the history | `QualifyingActivityTests.manualThenImportedWorkout` |
 | C2 | Five gym taps on Monday: 1/5 on the goal, but 5/5 in a circle, 5 in a challenge, 5 days in Wrapped | Each feature summed raw entries itself | Four layers (recorded, qualifying, progress, completion events), each a single source. Circles, challenges, costume rewards, Wrapped and the activity log read `CommitmentCalendar.qualifying`. Wrapped shows "1 check-in counted, 5 logged in all". Raw data untouched (ADR 0032) | `QualifyingActivityTests` (7 tests: goal, circle, challenge, rewards and log, Wrapped, redelivery, manual-then-imported) |
-| C3 | No empty state when everything left is automatic | — | `TodayViewModel.CheckInState`: `noGoals` (existing "Create a goal" hero), `allDone` (existing subtitle), `needsAction`, `caughtUp` ("You're all caught up!" / "InIt is automatically tracking your remaining goals.", small Milo), `trackingUnavailable` (names the sources, opens tracking settings). Caught-up is shown only when every open goal is automatic and its source can deliver (enabled, and authorized or sample data) | 5 tests in `HealthStabilizationTests`; UI: `today.caughtUp` on both simulators |
+| C3 | No empty state when everything left is automatic | — | `TodayViewModel.CheckInState`: `noGoals` (Milo's empty-state card, which points at New goal since Phase 8), `allDone` (existing subtitle), `needsAction`, `caughtUp` ("You're all caught up!" / "InIt is automatically tracking your remaining goals.", small Milo), `trackingUnavailable` (names the sources, opens tracking settings). Caught-up is shown only when every open goal is automatic and its source can deliver (enabled, and authorized or sample data) | 5 tests in `HealthStabilizationTests`; UI: `today.caughtUp` on both simulators |
 | C4 | Missing celebration (1.2), second investigation | See matrix below | Several completions found by one load get one Milo celebration (previously one per load, drained over several loads). Completions arriving without a tap are notified once. A manual check-in is never also notified | Matrix below |
 
 ### Celebration matrix (C4)
@@ -287,11 +287,20 @@ tile, and a way back into the editor if the dashboard was hidden. Reset was save
 
 **Changes (ADR 0037):**
 - `DashboardConfiguration` gains `sectionOrder`, `hiddenSections` and `priorityGoals`. Its tolerant decoder loads
-  arrangements saved by earlier versions (tiles only) as the default layout with their tiles intact. Unknown tiles or
-  sections are skipped.
-- The sections are `TodaySection`: today's commitments (can't be hidden), dashboard tiles, friends with similar goals,
-  challenges, circle progress, recent activity and the weekly recap. Milo, the focus timer, the week and the quick
-  actions stay at the top. Circle commitments waiting on the person still show when circle progress is hidden.
+  arrangements saved by earlier versions (tiles only) as the default layout with their tiles intact. Unknown tiles,
+  sections or goal ids are skipped, and a field of the wrong shape falls back to its default. `LocalDashboardStore`
+  reads each account's entry on its own, so one unreadable entry doesn't drop the other accounts' layouts.
+- The sections are `TodaySection`, in the order Today already had: today's commitments (can't be hidden), dashboard
+  tiles, friends with similar goals, challenges with friends, circle progress, recent activity, the weekly recap,
+  and the challenges the person joined. Milo, the focus timer, the week and the quick actions stay at the top.
+- What waits on the person stays when its section is hidden: circle commitments, and challenge invitations waiting
+  for an answer (Notifications doesn't list them). The "Weight history" link stays when the tiles are hidden.
+- Today reads the stored layout before the goals and draws the sections only once the layout is known. A hidden
+  section never flashes on launch and stays hidden if the goals can't be loaded. The layout, the tiles and the goals
+  are applied together.
+- The editor can't save before it has loaded: Done and Restore are disabled until then.
+- Achievements and Milo aren't customizable components. Milo stays at the top and achievements stay on Profile. This
+  is a deliberate scope decision.
 - Edit Dashboard is still one `List` sheet. Its sections are: "Today, top to bottom" (drag, with a toggle per optional
   section), the tiles (drag or delete), "Add a tile", "Show these goals first" (toggles) and "Restore the default
   layout". Nothing is saved until Done. Changing sections alone doesn't freeze the tiles, which keep following the
@@ -300,8 +309,12 @@ tile, and a way back into the editor if the dashboard was hidden. Reset was save
 - `weightTrend` tile, opt-in only, never suggested. It shows the latest recorded weight in the person's unit and a
   neutral 30-day change, and opens the weight page.
 - A quiet "Edit Today" link at the end of Today, so the editor is still reachable when the dashboard is hidden.
-- The default order matches the old screen, except that "Your challenges" now sits with the other challenges instead
-  of at the very end.
+- The default order is exactly the old screen's, so anyone who never opens the editor sees no change.
+- The empty Today has one way to start, not two. Milo's card no longer has its own "Create a goal" button
+  (`today.empty.create`). It now says "Tap New goal and Milo will help you shape it", pointing at the "+ New goal"
+  quick action, which is in the same place with or without goals and is the tutorial target. This is view-only, so
+  there's no view-model test. `DashboardUITests`, `GoalEditorUITests` and `GymGoalSetupUITests` now tap
+  `today.newGoal`.
 - **Sync across devices: not supported.** No backend table holds dashboard or layout preferences, so it stays
   per-account on the device. No migration was added.
 
@@ -310,11 +323,17 @@ tile, and a way back into the editor if the dashboard was hidden. Reset was save
   newer shapes, a section never placed) and `EditTodayTests` (features: no customization required, a full edit kept
   across a relaunch through a fresh `LocalDashboardStore` over the same files, restore, weight tile, tiles saved
   without losing the layout).
+- Review fixes, with tests: Done before the editor has loaded leaves the stored layout unchanged; hidden sections stay
+  hidden when the goals can't be read; one unreadable account entry in `dashboards.json` keeps the other accounts'
+  layouts (`LocalDashboardStoreTests`); goal ids or fields of the wrong shape are skipped; the default order is
+  pinned. After Restore, the UI test waits for the water tile to go away instead of checking once.
 - `DashboardUITests` gained hiding a section, a check after relaunch (scrolling to the tile, the SE fix) and restore.
   **Not verified on the simulator.** Under load averages of 450 to 640, both runs failed before reaching the dashboard
   steps: once at goal creation (the editor still open after Save), once at `today.summary` after onboarding.
   `testDeveloperPreviews…` failed in onboarding ("Failed to determine hittability"). A simctl screenshot of the default
   Today on "InIt Stabilize Max" is in `docs/verification/stabilization/phase8/`.
+  The review fixes and the single-New-goal change came after those runs. The UI tests haven't been run again (load
+  average around 700): **pending**. The screenshot predates the empty-state change and still shows "Create a goal".
 - Known red unrelated to this phase: `MiloTests` "A proposal only becomes a goal when the user approves it, exactly
   once" also fails on the untouched `bd73762` tree.
 

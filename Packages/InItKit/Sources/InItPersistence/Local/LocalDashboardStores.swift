@@ -203,6 +203,14 @@ public actor LocalNutritionRepository: NutritionRepository, LocalDataWiping {
 
 /// Each account's Today dashboard arrangement.
 public actor LocalDashboardStore: DashboardStoring, LocalDataWiping {
+    /// One account's arrangement, or nothing when it can't be read.
+    private struct Tolerant: Decodable {
+        let configuration: DashboardConfiguration?
+        init(from decoder: any Decoder) throws {
+            configuration = try? decoder.singleValueContainer().decode(DashboardConfiguration.self)
+        }
+    }
+
     private static let key = "dashboards"
     private let store: LocalStore
     private var configurations: [String: DashboardConfiguration]?
@@ -215,7 +223,9 @@ public actor LocalDashboardStore: DashboardStoring, LocalDataWiping {
         if let configurations {
             return configurations
         }
-        let value = await store.load([String: DashboardConfiguration].self, key: Self.key) ?? [:]
+        // Each account's entry is read on its own: one that can't be read is dropped, never the others.
+        let entries = await store.load([String: Tolerant].self, key: Self.key) ?? [:]
+        let value = entries.compactMapValues(\.configuration)
         if let configurations {
             return configurations
         }

@@ -136,14 +136,17 @@ public final class DashboardEditorViewModel {
         return !configuration.isCustomized && configuration.hasDefaultLayout
     }
 
-    /// Keeps this arrangement. Untouched tiles keep following the person's goals.
+    /// Keeps this arrangement. Untouched tiles keep following the person's goals. Does nothing until loaded.
     public func save() async {
+        // Before the saved layout is read the editor holds only defaults: saving them would wipe it.
+        guard isLoaded else { return }
         await service.save(configuration)
     }
 
     /// Puts everything back as a new person would find it: tiles from their goals, sections in the
     /// usual order, nothing hidden or put first. Saved with Done, like any other change.
     public func restoreDefault() async {
+        guard isLoaded else { return }
         chosen = await service.suggested(goals: goals)
         suggestedTiles = chosen
         tilesFollowGoals = true
@@ -176,7 +179,7 @@ public struct EditDashboardView: View {
                     Text("Today, top to bottom")
                 } footer: {
                     Text(
-                        "Milo, the week and the quick actions always stay at the top. Circle commitments waiting on you are shown either way."
+                        "Milo, the week and the quick actions always stay at the top. Circle commitments and challenge invitations waiting on you are shown either way."
                     )
                 }
                 Section {
@@ -230,7 +233,7 @@ public struct EditDashboardView: View {
                 Section {
                     Button("Restore the default layout") { Task { await viewModel.restoreDefault() } }
                         .foregroundStyle(viewModel.isDefault ? colors.textTertiary : colors.accentStrong)
-                        .disabled(viewModel.isDefault)
+                        .disabled(!viewModel.isLoaded || viewModel.isDefault)
                         .accessibilityIdentifier("dashboard.reset")
                 } footer: {
                     Text("Tiles that follow your goals and every section in its usual place. Saved when you tap Done.")
@@ -250,6 +253,7 @@ public struct EditDashboardView: View {
                             dismiss()
                         }
                     }
+                    .disabled(!viewModel.isLoaded)
                     .accessibilityIdentifier("dashboard.done")
                 }
                 ToolbarItem(placement: .cancellationAction) {

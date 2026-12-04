@@ -17,7 +17,8 @@ final class DashboardUITests: XCTestCase {
 
         // Empty: Milo, a way to start, the shortcuts. No blank cards.
         XCTAssertTrue(everything(app)["today.summary"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["today.empty.create"].exists)
+        // One way to start, not two: the New goal quick action. Milo's card points at it.
+        XCTAssertFalse(app.buttons["today.empty.create"].exists, "Milo's card no longer repeats New goal")
         XCTAssertTrue(app.buttons["messages.open"].isHittable)
         XCTAssertTrue(app.buttons["today.notifications"].isHittable)
         XCTAssertTrue(app.buttons["today.newGoal"].isHittable)
@@ -25,7 +26,7 @@ final class DashboardUITests: XCTestCase {
         UITestSupport.snap("today-01-empty", in: self)
 
         // One goal by name, then a check-in from the quick action: the summary follows.
-        app.buttons["today.empty.create"].tap()
+        UITestSupport.tap("today.newGoal", in: app)
         UITestSupport.type("Stretch", into: app.textFields["goal.title"])
         app.buttons["goal.save"].tap()
         XCTAssertTrue(app.staticTexts["Stretch"].waitForExistence(timeout: 8))
@@ -101,7 +102,11 @@ final class DashboardUITests: XCTestCase {
             UITestSupport.nudge(app, towardsEnd: true)
         }
         XCTAssertTrue(log.waitForExistence(timeout: 6), "the default layout shows recent activity again")
-        XCTAssertFalse(everything(app)["today.module.water"].exists, "the default tiles follow the goals")
+        let gone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: everything(app)["today.module.water"]
+        )
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 6), .completed, "the default tiles follow the goals")
 
         // Notifications and the log open and close.
         app.buttons["today.notifications"].tap()

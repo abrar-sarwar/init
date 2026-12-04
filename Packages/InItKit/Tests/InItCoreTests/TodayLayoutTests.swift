@@ -46,7 +46,9 @@ struct TodayLayoutTests {
         #expect(!configuration.hasDefaultLayout)
         configuration.sectionOrder = [.weeklyRecap, .weeklyRecap, .commitments]
         #expect(configuration.sections.count == TodaySection.allCases.count, "every section appears exactly once")
-        #expect(Array(configuration.sections.prefix(2)) == [.weeklyRecap, .commitments])
+        #expect(configuration.sections.first == .weeklyRecap)
+        // A section never placed follows the one the default puts before it: the joined challenges follow the recap.
+        #expect(Array(configuration.sections.prefix(3)) == [.weeklyRecap, .yourChallenges, .commitments])
     }
 
     @Test("Optional sections can be hidden; today's commitments cannot")
@@ -131,6 +133,28 @@ struct TodayLayoutTests {
             .recentActivity,
             .weeklyRecap
         ])
-        #expect(configuration.sections == [.commitments, .circles, .dashboard, .friendMatches, .challenges, .recentActivity, .weeklyRecap])
+        #expect(configuration.sections == [
+            .commitments, .circles, .dashboard, .friendMatches, .challenges, .recentActivity, .weeklyRecap, .yourChallenges
+        ])
+    }
+
+    @Test("The default order is the one Today always had: the challenges you joined stay last")
+    func defaultOrderUnchanged() {
+        #expect(TodaySection.defaultOrder == [
+            .commitments, .dashboard, .friendMatches, .challenges, .circles, .recentActivity, .weeklyRecap, .yourChallenges
+        ])
+    }
+
+    @Test("A goal id or field of the wrong shape is skipped, not the arrangement")
+    func tolerantFields() throws {
+        let goal = GoalID()
+        let encoded = try String(decoding: JSONEncoder().encode(goal), as: UTF8.self)
+        let json = #"{"modules":[{"kind":"water"}],"isCustomized":"yes","priorityGoals":[42,"#
+            + encoded + #",{"x":1}],"hiddenSections":"recentActivity"}"#
+        let decoded = try JSONDecoder().decode(DashboardConfiguration.self, from: Data(json.utf8))
+        #expect(decoded.modules == [DashboardModule(.water)])
+        #expect(decoded.priorityGoals == [goal])
+        #expect(!decoded.isCustomized, "a flag of the wrong type falls back to its default")
+        #expect(decoded.hiddenSections.isEmpty)
     }
 }

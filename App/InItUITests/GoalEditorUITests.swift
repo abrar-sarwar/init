@@ -10,8 +10,8 @@ final class GoalEditorUITests: XCTestCase {
         UITestSupport.onboard(app, test: self, goalTitle: nil, handle: "noa\(stamp)")
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
 
-        // From the empty state.
-        app.buttons["Create a goal"].firstMatch.tap()
+        // From the empty Today, through New goal (the only way in there).
+        UITestSupport.tap("today.newGoal", in: app)
         let title = app.textFields["goal.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 6), "the new-goal sheet shows its first field")
         let window = app.windows.firstMatch.frame

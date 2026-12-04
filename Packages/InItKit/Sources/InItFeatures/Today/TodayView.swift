@@ -7,8 +7,9 @@ import SwiftUI
 /// Top to bottom: the date and a greeting with Messages and Notifications; Milo with the day in
 /// three numbers; the focus timer; the week; quick actions. Then the sections in the order the
 /// person left them in Edit Dashboard (by default: today's commitments; the tiles they chose or that
-/// their goals call for; a friend with a similar goal; challenges; their part in their circles; the
-/// latest lines of their log; the recap). Every number is read off the same snapshots, so nothing here can disagree with a goal's
+/// their goals call for; a friend with a similar goal; challenges with friends; their part in their
+/// circles; the latest lines of their log; the recap; the challenges they joined). Every number is read off the same snapshots, so nothing
+/// here can disagree with a goal's
 /// own page or with a circle's.
 @MainActor
 public struct TodayView: View {
@@ -102,6 +103,9 @@ public struct TodayView: View {
         case .dashboard:
             if isShowingToday, shown {
                 dashboard
+            }
+            // Not a tile: it stays when the tiles are hidden, where it has always been.
+            if isShowingToday {
                 if viewModel.items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
                     NavigationLink {
                         WeightTrackingView(dependencies: dependencies)
@@ -118,8 +122,10 @@ public struct TodayView: View {
                 TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
             }
         case .challenges:
+            // Invitations waiting for an answer stay even when the section is hidden: Notifications doesn't list them.
+            GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount, invitationsOnly: !shown)
+        case .yourChallenges:
             if shown {
-                GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
                 ChallengeListSection(
                     "Your challenges",
                     subtitle: "Progress you log on a goal you brought counts here too",
@@ -189,8 +195,10 @@ public struct TodayView: View {
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         AnyView(loadedContent(items))
                     }
-                    ForEach(viewModel.layout.sections) { item in
-                        AnyView(section(item))
+                    if viewModel.isLayoutKnown {
+                        ForEach(viewModel.layout.sections) { item in
+                            AnyView(section(item))
+                        }
                     }
                     editTodayLink
                 }
@@ -339,7 +347,7 @@ public struct TodayView: View {
 
     // MARK: Summary
 
-    /// Milo, his line for the day, and the day in three numbers. With no goals yet, the way to make one.
+    /// Milo, his line for the day, and the day in three numbers. With no goals yet, a pointer to New goal.
     private var summaryCard: some View {
         Card(padding: Spacing.md, style: .tinted) {
             VStack(alignment: .leading, spacing: Spacing.md) {
@@ -350,11 +358,10 @@ public struct TodayView: View {
                         .foregroundStyle(colors.textSecondary)
                 }
                 if viewModel.items.isEmpty {
-                    Text("Pick one thing that matters to you. Milo can help you shape it.")
+                    // One way to start: the New goal quick action below, the same with or without goals.
+                    Text("Pick one thing that matters to you. Tap New goal and Milo will help you shape it.")
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    Button("Create a goal") { showEditor = true }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("today.empty.create")
+                        .accessibilityIdentifier("today.empty.hint")
                 } else {
                     HStack(alignment: .top, spacing: Spacing.sm) {
                         TodayStat(
