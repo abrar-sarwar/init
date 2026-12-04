@@ -179,4 +179,24 @@ struct MiloConversationHistoryTests {
         #expect(await store.isSaving(for: user))
         #expect(await store.conversations(for: other).count == 1, "only that account's data goes")
     }
+
+    @Test("Quick saves never overwrite each other, and a delete can't be undone by a save in flight (file store)")
+    func savesAreSerialized() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LocalMiloConversationStore(store: LocalStore(directory: directory))
+        let viewModel = MiloViewModel(dependencies: deps(store: store))
+        await viewModel.load()
+        for round in 0 ..< 5 {
+            await viewModel.send("Chat \(round)")
+            viewModel.startNewConversation() // no waiting in between
+        }
+        await settle(viewModel)
+        #expect(await store.conversations(for: DevelopmentFixtures.currentUserID).count == 5)
+
+        await viewModel.send("One more")
+        await viewModel.deleteAllConversations() // while that save may still be running
+        await settle(viewModel)
+        #expect(await store.conversations(for: DevelopmentFixtures.currentUserID).isEmpty)
+    }
 }

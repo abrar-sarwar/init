@@ -516,7 +516,6 @@ public final class MiloViewModel {
 
     /// An empty, new conversation (nothing is deleted).
     func resetConversation() {
-        saveTask = nil
         conversationID = UUID()
         conversationStartedAt = nil
         replyTask?.cancel()

@@ -48,10 +48,11 @@ extension MiloViewModel {
         if conversationStartedAt == nil {
             conversationStartedAt = conversation.startedAt
         }
-        saveTask?.cancel()
+        // Saves run one after another (the store reads, then writes): two quick saves never overwrite each other.
+        let previous = saveTask
         saveTask = Task {
+            await previous?.value
             await store.save(conversation, for: user)
-            guard !Task.isCancelled else { return }
             savedConversations = await store.conversations(for: user)
         }
     }
@@ -81,7 +82,7 @@ extension MiloViewModel {
 
     public func deleteConversation(_ id: UUID) async {
         guard let store = dependencies.miloConversations else { return }
-        saveTask?.cancel()
+        await saveTask?.value // a save already under way finishes first, so it can't bring the conversation back
         await store.delete(id, for: dependencies.currentUserID)
         savedConversations = await store.conversations(for: dependencies.currentUserID)
         if id == conversationID {
@@ -91,7 +92,7 @@ extension MiloViewModel {
 
     public func deleteAllConversations() async {
         guard let store = dependencies.miloConversations else { return }
-        saveTask?.cancel()
+        await saveTask?.value
         await store.deleteAll(for: dependencies.currentUserID)
         savedConversations = []
         resetConversation()
@@ -104,8 +105,6 @@ extension MiloViewModel {
         savesConversations = on
         if on {
             conversationChanged()
-        } else {
-            saveTask?.cancel()
         }
     }
 

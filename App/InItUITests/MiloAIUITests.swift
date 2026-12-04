@@ -115,4 +115,50 @@ final class MiloAIUITests: XCTestCase {
             UITestSupport.snap("69-milo-action-focus", in: self)
         }
     }
+
+    /// A conversation survives closing the app; Profile > Milo & AI and the history screen. Screenshots 70–74.
+    func testConversationSurvivesRelaunchAndSettings() {
+        continueAfterFailure = false
+        let app = UITestSupport.launchFresh()
+        UITestSupport.createAccountAndOnboard(app, test: self)
+        UITestSupport.tab("Milo", in: app).tap()
+        let composer = app.descendants(matching: .any)["milo.composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 8))
+        composer.tap()
+        composer.typeText("Help me plan a calm evening")
+        app.buttons["milo.send"].tap()
+        let mine = app.staticTexts["Help me plan a calm evening"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 5))
+        sleep(2) // the reply arrives and is saved
+        UITestSupport.dismissKeyboard(app)
+        UITestSupport.snap("70-milo-conversation-before-relaunch", in: self)
+
+        // Close the app completely and open it again (no reset).
+        app.terminate()
+        let relaunched = XCUIApplication()
+        relaunched.launchArguments += ["--ui-test-local-backend", "--ui-test-no-tour"]
+        relaunched.launch()
+        UITestSupport.clearAchievementCelebration(relaunched)
+        UITestSupport.tab("Milo", in: relaunched).tap()
+        let back = relaunched.descendants(matching: .any)["milo.resume"]
+        if back.waitForExistence(timeout: 3) {
+            back.tap()
+        }
+        XCTAssertTrue(relaunched.staticTexts["Help me plan a calm evening"].waitForExistence(timeout: 8), "restored after relaunch")
+        UITestSupport.snap("71-milo-conversation-after-relaunch", in: self)
+
+        UITestSupport.clearAchievementCelebration(relaunched)
+        UITestSupport.tab("Profile", in: relaunched).tap()
+        UITestSupport.tap("profile.milo", in: relaunched)
+        XCTAssertTrue(relaunched.descendants(matching: .any)["settings.milo"].waitForExistence(timeout: 5))
+        UITestSupport.snap("72-settings-milo-and-ai", in: self)
+        UITestSupport.tap("settings.milo.conversations", in: relaunched)
+        XCTAssertTrue(relaunched.switches["milo.history.saving"].waitForExistence(timeout: 5))
+        XCTAssertTrue(relaunched.staticTexts["Help me plan a calm evening"].waitForExistence(timeout: 5), "listed in history")
+        UITestSupport.snap("73-settings-conversations", in: self)
+        UITestSupport.tap("milo.history.deleteAll", in: relaunched)
+        relaunched.buttons["Delete all"].firstMatch.tap()
+        XCTAssertTrue(relaunched.staticTexts["No saved conversations"].waitForExistence(timeout: 5))
+        UITestSupport.snap("74-settings-conversations-deleted", in: self)
+    }
 }
