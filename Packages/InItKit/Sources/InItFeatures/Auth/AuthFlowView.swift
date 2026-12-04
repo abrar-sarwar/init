@@ -6,7 +6,7 @@ import SwiftUI
 ///
 /// It opens on the app icon: the two friends' loop pulls in, their heads come together into one
 /// lime circle, and that circle becomes Milo, who spins down to his place in the garden. Then he
-/// plants a seed in a patch of soil and turns to say hello; the name and two choices follow. A tap anywhere skips straight to the finished
+/// plants a seed in a patch of soil and turns to say hello; the words and two choices follow. A tap anywhere skips straight to the finished
 /// picture, and under Reduce
 /// Motion that picture is all there is. "Let's grow" and "I already have an account" open the
 /// same two ways in (Google or email), the email form set to create or to sign in accordingly.
@@ -86,10 +86,6 @@ public struct AuthFlowView: View {
                     .animation(reduceMotion ? nil : .easeInOut(duration: 1.6), value: intro >= 2)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.lg) {
-                        Wordmark(size: 30)
-                            .opacity(intro >= 3 ? 1 : 0)
-                            .offset(y: intro >= 3 ? 0 : -8)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.9), value: intro >= 3)
                         ZStack(alignment: .topLeading) {
                             GardenView(
                                 state: GardenState(isPlanted: intro >= 2, growth: intro >= 3 ? 0.3 : 0),
