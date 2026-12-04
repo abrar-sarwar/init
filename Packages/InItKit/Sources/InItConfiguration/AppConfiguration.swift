@@ -17,7 +17,8 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     public let syncsFriends: Bool
     /// Profile photos and banners are uploaded to the `profile-media` bucket so other people can see them. Off until
     /// the project has `supabase/migrations/0034_profile_media.sql`; without it pictures stay on the device. Needs
-    /// profile sync.
+    /// profile sync, and a project URL that is https with no path (pictures are addressed under it, so anything else
+    /// would make the app sign links for the wrong place).
     public let storesProfileMedia: Bool
 
     public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false, storesProfileMedia: Bool = false) {
@@ -25,7 +26,15 @@ public struct SupabaseConfiguration: Sendable, Hashable {
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
         self.syncsFriends = syncsProfiles && syncsFriends
-        self.storesProfileMedia = syncsProfiles && storesProfileMedia
+        self.storesProfileMedia = syncsProfiles && storesProfileMedia && Self.isBareHTTPSProject(url)
+    }
+
+    /// Whether `url` is `https://host[:port]` with an empty (or "/") path, no user, query or fragment.
+    public static func isBareHTTPSProject(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host(), !host.isEmpty else { return false }
+        let path = url.path(percentEncoded: true)
+        return (path.isEmpty || path == "/") && url.user() == nil && url.password() == nil && url.query() == nil
+            && url.fragment() == nil
     }
 }
 

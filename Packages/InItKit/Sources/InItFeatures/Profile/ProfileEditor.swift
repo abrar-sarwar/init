@@ -171,10 +171,19 @@ public final class ProfileEditorViewModel {
             return nil
         }
         let replaced = [profile.avatarURL, profile.bannerURL].compactMap(\.self).filter { $0 != newAvatar && $0 != newBanner }
+        let changedAvatar = profile.avatarURL != newAvatar
+        let changedBanner = profile.bannerURL != newBanner
         profile.avatarURL = newAvatar
         profile.bannerURL = newBanner
         do {
             try await dependencies.profiles.update(profile)
+            // Each changed picture is written on its own (a whole-profile save on the server leaves pictures alone).
+            if changedAvatar {
+                try await dependencies.profiles.setPicture(newAvatar, kind: .avatar, for: owner)
+            }
+            if changedBanner {
+                try await dependencies.profiles.setPicture(newBanner, kind: .banner, for: owner)
+            }
             original = profile
             // The pictures this save replaced, and any picked during this edit and then removed or replaced, are no
             // longer used anywhere.
@@ -186,7 +195,9 @@ public final class ProfileEditorViewModel {
             }
             return profile
         } catch {
-            for url in published {
+            // Take back uploads the profile does not point to (an answer lost after a write that landed keeps its picture).
+            let current = try? await dependencies.profiles.profile(for: owner)
+            for url in published where url != current?.avatarURL && url != current?.bannerURL {
                 await service.unpublish(url, owner: owner)
             }
             errorMessage = "Couldn't save your profile."
@@ -301,7 +312,7 @@ public struct ProfileEditorView: View {
         ZStack(alignment: .bottomLeading) {
             ZStack {
                 if let url = viewModel.bannerURL {
-                    RemoteImage(url: url, contentMode: .fill).frame(height: 150).clipped()
+                    RemoteImage(url: url, contentMode: .fill, resolvesProfilePicture: true).frame(height: 150).clipped()
                 } else {
                     Banner(seed: Banner.seed(for: viewModel.handle), height: 150)
                 }

@@ -124,6 +124,27 @@ public actor ShareableLookProfileRepository: ProfileRepository {
         try await inner.update(outgoing)
     }
 
+    /// One picture: the owner's choice is kept on this device; only a shareable picture (https) goes to the server. A
+    /// device file is never sent; it clears the server's picture only if the server still has one.
+    public func setPicture(_ url: URL?, kind: MediaKind, for userID: UserID) async throws {
+        guard kind == .avatar || kind == .banner else { throw MediaError.unsupported }
+        if let saveLocalPictures {
+            var local = await loadLocalPictures?(userID) ?? LocalProfilePictures()
+            if kind == .avatar {
+                local.avatarURL = url
+            } else {
+                local.bannerURL = url
+            }
+            await saveLocalPictures(userID, local)
+        }
+        let outgoing = LocalProfilePictures.outgoing(url)
+        if outgoing == nil {
+            let published = try await inner.profile(for: userID)
+            guard (kind == .avatar ? published.avatarURL : published.bannerURL) != nil else { return }
+        }
+        try await inner.setPicture(outgoing, kind: kind, for: userID)
+    }
+
     /// The owner's full look, but only while the server's copy is what that look publishes (so a change
     /// made on another device still wins).
     private func restoringLocalLook(_ profile: UserProfile) async -> UserProfile {

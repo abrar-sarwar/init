@@ -52,13 +52,29 @@ public enum ProfileMediaPath {
         project.appending(path: urlPrefix + objectName)
     }
 
-    /// The object name inside a stable URL of `project`, if it is a well-formed profile picture.
+    /// The object name a URL stands for, if it is a well-formed profile picture: the stable URL built on `project`,
+    /// or the bare object path a profile row holds (migration 0034 stores paths, never URLs). An https URL on any
+    /// other host, with a user, port, query or fragment, is not one.
     public static func objectName(in url: URL, project: URL) -> String? {
-        guard url.scheme?.lowercased() == "https", url.host() == project.host() else { return nil }
+        if url.scheme == nil, url.host() == nil {
+            let path = url.relativeString
+            return owner(of: path) == nil ? nil : path
+        }
+        guard url.scheme?.lowercased() == "https", project.scheme?.lowercased() == "https",
+              url.host()?.lowercased() == project.host()?.lowercased(), url.user() == nil, url.password() == nil,
+              url.port == project.port, url.query() == nil, url.fragment() == nil else { return nil }
         let path = url.path(percentEncoded: false)
         guard let range = path.range(of: "/" + urlPrefix) else { return nil }
         let name = String(path[range.upperBound...])
         return owner(of: name) == nil ? nil : name
+    }
+
+    /// The bare object path for a picture of `kind` in `owner`'s own folder, as stored on the profile; `nil` when the
+    /// URL is not one.
+    public static func storedPath(for url: URL, kind: MediaKind, owner: UserID, project: URL) -> String? {
+        guard kind == .avatar || kind == .banner, let name = objectName(in: url, project: project),
+              Self.owner(of: name) == owner, name.hasPrefix("\(folder(of: owner))/\(kind.rawValue)-") else { return nil }
+        return name
     }
 
     /// The owner of a well-formed object name, as the bucket's policies read it; `nil` for anything else.
@@ -80,5 +96,25 @@ public enum ProfileMediaPath {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
         guard (8 ... 64).contains(token.count), token.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
         return UserID(uuid)
+    }
+}
+
+public extension UserProfile {
+    /// The photo (`.avatar`) or banner (`.banner`); `nil` for any other kind.
+    func picture(_ kind: MediaKind) -> URL? {
+        switch kind {
+        case .avatar: avatarURL
+        case .banner: bannerURL
+        default: nil
+        }
+    }
+
+    /// Sets the photo or banner; other kinds are ignored.
+    mutating func setPicture(_ url: URL?, kind: MediaKind) {
+        switch kind {
+        case .avatar: avatarURL = url
+        case .banner: bannerURL = url
+        default: break
+        }
     }
 }

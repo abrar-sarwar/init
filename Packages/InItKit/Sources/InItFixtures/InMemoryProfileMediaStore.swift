@@ -51,7 +51,7 @@ public actor InMemoryProfileMediaStore: ProfileMediaUploading {
         guard owner == signedIn, let name = ProfileMediaPath.objectName(in: url, project: Self.project),
               ProfileMediaPath.owner(of: name) == owner else { return nil }
         objects[name] = nil
-        return localCopies.removeValue(forKey: url)
+        return localCopies.removeValue(forKey: ProfileMediaPath.url(for: name, project: Self.project))
     }
 
     public nonisolated func manages(_ url: URL) -> Bool {
@@ -59,12 +59,13 @@ public actor InMemoryProfileMediaStore: ProfileMediaUploading {
     }
 
     public func displayURL(for url: URL) async -> URL? {
-        guard manages(url) else { return url }
+        guard manages(url) else { return url.isFileURL ? url : nil }
         guard let name = ProfileMediaPath.objectName(in: url, project: Self.project), objects[name] != nil,
               let owner = ProfileMediaPath.owner(of: name), !blockedFromViewer.contains(owner) else { return nil }
-        if let local = localCopies[url], FileManager.default.fileExists(atPath: local.path) {
+        if let local = localCopies[ProfileMediaPath.url(for: name, project: Self.project)],
+           FileManager.default.fileExists(atPath: local.path) {
             return local
         }
-        return url
+        return ProfileMediaPath.url(for: name, project: Self.project)
     }
 }

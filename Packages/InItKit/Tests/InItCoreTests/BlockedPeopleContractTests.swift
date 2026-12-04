@@ -35,5 +35,11 @@ struct BlockedPeopleContractTests {
         let test = try Self.read("supabase/tests/blocked_people_names.sql")
         #expect(test.contains("The function reveals who blocked the caller"))
         #expect(test.contains("An unauthenticated caller gets rows"))
+        // The name is the one shown at block time, never one chosen later or one hidden by a block the other way.
+        #expect(sql.contains("before insert on public.user_blocks"))
+        #expect(sql.contains("new.blocked_handle := null;"))
+        #expect(sql.contains("select b.blocked_id, b.blocked_handle, b.blocked_display_name, b.created_at"))
+        #expect(test.contains("A rename after the block is visible to the blocker"))
+        #expect(test.contains("Blocking back reveals the name of someone who blocked the caller"))
     }
 }
