@@ -83,6 +83,10 @@ public final class TodayViewModel {
     public private(set) var summary = Summary()
     /// The dashboard modules chosen for this account, with what each shows right now.
     public private(set) var modules: [DashboardModuleState] = []
+    /// How the person arranged Today: section order, hidden sections, goals put first.
+    public private(set) var layout = DashboardConfiguration()
+    /// False until the stored layout has been read, so no section the person hid shows for a moment.
+    public private(set) var isLayoutKnown = false
     /// The person's part in each shared circle goal they take part in.
     public private(set) var contributions: [CollectiveService.Contribution] = []
     /// The latest lines of the personal activity log.
@@ -265,6 +269,13 @@ public final class TodayViewModel {
         if case .idle = state {
             state = .loading
         }
+        // The layout lives on the device and doesn't depend on the goals: read it first, so a goals
+        // fetch that fails or is slow never shows the sections the person hid.
+        let layout = await DashboardService(dependencies: dependencies).configuration()
+        if !isLayoutKnown {
+            self.layout = layout
+            isLayoutKnown = true
+        }
         do {
             let now = dependencies.dateProvider.now()
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
@@ -329,6 +340,8 @@ public final class TodayViewModel {
                 }
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
+            // Goals the person put first lead each group; the rest keep the order above.
+            items = layout.prioritized(items) { $0.goal.id }
             totalEntries = entryDates.count
             week = Self.week(containing: weekAnchor ?? now, today: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
             // The day's numbers are about what is asked today: a goal on a rest day is neither done nor to go.
@@ -337,7 +350,10 @@ public final class TodayViewModel {
                 week: Self.week(containing: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
             )
             dayPlan = selectedDay.map { plan(for: $0, now: now) } ?? []
-            modules = await dashboard.states(for: chosen, items: items)
+            let states = await dashboard.states(for: chosen, items: items)
+            // Layout, tiles and goals change together, so Today never shows a new layout with old tiles.
+            self.layout = layout
+            modules = states
             state = .loaded(items)
             loadCount += 1
             startGroupSync()
@@ -371,6 +387,7 @@ public final class TodayViewModel {
             // Today's progress reaches the challenges with friends the person has joined, once per entry.
             await GroupChallengeSync(dependencies: dependencies).sync()
         } catch {
+            self.layout = layout
             state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
     }

@@ -5,9 +5,11 @@ import SwiftUI
 /// Today: a compact dashboard of the day.
 ///
 /// Top to bottom: the date and a greeting with Messages and Notifications; Milo with the day in
-/// three numbers; the week; quick actions; the modules this person chose (or that their goals call
-/// for); today's commitments; their part in their circles; the latest lines of their log; the
-/// recap. Every number is read off the same snapshots, so nothing here can disagree with a goal's
+/// three numbers; the focus timer; the week; quick actions. Then the sections in the order the
+/// person left them in Edit Dashboard (by default: today's commitments; the tiles they chose or that
+/// their goals call for; a friend with a similar goal; challenges with friends; their part in their
+/// circles; the latest lines of their log; the recap; the challenges they joined). Every number is read off the same snapshots, so nothing
+/// here can disagree with a goal's
 /// own page or with a circle's.
 @MainActor
 public struct TodayView: View {
@@ -24,6 +26,7 @@ public struct TodayView: View {
     @State private var showRecap = false
     @State private var showNutrition = false
     @State private var showLog = false
+    @State private var showWeight = false
     @State private var showDashboardEditor = false
     @State private var showTracking = false
     @State private var showLockIn = false
@@ -74,25 +77,94 @@ public struct TodayView: View {
             dayPlan
         } else {
             quickActions
-            if !items.isEmpty {
-                commitments.tutorialTarget(.todayCommitments)
-                completed
-            }
-            if let costume = viewModel.costumeCelebration {
-                costumeUnlock(costume)
-            }
-            dashboard
-            if items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
-                NavigationLink {
-                    WeightTrackingView(dependencies: dependencies)
-                } label: {
-                    Label("Weight history", systemImage: "chart.xyaxis.line")
-                        .font(Typography.bodyEmphasis)
-                        .frame(minHeight: Size.minimumTouchTarget)
+        }
+    }
+
+    /// Today's goals and tiles are shown for today only, once loaded; another day shows its plan instead.
+    private var isShowingToday: Bool {
+        viewModel.state.value != nil && viewModel.selectedDay == nil
+    }
+
+    /// One of the sections the person can reorder and hide in Edit Dashboard.
+    @ViewBuilder
+    private func section(_ section: TodaySection) -> some View {
+        let shown = viewModel.layout.isVisible(section)
+        switch section {
+        case .commitments:
+            if isShowingToday {
+                if !viewModel.items.isEmpty {
+                    commitments.tutorialTarget(.todayCommitments)
+                    completed
                 }
-                .accessibilityIdentifier("today.weight")
+                if let costume = viewModel.costumeCelebration {
+                    costumeUnlock(costume)
+                }
+            }
+        case .dashboard:
+            if isShowingToday, shown {
+                dashboard
+            }
+            // Not a tile: it stays when the tiles are hidden, where it has always been.
+            if isShowingToday {
+                if viewModel.items.contains(where: { $0.goal.healthKind?.isWeightManagement == true }) {
+                    NavigationLink {
+                        WeightTrackingView(dependencies: dependencies)
+                    } label: {
+                        Label("Weight history", systemImage: "chart.xyaxis.line")
+                            .font(Typography.bodyEmphasis)
+                            .frame(minHeight: Size.minimumTouchTarget)
+                    }
+                    .accessibilityIdentifier("today.weight")
+                }
+            }
+        case .friendMatches:
+            if shown {
+                TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
+            }
+        case .challenges:
+            // Invitations waiting for an answer stay even when the section is hidden: Notifications doesn't list them.
+            GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount, invitationsOnly: !shown)
+        case .yourChallenges:
+            if shown {
+                ChallengeListSection(
+                    "Your challenges",
+                    subtitle: "Progress you log on a goal you brought counts here too",
+                    source: .joined,
+                    dependencies: dependencies,
+                    reloadToken: challengeReload + viewModel.loadCount
+                )
+            }
+        case .circles:
+            // Circle commitments waiting on the person stay even when circle progress is hidden.
+            GroupCommitmentsTodaySection(
+                dependencies: dependencies,
+                reloadToken: viewModel.loadCount == 0 ? GroupCommitmentsTodaySection.waitingForToday
+                    : viewModel.loadCount + viewModel.groupSyncCount + challengeReload
+            )
+            if shown {
+                circles
+            }
+        case .recentActivity:
+            if shown {
+                recentActivity
+            }
+        case .weeklyRecap:
+            if shown, !viewModel.items.isEmpty {
+                recapLink
             }
         }
+    }
+
+    /// The quiet way into Edit Dashboard that stays when the dashboard tiles are hidden.
+    private var editTodayLink: some View {
+        Button { showDashboardEditor = true } label: {
+            Label("Edit Today", systemImage: "slider.horizontal.3")
+                .font(Typography.footnote.weight(.semibold))
+                .foregroundStyle(colors.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("today.customize")
     }
 
     private var lobbyFriends: [FocusLobbyFriend] {
@@ -104,29 +176,6 @@ public struct TodayView: View {
                 isFocusing: $0.presence == .focusing
             )
         }
-    }
-
-    @ViewBuilder
-    private var lowerSections: some View {
-        TodayMatchCard(dependencies: dependencies, reloadToken: viewModel.loadCount)
-        GroupChallengesSection(dependencies: dependencies, reloadToken: viewModel.loadCount)
-        GroupCommitmentsTodaySection(
-            dependencies: dependencies,
-            reloadToken: viewModel.loadCount == 0 ? GroupCommitmentsTodaySection.waitingForToday
-                : viewModel.loadCount + viewModel.groupSyncCount + challengeReload
-        )
-        circles
-        recentActivity
-        if !viewModel.items.isEmpty {
-            recapLink
-        }
-        ChallengeListSection(
-            "Your challenges",
-            subtitle: "Progress you log on a goal you brought counts here too",
-            source: .joined,
-            dependencies: dependencies,
-            reloadToken: challengeReload + viewModel.loadCount
-        )
     }
 
     /// After a goal is saved: if friends have compatible commitments, a moment to say so. Never blocks or delays the goal.
@@ -146,7 +195,12 @@ public struct TodayView: View {
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         AnyView(loadedContent(items))
                     }
-                    AnyView(lowerSections)
+                    if viewModel.isLayoutKnown {
+                        ForEach(viewModel.layout.sections) { item in
+                            AnyView(section(item))
+                        }
+                    }
+                    editTodayLink
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.tabBarClearance)
@@ -179,6 +233,9 @@ public struct TodayView: View {
             }
             .navigationDestination(isPresented: $showLog) {
                 ActivityLogView(dependencies: dependencies)
+            }
+            .navigationDestination(isPresented: $showWeight) {
+                WeightTrackingView(dependencies: dependencies)
             }
             .refreshable {
                 await viewModel.load()
@@ -236,6 +293,11 @@ public struct TodayView: View {
                 Task { await viewModel.load() }
             }
         }
+        .onChange(of: showWeight) { _, shown in
+            if !shown {
+                Task { await viewModel.load() }
+            }
+        }
         .task {
             viewModel.animator.reduceMotion = reduceMotion
             await viewModel.load()
@@ -285,7 +347,7 @@ public struct TodayView: View {
 
     // MARK: Summary
 
-    /// Milo, his line for the day, and the day in three numbers. With no goals yet, the way to make one.
+    /// Milo, his line for the day, and the day in three numbers. With no goals yet, a pointer to New goal.
     private var summaryCard: some View {
         Card(padding: Spacing.md, style: .tinted) {
             VStack(alignment: .leading, spacing: Spacing.md) {
@@ -296,11 +358,10 @@ public struct TodayView: View {
                         .foregroundStyle(colors.textSecondary)
                 }
                 if viewModel.items.isEmpty {
-                    Text("Pick one thing that matters to you. Milo can help you shape it.")
+                    // One way to start: the New goal quick action below, the same with or without goals.
+                    Text("Pick one thing that matters to you. Tap New goal and Milo will help you shape it.")
                         .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                    Button("Create a goal") { showEditor = true }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("today.empty.create")
+                        .accessibilityIdentifier("today.empty.hint")
                 } else {
                     HStack(alignment: .top, spacing: Spacing.sm) {
                         TodayStat(
@@ -444,6 +505,7 @@ public struct TodayView: View {
         case .nutrition: showNutrition = true
         case .trackingSettings: showTracking = true
         case .activityLog: showLog = true
+        case .weight: showWeight = true
         case .none: showDashboardEditor = true
         }
     }

@@ -83,24 +83,28 @@ final class GroupChallengesModel {
 struct GroupChallengesSection: View {
     let dependencies: AppDependencies
     let reloadToken: Int
+    /// Only what waits on an answer: the person hid challenges on Today, but an invitation still needs a reply.
+    var invitationsOnly = false
     @State private var model: GroupChallengesModel
     @Environment(\.colors) private var colors
 
-    init(dependencies: AppDependencies, reloadToken: Int) {
+    init(dependencies: AppDependencies, reloadToken: Int, invitationsOnly: Bool = false) {
         self.dependencies = dependencies
         self.reloadToken = reloadToken
+        self.invitationsOnly = invitationsOnly
         _model = State(initialValue: GroupChallengesModel(dependencies: dependencies))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if !model.invitations.isEmpty || !model.active.isEmpty {
+            let active = invitationsOnly ? [] : model.active
+            if !model.invitations.isEmpty || !active.isEmpty {
                 SectionHeader("With friends")
             }
             ForEach(model.invitations) { group in
                 invitation(group)
             }
-            ForEach(model.active) { group in
+            ForEach(active) { group in
                 NavigationLink {
                     GroupChallengeDetailView(group: group, dependencies: dependencies)
                 } label: {
