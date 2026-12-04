@@ -89,6 +89,8 @@ public struct LifetimeScene: View {
             // So growth and the seasons' colours change smoothly on every frame, never in jumps.
             ZStack(alignment: .topLeading) {
                 blended(.back, toward: wantedBack, then: min(6, wantedBack + step), step: step, size: proxy.size)
+                // The sun, placed exactly on every frame: never stepping or doubling with the sky.
+                FinaleSun(age: age, size: proxy.size)
                 // The tree sways as a whole from its roots, on the GPU, so it costs nothing per frame.
                 blended(
                     .tree,
@@ -102,6 +104,8 @@ public struct LifetimeScene: View {
                     anchor: UnitPoint(x: 0.5, y: camera.groundY / max(1, proxy.size.height))
                 )
                 blended(.front, toward: wantedFront, then: min(6, wantedFront + frontStep), step: frontStep, size: proxy.size)
+                // Snow, petals, leaves and fireflies, live so they drift smoothly.
+                FinaleParticles(age: age, time: time)
                 // Three friends walk to the tree, climb into it and become its first pod: a Circle.
                 PodGathering(age: age, camera: camera, reducedClock: reducedClock)
                 // The person's own Milo, drawn by the real renderer so he is unmistakably him: beside
@@ -645,7 +649,6 @@ struct LifetimeRenderer {
         if wants(.front) {
             timed("gen0") { drawGenerations(into: &world, generations: [0]) }
             timed("milosFront") { drawMilos(into: &world, cam: cam, behindTree: false) }
-            timed("seasonParticles") { drawSeasonParticles(into: &context) }
             timed("foreground") { drawForeground(into: &context, cam: cam) }
         }
         #if DEBUG
@@ -667,21 +670,8 @@ struct LifetimeRenderer {
                 endPoint: CGPoint(x: 0, y: size.height * 0.85)
             )
         )
-        // The moon of the dark garden becomes the sun as the year turns, with a soft halo.
-        let p = age / 6
-        let sun = YearLook.RGB(0xE9F0C0).mixed(YearLook.RGB(0xFFE9A8), min(1, p / 0.2))
-        let arc = sin(Double.pi * min(1, p))
-        let center = CGPoint(x: size.width * (0.8 - 0.1 * arc), y: size.height * (0.27 - 0.07 * arc))
-        let radius = size.width * (0.16 + 0.1 * min(1, p / 0.3))
-        context.fill(
-            Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
-            with: .radialGradient(
-                Gradient(colors: [sun.color(0.95), sun.color(0.3 * (0.4 + 0.6 * look.daylight)), sun.color(0)]),
-                center: center,
-                startRadius: 0,
-                endRadius: radius
-            )
-        )
+        // The sun (the moon of the dark garden at first) is not part of this picture: it moves on
+        // every frame, so it is drawn live on its own (`FinaleSun`).
     }
 
     /// A few soft clouds drifting slowly, from Day 30.
@@ -1119,16 +1109,15 @@ struct LifetimeRenderer {
     /// What drifts through the air, by season: fireflies in the dark garden, blossom petals in spring,
     /// pollen in summer, falling leaves in autumn, snow in winter, petals again at the end. At most
     /// 26 in all, drawn in screen space, and none at all under Reduce Motion.
-    private func drawSeasonParticles(into context: inout some ScenePainter) {
+    /// What falls through the air, by the season it is: fireflies at night, petals with the
+    /// blossom, leaves in autumn, snow in winter. Drawn live on every frame (`FinaleParticles`).
+    func drawSeasonParticles(into context: inout some ScenePainter) {
         guard time != 0 else { return }
-        let p = age / 6
-        func window(_ lo: Double, _ hi: Double, fadeIn: Double = 0.04, fadeOut: Double = 0.04) -> Double {
-            min(1, max(0, (p - lo) / fadeIn)) * min(1, max(0, (hi - p) / fadeOut))
-        }
-        let fireflies = window(-1, 0.12) + 0.25 * window(0.4, 0.62)
-        let petals = window(0.1, 0.4) + window(0.86, 2, fadeIn: 0.06)
-        let leaves = window(0.55, 0.78)
-        let snow = window(0.72, 0.9)
+        let look = look
+        let fireflies = max(0, min(1, 1 - look.daylight * 1.6))
+        let petals = look.blossom
+        let leaves = max(0, min(1, look.bare * 4)) * (1 - look.snow)
+        let snow = look.snow
         let w = Double(size.width), h = Double(size.height)
         for i in 0 ..< 26 {
             let phase = L.rnd(i, 71)
@@ -1969,5 +1958,47 @@ final class FoliageBatch {
         ribs = Path()
         petals = Path()
         hearts = Path()
+    }
+}
+
+/// The moon of the dark garden that becomes the sun as the year turns, with a soft halo, rising a
+/// little across the sky. Drawn live, one soft circle, so it glides instead of stepping with the sky
+/// picture behind it.
+struct FinaleSun: View {
+    let age: Double
+    let size: CGSize
+
+    var body: some View {
+        let p = min(1, max(0, age / 6))
+        let look = YearLook.at(progress: p)
+        let sun = YearLook.RGB(0xE9F0C0).mixed(YearLook.RGB(0xFFE9A8), min(1, p / 0.2))
+        let arc = sin(Double.pi * p)
+        let center = CGPoint(x: size.width * (0.8 - 0.1 * arc), y: size.height * (0.27 - 0.07 * arc))
+        let radius = size.width * (0.16 + 0.1 * min(1, p / 0.3))
+        Circle()
+            .fill(RadialGradient(
+                colors: [sun.color(0.95), sun.color(0.3 * (0.4 + 0.6 * look.daylight)), sun.color(0)],
+                center: .center,
+                startRadius: 0,
+                endRadius: radius
+            ))
+            .frame(width: radius * 2, height: radius * 2)
+            .position(center)
+            .allowsHitTesting(false)
+    }
+}
+
+/// The season's falling things (snow, petals, leaves, fireflies), live on every frame so they drift
+/// smoothly. A couple of dozen small shapes: cheap to draw each frame.
+struct FinaleParticles: View {
+    let age: Double
+    let time: Double
+
+    var body: some View {
+        Canvas { context, size in
+            LifetimeRenderer(leaves: [], peas: [], age: age, time: time, size: size, layer: .front)
+                .drawSeasonParticles(into: &context)
+        }
+        .allowsHitTesting(false)
     }
 }
