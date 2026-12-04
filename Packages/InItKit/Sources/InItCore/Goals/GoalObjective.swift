@@ -41,34 +41,47 @@ public enum GoalObjective: String, Sendable, Codable, CaseIterable, Identifiable
     /// Recognises an outcome in a goal's name. A name that already states something measurable ("Run 5 km a week",
     /// "Sleep 8 hours") is a commitment, not an outcome, and returns `nil`.
     public static func recognize(_ title: String) -> GoalObjective? {
-        let text = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard !text.isEmpty, TypedGoalShape.infer(from: text) == nil else { return nil }
         return patterns.first { _, expressions in
             expressions.contains { text.range(of: $0, options: .regularExpression) != nil }
         }?.objective
     }
 
+    /// The whole name has to be the outcome: it may start with "I want to" and must end with the outcome's word. So
+    /// "Become stronger" is an outcome but "Become a stronger writer" and "Buy groceries in bulk" are not. A miss means
+    /// no suggestion, which is always better than suggesting the wrong thing.
+    private static let lead = #"^(i (want|need|would like|'d like|am going|'m going) to |i will |to )?"#
+    private static let my = #"(\s+(my|your|some|more|a lot more|overall))?\s+"#
+
     /// In order of precedence: "lose weight and get stronger" is about weight first.
     private static let patterns: [(objective: GoalObjective, expressions: [String])] = [
-        (.quitNicotine, [#"\b(quit|stop|give up|cut)\b.*\b(nicotine|smoking|vaping|vape|cigarettes|cigs)\b"#, #"\bnicotine[- ]free\b"#]),
+        (.quitNicotine, [
+            lead + #"(quit|stop|give up|cut out|cut down on|cut back on)(\s+\w+)?\s+(nicotine|smoking|vaping|vape|cigarettes|cigs)$"#,
+            lead + #"(go |be |stay )?nicotine[- ]free$"#,
+        ]),
         (.loseWeight, [
-            #"\blos(e|ing)\b.*\b(weight|pounds|lbs|kg|kilos|fat)\b"#,
-            #"\bweight loss\b"#,
-            #"\b(drop|shed)\b.*\b(weight|pounds|lbs|kg)\b"#,
-            #"\bslim down\b"#,
+            lead + #"(lose|drop|shed)(\s+\w+){0,2}\s+(weight|pounds|lbs|kg|kilos|body fat|fat)$"#,
+            lead + #"slim down$"#,
+            #"^weight loss$"#,
         ]),
-        (.gainWeight, [#"\b(gain|put on)\b.*\bweight\b"#, #"\bbulk( up)?\b"#]),
-        (.getStronger, [#"\b(get|be|become)\b.*\bstronger\b"#, #"\b(build|gain)\b.*\bmuscle\b"#]),
-        // A bare word ("Cardio", "Fitness habit") names an activity; it takes a verb of improving to be an outcome.
-        (.improveCardio, [#"\b(improve|better|build|boost|increase|work on)\b.*\b(cardio|endurance|stamina)\b"#]),
+        (.gainWeight, [lead + #"(gain|put on)(\s+\w+)?\s+weight$"#, lead + #"bulk(ing)? up$"#]),
+        (.getStronger, [lead + #"(get|be|become)(\s+(much|a lot))?\s+stronger$"#, lead + #"(build|gain)"# + my + #"muscle$"#]),
+        (.improveCardio, [lead + #"(improve|build|boost|increase|work on)"# + my + #"(cardio|endurance|stamina)$"#]),
         (.improveFitness, [
-            #"\b(get|be|become)\b.*\bfit(ter)?\b"#,
-            #"\b(improve|better|boost|work on)\b.*\bfitness\b"#,
-            #"\b(get|stay|be)\b.*\bin shape\b"#,
+            lead + #"(get|be|become|stay)(\s+(more|really))?\s+fit(ter)?$"#,
+            lead + #"(improve|boost|work on)"# + my + #"fitness$"#,
+            lead + #"(get|stay)\s+(back\s+)?in shape$"#,
         ]),
-        (.improveSleep, [#"\b(improve|fix|better)\b.*\bsleep\b"#, #"\bsleep better\b"#]),
-        (.beMoreProductive, [#"\b(be|get|become|feel)\b.*\bproductive\b"#, #"\b(improve|boost|increase)\b.*\bproductivity\b"#]),
-        (.getHealthier, [#"\b(get|be|become|feel|live)\b.*\bhealth(y|ier)\b"#]),
+        (.improveSleep, [lead + #"(improve|fix)"# + my + #"sleep$"#, lead + #"sleep better$"#, #"^better sleep$"#]),
+        (.beMoreProductive, [
+            lead + #"(be|get|become|feel)(\s+(more|a lot more))?\s+productive$"#,
+            lead + #"(improve|boost|increase)"# + my + #"productivity$"#,
+        ]),
+        (.getHealthier, [
+            lead + #"(get|be|become|feel|stay)(\s+(more|a lot))?\s+health(y|ier)$"#,
+            lead + #"(live|lead)\s+a\s+health(y|ier)\s+life(style)?$"#,
+        ]),
     ]
 
     /// The commitments Milo proposes, in the order shown. Small, adjustable and never more than a handful.
@@ -100,7 +113,10 @@ public enum GoalObjective: String, Sendable, Codable, CaseIterable, Identifiable
     public func recommendations(ownerID: UserID, existing goals: [Goal], now: Date) -> [ObjectiveRecommendation] {
         commitments.map { suggestion in
             let candidate = suggestion.makeGoal(ownerID: ownerID, now: now)
-            return ObjectiveRecommendation(suggestion: suggestion, existing: GoalSimilarity.similar(to: candidate, among: goals).first)
+            // Only a goal measured the same way can stand in for the commitment ("Walk the dog" isn't 6,000 steps).
+            let covering = GoalSimilarity.similar(to: candidate, among: goals)
+                .first { $0.target.metric.sameKind(as: candidate.target.metric) }
+            return ObjectiveRecommendation(suggestion: suggestion, existing: covering)
         }
     }
 

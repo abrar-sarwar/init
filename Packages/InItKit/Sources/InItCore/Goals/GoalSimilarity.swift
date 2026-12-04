@@ -6,7 +6,7 @@ import Foundation
 /// nothing is merged or changed. Commitments that merely serve the same aim (a daily step goal and a weekly running goal)
 /// are not similar: what is measured differs.
 public enum GoalSimilarity {
-    /// Active goals that look like the same commitment as `candidate`, most alike first.
+    /// Active goals that look like the same commitment as `candidate`, in the order given.
     public static func similar(to candidate: Goal, among goals: [Goal]) -> [Goal] {
         goals.filter { !$0.isArchived && $0.id != candidate.id && isSimilar(candidate, $0) }
     }
@@ -30,18 +30,20 @@ public enum GoalSimilarity {
         return overlap >= 0.75
     }
 
-    /// What a goal measures, in one word: from its automatic source, then its unit, then its name.
+    /// What a goal measures, in one word: from its automatic source, then the activity its name names, then its unit.
+    /// The name comes before the unit because a unit like "km" or "pages" fits several activities ("Walk 5 km" is
+    /// walking, "Write 1 page" is not reading).
     static func concept(of goal: Goal) -> String? {
         if goal.tracking == .automaticWhenAuthorized, let source = goal.trackingSource, let concept = sourceConcepts[source] {
-            return concept
-        }
-        if let unit = goal.target.metric.unitLabelIfAny, let concept = concept(forWord: unit.lowercased()) {
             return concept
         }
         for word in goal.title.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init) {
             if let concept = concept(forWord: word) {
                 return concept
             }
+        }
+        if let unit = goal.target.metric.unitLabelIfAny, let concept = concept(forWord: unit.lowercased()) {
+            return concept
         }
         return nil
     }
@@ -68,10 +70,12 @@ public enum GoalSimilarity {
     /// A word maps to what it measures. "Gym" and "lift" are both strength work; "run" is not "steps".
     private static let conceptWords: [(concept: String, words: Set<String>)] = [
         ("steps", ["step", "steps", "walk", "walks", "walking"]),
-        ("running", ["run", "runs", "running", "jog", "jogging", "km", "miles", "mile"]),
+        ("running", ["run", "runs", "running", "jog", "jogging"]),
+        ("cycling", ["cycle", "cycling", "bike", "biking", "ride", "rides"]),
+        ("swimming", ["swim", "swims", "swimming", "laps"]),
         ("strength", ["gym", "lift", "lifting", "strength", "weights", "weightlifting"]),
         ("sleep", ["sleep", "sleeping", "bedtime"]),
-        ("reading", ["read", "reading", "book", "books", "pages", "page", "chapters", "chapter"]),
+        ("reading", ["read", "reading", "book", "books", "chapters", "chapter"]),
         ("water", ["water", "glasses", "glass", "hydrate", "hydration"]),
         ("mindfulness", ["meditate", "meditation", "mindful", "mindfulness"]),
         ("nicotine", ["nicotine", "smoking", "smoke", "vape", "vaping", "cigarettes"]),
@@ -83,13 +87,22 @@ public enum GoalSimilarity {
         "weekly", "month", "monthly", "goal", "more", "i", "get", "do", "go", "at", "least", "times", "in",
     ]
 
+    /// Numbers count as words here: with no activity to compare, "Project 1" and "Project 2" are different goals.
     static func words(_ title: String) -> Set<String> {
-        Set(title.lowercased().split { !$0.isLetter }.map(String.init).filter { !fillerWords.contains($0) })
+        Set(title.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !fillerWords.contains($0) })
     }
 }
 
 extension GoalMetric {
     /// The unit a count or quantity goal is measured in; `nil` for time and done/not-done goals.
+    /// Both count, both measure an amount, both are time, or both are done/not-done; the unit itself may differ.
+    func sameKind(as other: GoalMetric) -> Bool {
+        switch (self, other) {
+        case (.count, .count), (.quantity, .quantity), (.duration, .duration), (.completion, .completion): true
+        default: false
+        }
+    }
+
     var unitLabelIfAny: String? {
         switch self {
         case let .count(unit), let .quantity(unit): unit

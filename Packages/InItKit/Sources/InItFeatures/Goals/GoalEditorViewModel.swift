@@ -73,8 +73,10 @@ public final class GoalEditorViewModel {
     public private(set) var objectiveDismissed = false
     /// An active goal that looks like the one about to be created. Saving waits for the person's choice.
     public private(set) var similarGoal: Goal?
-    /// The person chose to create a separate goal although a similar one exists.
-    private var createsDespiteSimilar = false
+    /// The similar goal the person already said to keep alongside this one. Any other similar goal is still raised.
+    private var acceptedSimilarID: GoalID?
+    /// Whether Milo's commitments are offered at all. Off where the caller keeps its own list of goals (onboarding).
+    private let offersObjectives: Bool
     private var activeGoals: [Goal] = []
 
     public var detail = ""
@@ -238,10 +240,12 @@ public final class GoalEditorViewModel {
         category: GoalCategory? = nil,
         proposal: GoalProposal? = nil,
         newGoalID: GoalID = GoalID(),
+        offersObjectives: Bool = true,
         now: @escaping () -> Date = Date.init
     ) {
         ownerID = dependencies.currentUserID
         self.newGoalID = newGoalID
+        self.offersObjectives = offersObjectives
         repository = dependencies.goals
         trackingStore = dependencies.tracking.store
         self.dependencies = dependencies
@@ -1069,15 +1073,22 @@ public final class GoalEditorViewModel {
         guard let goal = buildGoal() else { return nil }
         isSaving = true
         defer { isSaving = false }
-        if !isEditing, !createsDespiteSimilar,
-           let similar = await GoalSimilarity.similar(to: goal, among: loadActiveGoals()).first {
-            similarGoal = similar
-            return nil
+        if !isEditing {
+            // Its own commitments (saved by an earlier attempt that partly failed) are not rivals.
+            let others = await loadActiveGoals().filter { $0.objectiveID != goal.id }
+            if let similar = GoalSimilarity.similar(to: goal, among: others).first(where: { $0.id != acceptedSimilarID }) {
+                similarGoal = similar
+                return nil
+            }
         }
         do {
             try await repository.save(goal)
             await AchievementEventPublisher(dependencies: dependencies).goalCreated(goal)
-            await saveChosenCommitments(toward: goal)
+            guard await saveChosenCommitments(toward: goal) else {
+                // The goal is saved; saving again finishes the commitments without duplicating any (stable ids).
+                validationMessage = "Some of the picked goals couldn't be added. Tap Create goal to try again."
+                return nil
+            }
             if let direction = healthKind?.weightDirection {
                 await saveWeightPlan(for: goal, direction: direction)
             }
@@ -1111,7 +1122,7 @@ public final class GoalEditorViewModel {
     }
 
     private func recognizeObjective() {
-        guard !isEditing, !objectiveDismissed else { return }
+        guard !isEditing, offersObjectives, !objectiveDismissed else { return }
         var found = GoalObjective.recognize(title)
         // Picking a specialised health setup replaces the name; keep the suggestions it belongs to.
         if found == nil, let healthKind, let current = objective, current.healthKind == healthKind {
@@ -1149,9 +1160,9 @@ public final class GoalEditorViewModel {
         await selectHealthGoal(kind)
     }
 
-    /// The person chose to create this goal next to the similar one.
-    public func createSeparately() async -> Goal? {
-        createsDespiteSimilar = true
+    /// The person chose to create this goal next to `similar`.
+    public func createSeparately(alongside similar: Goal) async -> Goal? {
+        acceptedSimilarID = similar.id
         similarGoal = nil
         return await save()
     }
@@ -1160,25 +1171,46 @@ public final class GoalEditorViewModel {
         similarGoal = nil
     }
 
-    /// An editor for the similar goal, so the person can change it instead of adding another.
-    public func editorForSimilarGoal() -> GoalEditorViewModel? {
-        guard let similarGoal else { return nil }
-        return GoalEditorViewModel(dependencies: dependencies, goal: similarGoal, now: now)
+    /// An editor for the similar goal, so the person can change it instead of adding another. Takes the goal the dialog
+    /// presented, because the dialog may clear `similarGoal` before its button runs.
+    public func editor(forSimilar similar: Goal) -> GoalEditorViewModel {
+        GoalEditorViewModel(dependencies: dependencies, goal: similar, now: now)
     }
 
     /// Adds the commitments the person picked, each linked to `objectiveGoal`. An existing goal that already covers
     /// one is linked rather than duplicated; its target and progress are untouched.
-    private func saveChosenCommitments(toward objectiveGoal: Goal) async {
-        guard !isEditing else { return }
+    /// Returns false when any could not be saved; calling again is safe, because each commitment's id is derived from
+    /// the objective and the suggestion.
+    private func saveChosenCommitments(toward objectiveGoal: Goal) async -> Bool {
+        guard !isEditing, offersObjectives else { return true }
         let coordinator = TrackingCoordinator(dependencies: dependencies)
+        var allSaved = true
         for recommendation in recommendations where chosenRecommendations.contains(recommendation.id) {
-            if var linked = recommendation.existing {
+            if let existing = recommendation.existing {
+                // Read it again: it may have changed since the form opened. Only the link is written, and a goal
+                // already working toward another objective keeps that link.
+                guard var linked = try? await repository.goal(id: existing.id) else {
+                    allSaved = false
+                    continue
+                }
+                guard linked.objectiveID == nil || linked.objectiveID == objectiveGoal.id else { continue }
                 linked.objectiveID = objectiveGoal.id
-                try? await repository.save(linked)
+                do {
+                    try await repository.save(linked)
+                } catch {
+                    allSaved = false
+                }
+                continue
+            }
+            let id = GoalID(StableID.uuid("objective-commitment|\(objectiveGoal.id)|\(recommendation.id)"))
+            if await (try? repository.goal(id: id)) != nil {
                 continue
             }
             var goal = recommendation.suggestion.makeGoal(ownerID: ownerID, now: now())
-            goal.objectiveID = objectiveGoal.id
+            goal = Goal(
+                id: id, ownerID: goal.ownerID, title: goal.title, category: goal.category, target: goal.target,
+                objectiveID: objectiveGoal.id, createdAt: goal.createdAt
+            )
             // Like any new goal: filled in by Apple Health when that reading is already connected.
             let healthSource = TrackingImporter.suitableSources(metric: goal.target.metric, category: goal.category)
                 .compactMap(TrackingSource.source).first { $0.permission == .health }
@@ -1193,9 +1225,10 @@ public final class GoalEditorViewModel {
                 await AchievementEventPublisher(dependencies: dependencies).goalCreated(goal)
                 await GoalReminderService(dependencies: dependencies).refresh(goal)
             } catch {
-                validationMessage = "Some of the suggested goals couldn't be added. You can add them later."
+                allSaved = false
             }
         }
+        return allSaved
     }
 
     static func format(_ value: Double) -> String {

@@ -12,6 +12,9 @@ public struct GoalEditorView: View {
     @State private var viewModel: GoalEditorViewModel
     @State private var showOptions = false
     @State private var showTracking = false
+    /// The form now edits the similar goal the person chose to change: saving it is an edit, not a new goal, so the
+    /// caller's "created" callback isn't called.
+    @State private var editsSimilarGoal = false
     private let onSaved: (Goal) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
@@ -169,16 +172,15 @@ public struct GoalEditorView: View {
             }),
             titleVisibility: .visible,
             presenting: viewModel.similarGoal
-        ) { _ in
+        ) { similar in
             Button("Edit existing goal") {
-                if let editor = viewModel.editorForSimilarGoal() {
-                    viewModel = editor
-                }
+                editsSimilarGoal = true
+                viewModel = viewModel.editor(forSimilar: similar)
             }
             Button("Use existing goal") { dismiss() }
             Button("Create a separate goal") {
                 Task {
-                    if let goal = await viewModel.createSeparately() {
+                    if let goal = await viewModel.createSeparately(alongside: similar) {
                         onSaved(goal)
                         dismiss()
                     }
@@ -278,7 +280,9 @@ public struct GoalEditorView: View {
             Button {
                 Task {
                     if let goal = await viewModel.save() {
-                        onSaved(goal)
+                        if !editsSimilarGoal {
+                            onSaved(goal)
+                        }
                         dismiss()
                     }
                 }

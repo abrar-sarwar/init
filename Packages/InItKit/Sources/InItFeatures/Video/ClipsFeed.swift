@@ -392,9 +392,14 @@ public struct ClipsFeedView: View {
                     if await viewModel.adopt(proposal) != nil {
                         onGoalCreated()
                     } else if viewModel.adoptionNeedsReview, dependencies != nil {
-                        // The editor raises the similar goal before anything is created.
-                        pendingJourneyEdit = proposal
-                        self.proposal = nil
+                        // The editor raises the similar goal before anything is created. The sheet may already have
+                        // closed while the goals were read: then open the editor now instead of on its dismissal.
+                        if self.proposal == nil {
+                            editingJourney = proposal
+                        } else {
+                            pendingJourneyEdit = proposal
+                            self.proposal = nil
+                        }
                     }
                 }
             }

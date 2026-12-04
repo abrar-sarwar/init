@@ -51,6 +51,9 @@ struct GoalObjectiveTests {
     @Test("Concrete commitments and unrelated goals are not outcomes", arguments: [
         "Walk 8000 steps", "Run 5 km a week", "Sleep 8 hours", "Read 20 pages", "Learn guitar", "Go to the gym 3 times a week", "",
         "Fitness habit 0", "Cardio", "Healthy breakfast", "Productive mornings club",
+        // Found by review: a common verb far from a keyword is not an outcome.
+        "Buy groceries in bulk", "Bulk-cook meals on Sunday", "Work on my fitness app", "Get my outfit to fit",
+        "Become a stronger writer", "Build muscle memory on piano", "Build a cardio playlist", "Get healthy snacks for the kids",
     ])
     func concreteNamesAreNotOutcomes(title: String) {
         #expect(GoalObjective.recognize(title) == nil)
@@ -89,6 +92,29 @@ struct GoalObjectiveTests {
         #expect(GoalSimilarity.isSimilar(goal("Daily step goal"), existing))
         #expect(GoalSimilarity.isSimilar(goal("Read 10 pages", .quantity(unitLabel: "pages"), 10), goal("Read more")))
         #expect(GoalSimilarity.isSimilar(goal("Lose weight", kind: .loseWeight), goal("Maintain weight", kind: .maintainWeight)))
+    }
+
+    @Test("A unit is read through the activity the name names")
+    func unitsFollowTheActivity() {
+        #expect(!GoalSimilarity.isSimilar(
+            goal("Write 1 page a day", .quantity(unitLabel: "pages"), 1),
+            goal("Read 10 pages a day", .quantity(unitLabel: "pages"), 10)
+        ))
+        #expect(!GoalSimilarity.isSimilar(
+            goal("Cycle 20 km a week", .quantity(unitLabel: "km"), 20, .weekly),
+            goal("Run 10 km a week", .quantity(unitLabel: "km"), 10, .weekly)
+        ))
+        #expect(GoalSimilarity.isSimilar(
+            goal("Walk 5 km a day", .quantity(unitLabel: "km"), 5),
+            goal("Walk 10,000 steps a day", .quantity(unitLabel: "steps"), 10_000)
+        ))
+    }
+
+    @Test("Only a goal measured the same way is offered as covering a commitment")
+    func linkingNeedsTheSameMeasure() {
+        let dog = goal("Walk the dog")
+        let recommendations = GoalObjective.loseWeight.recommendations(ownerID: me, existing: [dog], now: now)
+        #expect(recommendations.allSatisfy { $0.existing == nil })
     }
 
     @Test("Commitments that only share an aim can coexist")

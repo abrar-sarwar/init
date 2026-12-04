@@ -126,10 +126,11 @@ struct ObjectiveEditorTests {
         #expect(editor.similarGoal?.id == existing.id)
         #expect(try await goals(deps).count == 1, "nothing was created while the person decides")
 
-        let edit = try #require(editor.editorForSimilarGoal())
+        let similar = try #require(editor.similarGoal)
+        let edit = editor.editor(forSimilar: similar)
         #expect(edit.isEditing && edit.title == "Walk 10,000 steps")
 
-        let separate = try #require(await editor.createSeparately())
+        let separate = try #require(await editor.createSeparately(alongside: similar))
         #expect(try await goals(deps).count == 2)
         #expect(separate.id != existing.id)
         let untouched = try await deps.goals.goal(id: existing.id)
@@ -172,6 +173,7 @@ struct ObjectiveEditorTests {
         onboarding.customGoalTitle = "I want to lose weight"
         await onboarding.proposeCustomGoal()
         #expect(onboarding.objective == .loseWeight)
+        #expect(onboarding.suggestions.first?.title == "I want to lose weight", "their own words stay the first idea")
         #expect(onboarding.suggestions.map(\.title).contains("Walk 6,000 steps"))
         #expect(onboarding.suggestion == nil)
         #expect(try await goals(deps).isEmpty)
@@ -181,5 +183,121 @@ struct ObjectiveEditorTests {
         onboarding.customGoalTitle = "Read 20 pages a day"
         await onboarding.proposeCustomGoal()
         #expect(onboarding.objective == nil)
+    }
+
+    @Test("Onboarding: a commitment like one already planted is raised once, then both are kept")
+    func onboardingRaisesSimilarOnce() async {
+        var deps = dependencies()
+        deps.auth = FixedSessionAuthRepository(session: AuthSession(userID: deps.currentUserID, email: "sam@example.com", expiresAt: nil))
+        let session = SessionController(dependencies: deps)
+        await session.refresh()
+        let onboarding = OnboardingViewModel(dependencies: deps, session: session, reduceMotion: true)
+        onboarding.customGoalTitle = "Read 10 pages a day"
+        await onboarding.proposeCustomGoal()
+        await onboarding.confirmGoal()
+        #expect(onboarding.goals.count == 1)
+        onboarding.customGoalTitle = "Read a chapter every day"
+        await onboarding.proposeCustomGoal()
+        await onboarding.confirmGoal()
+        #expect(onboarding.goals.count == 1)
+        #expect(onboarding.errorMessage?.contains("Read 10 pages a day") == true)
+        await onboarding.confirmGoal()
+        #expect(onboarding.goals.count == 2, "confirming again keeps both")
+    }
+
+    @Test("Commitments that fail to save keep the form open, and trying again adds each exactly once")
+    func partialFailureCanBeRetried() async throws {
+        var deps = dependencies()
+        let flaky = FlakyGoals(base: deps.goals, failing: ["Sleep 7 hours"])
+        deps.goals = flaky
+        let editor = editor(deps)
+        editor.title = "Improve my fitness"
+        editor.toggleRecommendation("objective-walk")
+        editor.toggleRecommendation("objective-sleep")
+        #expect(await editor.save() == nil)
+        #expect(editor.validationMessage != nil)
+        let retried = try #require(await editor.save())
+        let all = try await goals(deps)
+        #expect(all.count == 3)
+        #expect(all.filter { $0.title == "Walk 6,000 steps" }.count == 1)
+        #expect(all.filter { $0.objectiveID == retried.id }.count == 2)
+    }
+
+    @Test("Keeping a goal next to one similar goal doesn't silence a different one")
+    func acceptanceIsPerGoal() async throws {
+        let deps = dependencies()
+        let steps = Goal(
+            ownerID: deps.currentUserID, title: "Walk 10,000 steps", category: .fitness,
+            target: GoalTarget(metric: .quantity(unitLabel: "steps"), value: 10_000, cadence: .daily), createdAt: now
+        )
+        let reading = Goal(
+            ownerID: deps.currentUserID, title: "Read every day", category: .reading,
+            target: GoalTarget(metric: .completion, value: 1, cadence: .daily), createdAt: now
+        )
+        try await deps.goals.save(steps)
+        try await deps.goals.save(reading)
+        let editor = editor(deps)
+        editor.title = "Walk more"
+        editor.cadence = .daily
+        #expect(await editor.save() == nil)
+        let first = try #require(editor.similarGoal)
+        #expect(first.id == steps.id)
+        editor.dismissSimilar()
+        editor.title = "Read a book"
+        editor.cadence = .daily
+        #expect(await editor.createSeparately(alongside: first) == nil, "a different similar goal is still raised")
+        #expect(editor.similarGoal?.id == reading.id)
+    }
+
+    @Test("A goal already working toward another objective keeps its link")
+    func linkedGoalIsNotStolen() async throws {
+        let deps = dependencies()
+        let other = GoalID()
+        var steps = Goal(
+            ownerID: deps.currentUserID, title: "Walk 8,000 steps", category: .fitness,
+            target: GoalTarget(metric: .quantity(unitLabel: "steps"), value: 8000, cadence: .daily), createdAt: now
+        )
+        steps.objectiveID = other
+        try await deps.goals.save(steps)
+        let editor = editor(deps)
+        await editor.loadTrackingContext()
+        editor.title = "Lose weight"
+        editor.toggleRecommendation("objective-walk")
+        _ = try #require(await editor.save())
+        #expect(try await deps.goals.goal(id: steps.id).objectiveID == other)
+    }
+}
+
+/// A goal store that fails the first save of the named goals, like a dropped connection would.
+private actor FlakyGoals: GoalRepository {
+    private let base: any GoalRepository
+    private var failing: Set<String>
+
+    init(base: any GoalRepository, failing: Set<String>) {
+        self.base = base
+        self.failing = failing
+    }
+
+    func goals(ownedBy userID: UserID) async throws -> [Goal] {
+        try await base.goals(ownedBy: userID)
+    }
+
+    func goal(id: GoalID) async throws -> Goal {
+        try await base.goal(id: id)
+    }
+
+    func save(_ goal: Goal) async throws {
+        if failing.remove(goal.title) != nil {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try await base.save(goal)
+    }
+
+    func entries(for goalID: GoalID) async throws -> [ProgressEntry] {
+        try await base.entries(for: goalID)
+    }
+
+    func record(_ entry: ProgressEntry) async throws {
+        try await base.record(entry)
     }
 }
