@@ -77,6 +77,14 @@ public enum ProfileMediaPath {
         return name
     }
 
+    /// Whether `url` is the bare object path the server returns for `owner`'s picture of `kind` (migration 0034): a
+    /// relative path in their own folder. Any URL with a scheme or host (an https link from anywhere, a file) is not.
+    public static func isStoredPath(_ url: URL?, kind: MediaKind, owner: UserID) -> Bool {
+        guard let url, kind == .avatar || kind == .banner, url.scheme == nil, url.host() == nil else { return false }
+        let path = url.relativeString
+        return Self.owner(of: path) == owner && path.hasPrefix("\(folder(of: owner))/\(kind.rawValue)-")
+    }
+
     /// The owner of a well-formed object name, as the bucket's policies read it; `nil` for anything else.
     public static func owner(of objectName: String) -> UserID? {
         let parts = objectName.split(separator: "/", omittingEmptySubsequences: false)

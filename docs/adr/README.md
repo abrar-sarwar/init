@@ -33,3 +33,4 @@
 | [0035](0035-objectives-and-similar-goals.md) | Broad outcomes get optional supporting commitments linked by one field; similar goals are warned about, never merged |
 | [0036](0036-profile-pictures-and-settings.md) | A person's own photo and banner are cropped to fixed formats on the device; Settings shows only what works |
 | [0037](0037-editable-today-layout.md) | Today's section order, hidden sections and goals put first extend the per-account dashboard record on the device; not synced (no backend table) |
+| [0038](0038-friend-profile.md) | A friend's profile shows only what a friendship earns: one server function filters circles, running challenges, mutual friends, achievements and shared goals (never a private one); pictures are own-folder paths and the banner is for friends only |

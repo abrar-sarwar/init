@@ -76,6 +76,9 @@ public struct AppDependencies: Sendable {
     /// Circle conversations. `nil` where messaging isn't available.
     public var messages: (any MessageRepository)?
     public var friends: (any FriendRepository)?
+    /// What an accepted friend's profile shows beyond their name: shared circles, challenges, mutual friends, the
+    /// achievements and goals they share. `nil` without friends.
+    public var friendProfileDetails: (any FriendProfileDetailsRepository)?
     /// Matching contacts against accounts that chose to be found. `nil` without the backend.
     public var contactMatcher: (any ContactMatching)?
     /// Challenges with friends, kept on the server. `nil` without the backend.

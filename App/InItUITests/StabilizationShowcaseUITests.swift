@@ -93,6 +93,16 @@ final class StabilizationShowcaseUITests: XCTestCase {
         let app = UITestSupport.launchFresh(extraArguments: ["--ui-test-sample-friends"])
         let stamp = UITestSupport.createAccount(app, test: self)
         UITestSupport.onboard(app, test: self, goalTitle: nil, handle: "pals\(stamp)")
+        // Join a circle Maya (sample) is in, so her profile has a circle and a goal in common to show.
+        UITestSupport.tab("Circles", in: app).tap()
+        UITestSupport.tap("circles.section.discover", in: app)
+        UITestSupport.type("Couch to 5K", into: app.textFields["circles.search"])
+        UITestSupport.dismissKeyboard(app)
+        if app.staticTexts["Couch to 5K"].waitForExistence(timeout: 8) {
+            app.staticTexts["Couch to 5K"].firstMatch.tap()
+            UITestSupport.tap("circle.join", in: app)
+            UITestSupport.dismissAchievementCelebrations(app)
+        }
         UITestSupport.tab("Profile", in: app).tap()
         UITestSupport.tap("profile.friends", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["screen.friends"].waitForExistence(timeout: 10))
@@ -100,8 +110,31 @@ final class StabilizationShowcaseUITests: XCTestCase {
         shoot("10-friends-list")
         UITestSupport.tap("friends.person.maya.runs", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["screen.friendProfile"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["friend.banner"].exists, "her banner across the top")
+        XCTAssertTrue(app.descendants(matching: .any)["friend.milo"].waitForExistence(timeout: 8), "her Milo, which she shows")
         shoot("11-friend-profile")
         app.swipeUp()
         shoot("12-friend-profile-lower")
+
+        // Each part in turn, from the top.
+        app.swipeDown()
+        app.swipeDown()
+        let parts: [(id: String, anchor: String, shot: String)] = [
+            ("friend.shared", "What you share", "13-friend-profile-shared"),
+            ("friend.achievements", "Achievements", "14-friend-profile-achievements"),
+            ("friend.goals", "Goals shared with your circles", "15-friend-profile-goals"),
+            ("friend.block", "Block @maya.runs", "16-friend-profile-actions"),
+        ]
+        for part in parts {
+            XCTAssertTrue(app.descendants(matching: .any)[part.id].waitForExistence(timeout: 8), "\(part.id) is shown")
+            let anchor = app.staticTexts[part.anchor].exists ? app.staticTexts[part.anchor] : app.buttons[part.anchor]
+            for _ in 0 ..< 6 where !(anchor.exists && anchor.isHittable) {
+                app.swipeUp()
+            }
+            shoot(part.shot)
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["friend.shared.friends"].exists, "mutual friends are listed")
+        XCTAssertFalse(app.staticTexts["Locked In"].exists, "a private achievement is not shown")
+        XCTAssertFalse(app.staticTexts["Road Runner"].exists, "a health-derived achievement is not shown")
     }
 }
