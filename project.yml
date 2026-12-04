@@ -48,6 +48,9 @@ targets:
     dependencies:
       - package: InItKit
         product: InItComposition
+      # Embedded app extensions (docs/NOTIFICATIONS.md, "Outside the app"). Each links only InItNotificationUI.
+      - target: InItNotificationService
+      - target: InItNotificationContent
     configFiles:
       Debug-Development: Config/Development.xcconfig
       Release-Development: Config/Development.xcconfig
@@ -69,6 +72,9 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
+        # Messages arrive as communication notifications (sender's picture) once the capability is enabled.
+        NSUserActivityTypes:
+          - INSendMessageIntent
         # Lets development builds reach a Supabase stack on this Mac (http://127.0.0.1). Covers local
         # addresses only; every other connection still requires HTTPS, and the configuration loader
         # refuses plain HTTP outside development.
@@ -129,6 +135,85 @@ targets:
             echo "warning: SwiftLint not installed. Run 'make bootstrap'."
           fi
         basedOnDependencyAnalysis: false
+
+  # Adds the picture to a push before it's shown (profile photo, circle photo, or InIt's own art). No entitlements,
+  # no app group, no access to the app's data: it works only from what the push carries.
+  InItNotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/NotificationService
+    dependencies:
+      - package: InItKit
+        product: InItNotificationUI
+      - sdk: UserNotifications.framework
+      - sdk: Intents.framework
+    configFiles:
+      Debug-Development: Config/Development.xcconfig
+      Release-Development: Config/Development.xcconfig
+      Debug-Production: Config/Production.xcconfig
+      Release-Production: Config/Production.xcconfig
+    info:
+      path: App/NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: InIt
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_NAME: InItNotificationService
+        PRODUCT_BUNDLE_IDENTIFIER: com.initapp.ios$(INIT_BUNDLE_ID_SUFFIX).NotificationService
+        SKIP_INSTALL: YES
+        ENABLE_DEBUG_DYLIB: NO
+
+  # What a notification shows when pressed and held: the expanded, branded view. Same constraints as the service.
+  InItNotificationContent:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/NotificationContent
+    dependencies:
+      - package: InItKit
+        product: InItNotificationUI
+      # Linked explicitly: the system resolves the extension's context class from it before any code runs, and
+      # `import` alone doesn't link it (the extension crashed at launch without it).
+      - sdk: UserNotifications.framework
+      - sdk: UserNotificationsUI.framework
+    configFiles:
+      Debug-Development: Config/Development.xcconfig
+      Release-Development: Config/Development.xcconfig
+      Debug-Production: Config/Production.xcconfig
+      Release-Production: Config/Production.xcconfig
+    info:
+      path: App/NotificationContent/Info.plist
+      properties:
+        CFBundleDisplayName: InIt
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
+          NSExtensionAttributes:
+            # The categories from PushPayload.Category that get the expanded view (GENERAL keeps the system's).
+            UNNotificationExtensionCategory:
+              - FRIEND_REQUEST
+              - CIRCLE_INVITE
+              - MESSAGE
+              - PROGRESS
+              - ACHIEVEMENT
+              - REMINDER
+            UNNotificationExtensionInitialContentSizeRatio: 0.4
+            UNNotificationExtensionDefaultContentHidden: true
+            UNNotificationExtensionUserInteractionEnabled: false
+    settings:
+      base:
+        PRODUCT_NAME: InItNotificationContent
+        PRODUCT_BUNDLE_IDENTIFIER: com.initapp.ios$(INIT_BUNDLE_ID_SUFFIX).NotificationContent
+        SKIP_INSTALL: YES
+        ENABLE_DEBUG_DYLIB: NO
 
   InItTests:
     type: bundle.unit-test

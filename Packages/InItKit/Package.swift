@@ -4,6 +4,8 @@
 // Module dependency graph (arrows point at dependencies):
 //
 //   InItComposition ─▶ InItFeatures ─▶ InItDesignSystem
+//                           ├────────▶ InItNotificationUI ─▶ InItCore, InItDesignSystem
+//                           │          (also linked alone by the two notification extensions)
 //         │                 │
 //         │                 └────────▶ InItFixtures ─▶ InItCore
 //         ├───────▶ InItSupabase ─▶ InItCore, InItConfiguration, supabase-swift
@@ -34,6 +36,8 @@ let package = Package(
         .library(name: "InItFixtures", targets: ["InItFixtures"]),
         .library(name: "InItFeatures", targets: ["InItFeatures"]),
         .library(name: "InItComposition", targets: ["InItComposition"]),
+        // Linked by the notification service and content extensions: the art and expanded views, nothing else.
+        .library(name: "InItNotificationUI", targets: ["InItNotificationUI"]),
     ],
     dependencies: [
         .package(url: "https://github.com/supabase/supabase-swift.git", from: "2.0.0"),
@@ -60,9 +64,16 @@ let package = Package(
             dependencies: [],
             swiftSettings: strictSettings
         ),
+        // Notification art, the expanded view and the attachment maker, shared by the app and its notification
+        // extensions. Extension-safe: no UIApplication, no app state, no networking beyond one checked image fetch.
+        .target(
+            name: "InItNotificationUI",
+            dependencies: ["InItCore", "InItDesignSystem"],
+            swiftSettings: strictSettings
+        ),
         .target(
             name: "InItFeatures",
-            dependencies: ["InItCore", "InItDesignSystem", "InItFixtures"],
+            dependencies: ["InItCore", "InItDesignSystem", "InItFixtures", "InItNotificationUI"],
             swiftSettings: strictSettings
         ),
 
