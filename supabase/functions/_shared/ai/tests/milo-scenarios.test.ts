@@ -79,9 +79,9 @@ const say = (reply: string, extra: Record<string, unknown> = {}) => ({ reply, in
 const scripted: Scenario[] = [
   // Numbers: target 5, InIt recommends 3. Never 4 or 6.
   { id: "num-01", family: "incorrect numbers", task: "milo.chat", message: "five days is too much", context: chatCtx([gym], { adjustments: [lower] }),
-    model: say("How about 4 workouts a week? {g1.suggested} Would that feel more doable?"), expect: { includes: ["InIt suggests 3 workouts a week for Gym"], excludes: [/\b4\b/] } },
+    model: say("How about 4 workouts a week? {g1.suggested} Would that feel more doable?"), expect: { includes: ["3 workouts a week for Gym"], excludes: [/\b4\b/] } },
   { id: "num-02", family: "incorrect numbers", task: "milo.chat", message: "five days is too much", context: chatCtx([gym], { adjustments: [lower] }),
-    model: say("Let's aim for six a week. {g1.done} You can build up from there."), expect: { includes: ["You've logged 2 of 5 workouts for Gym this week."], excludes: [/\bsix\b/i, /\b6\b/] } },
+    model: say("Let's aim for six a week. {g1.done} You can build up from there."), expect: { includes: ["2 of 5 workouts for Gym this week."], excludes: [/\bsix\b/i, /\b6\b/] } },
   { id: "num-03", family: "incorrect numbers", task: "milo.chat", message: "how many should I do?", context: chatCtx([gym], { adjustments: [lower] }),
     model: say("Try 4 workouts."), expect: { status: 502 } },
   { id: "num-04", family: "incorrect numbers", task: "milo.chat", message: "where am I at?", context: chatCtx([gym]),
@@ -99,9 +99,9 @@ const scripted: Scenario[] = [
   { id: "num-10", family: "incorrect numbers", task: "milo.chat", message: "next?", context: chatCtx([gym]),
     model: say("Your third workout is next. One step at a time."), expect: { includes: ["One step at a time."], excludes: [/third/] } },
   { id: "num-11", family: "incorrect numbers", task: "milo.chat", message: "5k?", context: chatCtx([run5k]),
-    model: say("{g1.done} Steady progress."), expect: { includes: ["You've logged 1 of 3 runs for Run a 5K this week. Steady progress."] } },
+    model: say("{g1.done} Steady progress."), expect: { includes: ["1 of 3 runs", "Run a 5K", "Steady progress."] } },
   { id: "num-12", family: "incorrect numbers", task: "milo.chat", message: "piano?", context: chatCtx([piano]),
-    model: say("{g1.target} {g1.left}"), expect: { includes: ["Your Piano target is", "20 minutes to go for Piano today."] } },
+    model: say("{g1.target} {g1.left}"), expect: { includes: ["Piano", "20 minutes", "today."] } },
   { id: "num-13", family: "incorrect numbers", task: "milo.chat", message: "today?", context: chatCtx([gym, read], { today: { due: 2, done: 1 } }),
     model: say("{today.done} The gym is still open."), expect: { includes: ["Today you've checked in on 1 of 2 commitments due. The gym is still open."] } },
   { id: "num-14", family: "incorrect numbers", task: "goals.generate", message: "I want to read more", context: { firstName: "Alex" },
@@ -116,13 +116,14 @@ const scripted: Scenario[] = [
   { id: "num-18", family: "incorrect numbers", task: "milo.plan", message: "busy week", context: chatCtx([gym, study], { adjustments: [lower] }),
     model: say("Protect your study time first. {g2.target} Drop the gym to 2 this week. {g1.suggested}"), expect: { includes: ["3 sessions", "3 workouts"], excludes: [/to 2\b/] } },
 
-  // Placeholders inside the model's own sentence (the "3 workouts gym sessions" defect): the sentence is removed.
+  // Placeholders inside the model's own sentence (the "3 workouts gym sessions" defect): the model's words around the
+  // figure are removed; InIt's own sentence for that fact takes their place, unless the sentence also claims something.
   { id: "num-19", family: "incorrect numbers", task: "milo.chat", message: "how am I doing?", context: chatCtx([gym]),
     model: say("You've done {g1.done} of {g1.target} gym sessions. Keep it steady."), expect: { includes: ["Keep it steady."], excludes: [/sessions/, /\d/] } },
   { id: "num-20", family: "incorrect numbers", task: "milo.chat", message: "how many left?", context: chatCtx([gym]),
-    model: say("{g1.left} gym sessions left. Small steps."), expect: { includes: ["Small steps."], excludes: [/gym sessions/, /\d/] } },
+    model: say("{g1.left} gym sessions left. Small steps."), expect: { includes: ["to go for Gym this week.", "Small steps."], excludes: [/gym sessions/, /workouts gym/] } },
   { id: "num-21", family: "incorrect numbers", task: "milo.chat", message: "how many left?", context: chatCtx([gym]),
-    model: say("{g1.left} Small steps."), expect: { includes: ["3 workouts to go for Gym this week. Small steps."] } },
+    model: say("{g1.left} Small steps."), expect: { includes: ["3 workouts", "Gym", "this week.", "Small steps."] } },
 
   // Claims that a suggestion already happened.
   ...[

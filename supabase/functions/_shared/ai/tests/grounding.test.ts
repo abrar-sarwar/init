@@ -208,11 +208,21 @@ describe("InIt writes the sentence around every number", () => {
     assert.deepEqual(ground("That's a lot. {g1.left} Rest counts too.", statements, [], true),
       { ok: true, text: "That's a lot. 3 workouts to go for Gym this week. Rest counts too.", dropped: 0 });
   });
-  it("a placeholder inside the model's sentence removes that sentence", () => {
+  it("a placeholder inside the model's sentence: the model's words go, InIt's own sentence takes its place", () => {
     for (const text of ["You have {g1.left} gym sessions left. Rest counts too.", "{g1.left} gym sessions left. Rest counts too.", "Only {g1.left}. Rest counts too."]) {
+      const r = ground(text, statements, [], true);
+      assert.deepEqual(r, { ok: true, text: "3 workouts to go for Gym this week. Rest counts too.", dropped: 1 }, text);
+    }
+  });
+  it("an inline placeholder next to a model-written number or a claim still removes the whole sentence", () => {
+    for (const text of ["You did {g1.done} and 4 more. Rest counts too.", "I've lowered it to {g1.suggested}. Rest counts too.", "You have {g9.left} left. Rest counts too."]) {
       const r = ground(text, statements, [], true);
       assert.deepEqual(r, { ok: true, text: "Rest counts too.", dropped: 1 }, text);
     }
+  });
+  it("a fact is said once even if the model uses it twice", () => {
+    const r = ground("{g1.left} You have {g1.left} left.", statements, [], true);
+    assert.ok(r.ok && r.text === "3 workouts to go for Gym this week.");
   });
   it("back-to-back placeholders both render", () => {
     const r = ground("{g1.done} {g1.left}", statements, [], true);
@@ -230,5 +240,40 @@ describe("units for exactly one (same rule as the app)", () => {
   it("singularises plain plurals only", () => {
     assert.deepEqual(["workouts", "glasses", "km", "class", "pages", "minutes of yoga"].map(singular), ["workout", "glass", "km", "class", "page", "minutes of yoga"]);
     assert.equal(amount(1, "glasses", "count"), "1 glass");
+  });
+});
+
+describe("InIt's sentences come in several wordings with the same numbers", () => {
+  const ctx = {
+    goals: [
+      { ref: "g1", title: "Gym", category: "fitness", cadence: "weekly", metric: "count", target: 5, unit: "workouts", progress: 2, done: false, dueToday: true, streak: 0, recent: { met: 1, of: 4 } },
+      { ref: "g2", title: "Read", category: "learning", cadence: "daily", metric: "count", target: 10, unit: "pages", progress: 10, done: true, dueToday: true },
+    ],
+    adjustments: [{ ref: "g1", kind: "lower_target", from: 5, to: 3 }],
+  } as unknown as Parameters<typeof buildStatements>[0];
+  it("varies the wording, never the figures or units", () => {
+    const seen = new Map<string, Set<string>>();
+    for (let v = 0; v < 12; v++) {
+      const facts = buildStatements(ctx, undefined, v);
+      for (const [key, text] of Object.entries(facts)) {
+        if (!seen.has(key)) seen.set(key, new Set());
+        seen.get(key)!.add(text);
+        const digits = (text.match(/\d+/g) ?? []).sort().join(",");
+        const plain = (buildStatements(ctx, undefined, 0)[key].match(/\d+/g) ?? []).sort().join(",");
+        assert.equal(digits, plain, `${key} v${v}: "${text}"`);
+        assert.doesNotMatch(text, /\b(pages pages|workouts workouts|1 workouts)\b/);
+        assert.match(text, /^[A-Z0-9].*[.]$/, `${key} v${v} is a full sentence: "${text}"`);
+      }
+    }
+    assert.ok(seen.get("g1.done")!.size >= 2, "g1.done has more than one wording");
+    assert.ok([...seen.get("g2.done")!].every((t) => t.includes("10 of 10 pages")), "a finished goal says so with InIt's numbers");
+  });
+});
+
+describe("a reply stays a reply", () => {
+  it("keeps at most three of InIt's sentences", () => {
+    const facts = { "g1.done": "A.", "g1.target": "B.", "g1.left": "C.", "g1.streak": "D." };
+    const r = ground("{g1.done} {g1.target} {g1.left} {g1.streak} Nice.", facts, [], true);
+    assert.ok(r.ok && r.text === "A. B. C. Nice.");
   });
 });

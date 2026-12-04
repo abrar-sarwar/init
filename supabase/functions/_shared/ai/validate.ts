@@ -289,9 +289,12 @@ export function checkModelOutput(text: string, task: TaskDefinition, ctx: Minima
   }
   // Numerical grounding (grounding.ts): every number in prose comes from InIt.
   const draft = value.goal as Record<string, unknown> | undefined;
+  // The wording variant follows from the reply itself: stable for one reply, different across replies.
+  const variant = [...JSON.stringify(value)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   const statements = buildStatements(
     ctx,
     draft ? { target: draft.target as number, unit: draft.unit as string, metric: draft.metric as string, cadence: draft.cadence as string } : undefined,
+    variant,
   );
   // Text the model may repeat verbatim even though it contains digits: goal titles and today's date from CONTEXT.
   const titles = (ctx.goals ?? []).map((g) => g.title).concat(draft ? [draft.title as string] : [], ctx.localDate ? [ctx.localDate] : []);

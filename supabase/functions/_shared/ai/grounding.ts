@@ -69,8 +69,18 @@ const PERIOD_OWNER: Record<string, string> = { daily: "today's", weekly: "this w
  * The sentence InIt writes for each placeholder. Numbers, units and grammar are InIt's; the model only decides
  * where a sentence goes. Nothing here says that a suggestion was carried out.
  */
-export function buildStatements(ctx: MinimalContext, draft?: { target: number; unit: string; metric: string; cadence: string }): Facts {
+/**
+ * InIt's own sentences for each placeholder. `variant` picks among equally accurate wordings so the same fact doesn't
+ * read identically in every reply (validate.ts derives it from the reply); 0 is the plain form. Numbers, units and
+ * grammar are InIt's in every variant.
+ */
+export function buildStatements(
+  ctx: MinimalContext,
+  draft?: { target: number; unit: string; metric: string; cadence: string },
+  variant = 0,
+): Facts {
   const out: Facts = {};
+  const pick = (options: string[]) => options[Math.abs(variant) % options.length];
   for (const g of ctx.goals ?? []) {
     const k = g.ref;
     const title = g.title.trim() || "this goal";
@@ -81,10 +91,16 @@ export function buildStatements(ctx: MinimalContext, draft?: { target: number; u
       out[`${k}.done`] = g.progress >= 1 ? `${title} is done ${period}.` : `${title} isn't done yet ${period}.`;
       out[`${k}.target`] = `${title} is a ${g.cadence === "total" ? "one-time" : g.cadence} commitment.`;
     } else {
-      out[`${k}.done`] = `You've logged ${fmt(g.progress)} of ${amount(g.target, g.unit, g.metric)} for ${title} ${period}.`;
-      out[`${k}.target`] = `Your ${title} target is ${amount(g.target, g.unit, g.metric)} ${per}.`;
+      const of = `${fmt(g.progress)} of ${amount(g.target, g.unit, g.metric)}`;
+      out[`${k}.done`] = left === 0 && g.target > 0
+        ? pick([`That's ${of} for ${title} ${period}.`, `${title} is complete ${period}: ${of}.`])
+        : pick([`You've logged ${of} for ${title} ${period}.`, `${title} is at ${of} ${period}.`, `So far it's ${of} for ${title} ${period}.`]);
+      out[`${k}.target`] = pick([`Your ${title} target is ${amount(g.target, g.unit, g.metric)} ${per}.`, `${title} is set at ${amount(g.target, g.unit, g.metric)} ${per}.`]);
       out[`${k}.left`] = left > 0
-        ? `${amount(left, g.unit, g.metric)} to go for ${title} ${period}.`.replace(/^./, (c) => c.toUpperCase())
+        ? pick([
+          `${amount(left, g.unit, g.metric)} to go for ${title} ${period}.`.replace(/^./, (c) => c.toUpperCase()),
+          `${title} has ${amount(left, g.unit, g.metric)} left ${period}.`,
+        ])
         : `There's nothing left to do for ${title} ${period}.`;
       const percent = Math.round(Math.min(1, g.target > 0 ? g.progress / g.target : 0) * 100);
       out[`${k}.percent`] = `You're ${percent}% of the way to ${PERIOD_OWNER[g.cadence] ?? "the"} ${title} target.`;
@@ -97,13 +113,16 @@ export function buildStatements(ctx: MinimalContext, draft?: { target: number; u
     }
     if (g.recent) {
       const [one, many] = STREAK_UNIT[g.cadence] ?? ["time", "times"];
-      out[`${k}.recent`] = `You met the ${title} target in ${g.recent.met} of the last ${g.recent.of} ${g.recent.of === 1 ? one : many}.`;
+      const span = `${g.recent.met} of the last ${g.recent.of} ${g.recent.of === 1 ? one : many}`;
+      out[`${k}.recent`] = pick([`You met the ${title} target in ${span}.`, `Over the last ${g.recent.of} ${g.recent.of === 1 ? one : many}, the ${title} target was met ${g.recent.met} ${g.recent.met === 1 ? "time" : "times"}.`]);
     }
   }
   for (const a of ctx.adjustments ?? []) {
     const g = (ctx.goals ?? []).find((goal) => goal.ref === a.ref);
     if (g && a.kind !== "restart") {
-      out[`${a.ref}.suggested`] = `InIt suggests ${amount(a.to, g.unit, g.metric)} ${PER[g.cadence] ?? ""} for ${g.title.trim() || "this goal"}, if you'd like to change it.`;
+      const name = g.title.trim() || "this goal";
+      const to = `${amount(a.to, g.unit, g.metric)} ${PER[g.cadence] ?? ""}`;
+      out[`${a.ref}.suggested`] = pick([`InIt suggests ${to} for ${name}, if you'd like to change it.`, `A target of ${to} for ${name} might fit better, if you want it.`]);
     }
   }
   if (ctx.today) {
@@ -159,12 +178,18 @@ export function ground(text: string, statements: Facts, allowedLiterals: string[
     return standalone ? `\n\u0000${key.toLowerCase()}\u0000\n` : match;
   });
   const kept: string[] = [];
+  const used = new Set<string>();
+  // At most three of InIt's sentences in one reply, so a reply stays a reply and not a report.
+  const keep = (key: string) => {
+    if (!used.has(key) && used.size < 3) kept.push(statements[key]);
+    used.add(key);
+  };
   let dropped = 0;
   for (const chunk of marked.split("\n")) {
     if (!chunk.trim()) continue;
     const fact = /^\u0000(.+)\u0000$/.exec(chunk);
     if (fact) {
-      if (fact[1] in statements) kept.push(statements[fact[1]]);
+      if (fact[1] in statements) keep(fact[1]);
       else dropped++;
       continue;
     }
@@ -173,12 +198,21 @@ export function ground(text: string, statements: Facts, allowedLiterals: string[
       for (const literal of allowedLiterals) {
         if (literal) own = own.split(literal).join(" ");
       }
-      const inline = new RegExp(PLACEHOLDER.source, "i").test(own) || /[{}]/.test(own);
-      const invented = /\d/.test(own) || NUMBER_WORDS.test(own) || ONE_AS_AMOUNT.test(own);
-      const claims = CLAIMS.some((c) => c.test(own));
-      const falseCompletion = !anyCompleted && COMPLETION_CLAIM.test(own);
-      if (inline || invented || claims || falseCompletion) {
+      const keys = [...own.matchAll(new RegExp(PLACEHOLDER.source, "gi"))].map((m) => m[1].toLowerCase());
+      const bare = own.replace(new RegExp(PLACEHOLDER.source, "gi"), " ");
+      const strayBraces = /[{}]/.test(bare);
+      const invented = /\d/.test(bare) || NUMBER_WORDS.test(bare) || ONE_AS_AMOUNT.test(bare);
+      const claims = CLAIMS.some((c) => c.test(bare));
+      const falseCompletion = !anyCompleted && COMPLETION_CLAIM.test(bare);
+      if (invented || claims || falseCompletion || strayBraces) {
         dropped++;
+        continue;
+      }
+      if (keys.length > 0) {
+        // A placeholder inside the model's own sentence: the model's words around it are never kept (they would
+        // continue InIt's figure). If every placeholder is known, InIt's own sentences for those facts take its place.
+        dropped++;
+        if (keys.every((k) => k in statements)) keys.forEach(keep);
         continue;
       }
       kept.push(sentence);
