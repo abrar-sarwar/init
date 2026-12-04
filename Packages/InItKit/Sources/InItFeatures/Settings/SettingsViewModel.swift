@@ -169,14 +169,19 @@ public final class SettingsViewModel {
     public let dependencies: AppDependencies
     private let hasSession: Bool
     private let persist: @Sendable (UserProfile) async throws -> Void
+    private let persistPicture: (@Sendable (URL?, MediaKind, UserID) async throws -> Void)?
 
-    /// - Parameter persist: how a changed profile is saved. The app passes the session's `updateProfile`, so the
-    ///   theme and everything else that reads the session's profile change at once.
+    /// - Parameters:
+    ///   - persist: how a changed profile is saved. The app passes the session's `updateProfile`, so the theme and
+    ///     everything else that reads the session's profile change at once.
+    ///   - persistPicture: how one changed picture is saved (the session's `setPicture`).
     public init(
         dependencies: AppDependencies,
         hasSession: Bool,
-        persist: (@Sendable (UserProfile) async throws -> Void)? = nil
+        persist: (@Sendable (UserProfile) async throws -> Void)? = nil,
+        persistPicture: (@Sendable (URL?, MediaKind, UserID) async throws -> Void)? = nil
     ) {
+        self.persistPicture = persistPicture
         self.dependencies = dependencies
         self.hasSession = hasSession
         buildInfo = dependencies.buildInfo
@@ -197,7 +202,7 @@ public final class SettingsViewModel {
     @ObservationIgnored private var madePhotoEditor: ProfilePhotoEditor?
 
     private func makePhotoEditor() -> ProfilePhotoEditor {
-        let service = ProfileMediaService(dependencies: dependencies, persist: persist)
+        let service = ProfileMediaService(dependencies: dependencies, persistPicture: persistPicture)
         let owner = dependencies.currentUserID
         return ProfilePhotoEditor(
             ownerID: owner,

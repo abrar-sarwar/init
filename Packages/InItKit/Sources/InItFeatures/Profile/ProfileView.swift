@@ -32,8 +32,8 @@ public struct ProfileView: View {
         self.dependencies = dependencies
         self.session = session
         // Tapping your own photo or banner changes it, saved at once through the session so every screen sees it.
-        let service = ProfileMediaService(dependencies: dependencies, persist: session.map { session in
-            { @Sendable profile in try await session.updateProfile(profile) }
+        let service = ProfileMediaService(dependencies: dependencies, persistPicture: session.map { session in
+            { @Sendable url, kind, owner in try await session.setPicture(url, kind: kind, for: owner) }
         })
         let owner = dependencies.currentUserID
         _photoEditor = State(initialValue: ProfilePhotoEditor(
@@ -118,9 +118,16 @@ public struct ProfileView: View {
             }
             .navigationDestination(isPresented: $showSettings) {
                 SettingsView(
-                    viewModel: SettingsViewModel(dependencies: dependencies, hasSession: session != nil, persist: session.map { session in
-                        { @Sendable profile in try await session.updateProfile(profile) }
-                    }),
+                    viewModel: SettingsViewModel(
+                        dependencies: dependencies,
+                        hasSession: session != nil,
+                        persist: session.map { session in
+                            { @Sendable profile in try await session.updateProfile(profile) }
+                        },
+                        persistPicture: session.map { session in
+                            { @Sendable url, kind, owner in try await session.setPicture(url, kind: kind, for: owner) }
+                        }
+                    ),
                     session: session,
                     onReplayTour: {
                         replayAfterSettings = true
@@ -199,7 +206,7 @@ public struct ProfileView: View {
                         if ProfileBannerStyle(rewardID: content.profile.equippedBannerID) != nil {
                             ProfileBannerView(rewardID: content.profile.equippedBannerID, height: 150)
                         } else if let url = content.profile.bannerURL {
-                            RemoteImage(url: url).frame(height: 150).clipped()
+                            RemoteImage(url: url, resolvesProfilePicture: true).frame(height: 150).clipped()
                         } else {
                             Banner(seed: Banner.seed(for: content.profile.handle), height: 150)
                         }

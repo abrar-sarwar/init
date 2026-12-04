@@ -202,3 +202,23 @@ struct ConfigurationLoaderTests {
         #expect(config.hasBackend)
     }
 }
+
+@Suite("Profile media needs a bare https project URL")
+struct ProfileMediaProjectURLTests {
+    @Test("Profile media turns on only for https://host with no path, user, query or fragment")
+    func bareHTTPSOnly() throws {
+        func enabled(_ text: String) throws -> Bool {
+            let url = try #require(URL(string: text))
+            return SupabaseConfiguration(url: url, anonKey: "anon", syncsProfiles: true, storesProfileMedia: true).storesProfileMedia
+        }
+        #expect(try enabled("https://abc.supabase.co"))
+        #expect(try enabled("https://abc.supabase.co/"))
+        #expect(try !enabled("http://abc.supabase.co"))
+        #expect(try !enabled("https://abc.supabase.co/proxy"))
+        #expect(try !enabled("https://user@abc.supabase.co"))
+        #expect(try !enabled("https://abc.supabase.co/?x=1"))
+        #expect(try !enabled("https://abc.supabase.co/#frag"))
+        let url = try #require(URL(string: "https://abc.supabase.co"))
+        #expect(!SupabaseConfiguration(url: url, anonKey: "anon", syncsProfiles: false, storesProfileMedia: true).storesProfileMedia)
+    }
+}
