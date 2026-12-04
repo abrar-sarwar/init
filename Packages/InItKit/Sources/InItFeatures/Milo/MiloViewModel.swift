@@ -35,6 +35,13 @@ public final class MiloViewModel {
     private var started = false
     private var pendingApprovals: Set<UUID> = []
     private var activeReplyID: UUID?
+    private var replyTask: Task<MiloReply, any Error>?
+    /// The person's InIt AI choices. Off until they turn it on (and always off when the build has no AI).
+    public private(set) var aiSettings: AISettings = .off
+    /// A target change the person's own history suggests, waiting for their yes or no.
+    public private(set) var adjustment: (suggestion: AccountabilityAdjustment, goal: Goal, message: String)?
+    private var dismissedAdjustments: Set<String> = []
+    private var handledAdjustments: Set<String> = []
 
     public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
@@ -47,7 +54,38 @@ public final class MiloViewModel {
 
     /// Whether replies come from a live model. When they don't, the screen says so.
     public var isLiveModel: Bool {
-        dependencies.miloProvider.isLiveModel
+        dependencies.ai != nil && aiSettings.externalProcessing
+    }
+
+    /// Whether this build offers InIt AI at all (and so the AI settings).
+    public var offersAI: Bool {
+        dependencies.ai != nil
+    }
+
+    /// "InIt AI" or "Development mock (no AI model)".
+    public var aiLabel: String? {
+        dependencies.ai?.label
+    }
+
+    public func loadAISettings() async {
+        guard let ai = dependencies.ai else {
+            aiSettings = .off
+            return
+        }
+        aiSettings = await (try? ai.settings.settings(for: dependencies.currentUserID)) ?? .off
+    }
+
+    /// Saves the person's AI choices. Returns false if they could not be saved (nothing changes then).
+    @discardableResult
+    public func updateAISettings(_ settings: AISettings) async -> Bool {
+        guard let ai = dependencies.ai else { return false }
+        do {
+            try await ai.settings.save(settings, for: dependencies.currentUserID)
+            aiSettings = settings
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// The first thing Milo says, shown at home before any conversation.
@@ -57,6 +95,7 @@ public final class MiloViewModel {
 
     public func load() async {
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
+        await loadAISettings()
         growth = await MiloGrowthCenter(dependencies: dependencies).refresh()
         newWardrobeItems = await dependencies.rewardGrants.newRewardIDs(for: dependencies.currentUserID).count
         if reaction == nil {
@@ -67,6 +106,14 @@ public final class MiloViewModel {
         let goals = context.goals.map(\.goal)
         let snapshots = context.goals.map(\.snapshot)
         advice = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots))?.first
+        // A target change the person's own history supports, worked out by fixed rules (never by a model).
+        adjustment = context.adjustments
+            .first { !dismissedAdjustments.contains($0.id) && !handledAdjustments.contains($0.id) }
+            .flatMap { suggestion in
+                goals.first { $0.id == suggestion.goalID }.map {
+                    (suggestion, $0, AdaptiveAccountability.message(for: suggestion, goal: $0))
+                }
+            }
         // Ideas come from interests the person chose, minus anything they already have a goal for.
         let existing = Set(goals.map { $0.title.lowercased() })
         suggestedGoals = GoalSuggestionCatalog.suggestions(for: profile?.interests ?? [], limit: 6)
@@ -87,9 +134,18 @@ public final class MiloViewModel {
         let now = dependencies.dateProvider.now()
         let goals = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID)) ?? []
         var states: [MiloContext.GoalState] = []
+        var adjustments: [AccountabilityAdjustment] = []
+        var dueToday: Set<GoalID> = []
+        let commitments = CommitmentCalendar(calendar: dependencies.engine.calendar)
         for goal in goals {
             let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
             states.append(.init(goal: goal, snapshot: dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)))
+            if let suggestion = AdaptiveAccountability.analyze(goal: goal, entries: entries, calendar: commitments, now: now) {
+                adjustments.append(suggestion)
+            }
+            if goal.target.cadence != .daily || commitments.isScheduled(goal, on: now) {
+                dueToday.insert(goal.id)
+            }
         }
         let interests = profile?.interests ?? []
         let communities = includeCommunities ? await communityRecommendations(interests: interests, goals: goals) : []
@@ -100,6 +156,8 @@ public final class MiloViewModel {
             now: now,
             recommendedCommunities: communities
         )
+        context.adjustments = adjustments
+        context.dueToday = dueToday
         // Only how many friends there are; nothing about who they are or what they're doing.
         if let friends = dependencies.friends {
             context.friendCount = await ((try? friends.connections(viewer: dependencies.currentUserID)) ?? [])
@@ -149,14 +207,25 @@ public final class MiloViewModel {
         let context = await makeContext(includeCommunities: wantsCommunity)
         guard activeReplyID == message.id else { return }
         let reply: MiloReply
-        do {
-            reply = try await MiloPersonality.polish(dependencies.miloProvider.reply(to: content, history: messages, context: context))
-        } catch {
-            // Say plainly that the reply didn't arrive rather than making one up.
-            reply = MiloReply(
-                text: "I couldn't answer just now. Your message is still here; try sending it again in a moment.",
-                mood: .thinking
-            )
+        if let memoryReply = await memoryReply(to: content) {
+            reply = memoryReply
+        } else {
+            let provider = dependencies.conversationalMilo
+            let history = messages
+            let task = Task { try await provider.reply(to: content, history: history, context: context) }
+            replyTask = task
+            do {
+                reply = try await MiloPersonality.polish(task.value)
+            } catch is CancellationError {
+                return
+            } catch {
+                // Say plainly that the reply didn't arrive rather than making one up.
+                reply = MiloReply(
+                    text: "I couldn't answer just now. Your message is still here; try sending it again in a moment.",
+                    mood: .thinking
+                )
+            }
+            replyTask = nil
         }
         try? await Task.sleep(for: .milliseconds(350)) // a beat, so replies don't feel instant and robotic
         guard activeReplyID == message.id else { return }
@@ -165,8 +234,11 @@ public final class MiloViewModel {
             role: .milo,
             text: reply.text,
             proposal: reply.proposal,
-            challengeProposal: reply.challengeProposal
+            challengeProposal: reply.challengeProposal,
+            memoryProposal: pendingMemory,
+            source: reply.source
         ))
+        pendingMemory = nil
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
         animator.rest(in: expression == .cheering ? .happy : expression.animationState)
@@ -175,6 +247,106 @@ public final class MiloViewModel {
         } else if expression == .cheering {
             animator.react(.excited)
         }
+    }
+
+    private var pendingMemory: MiloMemory?
+
+    /// "Remember that…" is answered here, on the device. Nothing is saved until the person says yes,
+    /// and sensitive topics are never offered as memories.
+    private func memoryReply(to content: String) async -> MiloReply? {
+        guard dependencies.ai != nil else { return nil }
+        let asked = content.range(
+            of: #"^\s*(?:please\s+)?(?:remember|note|keep in mind)\b"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+        guard asked else { return nil }
+        guard aiSettings.memoryEnabled else {
+            return MiloReply(text: "Memory is off, so I won't keep that. You can turn it on in Milo's AI settings.", mood: .thinking)
+        }
+        guard let proposal = MiloMemoryPolicy.proposal(
+            fromMessage: content, owner: dependencies.currentUserID, now: dependencies.dateProvider.now()
+        ) else {
+            return MiloReply(
+                text: "I'd rather not keep that one. Some things, like health or people in your life, are better left out of my memory.",
+                mood: .thinking
+            )
+        }
+        pendingMemory = proposal
+        return MiloReply(text: "Want me to remember this? You can change or delete it any time.", mood: .happy)
+    }
+
+    /// The only way a memory is kept: the person taps "Remember".
+    public func decideMemory(_ message: MiloChatMessage, keep: Bool) async {
+        guard let ai = dependencies.ai, let index = messages.firstIndex(where: { $0.id == message.id }),
+              var memory = messages[index].memoryProposal, !messages[index].memoryDecided else { return }
+        messages[index].memoryDecided = true
+        guard keep else {
+            messages.append(MiloChatMessage(role: .milo, text: "Okay, I won't keep it."))
+            return
+        }
+        memory.consent = .approved
+        do {
+            try await ai.memories.save(memory, by: dependencies.currentUserID)
+            messages.append(MiloChatMessage(role: .milo, text: "Got it. You'll find it under Milo's AI settings."))
+        } catch {
+            messages[index].memoryDecided = false
+            messages.append(MiloChatMessage(role: .milo, text: "I couldn't save that just now. Want to try again?"))
+        }
+    }
+
+    /// Stops waiting for a reply. The message stays; nothing is half-applied.
+    public func cancelReply() {
+        guard isThinking else { return }
+        replyTask?.cancel()
+        replyTask = nil
+        activeReplyID = nil
+        isThinking = false
+        expression = .happy
+        animator.rest(in: .happy)
+    }
+
+    /// Asks again after a reply fell back to built-in rules.
+    public func retry(_ message: MiloChatMessage) async {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }), index > 0,
+              messages[index - 1].role == .user else { return }
+        await send(messages[index - 1].text)
+    }
+
+    /// Applies a suggested target after the person confirmed it, through the ordinary goal save.
+    @discardableResult
+    public func applyAdjustment() async -> Goal? {
+        guard let current = adjustment, handledAdjustments.insert(current.suggestion.id).inserted else { return nil }
+        let latest = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID))?.first { $0.id == current.goal.id }
+        guard let goal = latest, let updated = current.suggestion.applied(to: goal) else {
+            adjustment = nil
+            return nil
+        }
+        do {
+            try await dependencies.goals.save(updated)
+            adjustment = nil
+            animator.react(.celebrating)
+            return updated
+        } catch {
+            handledAdjustments.remove(current.suggestion.id)
+            return nil
+        }
+    }
+
+    public func dismissAdjustment() {
+        guard let current = adjustment else { return }
+        dismissedAdjustments.insert(current.suggestion.id)
+        adjustment = nil
+    }
+
+    /// A proposal edited and saved through the goal editor counts as accepted.
+    public func markAccepted(_ message: MiloChatMessage, goal: Goal) {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }), !messages[index].proposalAccepted else { return }
+        messages[index].proposalAccepted = true
+        messages.append(MiloChatMessage(
+            role: .milo,
+            text: "Done! \"\(goal.title)\" is on your Today. It's private until you decide to share it."
+        ))
+        animator.react(.celebrating)
     }
 
     /// Opens the conversation with Milo offering a starter goal. Still only a proposal.
@@ -227,6 +399,8 @@ public final class MiloViewModel {
     }
 
     public func clearConversation() {
+        replyTask?.cancel()
+        replyTask = nil
         activeReplyID = nil
         isThinking = false
         isTalking = false
