@@ -40,18 +40,35 @@ public enum CircleImagePipeline {
         }
 
         public static func prepare(image: UIImage, crop: CircleCrop) throws -> Data {
-            let rect = crop.sourceRect(imageWidth: Double(image.size.width), imageHeight: Double(image.size.height))
-            let output = CGFloat(CircleImagePolicy.outputDimension)
+            let rect = crop.photoCrop.sourceRect(imageWidth: Double(image.size.width), imageHeight: Double(image.size.height))
+            let output = CircleImagePolicy.outputDimension
+            let result = try render(image: image, rect: rect, pixelWidth: output, pixelHeight: output, targetBytes: targetBytes)
+            try CircleImagePolicy.validateUpload(result)
+            return result
+        }
+
+        /// Draws `rect` of `image` into a fresh opaque bitmap of the given pixel size (no metadata survives), then
+        /// encodes JPEG, lowering quality step by step until it is at most `targetBytes` or quality reaches 0.46.
+        static func render(
+            image: UIImage,
+            rect: PhotoCrop.Rect,
+            pixelWidth: Int,
+            pixelHeight: Int,
+            targetBytes: Int
+        ) throws -> Data {
+            guard rect.width > 0, rect.height > 0 else { throw CircleImageError.empty }
             let format = UIGraphicsImageRendererFormat.default()
             format.scale = 1
             format.opaque = true
-            let scale = output / rect.side
-            let rendered = UIGraphicsImageRenderer(size: CGSize(width: output, height: output), format: format).image { _ in
+            let scaleX = CGFloat(pixelWidth) / rect.width
+            let scaleY = CGFloat(pixelHeight) / rect.height
+            let size = CGSize(width: pixelWidth, height: pixelHeight)
+            let rendered = UIGraphicsImageRenderer(size: size, format: format).image { _ in
                 image.draw(in: CGRect(
-                    x: -rect.x * scale,
-                    y: -rect.y * scale,
-                    width: image.size.width * scale,
-                    height: image.size.height * scale
+                    x: -rect.x * scaleX,
+                    y: -rect.y * scaleY,
+                    width: image.size.width * scaleX,
+                    height: image.size.height * scaleY
                 ))
             }
             var quality: CGFloat = 0.86
@@ -61,7 +78,6 @@ public enum CircleImagePipeline {
                 best = rendered.jpegData(compressionQuality: quality)
             }
             guard let result = best else { throw CircleImageError.empty }
-            try CircleImagePolicy.validateUpload(result)
             return result
         }
     #endif

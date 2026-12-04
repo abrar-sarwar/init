@@ -45,6 +45,7 @@ final class GoogleSignInUITests: XCTestCase {
 
         // Sign out, then sign in with Google again: same account, straight to Today.
         UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.openSettings(app)
         UITestSupport.tap("profile.signOut", in: app)
         UITestSupport.openSignIn(app)
         UITestSupport.tap("auth.google", in: app)

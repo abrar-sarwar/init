@@ -17,17 +17,34 @@ public struct Avatar: View {
     public var body: some View {
         ZStack {
             if let url {
-                RemoteImage(url: url).frame(width: size, height: size).clipShape(Circle())
+                // A picture that can't be loaded (moved, deleted, offline) falls back to the initials, never to a
+                // broken-image glyph.
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case let .success(image):
+                        image.resizable().aspectRatio(contentMode: .fill)
+                    case .failure:
+                        placeholder
+                    default:
+                        colors.surfaceTinted
+                    }
+                }
+                .frame(width: size, height: size)
+                .clipShape(Circle())
             } else {
-                Text(initials)
-                    .font(.system(size: size * 0.38, weight: .heavy, design: .rounded))
-                    .foregroundStyle(colors.textOnSelected)
-                    .frame(width: size, height: size)
-                    .background(colors.selected, in: Circle())
+                placeholder
             }
         }
         .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
         .accessibilityLabel("Profile picture")
+    }
+
+    private var placeholder: some View {
+        Text(initials)
+            .font(.system(size: size * 0.38, weight: .heavy, design: .rounded))
+            .foregroundStyle(colors.textOnSelected)
+            .frame(width: size, height: size)
+            .background(colors.selected, in: Circle())
     }
 }
 
@@ -41,6 +58,12 @@ public struct Banner: View {
     public init(seed: Int, height: CGFloat = 140) {
         self.seed = seed
         self.height = height
+    }
+
+    /// A seed that stays the same for the same text on every launch and device. (`String.hashValue` is randomised per
+    /// launch, so a banner seeded with it changed colour every time the app started.)
+    public nonisolated static func seed(for text: String) -> Int {
+        text.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7FFFFFFF }
     }
 
     public var body: some View {

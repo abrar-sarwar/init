@@ -57,6 +57,10 @@ final class AccountabilityFlowUITests: XCTestCase {
         }
         UITestSupport.dismissAchievementCelebrations(app, timeout: 1)
         app.buttons["tab.profile"].tap()
+        let settings = app.buttons["profile.settings"]
+        if settings.waitForExistence(timeout: 3) {
+            settings.tap()
+        }
         let signOut = app.buttons["profile.signOut"]
         var swipes = 0
         while !(signOut.exists && signOut.isHittable), swipes < 8 {
@@ -218,6 +222,7 @@ final class AccountabilityFlowUITests: XCTestCase {
 
     func signOut(in app: XCUIApplication) {
         UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.openSettings(app)
         UITestSupport.tap("profile.signOut", in: app)
         XCTAssertTrue(app.buttons["auth.signIn"].waitForExistence(timeout: 15), "signed out to the welcome screen")
     }
@@ -392,6 +397,7 @@ final class AccountabilityFlowUITests: XCTestCase {
                 UITestSupport.tab("Today", in: app).tap()
                 return
             }
+            UITestSupport.openSettings(app)
             UITestSupport.tap("profile.signOut", in: app)
             XCTAssertTrue(welcome.waitForExistence(timeout: 20))
         }
@@ -775,6 +781,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         let app = launch(health: healthScript(steps: 9000))
         ensureAccount("bea", in: app)
         UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.openSettings(app)
         UITestSupport.tap("profile.delete", in: app)
         UITestSupport.snap("flow-J-bea-delete-sheet", in: self)
         UITestSupport.type("DELETE", into: app.textFields["profile.delete.confirmField"])

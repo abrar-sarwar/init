@@ -1,9 +1,6 @@
 import InItCore
 import InItDesignSystem
 import SwiftUI
-#if canImport(PhotosUI)
-    import PhotosUI
-#endif
 
 @MainActor
 @Observable
@@ -20,6 +17,8 @@ public final class ProfileEditorViewModel {
     public private(set) var isSaving = false
     private var original: UserProfile
     private let dependencies: AppDependencies
+    /// Pictures stored while this editor is open that are not on the saved profile yet. Removed again on cancel.
+    private var unsaved: Set<URL> = []
 
     public init(profile: UserProfile, dependencies: AppDependencies) {
         original = profile
@@ -44,22 +43,57 @@ public final class ProfileEditorViewModel {
         handleAvailable = await (try? dependencies.profiles.isHandleAvailable(handle, excluding: original.id)) ?? false
     }
 
+    /// Only the signed-in person's own profile can be edited.
+    public var canEdit: Bool {
+        original.id == dependencies.currentUserID
+    }
+
+    /// The photo and banner flow (choose, take, crop, remove). Changes land here and are saved with the rest.
+    public var photoEditor: ProfilePhotoEditor {
+        if let editor = madePhotoEditor {
+            return editor
+        }
+        let editor = ProfilePhotoEditor(
+            ownerID: original.id,
+            service: ProfileMediaService(dependencies: dependencies),
+            onStored: { [weak self] kind, url in
+                guard let self else { throw ProfileMediaService.Failure.saveFailed }
+                try stage(url, kind: kind)
+            },
+            onRemove: { [weak self] kind in self?.removeImage(kind: kind) }
+        )
+        madePhotoEditor = editor
+        return editor
+    }
+
+    @ObservationIgnored private var madePhotoEditor: ProfilePhotoEditor?
+
     public func setImage(data: Data, kind: MediaKind) async {
-        do {
-            let url = try await dependencies.media.store(data, kind: kind, fileExtension: "jpg", ownerID: original.id)
-            if kind == .avatar {
-                avatarURL = url
-            } else {
-                bannerURL = url
-            }
-        } catch let error as MediaError {
-            errorMessage = error.errorDescription
-        } catch {
-            errorMessage = "Couldn't save the image."
+        await photoEditor.storePrepared(data, kind: kind)
+        if let message = photoEditor.errorMessage {
+            errorMessage = message
+        }
+    }
+
+    /// A newly stored picture, shown here until the profile is saved.
+    public func stage(_ url: URL, kind: MediaKind) throws {
+        guard canEdit else { throw ProfileMediaService.Failure.notOwner }
+        let replaced = kind == .avatar ? avatarURL : bannerURL
+        if let replaced, unsaved.contains(replaced) {
+            unsaved.remove(replaced)
+            let media = dependencies.media
+            Task { await media.delete(replaced) }
+        }
+        unsaved.insert(url)
+        if kind == .avatar {
+            avatarURL = url
+        } else {
+            bannerURL = url
         }
     }
 
     public func removeImage(kind: MediaKind) {
+        guard canEdit else { return }
         if kind == .avatar {
             avatarURL = nil
         } else {
@@ -67,7 +101,23 @@ public final class ProfileEditorViewModel {
         }
     }
 
+    public var hasUnsavedPictures: Bool {
+        !unsaved.isEmpty
+    }
+
+    /// Cancel: pictures stored for this edit and never saved are removed again.
+    public func discardUnsaved() async {
+        let leftovers = unsaved
+        unsaved = []
+        for url in leftovers {
+            await dependencies.media.delete(url)
+        }
+    }
+
     public func save() async -> UserProfile? {
+        guard canEdit else { errorMessage = ProfileMediaService.Failure.notOwner.errorDescription
+            return nil
+        }
         let name = displayName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { errorMessage = "Your name can't be empty."
             return nil
@@ -88,11 +138,17 @@ public final class ProfileEditorViewModel {
         profile.bio = bio.isEmpty ? nil : bio
         profile.themeID = themeID
         profile.interests = Array(interests)
+        let replaced = [profile.avatarURL, profile.bannerURL].compactMap(\.self).filter { $0 != avatarURL && $0 != bannerURL }
         profile.avatarURL = avatarURL
         profile.bannerURL = bannerURL
         do {
             try await dependencies.profiles.update(profile)
             original = profile
+            unsaved = []
+            // The pictures this save replaced are no longer used anywhere.
+            for url in replaced {
+                await dependencies.media.delete(url)
+            }
             return profile
         } catch {
             errorMessage = "Couldn't save your profile."
@@ -107,10 +163,6 @@ public struct ProfileEditorView: View {
     private let onSaved: (UserProfile) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
-    #if canImport(PhotosUI)
-        @State private var avatarItem: PhotosPickerItem?
-        @State private var bannerItem: PhotosPickerItem?
-    #endif
 
     public init(viewModel: ProfileEditorViewModel, onSaved: @escaping (UserProfile) -> Void) {
         _viewModel = State(initialValue: viewModel)
@@ -181,7 +233,12 @@ public struct ProfileEditorView: View {
             .navigationTitle("Edit profile")
             .inlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") {
+                    Task {
+                        await viewModel.discardUnsaved()
+                        dismiss()
+                    }
+                } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task {
                         if let p = await viewModel.save() {
@@ -194,6 +251,11 @@ public struct ProfileEditorView: View {
                 }
             }
         }
+        // A new picture is either saved or cancelled (which removes it), never swiped away and left behind.
+        .interactiveDismissDisabled(viewModel.hasUnsavedPictures)
+        .profilePhotoEditing(viewModel.photoEditor, hasPicture: { kind in
+            (kind == .avatar ? viewModel.avatarURL : viewModel.bannerURL) != nil
+        })
         .theme(Theme.builtIn(id: viewModel.themeID))
     }
 
@@ -203,7 +265,7 @@ public struct ProfileEditorView: View {
                 if let url = viewModel.bannerURL {
                     RemoteImage(url: url, contentMode: .fill).frame(height: 150).clipped()
                 } else {
-                    Banner(seed: viewModel.handle.hashValue, height: 150)
+                    Banner(seed: Banner.seed(for: viewModel.handle), height: 150)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
@@ -224,34 +286,18 @@ public struct ProfileEditorView: View {
         return parts.isEmpty ? "?" : parts.map { String($0).uppercased() }.joined()
     }
 
-    @ViewBuilder
     private func mediaPicker(kind: MediaKind, label: String, compact: Bool = false) -> some View {
-        #if canImport(PhotosUI)
-            let binding = kind == .avatar ? $avatarItem : $bannerItem
-            PhotosPicker(selection: binding, matching: .images, photoLibrary: .shared()) {
-                Image(systemName: "camera.fill")
-                    .font(compact ? .caption.weight(.bold) : .body.weight(.semibold))
-                    .foregroundStyle(colors.textOnAccent)
-                    .padding(compact ? Spacing.sm : Spacing.sm + Spacing.xxs)
-                    .background(colors.accentStrong, in: Circle())
-                    .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
-            }
-            .accessibilityLabel(label)
-            .accessibilityIdentifier("profile.pick.\(kind.rawValue)")
-            .onChange(of: kind == .avatar ? avatarItem : bannerItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self), let jpeg = ImageDownscaler.jpegData(
-                        from: data,
-                        maxDimension: kind == .avatar ? 512 : 1600
-                    ) {
-                        await viewModel.setImage(data: jpeg, kind: kind)
-                    }
-                }
-            }
-        #else
-            EmptyView()
-        #endif
+        Button { viewModel.photoEditor.begin(kind) } label: {
+            Image(systemName: "camera.fill")
+                .font(compact ? .caption.weight(.bold) : .body.weight(.semibold))
+                .foregroundStyle(colors.textOnAccent)
+                .padding(compact ? Spacing.sm : Spacing.sm + Spacing.xxs)
+                .background(colors.accentStrong, in: Circle())
+                .overlay(Circle().strokeBorder(colors.surface, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("profile.pick.\(kind.rawValue)")
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
