@@ -407,7 +407,7 @@ public struct ProfileView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.milo")
+                .accessibilityIdentifier("profile.miloSettings")
             }
             Divider().padding(.leading, Spacing.xxxl)
             Menu {
