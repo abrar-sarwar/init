@@ -34,6 +34,8 @@ public enum ConfigurationKey {
     /// "YES" once the Supabase project has the profile-sync migration. Anything else keeps profiles on the device.
     public static let supabaseProfileSync = "InItSupabaseProfileSync"
     public static let supabaseFriendsSync = "InItSupabaseFriendsSync"
+    /// `off` (default), `gateway` or `mock` (development only). See `AIClientMode`.
+    public static let aiMode = "InItAIMode"
     public static let googleClientID = "GIDClientID"
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
@@ -85,6 +87,7 @@ public struct ConfigurationLoader: Sendable {
                     serverClientID: trimmed(ConfigurationKey.googleServerClientID)
                 ) : nil
             },
+            aiMode: trimmed(ConfigurationKey.aiMode).flatMap { AIClientMode(rawValue: $0.lowercased()) } ?? .off,
             appVersion: trimmed(ConfigurationKey.shortVersion) ?? "0.0.0",
             buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0"
         )
