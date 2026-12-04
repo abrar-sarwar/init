@@ -297,8 +297,16 @@ enum UITestSupport {
         _ = app.staticTexts["Small steps. Big growth."].waitForExistence(timeout: 12)
         Thread.sleep(forTimeInterval: 1.4)
         tap("auth.start", in: app)
-        XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5), "welcome offers Google")
-        XCTAssertTrue(app.buttons["auth.email.continue"].exists, "and email")
+        assertWaysIn(app)
+    }
+
+    /// Email is always offered. Google is offered only when it can work: in tests that is when the run supplies
+    /// Google's labelled test double (`--ui-test-google*`); the local test backend has no Google client id, and a
+    /// sign-in method that can't work is not shown (friends-beta rule).
+    static func assertWaysIn(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["auth.email.continue"].waitForExistence(timeout: 5), "the welcome offers email")
+        let googleExpected = app.launchArguments.contains { $0.hasPrefix("--ui-test-google") }
+        XCTAssertEqual(app.buttons["auth.google"].exists, googleExpected, "Google is offered only when it can work")
     }
 
     static func openSignIn(_ app: XCUIApplication) {
@@ -306,7 +314,7 @@ enum UITestSupport {
         _ = app.staticTexts["Small steps. Big growth."].waitForExistence(timeout: 12)
         Thread.sleep(forTimeInterval: 1.4)
         tap("auth.signIn", in: app)
-        XCTAssertTrue(app.buttons["auth.google"].waitForExistence(timeout: 5))
+        assertWaysIn(app)
     }
 
     /// A destination in the floating tab bar, by its visible title ("Today", "Explore", ...).
