@@ -26,6 +26,12 @@
                 content.body = item.body
                 content.sound = .default
                 content.interruptionLevel = .timeSensitive
+                content.userInfo = PushPayload.userInfo(for: InItNotification(
+                    id: Self.prefix + item.id, kind: .focusComplete, title: item.title, body: item.body,
+                    artwork: .milo(.cheering), destination: .focus, createdAt: item.at, dedupeKey: Self.prefix + item.id
+                ))
+                content.threadIdentifier = "focus"
+                content.categoryIdentifier = PushPayload.Category.general.rawValue
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: Self.prefix + item.id, content: content, trigger: trigger))
             }

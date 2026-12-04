@@ -1,6 +1,6 @@
 # Notifications backend
 
-Server side of InIt's notification system: `supabase/migrations/0031_notifications.sql`,
+Server side of InIt's notification system: `supabase/migrations/0032_notifications.sql`,
 `supabase/tests/notifications.sql` and the `send-push` Edge Function (`supabase/functions/send-push/index.ts`).
 Nothing here has been deployed, scheduled or applied to a hosted project.
 
@@ -187,7 +187,7 @@ Two harness caveats:
 Verified on 2026-12-03 in a disposable `ghcr.io/supabase/postgres:17.12.0.002` container (bare image, storage-api
 tenant schema loaded, `auth.sessions` stand-in):
 
-- The full chain `0001`-`0031` applies.
+- The full chain `0001`-`0030` plus this migration applies (run when it was still numbered 0031; renumbered to 0032 because `feature/init-ai-foundation` holds 0031). Not yet run together with `0031_ai_foundation.sql`.
 - `notifications.sql` passes: 104 checks.
 - `friendships`, `direct_messages`, `account_deletion`, `integration_chain` (including its SECURITY DEFINER and RLS
   catalog checks), `group_commitments`, `group_commitment_invitations`, `shared_circles`, `circle_achievements` and

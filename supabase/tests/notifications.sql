@@ -1,4 +1,4 @@
--- Notifications (migration 0031): privileges and RLS, the triggers (friend request and acceptance, circle join
+-- Notifications (migration 0032): privileges and RLS, the triggers (friend request and acceptance, circle join
 -- request, direct message, commitment invitation, circle activity with circle preferences), blocks, switched-off
 -- categories, dedupe, cooldown, the daily cap, quiet hours, device registration across accounts, read marks, the
 -- sending side, pruning and account deletion. Run on a disposable local database only; everything rolls back.

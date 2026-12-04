@@ -74,6 +74,8 @@ public enum LocalDataRegistry {
         Entry("milo-look-", prefix: true, .wipedOnDeletion, wholesale: true),
         Entry("profile-cosmetics-", prefix: true, .wipedOnDeletion, wholesale: true),
         Entry("inbox-", prefix: true, .wipedOnDeletion, wholesale: true),
+        // One file per account: notification history, delivery log, preferences (LocalNotificationBookStore).
+        Entry("notifications-", prefix: true, .wipedOnDeletion, wholesale: true),
         Entry("circle-sync-", prefix: true, .wipedOnDeletion, wholesale: true),
         Entry("media", .wipedOnDeletion),
         // The device's accounts: the local auth repository removes the account itself on deletion.

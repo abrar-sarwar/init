@@ -149,6 +149,15 @@ public struct AppDependencies: Sendable {
     public var focusTime: any FocusTimeSource = SystemFocusTimeSource()
     /// Break and session-end notifications for focus. `nil` where they can't be delivered.
     public var focusNotifier: (any FocusNotifying)?
+    /// Each account's notification history, delivery log and preferences on this device.
+    public var notificationBook: any NotificationBookStoring = InMemoryNotificationBookStore()
+    /// The server's notification history, preferences and push tokens. `nil` without the backend.
+    public var notificationRemote: (any NotificationRemoteServicing)?
+    /// Advisory personalisation for notifications that can wait. On-device rules unless a server-mediated provider is
+    /// wired; `NotificationPolicy` decides either way.
+    public var notificationIntelligence: any NotificationIntelligenceProviding = RuleBasedNotificationIntelligence()
+    /// System notification permission and push registration. `nil` where there is none (macOS package builds, UI tests).
+    public var systemNotifications: (any SystemNotificationControlling)?
     /// Goals people have chosen to make discoverable, as derived signals only. In memory unless a backend is wired.
     public var goalDiscovery: any GoalDiscoveryRepository = EmptyGoalDiscovery()
     /// Matches dismissed, and who the person has engaged with, for ranking.

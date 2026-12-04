@@ -62,6 +62,13 @@
                 content.title = reminder.title
                 content.body = reminder.body
                 content.sound = .default
+                // The same payload a push carries: a tap opens the goal, and in the foreground it shows in-app.
+                content.userInfo = PushPayload.userInfo(for: InItNotification(
+                    id: reminder.id, kind: .goalReminder, title: reminder.title, body: reminder.body,
+                    artwork: .milo(.happy), destination: .goal(goalID), createdAt: reminder.fireDate, dedupeKey: reminder.id
+                ))
+                content.threadIdentifier = "goals|\(goalID)"
+                content.categoryIdentifier = PushPayload.Category.general.rawValue
                 let request = UNNotificationRequest(
                     identifier: prefix + reminder.id,
                     content: content,

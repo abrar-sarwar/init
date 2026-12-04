@@ -1,4 +1,4 @@
--- 0031_notifications.sql
+-- 0032_notifications.sql
 -- Notifications: push devices, per-person preferences, a persistent in-app history that doubles as the push
 -- outbox, and the triggers that fill it. Additive. Not applied to any hosted database.
 -- docs/NOTIFICATIONS_BACKEND.md describes the payload contract and the send-push Edge Function.

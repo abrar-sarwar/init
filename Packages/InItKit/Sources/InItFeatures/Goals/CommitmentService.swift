@@ -107,6 +107,7 @@ public struct CommitmentService: Sendable {
         let added = await dependencies.completions.record(reached)
         // Only periods that were new this time are announced; asking again publishes nothing.
         await AchievementEventPublisher(dependencies: dependencies).periodsCompleted(added, for: goal, entries: known)
+        await DailyCompletionNotifier(dependencies: dependencies).check()
         return added
     }
 
@@ -142,13 +143,27 @@ public struct GoalReminderService: Sendable {
         } else {
             await (try? dependencies.goals.entries(for: goal.id)) ?? []
         }
-        let plan = ReminderPlanner.plan(
+        let planned = ReminderPlanner.plan(
             for: goal,
             entries: known,
             calendar: dependencies.engine.commitments,
             now: dependencies.dateProvider.now()
         )
-        await scheduler.replace(plan, for: goal.id, ownerID: goal.ownerID)
+        let preferences = await dependencies.notificationBook.book(for: goal.ownerID).preferences
+        await scheduler.replace(Self.applying(preferences, to: planned), for: goal.id, ownerID: goal.ownerID)
+    }
+
+    /// The person's notification settings over a goal's plan: "Goal reminders" off clears them, and "Gentle" keeps
+    /// one a day (the earliest).
+    static func applying(_ preferences: NotificationPreferences, to plan: [PlannedReminder]) -> [PlannedReminder] {
+        guard preferences.allows(.goals) else { return [] }
+        guard preferences.reminderFrequency == .gentle else { return plan }
+        var seenDays = Set<String>()
+        return plan.sorted { $0.fireDate < $1.fireDate }.filter { reminder in
+            // Ids are "goal-reminder|<goal>|<day>|<time>": one per goal and day.
+            let day = reminder.id.split(separator: "|").dropFirst(2).first.map(String.init) ?? reminder.id
+            return seenDays.insert(day).inserted
+        }
     }
 
     /// Refreshes the goals that have reminders. Goals without any are skipped without a system call.

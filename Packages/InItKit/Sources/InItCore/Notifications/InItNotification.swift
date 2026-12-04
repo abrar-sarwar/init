@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a notification is about. Raw values are shared with the server (`notifications.kind`, migration 0031) and with the
+/// What a notification is about. Raw values are shared with the server (`notifications.kind`, migration 0032) and with the
 /// `init.kind` key of a push payload, so they never change.
 public enum NotificationKind: String, Sendable, Codable, CaseIterable, Hashable {
     case goalReminder = "goal_reminder"
@@ -23,13 +23,14 @@ public enum NotificationKind: String, Sendable, Codable, CaseIterable, Hashable 
 
     public var category: NotificationCategory {
         switch self {
-        case .friendRequest, .friendAccepted, .directMessage: .social
-        case .circleInvitation, .circleJoinRequest, .circleMessage, .accountability, .challengeUpdate: .circles
+        // Matches the server's mapping (migration 0032). Shared-goal discoveries are social, not AI: they aren't behind
+        // the opt-in "Smart timing" switch.
+        case .friendRequest, .friendAccepted, .directMessage, .sharedGoal: .social
+        case .circleInvitation, .circleJoinRequest, .circleMessage, .accountability, .challengeUpdate, .milestone: .circles
         case .goalReminder: .goals
-        case .sharedGoal: .recommendations
         case .focusComplete: .focus
         case .weeklySummary: .summaries
-        case .achievement, .milestone: .achievements
+        case .achievement: .achievements
         case .milo: .milo
         case .confirmation: .system
         }
@@ -39,7 +40,8 @@ public enum NotificationKind: String, Sendable, Codable, CaseIterable, Hashable 
         switch self {
         case .confirmation: .micro
         case .achievement: .achievement
-        case .milestone: .milestone
+        // A circle passing 25 or 50 percent is news, not a full-screen moment. Level 4 is reserved for unlocks that
+        // `AchievementDefinition.isMajorMilestone` picks out.
         default: .social
         }
     }

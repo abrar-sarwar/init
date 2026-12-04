@@ -22,6 +22,8 @@ public struct RootTabView: View {
     @State private var bar = FloatingBarState()
     @State private var people = PeopleSignal()
     @State private var celebrations: AchievementCelebrationCoordinator
+    @State private var notifications: InAppNotificationPresenter
+    @State private var routed: RoutedSheet?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,7 +51,15 @@ public struct RootTabView: View {
         _circles = State(initialValue: CirclesViewModel(dependencies: dependencies))
         _profile = State(initialValue: ProfileViewModel(dependencies: dependencies))
         _miloLook = State(initialValue: MiloLookModel(dependencies: dependencies))
-        _celebrations = State(initialValue: AchievementCelebrationCoordinator(dependencies: dependencies))
+        let celebrations = AchievementCelebrationCoordinator(dependencies: dependencies)
+        _celebrations = State(initialValue: celebrations)
+        // Banners wait while a focus session runs, the same way celebrations do.
+        _notifications = State(initialValue: InAppNotificationPresenter(dependencies: dependencies) {
+            if celebrations.heldReasons.contains(.focusSession) {
+                return true
+            }
+            return await FocusActivity.isSessionRunning(dependencies: dependencies)
+        })
     }
 
     /// Space the floating bar occupies above the home indicator.
@@ -103,6 +113,24 @@ public struct RootTabView: View {
             AchievementCelebrationOverlay(coordinator: celebrations, dependencies: dependencies) { selection = .milo }
         }
         .environment(\.celebrationCoordinator, celebrations)
+        .inAppNotifications(notifications)
+        .notificationDemo(notifications)
+        .environment(notifications)
+        .sheet(item: $routed) { sheet in
+            RoutedSheetView(sheet: sheet, dependencies: dependencies)
+        }
+        .onAppear {
+            notifications.open = { destination in route(destination) }
+            NotificationEventBridge.shared.attach(notifications, userID: dependencies.currentUserID) { route($0) }
+        }
+        .onDisappear {
+            NotificationEventBridge.shared.detach(notifications)
+            notifications.reset()
+        }
+        .task { await NotificationSync(dependencies: dependencies).run() }
+        .onReceive(NotificationCenter.default.publisher(for: .inItPushTokenChanged)) { _ in
+            Task { await NotificationSync(dependencies: dependencies).registerDevice() }
+        }
         .task { await celebrations.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .achievementsUnlocked)) { _ in
             Task { await celebrations.refresh() }
@@ -167,6 +195,23 @@ public struct RootTabView: View {
                 await today.load()
                 await AchievementEventPublisher(dependencies: dependencies).reconcile()
                 await celebrations.refresh()
+                await notifications.releaseHeld()
+                await NotificationSync(dependencies: dependencies).run()
+            }
+        }
+    }
+
+    /// Takes the person to what a notification is about, without losing where they were.
+    private func route(_ destination: NotificationDestination) {
+        Task {
+            switch await NotificationRoute.resolve(destination, dependencies: dependencies) {
+            case let .tab(tab):
+                routed = nil
+                selection = tab
+            case let .sheet(sheet):
+                routed = sheet
+            case .none:
+                break
             }
         }
     }

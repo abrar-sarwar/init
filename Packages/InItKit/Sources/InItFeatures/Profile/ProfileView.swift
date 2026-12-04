@@ -382,6 +382,12 @@ public struct ProfileView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.friends")
             Divider().padding(.leading, Spacing.xxxl)
+            NavigationLink { NotificationSettingsView(dependencies: dependencies) } label: {
+                SettingsRow(systemImage: "bell", title: "Notifications", detail: "Choose what reaches you")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.notifications")
+            Divider().padding(.leading, Spacing.xxxl)
             Menu {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppearancePreference.allCases) { Text($0.title).tag($0.rawValue) }

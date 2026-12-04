@@ -22,7 +22,12 @@ public struct AchievementCelebrationOverlay: View {
 
     public var body: some View {
         ZStack {
-            if let celebration = coordinator.current {
+            if let celebration = coordinator.current, celebration.definition.isMajorMilestone {
+                // Level 4: genuinely big moments get the full screen.
+                MilestoneCelebrationView(celebration: celebration) { dismiss() }
+                    .transition(.opacity)
+                    .id(celebration.id)
+            } else if let celebration = coordinator.current {
                 scrim
                 card(celebration)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))

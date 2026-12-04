@@ -90,19 +90,22 @@ public enum ReminderPlanner {
                     // A reminder can be read on a locked screen by anyone holding the phone, so a
                     // goal in a private area of life is not named there.
                     title: goal.category.isSensitiveByDefault ? "A commitment of yours" : goal.title,
-                    body: body(for: goal)
+                    body: body(for: goal, seed: "\(goal.id)|\(CommitmentCalendar.dayKey(day, own))|\(time.id)")
                 ))
             }
         }
         return Array(result.sorted { $0.fireDate < $1.fireDate }.prefix(maximumPerGoal))
     }
 
-    static func body(for goal: Goal) -> String {
-        switch goal.target.cadence {
-        case .daily: "Ready when you are. Today's is still open."
-        case .weekly: "Ready when you are. This week's is still open."
-        case .monthly: "Ready when you are. This month's is still open."
-        case .total: "Ready when you are."
+    /// A line from the notification voice, the same for a given goal, day and time and different from one day to the
+    /// next, then which period is still open.
+    static func body(for goal: Goal, seed: String) -> String {
+        let line = NotificationVoice.line(for: .goalReminder, seed: seed)
+        return switch goal.target.cadence {
+        case .daily: line
+        case .weekly: "\(line) This week's is still open."
+        case .monthly: "\(line) This month's is still open."
+        case .total: line
         }
     }
 }

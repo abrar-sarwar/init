@@ -1,4 +1,4 @@
-// send-push: drains the notification outbox (public.notifications, migration 0031) to APNs.
+// send-push: drains the notification outbox (public.notifications, migration 0032) to APNs.
 //
 // Invoked on a schedule (see docs/NOTIFICATIONS_BACKEND.md; nothing is scheduled by this repository). Each run claims
 // due rows with claim_pending_notifications, sends each to every device of its recipient over HTTP/2 with a

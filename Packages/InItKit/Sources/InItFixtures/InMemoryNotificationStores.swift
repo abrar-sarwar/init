@@ -122,3 +122,33 @@ public extension DevelopmentFixtures {
         return book
     }
 }
+
+/// ⚠️ A scripted stand-in for the system's notification permission, for previews and tests.
+public actor FixtureSystemNotifications: SystemNotificationControlling {
+    public private(set) var status: ReminderAuthorization
+    public private(set) var requests = 0
+    private let grants: Bool
+
+    public init(status: ReminderAuthorization = .notDetermined, grants: Bool = true) {
+        self.status = status
+        self.grants = grants
+    }
+
+    public func authorization() async -> ReminderAuthorization {
+        status
+    }
+
+    public func requestAuthorization() async -> ReminderAuthorization {
+        requests += 1
+        if status == .notDetermined {
+            status = grants ? .authorized : .denied
+        }
+        return status
+    }
+
+    public func registerForRemoteNotifications() async {}
+
+    public func currentPushToken() async -> String? {
+        nil
+    }
+}

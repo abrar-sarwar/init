@@ -96,6 +96,10 @@ targets:
             CFBundleURLName: google-sign-in
             CFBundleURLSchemes:
               - $(GOOGLE_REVERSED_CLIENT_ID)
+          - CFBundleTypeRole: Viewer
+            CFBundleURLName: com.initapp.links
+            CFBundleURLSchemes:
+              - initapp
         # Permission prompts. Each is requested only from an explicit action on a goal that uses it.
         NSLocationWhenInUseUsageDescription: "InIt notices visits to gyms you saved so it can count them toward your goal. Places and visit times stay on this device. If you share a gym goal with a group, only the day and a count are shared."
     settings:

@@ -93,6 +93,7 @@ public final class ProfileEditorViewModel {
         do {
             try await dependencies.profiles.update(profile)
             original = profile
+            NotificationEventBridge.shared.confirm(MicroFeedback("Profile saved.", symbolName: "checkmark", tone: .saved))
             return profile
         } catch {
             errorMessage = "Couldn't save your profile."
