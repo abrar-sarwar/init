@@ -25,6 +25,7 @@ public struct DashboardModuleState: Identifiable, Sendable, Hashable {
         case nutrition
         case trackingSettings
         case activityLog
+        case weight
         case none
     }
 
@@ -90,16 +91,41 @@ public struct DashboardService: Sendable {
         await DashboardPlanner.available(for: context(goals: goals))
     }
 
-    /// Saves an arrangement made in Edit Dashboard. From here on the dashboard is the person's own.
-    public func save(_ modules: [DashboardModule]) async {
-        var unique: [DashboardModule] = []
-        for module in modules where !unique.contains(module) {
-            unique.append(module)
-        }
-        await dependencies.dashboards.save(DashboardConfiguration(modules: unique, isCustomized: true), for: me)
+    public func suggested(goals: [Goal]) async -> [DashboardModule] {
+        await DashboardPlanner.suggested(for: context(goals: goals))
     }
 
-    /// Back to following the person's goals.
+    /// The account's saved arrangement, or the default one.
+    public func configuration() async -> DashboardConfiguration {
+        await dependencies.dashboards.configuration(for: me) ?? DashboardConfiguration()
+    }
+
+    /// Saves the tiles arranged in Edit Dashboard, keeping the rest of Today's layout. From here on
+    /// the tiles are the person's own.
+    public func save(_ modules: [DashboardModule]) async {
+        var configuration = await configuration()
+        configuration.modules = modules
+        configuration.isCustomized = true
+        await save(configuration)
+    }
+
+    /// Saves a whole layout: tiles, sections and goals put first.
+    public func save(_ configuration: DashboardConfiguration) async {
+        var configuration = configuration
+        var unique: [DashboardModule] = []
+        for module in configuration.modules where !unique.contains(module) {
+            unique.append(module)
+        }
+        configuration.modules = configuration.isCustomized ? unique : []
+        var goals: [GoalID] = []
+        for goal in configuration.priorityGoals where !goals.contains(goal) {
+            goals.append(goal)
+        }
+        configuration.priorityGoals = goals
+        await dependencies.dashboards.save(configuration, for: me)
+    }
+
+    /// Back to the default layout: tiles that follow the person's goals, sections in their usual order.
     public func resetToSuggested() async {
         await dependencies.dashboards.save(DashboardConfiguration(), for: me)
     }
@@ -127,6 +153,8 @@ public struct DashboardService: Sendable {
                 result.append(goals(module, items.filter { $0.goal.category == .reading }, empty: "Add a reading goal to follow it here."))
             case .projectMilestones:
                 result.append(projects(module, items: items))
+            case .weightTrend:
+                await result.append(weight(module, now: now))
             case .customMeasurement:
                 result.append(measurement(module, items: items))
             }
@@ -354,6 +382,39 @@ public struct DashboardService: Sendable {
         return state(
             module, headline: "\(study.count)", unit: study.count == 1 ? "session" : "sessions",
             detail: "\(Self.duration(study.reduce(0) { $0 + $1.seconds })) this week", status: .value, destination: .activityLog
+        )
+    }
+
+    // MARK: Weight
+
+    /// The latest weight the person recorded and how it moved over the last 30 days. Neutral words:
+    /// a change is a change, never praise or blame.
+    private func weight(_ module: DashboardModule, now: Date) async -> DashboardModuleState {
+        let readings = await dependencies.healthRecords.measurements(for: me)
+            .filter { $0.measuredAt <= now }
+            .sorted { $0.measuredAt < $1.measuredAt }
+        guard let latest = readings.last else {
+            return state(
+                module,
+                headline: "No weight yet",
+                detail: "Record one to follow the trend here.",
+                status: .noData,
+                destination: .weight
+            )
+        }
+        let unit = await (dependencies.healthRecords.profile(for: me) ?? HealthProfile()).weightUnit
+        let since = calendar.date(byAdding: .day, value: -30, to: now) ?? now.addingTimeInterval(-30 * 86_400)
+        let detail: String
+        if let first = readings.first(where: { $0.measuredAt >= since }), first.id != latest.id {
+            let change = unit.value(fromKilograms: latest.kilograms) - unit.value(fromKilograms: first.kilograms)
+            let amount = abs(change).formatted(.number.precision(.fractionLength(1)))
+            detail = abs(change) < 0.05 ? "Steady over 30 days" : "\(change > 0 ? "Up" : "Down") \(amount) \(unit.symbol) in 30 days"
+        } else {
+            detail = "Last recorded \(latest.measuredAt.formatted(.dateTime.day().month(.abbreviated)))"
+        }
+        return state(
+            module, headline: unit.number(kilograms: latest.kilograms),
+            unit: unit.symbol, detail: detail, status: .value, destination: .weight
         )
     }
 

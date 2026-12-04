@@ -277,6 +277,47 @@ Nothing in that worktree was opened for editing or changed.
 - Not verified: physical device, real HealthKit, delivered notifications (the simulator test records them through the
   protocol), two devices. Device steps 13–16 were added to `docs/TRACKING.md`.
 
+## Phase 8: editable Today
+
+**What existed already:** Edit Dashboard was a native `List` sheet. It could add, remove (`onDelete`) and reorder
+(`onMove`) the dashboard tiles, and reset them to the ones the person's goals suggest. The arrangement was saved per
+account in `LocalDashboardStore` and wiped with the account. New accounts got tiles derived from their goals
+(`DashboardPlanner.suggested`). Missing: reordering or hiding Today's other sections, putting goals first, a weight
+tile, and a way back into the editor if the dashboard was hidden. Reset was saved at once instead of with Done.
+
+**Changes (ADR 0037):**
+- `DashboardConfiguration` gains `sectionOrder`, `hiddenSections` and `priorityGoals`. Its tolerant decoder loads
+  arrangements saved by earlier versions (tiles only) as the default layout with their tiles intact. Unknown tiles or
+  sections are skipped.
+- The sections are `TodaySection`: today's commitments (can't be hidden), dashboard tiles, friends with similar goals,
+  challenges, circle progress, recent activity and the weekly recap. Milo, the focus timer, the week and the quick
+  actions stay at the top. Circle commitments waiting on the person still show when circle progress is hidden.
+- Edit Dashboard is still one `List` sheet. Its sections are: "Today, top to bottom" (drag, with a toggle per optional
+  section), the tiles (drag or delete), "Add a tile", "Show these goals first" (toggles) and "Restore the default
+  layout". Nothing is saved until Done. Changing sections alone doesn't freeze the tiles, which keep following the
+  person's goals.
+- The goals chosen in "Show these goals first" lead each group on Today. Counting doesn't change.
+- `weightTrend` tile, opt-in only, never suggested. It shows the latest recorded weight in the person's unit and a
+  neutral 30-day change, and opens the weight page.
+- A quiet "Edit Today" link at the end of Today, so the editor is still reachable when the dashboard is hidden.
+- The default order matches the old screen, except that "Your challenges" now sits with the other challenges instead
+  of at the very end.
+- **Sync across devices: not supported.** No backend table holds dashboard or layout preferences, so it stays
+  per-account on the device. No migration was added.
+
+**Verification:**
+- Package tests: `TodayLayoutTests` (core: default, reorder, hide, add/remove, priorities, encode round trip, old and
+  newer shapes, a section never placed) and `EditTodayTests` (features: no customization required, a full edit kept
+  across a relaunch through a fresh `LocalDashboardStore` over the same files, restore, weight tile, tiles saved
+  without losing the layout).
+- `DashboardUITests` gained hiding a section, a check after relaunch (scrolling to the tile, the SE fix) and restore.
+  **Not verified on the simulator.** Under load averages of 450 to 640, both runs failed before reaching the dashboard
+  steps: once at goal creation (the editor still open after Save), once at `today.summary` after onboarding.
+  `testDeveloperPreviews…` failed in onboarding ("Failed to determine hittability"). A simctl screenshot of the default
+  Today on "InIt Stabilize Max" is in `docs/verification/stabilization/phase8/`.
+- Known red unrelated to this phase: `MiloTests` "A proposal only becomes a goal when the user approves it, exactly
+  once" also fails on the untouched `bd73762` tree.
+
 ## Inventory for later phases (located, not yet reproduced)
 - **Settings** is a block inside `ProfileView` (Appearance & theme, Health & location access, Friends, Appearance, Replay
   the tour, then Sign out / Delete account). There is no notification, privacy or support section yet (Phase 6.2).
@@ -285,7 +326,7 @@ Nothing in that worktree was opened for editing or changed.
   (Phases 7.1 and 7.2).
 - **HealthKit:** `HKObserverQuery` runs only in the foreground; `enableBackgroundDelivery` is not used (Phase 7.3). Queries
   are confined to `InItTracking` providers and are not issued from views.
-- **Dashboard editing** already supports reorder, remove, add and reset, and persists per account (Phase 8 is mostly audit).
+- **Dashboard editing** already supports reorder, remove, add and reset, and persists per account (Phase 8, done: see above).
 - **Profile photo and banner** use `PhotosPicker` and are only downscaled; there is no crop. A crop view exists for circles
   (`CircleCropView`) and can likely be reused (Phase 6.1).
 - **Duplicate goals:** no check runs before creation. `GoalSuggestion.matches(goalTitle:)` and `GoalMatchingEngine` are
