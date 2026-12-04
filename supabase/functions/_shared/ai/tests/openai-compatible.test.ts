@@ -244,7 +244,7 @@ describe("free daily neuron allowance", () => {
 
   it("end to end: the gateway stops calling Cloudflare before the allowance is spent, and keeps every other control", async () => {
     const cfg = { ...loadConfig(env({ AI_ENABLED: "true", AI_PROVIDER: "cloudflare", CLOUDFLARE_ACCOUNT_ID: ACCOUNT })), userDailyRequests: 100_000, userDailyCostMicros: 10_000_000 };
-    const { fetcher, calls } = fakeFetch(() => ({ status: 200, body: responsesAnswer('{"reply":"Two this week is real progress. Want to plan the third?","intent":"plan"}') }));
+    const { fetcher, calls } = fakeFetch(() => ({ status: 200, body: responsesAnswer('{"reply":"That is real progress this week. Want to plan the next one?","intent":"plan"}') }));
     let clock = 1_800_000_000_000;
     const store = new MemoryStore(() => clock);
     store.consents.set(USER, { externalProcessing: true, memory: false });
@@ -258,7 +258,7 @@ describe("free daily neuron allowance", () => {
     };
     const first = await handleGatewayRequest(USER, { task: "milo.chat", requestId: rid(), message: "How's my week?", userId: "someone-else", context: { firstName: "Test" } }, deps);
     assert.equal(first.status, 200);
-    assert.equal((first.body as any).reply, "Two this week is real progress. Want to plan the third?");
+    assert.equal((first.body as any).reply, "That is real progress this week. Want to plan the next one?");
     assert.ok(!JSON.stringify(calls[0].body).includes("someone-else"), "body user ids never reach the provider");
     assert.equal(store.usage[0].provider, "cloudflare");
     assert.equal(store.usage[0].model, CLOUDFLARE_GPT_OSS_20B);

@@ -11,8 +11,29 @@ export const GOAL_CATEGORIES = [
 export const CHAT_INTENTS = ["encourage", "celebrate", "nudge", "plan", "reflect", "support", "decline"] as const;
 export const CHECKIN_INTENTS = ["nudge", "celebrate", "rest", "plan"] as const;
 
+/**
+ * Actions Milo may offer. The app says which are available to this person (`can`), the model picks at most
+ * one, and the app builds it from InIt's own data: the model never supplies a number, a time or an id.
+ * Every state-changing action is confirmed by the person in a native card. Mirrors `MiloActionKind` (Swift).
+ */
+export const ACTION_KINDS = ["create_goal", "adjust_goal", "start_focus", "weekly_summary", "add_reminder", "shared_goal", "show_achievements"] as const;
+/** The only qualifiers an action may carry; InIt turns them into numbers and times. */
+export const ACTION_OPTIONS: Record<string, readonly string[]> = {
+  adjust_goal: ["easier", "harder"],
+  start_focus: ["short", "standard", "long"],
+  add_reminder: ["morning", "midday", "evening"],
+};
+export const ACTIONS_NEEDING_GOAL = ["adjust_goal", "add_reminder", "shared_goal"];
+/** What InIt offers this person, so Milo can explain the app without claiming unfinished features. Mirrors `MiloCapability`. */
+export const FEATURES = [
+  "goals", "manual_tracking", "automatic_tracking", "daily_commitments", "weekly_commitments", "monthly_commitments",
+  "circles", "shared_goals", "focus_sessions", "achievements", "reminders", "preferences", "progress_history",
+] as const;
+/** Patterns InIt inferred on the device (never sent as free text). Mirrors `MiloPattern.Kind`. */
+export const PATTERNS = ["evening_person", "morning_person", "weekend_consistent", "weekday_consistent", "short_focus", "long_focus", "overambitious", "with_friends"] as const;
+
 /** Which parts of the request context a task may see. Everything else is dropped before prompting. */
-export type ContextField = "firstName" | "localTime" | "style" | "interests" | "goals" | "today" | "adjustments" | "memories";
+export type ContextField = "firstName" | "localTime" | "style" | "interests" | "goals" | "today" | "adjustments" | "memories" | "capabilities" | "patterns";
 
 export type TaskDefinition = {
   id: string;
@@ -30,6 +51,18 @@ export type TaskDefinition = {
   consent: { externalProcessing: true; memory: boolean };
   reasoning: "minimal" | "low";
   capabilities: { structuredOutput: true };
+  /** Fields of the output that are model prose and must pass numerical grounding. */
+  groundedFields: string[];
+};
+
+const ACTION_SCHEMA: JSONSchema = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ACTION_KINDS },
+    goal: { type: "string", maxLength: 3 },
+    option: { type: "string", maxLength: 10 },
+  },
+  required: ["kind"],
 };
 
 const CHAT_SCHEMA: JSONSchema = {
@@ -37,6 +70,7 @@ const CHAT_SCHEMA: JSONSchema = {
   properties: {
     reply: { type: "string", minLength: 1, maxLength: 420 },
     intent: { type: "string", enum: CHAT_INTENTS },
+    action: ACTION_SCHEMA,
   },
   required: ["reply", "intent"],
 };
@@ -79,7 +113,7 @@ const GOAL_GENERATE_SCHEMA: JSONSchema = {
 export const TASKS: Record<string, TaskDefinition> = {
   "milo.chat": {
     id: "milo.chat",
-    allowedContext: ["firstName", "localTime", "style", "interests", "goals", "today", "adjustments", "memories"],
+    allowedContext: ["firstName", "localTime", "style", "interests", "goals", "today", "adjustments", "memories", "capabilities", "patterns"],
     needsMessage: true,
     historyTurns: 6,
     outputSchema: CHAT_SCHEMA,
@@ -89,6 +123,23 @@ export const TASKS: Record<string, TaskDefinition> = {
     consent: { externalProcessing: true, memory: false },
     reasoning: "minimal",
     capabilities: { structuredOutput: true },
+    groundedFields: ["reply"],
+  },
+  // Planning across several goals or competing commitments. Same contract as chat; a candidate for a larger
+  // model through AI_TASK_MODELS (off by default).
+  "milo.plan": {
+    id: "milo.plan",
+    allowedContext: ["firstName", "localTime", "style", "goals", "today", "adjustments", "memories", "capabilities", "patterns"],
+    needsMessage: true,
+    historyTurns: 4,
+    outputSchema: CHAT_SCHEMA,
+    maxOutputTokens: 320,
+    timeoutMs: 15_000,
+    cacheSeconds: 0,
+    consent: { externalProcessing: true, memory: false },
+    reasoning: "low",
+    capabilities: { structuredOutput: true },
+    groundedFields: ["reply"],
   },
   "milo.daily_checkin": {
     id: "milo.daily_checkin",
@@ -102,6 +153,7 @@ export const TASKS: Record<string, TaskDefinition> = {
     consent: { externalProcessing: true, memory: false },
     reasoning: "minimal",
     capabilities: { structuredOutput: true },
+    groundedFields: ["line"],
   },
   "goals.generate": {
     id: "goals.generate",
@@ -116,6 +168,7 @@ export const TASKS: Record<string, TaskDefinition> = {
     consent: { externalProcessing: true, memory: false },
     reasoning: "low",
     capabilities: { structuredOutput: true },
+    groundedFields: ["reply"],
   },
 };
 
