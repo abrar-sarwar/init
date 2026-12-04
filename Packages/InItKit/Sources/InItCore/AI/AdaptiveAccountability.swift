@@ -70,8 +70,10 @@ public enum AdaptiveAccountability {
         case .weekly: 7 * 7 * 86_400
         default: 6 * 31 * 86_400
         }
-        let interval = DateInterval(start: max(goal.startDate, now.addingTimeInterval(-lookback)), end: now)
-        guard interval.duration > 0 else { return nil }
+        // A goal can start in the future; DateInterval traps when its end is before its start.
+        let start = max(goal.startDate, now.addingTimeInterval(-lookback))
+        guard start < now else { return nil }
+        let interval = DateInterval(start: start, end: now)
         let finished = calendar.periods(for: goal, entries: entries, in: interval, asOf: now)
             .filter { $0.state == .completed || $0.state == .partial || $0.state == .missed }
             .filter { ($0.period.end ?? .distantFuture) <= now }

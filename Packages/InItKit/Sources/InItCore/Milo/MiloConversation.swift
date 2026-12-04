@@ -145,6 +145,15 @@ public struct GoalProposal: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Where an offered action stands. Only `.done` means something changed, and only after the app did it.
+public enum MiloActionState: Sendable, Hashable {
+    case offered
+    case working
+    case done(String)
+    case dismissed
+    case failed(String)
+}
+
 public struct MiloChatMessage: Identifiable, Sendable, Hashable {
     public enum Role: Sendable { case user, milo }
     public let id: UUID
@@ -159,6 +168,9 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
     public var memoryDecided: Bool = false
     /// Where this reply came from (Milo's messages only).
     public var source: MiloReplySource?
+    /// An action Milo offers, built by InIt with InIt's numbers. Nothing happens until the person confirms.
+    public var action: MiloAction?
+    public var actionState: MiloActionState = .offered
     public let sentAt: Date
 
     public init(
@@ -249,6 +261,14 @@ public struct MiloContext: Sendable {
     public var adjustments: [AccountabilityAdjustment] = []
     /// Goals with something asked of them today. Empty means unknown.
     public var dueToday: Set<GoalID> = []
+    /// What Milo can help with for this person. `nil`: no actions are offered.
+    public var registry: MiloCapabilityRegistry?
+    /// Patterns InIt inferred from the person's own history (minus any they dismissed). Labelled as inferences.
+    public var patterns: [MiloPattern] = []
+    /// What the person told Milo about how they like to be supported.
+    public var preferences: MiloPreferences = .none
+    /// The person's own entries per goal, for verified summaries. Never sent to an AI provider.
+    public var entries: [GoalID: [ProgressEntry]] = [:]
 
     public init(
         displayName: String,
@@ -287,14 +307,18 @@ public struct MiloReply: Sendable, Hashable {
     public var challengeProposal: GroupChallengeProposal?
     public var mood: MiloMood
     public var source: MiloReplySource
+    /// The action the model chose, by name only. The app builds and validates it (`MiloActionPlanner`).
+    public var wireAction: AIWireAction?
 
     public init(
         text: String,
         proposal: GoalProposal? = nil,
         challengeProposal: GroupChallengeProposal? = nil,
         mood: MiloMood = .happy,
-        source: MiloReplySource = .builtIn
+        source: MiloReplySource = .builtIn,
+        wireAction: AIWireAction? = nil
     ) {
+        self.wireAction = wireAction
         self.text = text
         self.proposal = proposal
         self.challengeProposal = challengeProposal

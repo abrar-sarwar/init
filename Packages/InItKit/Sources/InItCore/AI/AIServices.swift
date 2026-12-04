@@ -6,6 +6,8 @@ public struct AIServices: Sendable {
     public let gateway: any AIGatewayClient
     public let settings: any AISettingsStore
     public let memories: any MiloMemoryRepository
+    /// Explicit preferences the person set. `nil` keeps none (development builds without a store).
+    public let preferences: (any MiloPreferenceStore)?
     public let dailyCheckIn: DailyCheckInService
     /// Says plainly what answers: "InIt AI" or "Development mock (no AI model)".
     public let label: String
@@ -17,8 +19,10 @@ public struct AIServices: Sendable {
         memories: any MiloMemoryRepository,
         label: String,
         isMock: Bool,
+        preferences: (any MiloPreferenceStore)? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.preferences = preferences
         self.gateway = gateway
         self.settings = settings
         self.memories = memories

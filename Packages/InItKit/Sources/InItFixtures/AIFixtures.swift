@@ -59,22 +59,39 @@ public actor MockAIGateway: AIGatewayClient {
                 model: "mock",
                 usage: usage
             )
-        case .miloChat:
-            let open = (request.context.goals ?? []).filter { !$0.done }
-            let reply = if let adjustment = request.context.adjustments?.first,
-                           let index = Int(adjustment.ref.dropFirst()), let goal = request.context.goals?[safe: index - 1] {
-                "You've been doing about \(Int(adjustment.to - 1)) a week on \(goal.title). Want to make \(Int(adjustment.to)) the target?"
-            } else if let first = open.first {
-                "\(first.title) is still open today. Want to make it a little smaller so it fits?"
+        case .miloChat, .miloPlan:
+            // Like the real gateway after grounding: figures only from the request, actions by name only.
+            let goals = request.context.goals ?? []
+            let can = Set(request.context.can ?? [])
+            let message = (request.message ?? "").lowercased()
+            var action: AIWireAction?
+            let reply: String
+            if let adjustment = request.context.adjustments?.first, let index = Int(adjustment.ref.dropFirst()),
+               let goal = goals[safe: index - 1], adjustment.kind != "restart" {
+                reply = "\(goal.title) has asked a lot of you lately. Want to look at a target that fits the weeks you've had?"
+                if can.contains(MiloActionKind.adjustGoal.rawValue) {
+                    action = AIWireAction(
+                        kind: MiloActionKind.adjustGoal.rawValue,
+                        goal: adjustment.ref,
+                        option: adjustment.kind == "raise_target" ? "harder" : "easier"
+                    )
+                }
+            } else if message.contains("focus") || message.contains("exam"), can.contains(MiloActionKind.startFocus.rawValue) {
+                reply = "A short, protected block helps. Want to start one?"
+                action = AIWireAction(kind: MiloActionKind.startFocus.rawValue, option: "standard")
+            } else if !goals.isEmpty {
+                // Doesn't guess which goal the person means; the device's own reading of the message picks the card.
+                reply = "I hear you. Let's find something that fits the week you're having."
             } else {
-                "Sounds good. What's one small thing you'd like to do today?"
+                reply = "Sounds good. What's one small thing you'd like to do today?"
             }
             return AIGatewayResponse(
-                task: .miloChat,
+                task: request.task,
                 requestId: request.requestId,
                 source: .model,
                 reply: reply,
                 intent: "nudge",
+                action: action,
                 model: "mock",
                 usage: usage
             )
@@ -169,5 +186,26 @@ public actor InMemoryMiloMemoryRepository: MiloMemoryRepository {
 
     public func deleteAll(ownedBy owner: UserID) async throws {
         items = items.filter { $0.value.ownerID != owner }
+    }
+}
+
+/// Milo's explicit preferences, kept in memory per person.
+public actor InMemoryMiloPreferenceStore: MiloPreferenceStore {
+    private var byUser: [UserID: MiloPreferences]
+
+    public init(_ initial: [UserID: MiloPreferences] = [:]) {
+        byUser = initial
+    }
+
+    public func preferences(for user: UserID) async -> MiloPreferences {
+        byUser[user] ?? .none
+    }
+
+    public func save(_ preferences: MiloPreferences, for user: UserID) async {
+        byUser[user] = preferences
+    }
+
+    public func remove(for user: UserID) async {
+        byUser[user] = nil
     }
 }
