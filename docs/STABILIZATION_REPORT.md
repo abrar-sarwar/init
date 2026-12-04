@@ -277,6 +277,36 @@ Nothing in that worktree was opened for editing or changed.
 - Not verified: physical device, real HealthKit, delivered notifications (the simulator test records them through the
   protocol), two devices. Device steps 13–16 were added to `docs/TRACKING.md`.
 
+## Phase 7: notifications (audit and integration plan)
+Phase 7 overlaps `feature/notification-system` (another session, worktree `~/dev/init-notifications`, commits 3f1bb43
+and f8c7bfe, ADR 0034, migration 0032). That branch already builds most of 7.2. Rebuilding it here would create the
+second notification architecture the spec forbids, so this pass doesn't.
+
+| Requirement | Where it stands | Where |
+|---|---|---|
+| 7.1 Automatic completion notification ("You hit 10,000 steps today!"), with a short Milo line | **Done** (Phase 2). Announced once per completion id, only within 12 hours, never for a check-in the person made (that one is celebrated in the app), and sensitive goals are unnamed | `CompletionAnnouncement`, `ReminderScheduling.announce`, `HealthStabilizationTests` |
+| 7.1 One completion-event system for automatic and manual goals | **Done** (ADR 0032): every completion is a `PeriodCompletion` recorded once by `CommitmentService.settle` | ADR 0032 |
+| 7.1 No duplicate notification per period | **Done**: the identifier is the completion id; delivered ones are skipped | `LocalGoalReminderScheduler.announce` |
+| 7.2 Categories, granular settings, quiet hours, permission handling | **Built on the other branch**: `NotificationPolicy` (quiet hours hold lock-screen deliveries), `NotificationPreferences`, settings, center, push routing | `feature/notification-system` |
+| 7.3 Missed completions reconciled in the foreground | **Done**: Today's load settles every goal and announces fresh completions | `TodayViewModel.load` |
+| 7.3 HealthKit background delivery | **Blocked** on the HealthKit background-delivery entitlement and a physical device. `HKObserverQuery` runs only in the foreground today. No exact real-time notification is promised | `docs/TRACKING.md` device checks |
+| Remote push | **Blocked** on APNs credentials and deploying the other branch's `send-push` function. Local notifications don't need them | the other branch |
+
+**Merge plan, rehearsed in a throwaway worktree that has since been removed.** Merging f8c7bfe into this branch
+conflicts in two places:
+
+- `CommitmentService.settle` needs both lines, because they do different things:
+  - this branch's per-goal completion announcement;
+  - the other branch's `DailyCompletionNotifier`, the in-app "all done for today".
+- The ADR index needs one row each.
+
+After merging, `CompletionAnnouncement` should be delivered through `NotificationPolicy`, so that quiet hours and the
+category toggle apply to it. Its id, freshness, no-manual and unnamed-sensitive rules stay. The merge was **not done**,
+for two reasons:
+
+- that branch is another session's work, and it has uncommitted edits in progress;
+- merging another session's branch needs the owner's approval.
+
 ## Phases 3 and 4: objectives, Milo's commitments and similar goals (commit bd73762, ADR 0035)
 | Requirement | Done | How | Verified by |
 |---|---|---|---|
