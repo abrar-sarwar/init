@@ -109,7 +109,7 @@ struct GroupChallengesSection: View {
                     GroupChallengeDetailView(group: group, dependencies: dependencies)
                 } label: {
                     HStack(spacing: Spacing.md) {
-                        Text(group.challenge.emoji).font(Typography.title3).accessibilityHidden(true)
+                        InItSymbol(systemName: group.challenge.symbolName, scale: .row)
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text(group.challenge.title).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                             Text(ChallengeFormatter.timeLine(

@@ -11,7 +11,7 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
 
         if matches(text, ["are you human", "are you real", "are you a person", "are you an ai", "are you a bot"]) {
             return MiloReply(
-                text: "I'm Milo, an AI companion that lives in InIt. Not a person, but I'm genuinely on your side. 🌱",
+                text: "I'm Milo, an AI companion that lives in InIt. Not a person, but I'm genuinely on your side.",
                 mood: .happy
             )
         }
@@ -101,7 +101,7 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
             return MiloReply(text: "Hey \(name)! Want me to plan your day, look at your week, or help shape a new goal?", mood: .happy)
         }
         if matches(text, ["thank", "thanks", "ty"]) {
-            return MiloReply(text: "Anytime. We're in it together. 💚", mood: .happy)
+            return MiloReply(text: "Anytime. We're in it together.", mood: .happy)
         }
         return MiloReply(
             text: "I can plan your day, look back at your week, or turn something you want into a goal. Try \"I want to…\" and finish the sentence.",
@@ -153,7 +153,7 @@ public struct RuleBasedMiloProvider: MiloModelProvider {
         }
         guard !open.isEmpty else {
             return MiloReply(
-                text: "Everything's done for this period: \(done.map(\.goal.title).joined(separator: ", ")). Rest counts too. 🎉",
+                text: "Everything's done for this period: \(done.map(\.goal.title).joined(separator: ", ")). Rest counts too.",
                 mood: .cheering
             )
         }

@@ -40,6 +40,8 @@ public struct SponsoredChallenge: Identifiable, Sendable, Codable, Hashable {
     public var endsAt: Date
     public var sponsor: Sponsor?
     public var reward: ChallengeReward?
+    /// Legacy. Sponsored challenges are drawn with their category's symbol; see `symbolName`.
+    /// Kept so saved campaigns still decode.
     public var emoji: String
 
     public init(
@@ -53,7 +55,7 @@ public struct SponsoredChallenge: Identifiable, Sendable, Codable, Hashable {
         endsAt: Date,
         sponsor: Sponsor? = nil,
         reward: ChallengeReward? = nil,
-        emoji: String = "🏁"
+        emoji: String = ""
     ) {
         self.id = id
         self.title = title
@@ -66,6 +68,11 @@ public struct SponsoredChallenge: Identifiable, Sendable, Codable, Hashable {
         self.sponsor = sponsor
         self.reward = reward
         self.emoji = emoji
+    }
+
+    /// The SF Symbol this challenge is drawn with.
+    public var symbolName: String {
+        category.symbolName
     }
 
     public var isSponsored: Bool {

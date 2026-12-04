@@ -150,7 +150,7 @@ public final class ChallengeDetailViewModel {
     /// Plain text for the system share sheet. Never includes who is taking part or anyone's numbers.
     public var shareText: String {
         guard let challenge = detail?.challenge else { return "" }
-        return "\(challenge.emoji) \(challenge.title) on InIt. \(ChallengeFormatter.goalLine(challenge)). We're in it together."
+        return "\(challenge.title) on InIt. \(ChallengeFormatter.goalLine(challenge)). We're in it together."
     }
 }
 
@@ -266,7 +266,8 @@ public struct ChallengeDetailView: View {
                 } else {
                     Banner(seed: challenge.title.hashValue, height: 150)
                 }
-                Text(challenge.emoji).font(.largeTitle).padding(Spacing.sm).background(colors.surface, in: Circle()).padding(Spacing.md)
+                InItSymbol(systemName: challenge.symbolName, scale: .title)
+                    .padding(Spacing.md).background(colors.surface, in: Circle()).padding(Spacing.md)
             }
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             Text(challenge.title).font(Typography.title2).foregroundStyle(colors.textPrimary)
@@ -664,7 +665,7 @@ public struct ChallengeCard: View {
             HStack(spacing: Spacing.md) {
                 ZStack {
                     ProgressRing(progress: summary.fraction, size: 52, lineWidth: 6)
-                    Text(challenge.emoji).font(.title3)
+                    InItSymbol(systemName: challenge.symbolName, scale: .row)
                 }
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(challenge.title).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(2)

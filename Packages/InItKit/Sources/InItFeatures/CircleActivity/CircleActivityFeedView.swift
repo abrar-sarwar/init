@@ -92,7 +92,7 @@ public struct CircleActivityFeedView: View {
                     Task { await model.toggle(kind, on: item) }
                 } label: {
                     HStack(spacing: Spacing.xxs) {
-                        Text(kind.emoji)
+                        InItSymbol(kind.icon, tone: .inherited)
                         if count > 0 {
                             Text("\(count)").font(Typography.numeralSmall)
                         }
