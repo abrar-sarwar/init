@@ -182,9 +182,42 @@ public final class TodayViewModel {
         return TodayMoment(commitments: items.count, completed: completedCount, hour: hour, openDaily: openDaily)
     }
 
+    /// Milo's daily check-in from InIt AI, when the person allows it and one arrived for today's state.
+    /// `nil` keeps the built-in line. Today never waits for it.
+    public private(set) var aiCheckIn: DailyCheckIn?
+    private var checkInTask: Task<Void, Never>?
+    /// What the current AI line was written from; a different state retires it at once, so it is never stale.
+    private var checkInBasis: [GoalID: Bool] = [:]
+
     /// What Milo is saying right now: a reaction to something just done, or his line for the day.
     public var miloLine: String {
-        reaction?.line ?? MiloMoments.today(moment).line ?? MiloMoments.notStarted
+        reaction?.line ?? aiCheckIn?.line ?? MiloMoments.today(moment).line ?? MiloMoments.notStarted
+    }
+
+    /// Asks for the AI check-in in the background after the screen has loaded. Cached per day and per
+    /// state in `DailyCheckInService`, so reopening Today or switching tabs makes no new request.
+    private func refreshCheckIn(items: [GoalProgressItem], now: Date) {
+        guard let ai = dependencies.ai else { return }
+        let context = MiloContext(
+            displayName: firstName ?? "",
+            interests: [],
+            goals: items.map { MiloContext.GoalState(goal: $0.goal, snapshot: $0.snapshot) },
+            now: now
+        )
+        var scoped = context
+        scoped.dueToday = Set(items.filter { !$0.isResting }.map(\.goal.id))
+        let user = dependencies.currentUserID
+        let basis = Dictionary(uniqueKeysWithValues: items.map { ($0.goal.id, $0.snapshot.isComplete) })
+        if basis != checkInBasis {
+            aiCheckIn = nil
+            checkInBasis = basis
+        }
+        checkInTask?.cancel()
+        checkInTask = Task { [weak self] in
+            let line = await ai.dailyCheckIn.line(for: scoped, user: user)
+            guard !Task.isCancelled else { return }
+            self?.aiCheckIn = line
+        }
     }
 
     private func restMilo() {
@@ -294,6 +327,7 @@ public final class TodayViewModel {
             if firstName == nil, let profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID) {
                 firstName = MiloInteractionEngine.firstName(from: profile.displayName)
             }
+            refreshCheckIn(items: items, now: now)
             let suggestions = await (try? dependencies.milo.suggestions(for: goals, snapshots: snapshots)) ?? []
             encouragement = suggestions.first.map { "\($0.headline). \($0.body)" }
             // New unlocks are celebrated by the app-wide AchievementCelebrationCoordinator (queued, and

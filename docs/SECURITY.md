@@ -89,6 +89,10 @@
 - Prompts and model calls happen server-side (Edge Functions) with per-user authorization;
   provider keys never reach the device.
 - Milo output is labelled as suggestions in the UI.
+- InIt AI (ADR 0033, docs/ai/privacy-and-security.md): one gateway (`ai-gateway`) verifies the session, never trusts
+  body user ids, uses the caller's JWT (no service-role key), enforces per-user and global limits, minimises context and
+  validates output. Off by default (`AI_MODE`, `AI_ENABLED`, per-person consent). Health-derived context is never sent.
+  The Gemini API terms (consumer use, 18+) must be resolved before production.
 
 ## Public content (future)
 

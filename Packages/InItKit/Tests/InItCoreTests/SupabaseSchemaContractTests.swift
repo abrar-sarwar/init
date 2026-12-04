@@ -40,10 +40,10 @@ struct SupabaseSchemaContractTests {
     }
 
     private static func createdTables(in sql: String) throws -> Set<String> {
-        // Tables in a private schema (`init_account_deletion.*`) are not API tables: no API role has any access to the
+        // Tables in a private schema (`init_account_deletion.*`, `init_ai.*`) are not API tables: no API role has any access to the
         // schema, and `accountDeletionContract` checks that separately.
         try Set(captures(
-            #"create\s+table\s+(?!(?:if\s+not\s+exists\s+)?init_account_deletion\.)(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#,
+            #"create\s+table\s+(?!(?:if\s+not\s+exists\s+)?(?:init_account_deletion|init_ai)\.)(?:if\s+not\s+exists\s+)?(?:public\.)?([a-z_]+)"#,
             in: sql
         ))
     }

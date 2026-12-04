@@ -37,12 +37,24 @@ public struct GoogleConfiguration: Sendable, Hashable {
     }
 }
 
+/// How Milo reaches InIt AI. The server's own kill switch (`AI_ENABLED`) and the person's consent
+/// apply on top of this; this only decides whether the build tries at all.
+public enum AIClientMode: String, Sendable, Hashable, CaseIterable {
+    /// Built-in rules only. The default.
+    case off
+    /// The authenticated `ai-gateway` Edge Function on the configured Supabase project.
+    case gateway
+    /// The deterministic on-device mock gateway. Development builds only; labelled in the app.
+    case mock
+}
+
 /// Everything the app needs to know about where and how it is running.
 public struct AppConfiguration: Sendable, Hashable {
     public let environment: AppEnvironment
     /// `nil` means no backend is configured. Allowed in development (fixture mode) only.
     public let supabase: SupabaseConfiguration?
     public let google: GoogleConfiguration?
+    public let aiMode: AIClientMode
     public let appVersion: String
     public let buildNumber: String
 
@@ -50,12 +62,19 @@ public struct AppConfiguration: Sendable, Hashable {
         environment: AppEnvironment,
         supabase: SupabaseConfiguration?,
         google: GoogleConfiguration? = nil,
+        aiMode: AIClientMode = .off,
         appVersion: String,
         buildNumber: String
     ) {
         self.environment = environment
         self.supabase = supabase
         self.google = google
+        // The mock is never allowed outside development; the gateway needs a backend.
+        self.aiMode = switch aiMode {
+        case .mock where environment != .development: .off
+        case .gateway where supabase == nil: .off
+        default: aiMode
+        }
         self.appVersion = appVersion
         self.buildNumber = buildNumber
     }
