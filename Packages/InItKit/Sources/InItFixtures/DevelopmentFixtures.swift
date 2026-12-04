@@ -179,7 +179,7 @@ public enum DevelopmentFixtures {
         ownerID: friendUserID,
         memberCount: 6,
         focusCategories: [.fitness],
-        messageOfTheDay: "Sunday long run moved to 8am ☀️",
+        messageOfTheDay: "Sunday long run moved to 8am ☀️", // user-content
         createdAt: referenceDate.addingTimeInterval(-50 * 86_400)
     )
 
@@ -345,9 +345,9 @@ public enum DevelopmentFixtures {
             CircleMessage(
                 circleID: couchTo5K.id,
                 authorID: sampleMemberIDs[1],
-                text: "Did mine before class. Legs are jelly but I did it 🫠",
+                text: "Did mine before class. Legs are jelly but I did it 🫠", // user-content
                 sentAt: ago(240),
-                reactions: ["💪": [sampleMemberIDs[0]]]
+                reactions: ["💪": [sampleMemberIDs[0]]] // user-content
             ),
             CircleMessage(
                 circleID: couchTo5K.id,
@@ -367,7 +367,7 @@ public enum DevelopmentFixtures {
                 authorID: sampleMemberIDs[2],
                 text: "Korean vocab + one chapter of stats. Back in 50.",
                 sentAt: ago(120),
-                reactions: ["🔥": [sampleMemberIDs[1]]]
+                reactions: ["🔥": [sampleMemberIDs[1]]] // user-content
             ),
             CircleMessage(
                 circleID: languageLearners.id,

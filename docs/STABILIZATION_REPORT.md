@@ -321,17 +321,28 @@ components. Where a domain type had only an emoji, its icon is chosen once in `I
 | Development reels (`SampleClips`) | 14 emoji drawn into the rendered videos | Registry symbols drawn with UIKit; cache folder versioned (`sample-clips-v2`) so old clips render again |
 | Sample circles and challenges (fixtures) | Legacy `emoji:` arguments, never drawn | Removed |
 
-**Kept, on purpose.** Sample people's words in `DevelopmentFixtures` (a circle note, a message, two message reactions);
-the six chat reactions in `CircleMessage.reactionChoices`, which are people's reactions to people's messages and are stored
-under the emoji itself as the key (Milo reactions sit beside them under `milo.`); phone country flags, generated from the
-region code (no symbol equivalent; they identify a country, not decorate); ⚠️ in doc comments, never drawn.
+**Chat reactions (follow-up).** The six built-in reactions are `MessageReactionChoice`. Each keeps the emoji it has always
+been stored under (`key`, so old messages and other clients still match), but the picker and the chips on messages draw
+its registry icon and read its name to VoiceOver ("On fire, 2"). A key the build doesn't know (an older build, another
+client) is still shown exactly as stored. The picker is a system context menu, so its item glyphs are drawn by iOS at the
+menu's own weight.
+
+**Kept, on purpose.** Sample people's words in `DevelopmentFixtures` (a circle note, a message, two message reactions),
+each line marked `// user-content`; the six stored reaction keys, marked `// stored-key`; ⚠️ in doc comments, never
+drawn. **Phone country flags** (generated from the region code in `PhoneCountry.flag`, no symbol equivalent) stay as a
+deliberate exception, pending the owner's approval.
+
+**Stroke weight.** `IconBadge` draws through `InItSymbol` (`Scale.fixed`), so every interface symbol shares
+`InItSymbol.weight` (semibold) and hierarchical rendering; badges were bold before.
 
 **Data.** `Challenge.emoji` and `SponsoredChallenge.emoji` stay in the model (default `""`) so challenges saved by older
 builds still decode; their value is ignored, as circles already ignore theirs. The server has no such column
 (`group_challenges`, migration 0012), so nothing to migrate.
 
-**Guard.** `InterfaceEmojiTests` scans every Swift file in the package (comments and the user-content lines above
-excepted) and the display catalogs (interests, goal templates, achievements, circle achievements, reactions,
+**Guard.** `InterfaceEmojiTests` scans every Swift, JSON, plist, strings and xcstrings file in the package's `Sources`
+and in `App/`, for literal emoji, text-default emoji from U+2300 up (⏱), U+2B00–2BFF, and `\u{…}` escapes that produce
+one. Swift comment lines are skipped; any other emoji line must end in `// user-content` or `// stored-key`, which covers
+that line only. It also checks the display catalogs (interests, goal templates, achievements, circle achievements, reactions,
 commitment kinds, challenge kinds). `IconRegistryTests` checks every registered name exists in the system symbol set.
 
 **Not done.** About 190 `Image(systemName:)` call sites still name their symbol inline. They were not emoji and moving
@@ -351,3 +362,14 @@ them is a wide, UI-touching refactor; new code should use `InItIcon`/`InItSymbol
 - Screenshots: `docs/verification/stabilization/phase9/` (Discover challenges, challenge detail, sponsored challenge
   detail, achievement unlock).
 - Not seen on screen: circle activity reaction buttons, Milo's music flourish, rendered development reels.
+
+### Verification (Phase 9 follow-up: chat reactions, badge weight, stricter guard)
+- `swift test`: 1,331 tests, 2 failures, the same two as above (`MiloTests` approval, fixed on stabilize/core; the
+  load-sensitive `LifetimePerformanceTests`). `InterfaceEmojiTests` (5) and `IconRegistryTests` (2) pass.
+- Guard checked by mutation: a temporary `App/InIt/zz-probe.json` holding ⏱ and a `zz-probe.swift` holding
+  `"\u{1F525}"` were both reported; the probes were deleted. JSON `\uXXXX` escapes are not decoded by the scan.
+- `make lint`: swiftformat 0/641 files; swiftlint at its known baseline.
+- App build for "InIt Stabilize" with these changes: succeeded (as part of the UI test run below).
+- Chat reaction picker screenshot: **not taken.** A temporary UI test (not committed) was run twice under machine load;
+  the first run's runner was terminated before the test began, the second lost its connection to the app after 22
+  minutes. The picker and chips are unverified on screen.

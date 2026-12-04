@@ -29,8 +29,7 @@ public struct IconBadge: View {
     }
 
     public var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: size * 0.42, weight: .bold))
+        InItSymbol(systemName: systemImage, scale: .fixed(size * 0.42), tone: .inherited)
             .foregroundStyle(isSelected ? colors.textOnAccent : colors.accentStrong)
             .frame(width: size, height: size * 0.94)
             .background(isSelected ? colors.accent : ground, in: PeaBodyShape())
