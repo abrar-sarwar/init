@@ -83,4 +83,23 @@ final class StabilizationShowcaseUITests: XCTestCase {
         UITestSupport.tap("circles.section.discover", in: app)
         shoot("09-circles-discover")
     }
+
+    /// Friends, with the sample people as friends (no server in this build), and one friend's profile.
+    @MainActor
+    func testFriendsShowcase() {
+        continueAfterFailure = true
+        let app = UITestSupport.launchFresh(extraArguments: ["--ui-test-sample-friends"])
+        let stamp = UITestSupport.createAccount(app, test: self)
+        UITestSupport.onboard(app, test: self, goalTitle: nil, handle: "pals\(stamp)")
+        UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.tap("profile.friends", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["screen.friends"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["friends.person.maya.runs"].waitForExistence(timeout: 10), "sample friends listed")
+        shoot("10-friends-list")
+        UITestSupport.tap("friends.person.maya.runs", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["screen.friendProfile"].waitForExistence(timeout: 10))
+        shoot("11-friend-profile")
+        app.swipeUp()
+        shoot("12-friend-profile-lower")
+    }
 }

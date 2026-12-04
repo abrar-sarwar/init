@@ -301,3 +301,48 @@ private actor FlakyGoals: GoalRepository {
         try await base.record(entry)
     }
 }
+
+@MainActor
+extension ObjectiveEditorTests {
+    @Test("An outcome is never checked in: Today shows it apart, measured by its commitments, and leaves it out of the day's numbers")
+    func outcomeIsMeasuredByItsCommitments() async throws {
+        let deps = dependencies()
+        let editor = editor(deps)
+        await editor.loadTrackingContext()
+        editor.title = "Lose weight"
+        #expect(editor.category == .wellness, "an objective gets its area instead of Other")
+        editor.toggleRecommendation("objective-walk")
+        editor.toggleRecommendation("objective-sleep")
+        let objective = try #require(await editor.save())
+
+        let today = TodayViewModel(dependencies: deps)
+        await today.load()
+        #expect(!today.items.contains { $0.goal.id == objective.id }, "the outcome has no check-in row")
+        #expect(!today.needsAction.contains { $0.goal.id == objective.id })
+        #expect(today.items.count == 2)
+        #expect(today.summary.total == 2, "the day's numbers count the commitments only")
+        let progress = try #require(today.objectives.first)
+        #expect(progress.goal.id == objective.id)
+        #expect(progress.total == 2)
+        #expect(progress.done == 0)
+
+        let detail = GoalDetailViewModel(goal: objective, dependencies: deps)
+        await detail.load()
+        #expect(detail.isObjective)
+        #expect(detail.supportingDone == 0)
+    }
+
+    @Test("A broad goal made on its own, with no commitments, is an ordinary goal that can be checked in")
+    func outcomeWithoutCommitmentsIsOrdinary() async throws {
+        let deps = dependencies()
+        let editor = editor(deps)
+        await editor.loadTrackingContext()
+        editor.title = "Lose weight"
+        let goal = try #require(await editor.save())
+        let today = TodayViewModel(dependencies: deps)
+        await today.load()
+        #expect(today.objectives.isEmpty)
+        #expect(today.items.contains { $0.goal.id == goal.id })
+        #expect(!Goal.objectiveIDs(in: [goal]).contains(goal.id))
+    }
+}

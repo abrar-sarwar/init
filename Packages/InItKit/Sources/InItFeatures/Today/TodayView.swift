@@ -520,6 +520,11 @@ public struct TodayView: View {
     private var commitments: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Today", subtitle: commitmentsSubtitle)
+            ForEach(viewModel.objectives) { objective in
+                NavigationLink(value: objective.goal) { ObjectiveRow(progress: objective) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.objective.\(objective.goal.id.rawValue.uuidString)")
+            }
             checkInStatus
             ForEach(viewModel.open) { item in
                 // A goal InIt counts by itself (Apple Health, gym visits, the focus timer) has no check-in button.

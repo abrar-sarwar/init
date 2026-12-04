@@ -56,6 +56,40 @@ struct CheckInBarLabel: View {
     }
 }
 
+/// An outcome on Today: its name and how its commitments are going. It opens the goal; there is nothing to check in.
+struct ObjectiveRow: View {
+    let progress: TodayViewModel.ObjectiveProgress
+    @Environment(\.colors) private var colors
+
+    private var fraction: Double {
+        progress.total == 0 ? 0 : Double(progress.done) / Double(progress.total)
+    }
+
+    private var detail: String {
+        progress.total == 0 ? "Nothing asked of it today" : "\(progress.done) of \(progress.total) commitments done today"
+    }
+
+    var body: some View {
+        HStack(spacing: Spacing.md) {
+            IconBadge(systemImage: progress.goal.category.symbolName, tint: progress.goal.category.badgeTint, size: Size.miloRow)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(progress.goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    .multilineTextAlignment(.leading)
+                ProgressView(value: fraction).tint(colors.accentStrong)
+                Text(detail).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            }
+            Image(systemName: "chevron.right").font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(Spacing.md)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(progress.goal.title), \(detail)")
+        .accessibilityHint("Opens the goal")
+    }
+}
+
 /// One dashboard module. A real value is set large; anything else is said in words, never as a zero.
 struct ModuleTile: View {
     let state: DashboardModuleState

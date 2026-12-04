@@ -81,6 +81,18 @@ public final class TodayViewModel {
     /// Goals whose current period was recorded as complete by the most recent load.
     private var newlyCompleted: Set<GoalID> = []
     public private(set) var summary = Summary()
+    /// An outcome and how its commitments are going today. Outcomes are never checked in themselves.
+    public struct ObjectiveProgress: Identifiable, Equatable, Sendable {
+        public let goal: Goal
+        public let done: Int
+        public let total: Int
+        public var id: GoalID {
+            goal.id
+        }
+    }
+
+    /// Outcomes ("Lose weight") with commitments working toward them, shown apart from what is checked in.
+    public private(set) var objectives: [ObjectiveProgress] = []
     /// The dashboard modules chosen for this account, with what each shows right now.
     public private(set) var modules: [DashboardModuleState] = []
     /// How the person arranged Today: section order, hidden sections, goals put first.
@@ -317,6 +329,14 @@ public final class TodayViewModel {
                 }
             }
             newlyCompleted = completedNow
+            // An outcome is measured by its commitments: it leaves the list of things to check in and the
+            // day's numbers, and is shown with how its commitments are going instead.
+            let objectiveIDs = Goal.objectiveIDs(in: goals)
+            let objectiveProgress = goals.filter { objectiveIDs.contains($0.id) }.map { goal in
+                let asked = items.filter { $0.goal.objectiveID == goal.id && !$0.isResting }
+                return ObjectiveProgress(goal: goal, done: asked.filter(\.snapshot.isComplete).count, total: asked.count)
+            }
+            items.removeAll { objectiveIDs.contains($0.goal.id) }
             self.goals = goals
             // Which automatic sources can't bring readings, so "InIt is tracking the rest" is only said when true.
             let coordinator = TrackingCoordinator(dependencies: dependencies)
@@ -354,6 +374,7 @@ public final class TodayViewModel {
             // Layout, tiles and goals change together, so Today never shows a new layout with old tiles.
             self.layout = layout
             modules = states
+            objectives = objectiveProgress
             state = .loaded(items)
             loadCount += 1
             startGroupSync()

@@ -308,6 +308,16 @@ public struct AppContainer: Sendable {
         )
         wired.rewardInventoryTrust = inventoryTrust
         wired.circlesSyncedWithServer = remoteCircles != nil
+        #if DEBUG
+            // UI walkthroughs without a server: the sample people are already this account's friends.
+            if friends == nil, ProcessInfo.processInfo.arguments.contains("--ui-test-sample-friends") {
+                let people = DevelopmentFixtures.sampleProfiles.map { profile in
+                    FriendProfile(id: profile.id, handle: profile.handle, displayName: profile.displayName, bio: profile.bio)
+                        .wearing(profile)
+                }
+                friends = InMemoryFriendRepository(people: people, blocks: localBlocks, friendsOfEveryone: Set(people.map(\.id)))
+            }
+        #endif
         wired.friends = friends
         // Without the backend, focus rooms live on this device and are solo: nobody else can be
         // shown as present, because nobody else's activity is known here.
