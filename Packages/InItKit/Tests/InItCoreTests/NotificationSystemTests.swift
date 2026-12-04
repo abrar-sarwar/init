@@ -298,7 +298,7 @@ struct NotificationSystemTests {
         ]]
         let parsed = PushPayload.notification(
             userInfo: info,
-            title: "Alex wants to lock in with you",
+            title: "Alex sent you a friend request.",
             body: "b",
             receivedAt: Self.afternoon
         )
@@ -334,8 +334,10 @@ struct NotificationSystemTests {
             .goalReminder, .goalReminderBehind, .lastOneToday, .circleActive, .friendCheckedIn(name: "Alex"), .everyoneShowedUp,
             .friendsGettingItDone(count: 3), .someoneCatchingUp, .circleOnARoll, .achievement, .streak(days: 7),
             .streak(days: 30), .personalBest, .allDoneToday, .habitForming, .sharedGoal, .sharedGoalWith(name: "Alex"),
-            .circleCloseToGoal(sessionsLeft: 2), .lockInRequest, .focusStart, .focusComplete(minutes: 25), .focusBack,
+            .circleCloseToGoal(sessionsLeft: 2), .focusStart, .focusComplete(minutes: 25), .focusBack,
             .focusReady, .miloMissedYou, .miloProud, .miloNoticed, .miloGrown, .weeklySummary,
+            .oneMoreThisPeriod("week"), .peopleMakingProgress, .circleHalfway, .anotherOneDone,
+            .friendRequest(name: "Alex"), .friendRequestBody, .friendAccepted(name: "Alex"), .newMessage(name: "Alex"),
         ]
         for moment in moments {
             for competitive in [false, true] {
@@ -345,7 +347,7 @@ struct NotificationSystemTests {
             }
         }
         #expect(NotificationVoice.lines(for: .friendsGettingItDone(count: 3)) == ["Three of your friends are getting it done."])
-        #expect(NotificationVoice.lines(for: .streak(days: 7)) == ["Seven days. No small thing."])
+        #expect(NotificationVoice.lines(for: .streak(days: 7)).first == "Seven days of showing up.")
     }
 
     @Test("Comparisons appear only for people who opted into competition")
@@ -360,7 +362,7 @@ struct NotificationSystemTests {
         #expect(NotificationVoice.violations(in: "Go go go!!").contains("more than one exclamation mark"))
         #expect(!NotificationVoice.violations(in: "Don't break your streak").isEmpty)
         #expect(!NotificationVoice.violations(in: "You missed yesterday").isEmpty)
-        #expect(NotificationVoice.violations(in: "Seven days. No small thing. #1").isEmpty)
+        #expect(NotificationVoice.violations(in: "Seven days of showing up. #1").isEmpty)
     }
 
     @Test("A line is stable for its seed and rotates across seeds")
@@ -369,5 +371,85 @@ struct NotificationSystemTests {
         #expect(a == NotificationVoice.line(for: .goalReminder, seed: "goal|2026-12-03"))
         let week = (1 ... 7).map { NotificationVoice.line(for: .goalReminder, seed: "goal|2026-12-0\($0)") }
         #expect(Set(week).count > 1)
+    }
+
+    // MARK: Outside the app
+
+    @Test("The copy says things plainly: the lines asked for, several ways each, no forced slang")
+    func plainCopy() {
+        #expect(NotificationVoice.lines(for: .friendRequest(name: "Alex")).first == "Alex sent you a friend request.")
+        #expect(NotificationVoice.lines(for: .circleHalfway).contains("Your circle is halfway there."))
+        #expect(NotificationVoice.lines(for: .streak(days: 7)).first == "Seven days of showing up.")
+        #expect(NotificationVoice.lines(for: .oneMoreThisPeriod("week")).first == "One more session this week.")
+        #expect(NotificationVoice.lines(for: .personalBest).first == "You hit a new personal best.")
+        #expect(NotificationVoice.lines(for: .peopleMakingProgress).first == "Your people are making progress.")
+        #expect(NotificationVoice.lines(for: .anotherOneDone).first == "That's another one done.")
+        #expect(NotificationVoice.lines(for: .goalReminder).count >= 5, "reminders rotate")
+        #expect(!NotificationVoice.violations(in: "Alex wants to lock in with you").isEmpty, "slang is caught")
+    }
+
+    @Test("Each kind has one category, and each category the buttons it should")
+    func categories() {
+        typealias Category = PushPayload.Category
+        #expect(Category(kind: .friendRequest) == .friendRequest)
+        #expect(Category(kind: .circleInvitation) == .circleInvite)
+        #expect(Category(kind: .directMessage) == .message)
+        #expect(Category(kind: .circleMessage) == .message)
+        #expect(Category(kind: .milestone) == .progress)
+        #expect(Category(kind: .achievement) == .achievement)
+        #expect(Category(kind: .goalReminder) == .reminder)
+        #expect(Category.friendRequest.actions == [.acceptFriend, .declineFriend])
+        #expect(Category.circleInvite.actions == [.joinCircle])
+        #expect(Category.message.actions == [.reply])
+        #expect(Category.reminder.actions == [.later])
+        #expect(Category.allCases.count == Set(Category.allCases.map(\.rawValue)).count)
+    }
+
+    @Test("Rich payload fields are read carefully: pictures only over HTTPS, nothing personal when previews are private")
+    func richPayload() throws {
+        let to = UUID()
+        let info: [AnyHashable: Any] = [PushPayload.key: [
+            "id": "n1", "kind": "friend_request", "to": to.uuidString, "actor_id": UUID().uuidString, "actor_name": "Alex Rivera",
+            "actor_avatar": "https://images.example.com/a.png", "circle_image": "http://insecure.example.com/c.png",
+            "circle_art": ["kind": "emblem", "emblem": "leaf", "bg": "forest", "fg": "pea", "pattern": "<script>"],
+            "progress": ["done": 7, "total": 5, "label": "this week"], "artwork": "first-light", "rarity": "epic",
+        ] as [String: Any]]
+        let rich = PushRichContent(userInfo: info)
+        #expect(rich.recipient == UserID(to))
+        #expect(rich.actorAvatar?.absoluteString == "https://images.example.com/a.png")
+        #expect(rich.circleImage == nil, "plain HTTP is never fetched")
+        #expect(rich.circleIdentity?.emblemID == "leaf")
+        #expect(rich.circleIdentity?.patternID == nil, "not a catalogue id")
+        #expect(rich.progress?.done == 5, "clamped to the total")
+        let parsed = try #require(PushPayload.notification(userInfo: info, title: "t", body: "b", receivedAt: Date()))
+        #expect(parsed.recipientID == UserID(to))
+        #expect(parsed.artwork == .person(name: "Alex Rivera", avatarURL: URL(string: "https://images.example.com/a.png")))
+
+        var privateInfo = info
+        var fields = try #require(info[PushPayload.key] as? [String: Any])
+        fields["private"] = true
+        fields["kind"] = "direct_message"
+        privateInfo[PushPayload.key] = fields
+        let hidden = PushRichContent(userInfo: privateInfo)
+        #expect(hidden.actorName == nil && hidden.actorAvatar == nil && hidden.circleIdentity == nil)
+        let message = try #require(PushPayload.notification(userInfo: privateInfo, title: "t", body: "b", receivedAt: Date()))
+        #expect(message.artwork == PushPayload.defaultArtwork(for: .directMessage), "InIt's art, not their face")
+        #expect(message.actorID != nil, "the id stays, so a reply can still be sent")
+    }
+
+    @Test("An achievement push shows its badge; a reminder carries its progress and owner")
+    func richArtwork() throws {
+        let achievement: [AnyHashable: Any] = [PushPayload.key: ["id": "a1", "kind": "achievement", "artwork": "first-light"]]
+        let parsed = try #require(PushPayload.notification(userInfo: achievement, title: "t", body: "", receivedAt: Date()))
+        #expect(parsed.artwork == .achievement(artworkID: "first-light", symbolName: "star.fill"))
+
+        let owner = UserID()
+        let reminder = InItNotification(kind: .goalReminder, title: "Run", artwork: .milo(.happy), createdAt: Date())
+        let progress = try #require(PushRichContent.Progress(done: 2, total: 3, label: "this week"))
+        let info = PushPayload.userInfo(for: reminder, rich: PushRichContent(recipient: owner, progress: progress))
+        let back = PushRichContent(userInfo: info)
+        #expect(back.recipient == owner)
+        #expect(back.progress == progress)
+        #expect(PushPayload.notification(userInfo: info, title: "Run", body: "", receivedAt: Date())?.recipientID == owner)
     }
 }

@@ -1,24 +1,30 @@
 import Foundation
 
-/// How InIt sounds in a notification: short, like a friend, sometimes playful. No emojis, no guilt, no corporate tone,
-/// no slang put on for effect, at most one exclamation mark (and the library uses none). Comparisons only for people who
-/// chose competitive experiences.
+/// How InIt sounds in a notification: short, natural, like a friend. No emojis, no guilt, no corporate tone, no slang
+/// put on for effect ("lock in" and the like), at most one exclamation mark (and the library uses none). Comparisons only
+/// for people who chose competitive experiences.
 ///
 /// Lines are picked deterministically from a seed (the goal and day, the circle and event), so the same notification
-/// always reads the same, and consecutive days rotate instead of repeating.
+/// always reads the same, and consecutive days rotate instead of repeating. The server's copy (migration 0032) is
+/// drawn from the same lines.
 public enum NotificationVoice {
     public enum Moment: Sendable, Hashable {
         case goalReminder
         case goalReminderBehind
         case lastOneToday
+        /// "week" or "month".
+        case oneMoreThisPeriod(String)
         case circleActive
         case friendCheckedIn(name: String)
         case everyoneShowedUp
         case friendsGettingItDone(count: Int)
+        case peopleMakingProgress
         /// Competitive only.
         case someoneCatchingUp
         case circleOnARoll
+        case circleHalfway
         case achievement
+        case anotherOneDone
         case streak(days: Int)
         case personalBest
         case allDoneToday
@@ -26,7 +32,10 @@ public enum NotificationVoice {
         case sharedGoal
         case sharedGoalWith(name: String)
         case circleCloseToGoal(sessionsLeft: Int)
-        case lockInRequest
+        case friendRequest(name: String)
+        case friendRequestBody
+        case friendAccepted(name: String)
+        case newMessage(name: String)
         case focusStart
         case focusComplete(minutes: Int)
         case focusBack
@@ -44,34 +53,43 @@ public enum NotificationVoice {
         case .goalReminder:
             [
                 "Still time to get it in.",
-                "You said you would.",
                 "Ready when you are.",
                 "Make today count.",
-                "One more thing to cross off."
+                "One more thing to cross off.",
+                "A good moment for it.",
+                "Whenever you're ready.",
             ]
         case .goalReminderBehind:
             ["A little behind? You can still catch up.", "Still time to get it in."]
         case .lastOneToday:
             ["You've got one left today.", "One more thing to cross off."]
+        case let .oneMoreThisPeriod(period):
+            ["One more session this \(period).", "Just one left this \(period).", "One to go this \(period)."]
         case .circleActive:
-            ["Your circle is active.", "Better together, apparently."]
+            ["Your circle is active.", "Your circle is moving today.", "Better together, apparently."]
         case let .friendCheckedIn(name):
-            ["\(name) just checked in."]
+            ["\(name) just checked in.", "\(name) got one done.", "\(name) checked in."]
         case .everyoneShowedUp:
-            ["Everyone showed up today. Your turn."]
+            ["Everyone showed up today.", "The whole circle showed up today."]
         case let .friendsGettingItDone(count):
             count == 1 ? ["One of your friends is getting it done."] :
                 ["\(spelled(count).capitalizedFirst) of your friends are getting it done."]
+        case .peopleMakingProgress:
+            ["Your people are making progress.", "Your friends are on the move.", "Good things happening in your circle."]
         case .someoneCatchingUp:
             competitive ? ["Someone's catching up to you."] : ["Your circle is on a roll."]
         case .circleOnARoll:
             ["Your circle is on a roll.", "Better together, apparently."]
+        case .circleHalfway:
+            ["Your circle is halfway there.", "Halfway there, together."]
         case .achievement:
             ["That's a win.", "Look at you.", "You actually did it.", "Another one down."]
+        case .anotherOneDone:
+            ["That's another one done.", "Another one done.", "One more in the books."]
         case let .streak(days):
-            days == 7 ? ["Seven days. No small thing."] : ["\(spelled(days).capitalizedFirst) days. No small thing."]
+            ["\(spelled(days).capitalizedFirst) days of showing up.", "\(spelled(days).capitalizedFirst) days in a row."]
         case .personalBest:
-            ["New personal best."]
+            ["You hit a new personal best.", "That's a new personal best."]
         case .allDoneToday:
             ["All done for today."]
         case .habitForming:
@@ -83,10 +101,16 @@ public enum NotificationVoice {
         case let .circleCloseToGoal(left):
             left == 1 ? ["One more session until your circle hits its goal."]
                 : ["\(spelled(left).capitalizedFirst) more sessions until your circle hits its goal."]
-        case .lockInRequest:
-            ["Someone wants to lock in with you."]
+        case let .friendRequest(name):
+            ["\(name) sent you a friend request.", "\(name) wants to be friends on InIt."]
+        case .friendRequestBody:
+            ["Accept to see each other's progress.", "Say yes and you'll see each other's progress."]
+        case let .friendAccepted(name):
+            ["\(name) accepted your friend request.", "You and \(name) are friends now."]
+        case let .newMessage(name):
+            ["\(name) sent you a message."]
         case .focusStart:
-            ["Time to lock in.", "Distractions can wait."]
+            ["Time to focus.", "Distractions can wait."]
         case let .focusComplete(minutes):
             minutes > 0 ? ["That's \(minutes) minutes well spent.", "Session complete. Nicely done."]
                 : ["Session complete. Nicely done."]
@@ -97,7 +121,7 @@ public enum NotificationVoice {
         case .miloMissedYou:
             ["Milo missed you."]
         case .miloProud:
-            ["Your little guy is proud.", "Someone's been busy."]
+            ["Milo is proud of you.", "Someone's been busy."]
         case .miloNoticed:
             ["Milo noticed your progress.", "Milo has something for you."]
         case .miloGrown:
@@ -123,7 +147,7 @@ public enum NotificationVoice {
         }
         let lower = text.lowercased()
         for phrase in bannedPhrases where lower.contains(phrase) {
-            found.append("guilt or pressure: \(phrase)")
+            found.append("guilt, pressure or forced slang: \(phrase)")
         }
         if text.count > 120 {
             found.append("too long")
@@ -135,6 +159,8 @@ public enum NotificationVoice {
     static let bannedPhrases = [
         "you missed", "you failed", "failed to", "don't break", "don't lose", "lose your streak", "disappointed", "lazy",
         "falling behind", "you forgot", "last chance", "hurry", "act now", "we miss you", "you haven't", "shame",
+        // Slang put on for effect.
+        "lock in", "locked in", "no cap", "slay", "bestie", "let's gooo",
     ]
 
     static func isEmoji(_ scalar: Unicode.Scalar) -> Bool {

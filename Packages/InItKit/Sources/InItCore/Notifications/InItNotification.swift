@@ -123,6 +123,10 @@ public enum NotificationAction: String, Sendable, Codable, Hashable, CaseIterabl
     case joinCircle
     case cheer
     case view
+    /// Outside the app only: answer a message from the notification (the text comes with the response).
+    case reply
+    /// Outside the app only: the same reminder again in an hour.
+    case later
 
     public var title: String {
         switch self {
@@ -131,6 +135,8 @@ public enum NotificationAction: String, Sendable, Codable, Hashable, CaseIterabl
         case .joinCircle: "Join"
         case .cheer: "Cheer"
         case .view: "View"
+        case .reply: "Reply"
+        case .later: "In an hour"
         }
     }
 }
@@ -153,6 +159,9 @@ public struct InItNotification: Identifiable, Sendable, Codable, Hashable {
     public var actions: [NotificationAction]
     /// How many updates were folded into this one (a burst from the same circle becomes one banner).
     public var foldedCount: Int
+    /// Who a push was addressed to, when it says. Actions are refused when that isn't the person signed in now (the
+    /// phone switched accounts after it was sent).
+    public var recipientID: UserID?
 
     public init(
         id: String = UUID().uuidString,
@@ -167,7 +176,8 @@ public struct InItNotification: Identifiable, Sendable, Codable, Hashable {
         circleID: CircleID? = nil,
         readAt: Date? = nil,
         actions: [NotificationAction] = [],
-        foldedCount: Int = 1
+        foldedCount: Int = 1,
+        recipientID: UserID? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -182,6 +192,7 @@ public struct InItNotification: Identifiable, Sendable, Codable, Hashable {
         self.readAt = readAt
         self.actions = actions
         self.foldedCount = foldedCount
+        self.recipientID = recipientID
     }
 
     public var category: NotificationCategory {
