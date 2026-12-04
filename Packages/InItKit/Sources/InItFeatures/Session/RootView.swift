@@ -44,6 +44,8 @@ public struct RootView: View {
                 OnboardingFlowView(session: session, dependencies: session.scopedDependencies, initialScene: .name)
                     // A different account starts its own onboarding, never another account's draft.
                     .id(session.phase.session?.userID)
+            case .profileUnavailable:
+                ProfileUnavailableView(session: session)
             case .ready, .offline:
                 // Straight from onboarding, the app opens where the person said they want to start.
                 RootTabView(

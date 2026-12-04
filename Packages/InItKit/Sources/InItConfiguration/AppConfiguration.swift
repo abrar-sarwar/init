@@ -15,12 +15,22 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// full profile nor check a username, so profiles stay on the device, as they did before.
     public let syncsProfiles: Bool
     public let syncsFriends: Bool
+    /// Phone sign-in is offered. Off until the project has an SMS provider (`docs/PHONE_AUTH_SETUP.md`): without
+    /// one no code is ever delivered, so the option must not be shown.
+    public let offersPhoneSignIn: Bool
 
-    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false) {
+    public init(
+        url: URL,
+        anonKey: String,
+        syncsProfiles: Bool = false,
+        syncsFriends: Bool = false,
+        offersPhoneSignIn: Bool = false
+    ) {
         self.url = url
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
         self.syncsFriends = syncsProfiles && syncsFriends
+        self.offersPhoneSignIn = offersPhoneSignIn
     }
 }
 

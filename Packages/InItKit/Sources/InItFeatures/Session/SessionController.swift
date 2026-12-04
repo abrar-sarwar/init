@@ -11,6 +11,9 @@ public final class SessionController {
         case signedOut
         case onboarding(AuthSession)
         case ready(AuthSession)
+        /// Signed in, but the profile couldn't be loaded (offline, server error). Never read as "not onboarded":
+        /// finishing onboarding again would overwrite the real profile.
+        case profileUnavailable(AuthSession)
         /// Preview/test builds without any auth: run as the fixture user.
         case offline
     }
@@ -33,6 +36,16 @@ public final class SessionController {
 
     public var dependencies_: AppDependencies {
         dependencies
+    }
+
+    /// Phone sign-in is offered only when the backend can deliver codes (`SUPABASE_PHONE_AUTH`).
+    public var offersPhoneSignIn: Bool {
+        dependencies.phoneAuth != nil
+    }
+
+    /// A ways-in button is shown only for a provider this build can actually use.
+    public func offers(_ provider: IdentityProvider) -> Bool {
+        dependencies.identityProviders.contains { $0.provider == provider && $0.isConfigured }
     }
 
     /// Dependencies scoped to the signed-in user.
@@ -86,12 +99,30 @@ public final class SessionController {
             await dependencies.deletionMarker.clear(session.userID)
             await dependencies.reminders?.activate(for: session.userID)
             await dependencies.tracking.store.bindAccount(session.userID)
-            profile = try? await dependencies.profiles.profile(for: session.userID)
-            phase = (profile?.hasCompletedOnboarding ?? false) ? .ready(session) : .onboarding(session)
+            do {
+                let loaded = try await dependencies.profiles.profile(for: session.userID)
+                profile = loaded
+                phase = loaded.hasCompletedOnboarding ? .ready(session) : .onboarding(session)
+            } catch RepositoryError.notFound {
+                // A new account: no profile yet.
+                profile = nil
+                phase = .onboarding(session)
+            } catch {
+                profile = nil
+                phase = .profileUnavailable(session)
+            }
             if profile?.hasCompletedOnboarding == true {
                 await reconcileFirstLeaf(for: session)
             }
         }
+    }
+
+    /// Tries the profile again after `.profileUnavailable`.
+    public func retryProfile() async {
+        guard case let .profileUnavailable(session) = phase, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        await apply(.signedIn(session))
     }
 
     public func signUp(email: String, password: String) async {
@@ -322,7 +353,7 @@ public enum AccountDeletionOutcome: Sendable, Equatable {
 public extension SessionController.Phase {
     var session: AuthSession? {
         switch self {
-        case let .onboarding(session), let .ready(session): session
+        case let .onboarding(session), let .ready(session), let .profileUnavailable(session): session
         default: nil
         }
     }

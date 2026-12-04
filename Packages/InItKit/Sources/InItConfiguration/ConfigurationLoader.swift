@@ -34,6 +34,7 @@ public enum ConfigurationKey {
     /// "YES" once the Supabase project has the profile-sync migration. Anything else keeps profiles on the device.
     public static let supabaseProfileSync = "InItSupabaseProfileSync"
     public static let supabaseFriendsSync = "InItSupabaseFriendsSync"
+    public static let supabasePhoneAuth = "InItSupabasePhoneAuth"
     /// `off` (default), `gateway` or `mock` (development only). See `AIClientMode`.
     public static let aiMode = "InItAIMode"
     public static let googleClientID = "GIDClientID"
@@ -117,11 +118,13 @@ public struct ConfigurationLoader: Sendable {
             }
             let sync = trimmed(ConfigurationKey.supabaseProfileSync)?.lowercased()
             let friends = trimmed(ConfigurationKey.supabaseFriendsSync)?.lowercased()
+            let phone = trimmed(ConfigurationKey.supabasePhoneAuth)?.lowercased()
             let enabled = ["yes", "true", "1"]
             return SupabaseConfiguration(
                 url: url, anonKey: keyRaw,
                 syncsProfiles: enabled.contains(sync ?? ""),
-                syncsFriends: enabled.contains(friends ?? "")
+                syncsFriends: enabled.contains(friends ?? ""),
+                offersPhoneSignIn: enabled.contains(phone ?? "")
             )
         }
     }

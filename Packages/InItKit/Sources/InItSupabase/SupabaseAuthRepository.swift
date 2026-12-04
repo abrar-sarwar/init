@@ -18,8 +18,29 @@ public struct SupabaseAuthRepository: AuthRepository {
         do {
             return try await .signedIn(Self.map(client.auth.session))
         } catch {
+            // No network to refresh an expired token is not a sign-out: keep the stored session so the person stays
+            // in their account offline; requests refresh it once the connection is back.
+            if Self.isConnectivity(error), let stored = client.auth.currentSession {
+                return .signedIn(Self.map(stored))
+            }
             return .signedOut
         }
+    }
+
+    static func isConnectivity(_ error: any Error) -> Bool {
+        if let url = error as? URLError {
+            return [
+                .notConnectedToInternet,
+                .networkConnectionLost,
+                .timedOut,
+                .cannotFindHost,
+                .cannotConnectToHost,
+                .dnsLookupFailed,
+                .internationalRoamingOff,
+                .dataNotAllowed
+            ].contains(url.code)
+        }
+        return (error as NSError).domain == NSURLErrorDomain
     }
 
     public func signUp(email: String, password: String) async throws -> AuthSession {
@@ -181,6 +202,64 @@ extension SupabaseAuthRepository: PhoneAuthenticating {
         }
         if text.contains("provider") || text.contains("sms") && text.contains("disabled") || text.contains("unsupported phone provider") {
             return .notConfigured
+        }
+        return .unavailable
+    }
+}
+
+// MARK: - Forgotten password (emailed one-time code)
+
+extension SupabaseAuthRepository: PasswordRecovering {
+    /// Needs the project's "Reset password" email template to include `{{ .Token }}` (see docs/FRIENDS_BETA.md).
+    public func sendRecoveryCode(to email: String) async throws {
+        do {
+            try AuthValidation.validate(email: email)
+        } catch {
+            throw PasswordRecoveryError.invalidEmail
+        }
+        do {
+            try await client.auth.resetPasswordForEmail(email)
+        } catch {
+            throw Self.recoveryError(error)
+        }
+    }
+
+    public func resetPassword(email: String, code: String, newPassword: String) async throws -> AuthSession {
+        guard newPassword.count >= AuthValidation.minimumPasswordLength else {
+            throw PasswordRecoveryError.weakPassword(minimumLength: AuthValidation.minimumPasswordLength)
+        }
+        let session: Session
+        do {
+            let response = try await client.auth.verifyOTP(email: email, token: code, type: .recovery)
+            guard let verified = response.session else { throw PasswordRecoveryError.unavailable }
+            session = verified
+        } catch let error as PasswordRecoveryError {
+            throw error
+        } catch {
+            throw Self.recoveryError(error)
+        }
+        do {
+            try await client.auth.update(user: UserAttributes(password: newPassword))
+        } catch {
+            throw Self.recoveryError(error)
+        }
+        return Self.map(session)
+    }
+
+    /// The service's wording is read only to choose a message; it is never shown or logged.
+    static func recoveryError(_ error: any Error) -> PasswordRecoveryError {
+        let text = String(describing: error).lowercased()
+        if text.contains("rate limit") || text.contains("too many") || text.contains("429") {
+            return .tooManyRequests
+        }
+        if text.contains("expired") {
+            return .expiredCode
+        }
+        if text.contains("weak") || text.contains("password should") {
+            return .weakPassword(minimumLength: AuthValidation.minimumPasswordLength)
+        }
+        if text.contains("invalid") || text.contains("otp") || text.contains("token") {
+            return .invalidCode
         }
         return .unavailable
     }

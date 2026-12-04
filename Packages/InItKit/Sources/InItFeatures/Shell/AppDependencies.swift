@@ -42,6 +42,8 @@ public struct AppDependencies: Sendable {
     public var auth: any AuthRepository
     /// Sign-in by SMS code. `nil` where there is no sign-in service to send one (local development).
     public var phoneAuth: (any PhoneAuthenticating)?
+    /// Forgotten-password codes by email. `nil` when the backend can't send them (no backend configured).
+    public var passwordRecovery: (any PasswordRecovering)?
     public var milo: any MiloGuidanceProviding
     public var dateProvider: any DateProviding
     public var engine: ProgressionEngine

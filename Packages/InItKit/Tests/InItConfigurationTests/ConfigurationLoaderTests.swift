@@ -182,4 +182,23 @@ struct ConfigurationLoaderTests {
         ]).load()
         #expect(config.hasBackend)
     }
+
+    @Test("Phone sign-in is offered only when the project is declared to have an SMS provider")
+    func phoneSignInIsOptIn() throws {
+        func supabase(_ flag: String?) throws -> SupabaseConfiguration {
+            var values = [
+                ConfigurationKey.environment: "development",
+                ConfigurationKey.supabaseURL: "https://abc.supabase.co",
+                ConfigurationKey.supabaseAnonKey: "sb_publishable_ok",
+            ]
+            values[ConfigurationKey.supabasePhoneAuth] = flag
+            return try #require(loader(values).load().supabase)
+        }
+        for off in [nil, "", "NO", "0"] {
+            #expect(try !supabase(off).offersPhoneSignIn)
+        }
+        for on in ["YES", "true", "1"] {
+            #expect(try supabase(on).offersPhoneSignIn)
+        }
+    }
 }
