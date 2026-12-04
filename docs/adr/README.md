@@ -33,3 +33,4 @@
 | [0033](0033-init-ai-gateway.md) | InIt AI goes through one authenticated, model-agnostic gateway; the model never acts; off by default |
 | [0035](0035-objectives-and-similar-goals.md) | Broad outcomes get optional supporting commitments linked by one field; similar goals are warned about, never merged |
 | [0037](0037-editable-today-layout.md) | Today's section order, hidden sections and goals put first extend the per-account dashboard record on the device; not synced (no backend table) |
+| [0039](0039-personal-goal-sync.md) | Personal goals and check-ins get an owner-only server copy (whole JSON documents, outbox, no HealthKit readings); the phone stays the working copy |
