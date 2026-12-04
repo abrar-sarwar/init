@@ -49,7 +49,7 @@ final class DashboardUITests: XCTestCase {
 
         // Edit Dashboard: add water, and it says nothing is logged rather than showing a zero. Hide
         // recent activity; today's commitments can't be hidden.
-        UITestSupport.tap("today.dashboard.edit", in: app)
+        UITestSupport.tap("today.customize", in: app)
         XCTAssertTrue(app.navigationBars["Edit dashboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(everything(app)["dashboard.section.commitments"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["dashboard.show.commitments"].exists, "today's commitments are always shown")
@@ -116,6 +116,7 @@ final class DashboardUITests: XCTestCase {
         // The full activity log lives in Settings (Profile), not on Today.
         XCTAssertFalse(everything(app)["today.quick.log"].exists, "Today no longer carries a Log button")
         UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.openSettings(app)
         UITestSupport.tap("profile.activityLog", in: app)
         XCTAssertTrue(everything(app)["screen.activityLog"].waitForExistence(timeout: 6))
         UITestSupport.snap("today-07-activity-log", in: self)

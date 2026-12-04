@@ -24,6 +24,8 @@ final class StabilizationShowcaseUITests: XCTestCase {
         // Empty Today: one way to make a goal.
         XCTAssertTrue(app.buttons["today.newGoal"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["today.empty.create"].exists, "only one create-goal button")
+        XCTAssertFalse(app.buttons["today.dashboard.edit"].exists, "Edit Today is the only way into the dashboard editor")
+        XCTAssertFalse(app.buttons["today.dashboard.empty"].exists, "no second prompt for an empty dashboard")
         shoot("01-today-empty")
 
         // A broad goal: Milo proposes commitments, none picked.
@@ -65,7 +67,7 @@ final class StabilizationShowcaseUITests: XCTestCase {
         }
 
         // Edit Today.
-        let edit = app.buttons["today.dashboard.edit"]
+        let edit = app.buttons["today.customize"]
         for _ in 0 ..< 6 where !edit.isHittable {
             app.swipeUp()
         }

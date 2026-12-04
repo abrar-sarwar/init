@@ -15,12 +15,17 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// full profile nor check a username, so profiles stay on the device, as they did before.
     public let syncsProfiles: Bool
     public let syncsFriends: Bool
+    /// Profile photos and banners are uploaded to the `profile-media` bucket so other people can see them. Off until
+    /// the project has `supabase/migrations/0034_profile_media.sql`; without it pictures stay on the device. Needs
+    /// profile sync.
+    public let storesProfileMedia: Bool
 
-    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false) {
+    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false, storesProfileMedia: Bool = false) {
         self.url = url
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
         self.syncsFriends = syncsProfiles && syncsFriends
+        self.storesProfileMedia = syncsProfiles && storesProfileMedia
     }
 }
 
@@ -37,6 +42,22 @@ public struct GoogleConfiguration: Sendable, Hashable {
     }
 }
 
+/// Where people get help and report a problem. Not secret; empty until the owner provides them, and a row with no
+/// value is not shown.
+public struct SupportConfiguration: Sendable, Hashable {
+    /// An https page opened in the app (Settings › Support › Help).
+    public let url: URL?
+    /// The address a problem report is addressed to (Settings › Support › Report a problem).
+    public let email: String?
+
+    public init(url: URL? = nil, email: String? = nil) {
+        self.url = url
+        self.email = email
+    }
+
+    public static let none = SupportConfiguration()
+}
+
 /// Everything the app needs to know about where and how it is running.
 public struct AppConfiguration: Sendable, Hashable {
     public let environment: AppEnvironment
@@ -45,14 +66,17 @@ public struct AppConfiguration: Sendable, Hashable {
     public let google: GoogleConfiguration?
     public let appVersion: String
     public let buildNumber: String
+    public let support: SupportConfiguration
 
     public init(
         environment: AppEnvironment,
         supabase: SupabaseConfiguration?,
         google: GoogleConfiguration? = nil,
         appVersion: String,
-        buildNumber: String
+        buildNumber: String,
+        support: SupportConfiguration = .none
     ) {
+        self.support = support
         self.environment = environment
         self.supabase = supabase
         self.google = google

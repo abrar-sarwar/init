@@ -76,6 +76,25 @@ struct ConfigurationLoaderTests {
         }
     }
 
+    @Test("Support values are read from build configuration; empty or malformed ones count as not set")
+    func support() throws {
+        func support(_ url: String?, _ email: String?) throws -> SupportConfiguration {
+            var values = [ConfigurationKey.environment: "development"]
+            values[ConfigurationKey.supportURL] = url
+            values[ConfigurationKey.supportEmail] = email
+            return try loader(values).load().support
+        }
+        #expect(try support(nil, nil) == .none)
+        #expect(try support("", " ") == .none, "the xcconfig default is empty")
+        let set = try support("https://help.example.com/init", "support@example.com")
+        #expect(set.url?.absoluteString == "https://help.example.com/init")
+        #expect(set.email == "support@example.com")
+        #expect(try support("http://help.example.com", "not-an-address").url == nil, "help must be https")
+        #expect(try support("javascript:alert(1)", "a@b").email == nil)
+        #expect(try support("javascript:alert(1)", "x@y.co?subject=hi").email == nil)
+        #expect(try support("https:/", nil).url == nil)
+    }
+
     @Test("Non-HTTPS or malformed URLs are rejected")
     func invalidURL() {
         #expect(throws: ConfigurationError.invalidURL("http://abc.supabase.co")) {

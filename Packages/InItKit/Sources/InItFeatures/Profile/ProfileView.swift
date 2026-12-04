@@ -10,11 +10,13 @@ public struct ProfileView: View {
     private let session: SessionController?
     private let dependencies: AppDependencies
     @State private var showEditor = false
-    @State private var confirmDelete = false
+    @State private var showSettings = false
+    /// Replay the tour once Settings has closed (its anchors are on Profile and the tabs, not in Settings).
+    @State private var replayAfterSettings = false
+    @Environment(\.replayTutorial) private var replayTutorial
     @State private var archived: [Goal] = []
     @State private var showWardrobe = false
     @State private var showProfileRewards = false
-    @State private var showTracking = false
     #if DEBUG
         @State private var showDeveloperTools = false
     #endif
@@ -23,13 +25,29 @@ public struct ProfileView: View {
     @State private var clipCollection: ClipsFeedViewModel.Collection?
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
     @Environment(\.colors) private var colors
-    @Environment(\.replayTutorial) private var replayTutorial
-    @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.default.rawValue
+    @State private var photoEditor: ProfilePhotoEditor
 
     public init(viewModel: ProfileViewModel, dependencies: AppDependencies, session: SessionController? = nil) {
         _viewModel = State(initialValue: viewModel)
         self.dependencies = dependencies
         self.session = session
+        // Tapping your own photo or banner changes it, saved at once through the session so every screen sees it.
+        let service = ProfileMediaService(dependencies: dependencies, persist: session.map { session in
+            { @Sendable profile in try await session.updateProfile(profile) }
+        })
+        let owner = dependencies.currentUserID
+        _photoEditor = State(initialValue: ProfilePhotoEditor(
+            ownerID: owner,
+            service: service,
+            onStored: { kind, url in
+                try await service.apply(url, kind: kind, to: owner)
+                await viewModel.load()
+            },
+            onRemove: { kind in
+                try await service.apply(nil, kind: kind, to: owner)
+                await viewModel.load()
+            }
+        ))
     }
 
     public var body: some View {
@@ -59,9 +77,6 @@ public struct ProfileView: View {
                         archivedSection
                     }
                     settings
-                    if session != nil {
-                        accountActions
-                    }
                     if viewModel.buildInfo.isDevelopment {
                         developerSection
                     }
@@ -74,6 +89,11 @@ public struct ProfileView: View {
             .clearingFloatingTabBar()
             .largeTitleIfAvailable()
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("profile.settings")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button { showEditor = true } label: { Image(systemName: "pencil") }
                         .tutorialTarget(.editProfile)
@@ -96,6 +116,25 @@ public struct ProfileView: View {
             .navigationDestination(isPresented: $showRecap) {
                 RecapView(viewModel: RecapViewModel(dependencies: dependencies))
             }
+            .navigationDestination(isPresented: $showSettings) {
+                SettingsView(
+                    viewModel: SettingsViewModel(dependencies: dependencies, hasSession: session != nil, persist: session.map { session in
+                        { @Sendable profile in try await session.updateProfile(profile) }
+                    }),
+                    session: session,
+                    onReplayTour: {
+                        replayAfterSettings = true
+                        showSettings = false
+                    }
+                )
+                .onDisappear {
+                    if replayAfterSettings {
+                        replayAfterSettings = false
+                        replayTutorial()
+                    }
+                    Task { await reload() }
+                }
+            }
         }
         .sheet(isPresented: $showEditor) {
             if let profile = viewModel.state.value?.profile {
@@ -117,9 +156,6 @@ public struct ProfileView: View {
             }
         }
         #endif
-        .sheet(isPresented: $showTracking) {
-            TrackingSettingsView(viewModel: TrackingSettingsViewModel(dependencies: dependencies))
-        }
         .sheet(isPresented: $showWardrobe, onDismiss: { Task { await reload() } }) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
@@ -132,6 +168,15 @@ public struct ProfileView: View {
                 dependencies: dependencies
             )
         }
+        .profilePhotoEditing(
+            photoEditor,
+            hasPicture: { kind in
+                let profile = viewModel.state.value?.profile
+                return (kind == .avatar ? profile?.avatarURL : profile?.bannerURL) != nil
+            },
+            bannerNote: viewModel.state.value?.profile.equippedBannerID == nil ? nil
+                : "You're wearing an earned banner, so it shows instead of a photo. Take it off in Frames & banners to show your photo."
+        )
         .task { await reload() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AppTab.profile.accessibilityIdentifier)
@@ -149,16 +194,22 @@ public struct ProfileView: View {
     private func header(_ content: ProfileViewModel.Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
-                Group {
-                    if ProfileBannerStyle(rewardID: content.profile.equippedBannerID) != nil {
-                        ProfileBannerView(rewardID: content.profile.equippedBannerID, height: 150)
-                    } else if let url = content.profile.bannerURL {
-                        RemoteImage(url: url).frame(height: 150).clipped()
-                    } else {
-                        Banner(seed: content.profile.handle.hashValue, height: 150)
+                Button { photoEditor.begin(.banner) } label: {
+                    Group {
+                        if ProfileBannerStyle(rewardID: content.profile.equippedBannerID) != nil {
+                            ProfileBannerView(rewardID: content.profile.equippedBannerID, height: 150)
+                        } else if let url = content.profile.bannerURL {
+                            RemoteImage(url: url).frame(height: 150).clipped()
+                        } else {
+                            Banner(seed: Banner.seed(for: content.profile.handle), height: 150)
+                        }
                     }
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                .buttonStyle(.plain)
+                .accessibilityLabel("Profile banner")
+                .accessibilityHint("Change or remove your banner")
+                .accessibilityIdentifier("profile.banner")
                 // The person's own Milo, standing at the edge of their banner.
                 Button { showWardrobe = true } label: {
                     MiloAvatarView(state: .waving, size: 72)
@@ -169,9 +220,15 @@ public struct ProfileView: View {
                 .accessibilityHint("Opens Milo's wardrobe")
                 .accessibilityIdentifier("profile.milo")
             }
-            FramedAvatar(
-                initials: content.profile.initials, url: content.profile.avatarURL, size: 84, frameID: content.profile.equippedFrameID
-            )
+            Button { photoEditor.begin(.avatar) } label: {
+                FramedAvatar(
+                    initials: content.profile.initials, url: content.profile.avatarURL, size: 84, frameID: content.profile.equippedFrameID
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile photo")
+            .accessibilityHint("Change or remove your photo")
+            .accessibilityIdentifier("profile.avatar")
             .offset(y: -Spacing.xl)
             .padding(.horizontal, Spacing.lg)
             .padding(.bottom, -Spacing.lg)
@@ -339,100 +396,30 @@ public struct ProfileView: View {
         }
     }
 
+    /// Friends and the way into Settings, where every preference now lives.
     private var settings: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Settings")
             VStack(spacing: 0) {
-                AnyView(settingsRowsTop)
+                NavigationLink { FriendsView(dependencies: dependencies) } label: {
+                    SettingsRow(
+                        systemImage: "person.2",
+                        title: "Friends",
+                        detail: dependencies.friends == nil ? "Needs an account" : "Find and manage"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.friends")
                 Divider().padding(.leading, Spacing.xxxl)
-                AnyView(settingsRowsBottom)
+                Button { showSettings = true } label: {
+                    SettingsRow(systemImage: "gearshape", title: "Settings", detail: "Account, privacy, more")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.settingsRow")
             }
             .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
             Label("Goals are private until you choose to share one.", systemImage: "lock.shield")
                 .font(Typography.caption).foregroundStyle(colors.textTertiary)
-        }
-    }
-
-    private var settingsRowsTop: some View {
-        VStack(spacing: 0) {
-            Button { showEditor = true } label: { SettingsRow(
-                systemImage: "paintpalette",
-                title: "Appearance & theme",
-                detail: Theme.builtIn(id: viewModel.state.value?.profile.themeID).name
-            ) }.buttonStyle(.plain)
-            Divider().padding(.leading, Spacing.xxxl)
-            Button { showTracking = true } label: {
-                SettingsRow(systemImage: "heart.text.square", title: "Health & location access", detail: "Manage")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.tracking")
-            Divider().padding(.leading, Spacing.xxxl)
-            // The full log of everything recorded, and where entries are corrected or removed.
-            // A goal's own history stays on its page.
-            NavigationLink { ActivityLogView(dependencies: dependencies) } label: {
-                SettingsRow(systemImage: "list.bullet.rectangle", title: "Activity & history", detail: "View and edit")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.activityLog")
-            Divider().padding(.leading, Spacing.xxxl)
-            // Optional and private. Existing meal records are kept; it's simply no longer on Today.
-            NavigationLink { NutritionView(dependencies: dependencies) } label: {
-                SettingsRow(systemImage: "fork.knife", title: "Meals & water", detail: "Optional")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.nutrition")
-        }
-    }
-
-    private var settingsRowsBottom: some View {
-        VStack(spacing: 0) {
-            NavigationLink { FriendsView(dependencies: dependencies) } label: {
-                SettingsRow(
-                    systemImage: "person.2",
-                    title: "Friends",
-                    detail: dependencies.friends == nil ? "Needs an account" : "Find and manage"
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.friends")
-            Divider().padding(.leading, Spacing.xxxl)
-            Menu {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppearancePreference.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-            } label: {
-                SettingsRow(
-                    systemImage: "circle.lefthalf.filled",
-                    title: "Appearance",
-                    detail: (AppearancePreference(rawValue: appearance) ?? .default).title
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.appearance")
-            Divider().padding(.leading, Spacing.xxxl)
-            Button { replayTutorial() } label: {
-                SettingsRow(systemImage: "sparkles", title: "Replay the tour", detail: "20 seconds")
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("profile.replayTutorial")
-        }
-    }
-
-    private var accountActions: some View {
-        VStack(spacing: Spacing.sm) {
-            Button("Sign out") { Task { await session?.signOut() } }
-                .buttonStyle(.inIt(.secondary, fullWidth: true))
-                .accessibilityIdentifier("profile.signOut")
-            Button("Delete account") { confirmDelete = true }
-                .buttonStyle(.inIt(.destructive, fullWidth: true))
-                .accessibilityIdentifier("profile.delete")
-                .sheet(isPresented: $confirmDelete) {
-                    AccountDeletionSheet(viewModel: AccountDeletionViewModel(
-                        handle: viewModel.state.value?.profile.handle,
-                        perform: { await session?.deleteAccount() ?? .ignored }
-                    ))
-                }
         }
     }
 
