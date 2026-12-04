@@ -36,3 +36,11 @@ public enum RecoveryCode {
         return (6 ... 10).contains(digits.count) && digits.count == raw.filter { !$0.isWhitespace }.count ? digits : nil
     }
 }
+
+/// Confirms a new email account with the code from its confirmation email, in the app (no web page, no link).
+public protocol SignUpConfirming: Sendable {
+    /// Checks the code and returns the signed-in session.
+    func confirmSignUp(email: String, code: String) async throws -> AuthSession
+    /// Sends the confirmation email again.
+    func resendSignUpCode(to email: String) async throws
+}

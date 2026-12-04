@@ -26,6 +26,8 @@ public final class SessionController {
     public private(set) var profile: UserProfile?
     public private(set) var isBusy = false
     public private(set) var errorMessage: String?
+    /// An email account waiting for the code from its confirmation email (sign-up with confirmation on).
+    public var pendingConfirmationEmail: String?
     /// Name, email and photo offered by the identity provider on the most recent sign-in; prefills onboarding.
     public private(set) var identityHint: IdentityHint?
     private let dependencies: AppDependencies
@@ -136,11 +138,44 @@ public final class SessionController {
     }
 
     public func signUp(email: String, password: String) async {
-        await perform { try await self.dependencies.auth.signUp(email: email, password: password) }
+        await perform(email: email) { try await self.dependencies.auth.signUp(email: email, password: password) }
     }
 
     public func signIn(email: String, password: String) async {
-        await perform { try await self.dependencies.auth.signIn(email: email, password: password) }
+        await perform(email: email) { try await self.dependencies.auth.signIn(email: email, password: password) }
+    }
+
+    /// Whether this build can confirm an email account in the app.
+    public var confirmsSignUpInApp: Bool {
+        dependencies.signUpConfirmation != nil
+    }
+
+    /// The emailed code for `pendingConfirmationEmail`. Signs in on success; otherwise explains and keeps the screen.
+    public func confirmSignUp(code: String) async {
+        guard let email = pendingConfirmationEmail, let confirming = dependencies.signUpConfirmation, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let session = try await confirming.confirmSignUp(email: email, code: code)
+            pendingConfirmationEmail = nil
+            await apply(.signedIn(session))
+        } catch {
+            errorMessage = (error as? PasswordRecoveryError ?? .unavailable).errorDescription
+            if (error as? PasswordRecoveryError) == .unavailable {
+                await dependencies.diagnostics?.record(.error, area: "sign-up.confirm", detail: Self.label(error))
+            }
+        }
+    }
+
+    public func resendConfirmation() async {
+        guard let email = pendingConfirmationEmail, let confirming = dependencies.signUpConfirmation else { return }
+        do {
+            try await confirming.resendSignUpCode(to: email)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? PasswordRecoveryError ?? .unavailable).errorDescription
+        }
     }
 
     /// Native provider flow → token exchange. Cancelling is silent; everything else is explained.
@@ -182,7 +217,7 @@ public final class SessionController {
         await apply(.signedIn(authSession))
     }
 
-    private func perform(_ action: @escaping () async throws -> AuthSession) async {
+    private func perform(email: String? = nil, _ action: @escaping () async throws -> AuthSession) async {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
@@ -190,6 +225,9 @@ public final class SessionController {
         do {
             let session = try await action()
             await apply(.signedIn(session))
+        } catch let AuthError.confirmationRequired(address) {
+            // Not an error: the code screen takes over.
+            pendingConfirmationEmail = address.isEmpty ? email : address
         } catch let error as AuthError {
             errorMessage = error.errorDescription
             // Wrong passwords and taken emails are the person's to fix; service failures are the owner's to know about.

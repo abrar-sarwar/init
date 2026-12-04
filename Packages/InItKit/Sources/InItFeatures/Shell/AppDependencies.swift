@@ -46,6 +46,8 @@ public struct AppDependencies: Sendable {
     public var passwordRecovery: (any PasswordRecovering)?
     /// The owner-only server copy of goals and check-ins. `nil` when not configured (`SUPABASE_GOAL_SYNC`).
     public var goalSync: GoalSyncEngine?
+    /// Confirms a new email account with its emailed code. `nil` without a backend.
+    public var signUpConfirmation: (any SignUpConfirming)?
     /// Beta feedback (Profile → Send feedback). `nil` when not configured (`SUPABASE_BETA_REPORTS`).
     public var feedback: (any FeedbackSubmitting)?
     /// Crash, hang and handled-error reports. Queued on the device; sent only when beta reports are configured.

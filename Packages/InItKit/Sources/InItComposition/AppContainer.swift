@@ -213,6 +213,7 @@ public struct AppContainer: Sendable {
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
         var passwordRecovery: (any PasswordRecovering)?
+        var signUpConfirmation: (any SignUpConfirming)?
         var goalSync: GoalSyncEngine?
         var goalSyncRemote: SupabaseGoalBackup?
         let goalSyncOutbox = LocalGoalSyncOutboxStore(store: store)
@@ -238,6 +239,7 @@ public struct AppContainer: Sendable {
                 phoneAuth = supabaseAuth
             }
             passwordRecovery = supabaseAuth
+            signUpConfirmation = supabaseAuth
             if supabase.syncsGoals {
                 goalSyncRemote = SupabaseGoalBackup(client: client, configuration: supabase)
             }
@@ -406,6 +408,7 @@ public struct AppContainer: Sendable {
             )
         }
         wired.goalSync = goalSync
+        wired.signUpConfirmation = signUpConfirmation
         wired.diagnostics = diagnostics
         wired.feedback = betaReporting
         goalChangeRelay.connect(goalSync)
