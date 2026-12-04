@@ -26,21 +26,31 @@ public final class BlockedPeopleViewModel {
 
     public func load() async {
         let me = dependencies.currentUserID
-        var mine: [UserID] = []
-        for id in await dependencies.blocks.hidden(from: me) where await dependencies.blocks.isBlocked(id, by: me) {
-            mine.append(id)
-        }
-        let profiles = await (try? dependencies.profiles.profiles(for: mine)) ?? []
-        people = mine.map { id in
-            if let profile = profiles.first(where: { $0.id == id }) {
+        // Only blocks this person made; names come with them (the server's `my_blocked_people`), and any row without
+        // one is looked up in the profiles the app can still read (every profile, on a device without sync).
+        let blocked = await dependencies.blocks.blockedPeople(by: me)
+        let unnamed = blocked.filter { !$0.isNamed }.map(\.id)
+        let profiles = unnamed.isEmpty ? [] : await (try? dependencies.profiles.profiles(for: unnamed)) ?? []
+        people = blocked.map { row in
+            if row.isNamed {
+                let handle = row.handle.flatMap { $0.isEmpty ? nil : $0 }
+                let name = row.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? handle.map { "@\($0)" } ?? "Someone you blocked"
+                return Person(id: row.id, name: name, handle: handle, initials: Self.initials(of: name), avatarURL: nil)
+            }
+            if let profile = profiles.first(where: { $0.id == row.id }) {
                 return Person(
-                    id: id, name: profile.displayName, handle: profile.handle, initials: profile.initials, avatarURL: profile.avatarURL
+                    id: row.id, name: profile.displayName, handle: profile.handle, initials: profile.initials, avatarURL: profile.avatarURL
                 )
             }
-            return Person(id: id, name: "Someone you blocked", handle: nil, initials: "?", avatarURL: nil)
+            return Person(id: row.id, name: "Someone you blocked", handle: nil, initials: "?", avatarURL: nil)
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         isLoaded = true
+    }
+
+    /// The same initials a profile shows for that name.
+    static func initials(of name: String) -> String {
+        UserProfile(id: UserID(), handle: "blocked", displayName: name).initials
     }
 
     public func unblock(_ id: UserID) async {

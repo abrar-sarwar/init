@@ -362,9 +362,8 @@ Branch `stabilize/settings` (worktree `~/dev/init-stab-settings`), cut from `sta
   the review fixes below). Other people see initials and the pattern banner. Showing pictures to others needs a
   profile-media storage bucket with owner-folder policies, like `circle-avatars`, plus a migration whose
   `save_own_profile` accepts only https URLs. That waits for the owner's approval.
-- **Blocked people in sync mode:** a person you blocked is listed as "Someone you blocked". Once blocked, their profile
-  can no longer be read. Keeping their name and handle needs a new per-device store, written from the four block call
-  sites (Friends, circle overview, circle detail, clips). That is not small, so it is left for later.
+- ~~**Blocked people in sync mode**~~ (closed in the third commit, see "Blocked people's names" below): a person you
+  blocked was listed as "Someone you blocked" because a blocked profile can no longer be read.
 - **Developer info** stays on Profile (development builds only).
 
 ### Moved controls and UI tests
@@ -423,6 +422,50 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
     `generic/platform=iOS Simulator`): TEST BUILD SUCCEEDED. The first attempt caught a `Self.captureQuality` scope
     error in the camera coordinator, which is fixed.
   - No simulator was run: the old one is gone, and the load average was above 600.
+
+### Blocked people's names (third commit, approved by the product owner)
+- **Migration `supabase/migrations/0033_blocked_people_names.sql`:**
+  - adds `public.my_blocked_people()`, a `security definer`, `stable` function with an empty `search_path` (the
+    convention in 0004/0005) and fully qualified names;
+  - returns `(blocked_id, handle, display_name, blocked_at)` only for `user_blocks` rows where `blocker_id = auth.uid()`;
+  - returns no rows without a signed-in caller;
+  - never shows avatar, bio, goals or who blocked the caller;
+  - execute is revoked from `public` and `anon` and granted to `authenticated`;
+  - no table or policy changes.
+- **App:**
+  - `BlockRepository.blockedPeople(by:)` returns `BlockedPerson` (id, handle, display name, blocked at).
+  - Supabase calls the RPC and adds blocks made on this device that aren't on the server yet. If the function isn't
+    deployed, it falls back to the old id-only list.
+  - In-memory names rows from an optional profile store and records the time of each block.
+  - Local returns ids, and the screen names them from the app's profiles; without sync, every profile is still
+    readable.
+  - `BlockedPeopleView` shows names and handles in sync mode. It shows "Someone you blocked" only for a row with no
+    name and no readable profile.
+- **Tests:**
+  - `BlockedPeopleNamesTests` (3): the fixture, names while profiles are hidden, unblock, other people's blocks, and
+    the fallback;
+  - `BlockedPeopleRPCTests` (decoding the RPC shape);
+  - `BlockedPeopleContractTests` (the migration text);
+  - `supabase/tests/blocked_people_names.sql`.
+- **SQL test run:** done in a throwaway local container (`ghcr.io/supabase/postgres:17.12.0.002`, removed afterwards).
+  - The bare image lacks GoTrue/storage pieces (`auth.users.email_confirmed_at` and others, `storage.buckets`,
+    `storage.objects`, `storage.foldername`). A test-only shim, not committed, added them.
+  - Migrations 0001–0030 and 0033 then applied with `ON_ERROR_STOP`, one transaction per file.
+  - `blocked_people_names.sql`, `blocked_relationship_visibility.sql` and `profile_sync.sql` passed (psql exit 0).
+  - A deliberately leaky version of the function (one that also lists who blocked the caller) made
+    `blocked_people_names.sql` fail.
+- **Not applied anywhere.** No hosted or shared project was touched. Deploying 0033 needs approval.
+- **Package results:**
+  - Affected suites (`BlockedPeople*`, `SettingsTests`, `SupabaseSchemaContract`, the registry, the account wipe,
+    RPC encoding, block suites): 62 tests, 0 failures.
+  - Full `swift test`: 1,361 tests, 2 failures. Both were already known: `MiloTests` "approves exactly once" (base;
+    fixed on stabilize/core) and `LifetimePerformanceTests` "Frame cost…" (timing under load).
+  - `make lint`: 0/652 files need formatting.
+
+### Migrations (Phase 6)
+| Migration | What | Status |
+|-----------|------|--------|
+| `0033_blocked_people_names.sql` | `my_blocked_people()`: the caller's own blocks with handle and display name | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval.** |
 
 ### Verification (Phase 6)
 - **Package tests** (`swift test`, final sources): 1,347 tests, 1,345 passed, 2 failed (both explained below). New suites: `PhotoCropTests` (8),

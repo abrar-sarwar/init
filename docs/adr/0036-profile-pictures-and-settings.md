@@ -55,5 +55,11 @@ privacy, notification or support section.
   change may still hold a `file://` URL. Clients fall back to initials for it, and the owner's next save replaces it.
 - Default pattern banners are now seeded from a stable hash of the handle (`Banner.seed(for:)`), not
   `String.hashValue`, which changed every launch. An existing person's default banner changes colour once.
+- **Blocked people keep their names (migration 0033).** A blocked person's profile is hidden from the blocker
+  (0004), so the blocked list had no names in sync mode. `public.my_blocked_people()` (`security definer`, `stable`,
+  empty `search_path`, execute for `authenticated` only) returns only the caller's own blocks. Each row has the
+  blocked person's handle and display name and the time of the block. Nothing else is returned, and nothing ever
+  shows who blocked the caller. The app reads it through `BlockRepository.blockedPeople(by:)`. 0033 is **not applied
+  to any hosted database**; deploying it needs approval. Until it is deployed, the app falls back to the unnamed list.
 - Sign out, account deletion, the tour and the activity log moved from Profile into Settings. UI tests open Settings
   first (`UITestSupport.openSettings`).

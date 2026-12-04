@@ -51,4 +51,37 @@ public protocol BlockRepository: Sendable {
     func hidden(from userID: UserID) async -> Set<UserID>
     func isBlocked(_ user: UserID, by blocker: UserID) async -> Bool
     func setBlocked(_ isBlocked: Bool, user: UserID, by blocker: UserID) async
+    /// The people `blocker` blocked (never the people who blocked them), with a name where one is known. Once
+    /// blocked, a person's profile is hidden, so this is the only place their name still comes from.
+    func blockedPeople(by blocker: UserID) async -> [BlockedPerson]
+}
+
+/// Someone on a person's own block list: only what is needed to recognise them and unblock them.
+public struct BlockedPerson: Sendable, Hashable, Identifiable {
+    public let id: UserID
+    public var handle: String?
+    public var displayName: String?
+    public var blockedAt: Date?
+
+    public init(id: UserID, handle: String? = nil, displayName: String? = nil, blockedAt: Date? = nil) {
+        self.id = id
+        self.handle = handle
+        self.displayName = displayName
+        self.blockedAt = blockedAt
+    }
+
+    /// Whether a name is known for them.
+    public var isNamed: Bool {
+        !(displayName ?? "").isEmpty || !(handle ?? "").isEmpty
+    }
+
+    /// The people blocked, named from `profiles` where possible (people the profile store can still read).
+    public static func named(_ ids: some Sequence<UserID>, from profiles: (any ProfileRepository)?) async -> [BlockedPerson] {
+        let ids = Array(ids)
+        let found = await (try? profiles?.profiles(for: ids)) ?? []
+        return ids.map { id in
+            let profile = found.first { $0.id == id }
+            return BlockedPerson(id: id, handle: profile?.handle, displayName: profile?.displayName)
+        }
+    }
 }
