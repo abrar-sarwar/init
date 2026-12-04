@@ -282,12 +282,13 @@ struct OnboardingEndingOverlay: View {
         let line = timeline.narration(atAge: age)
         return VStack(spacing: Spacing.sm) {
             if showFirst {
-                Text("Your adventure starts today.")
+                // The year shown is an illustration of steady growth, not a prediction: "could".
+                Text("This is what your tree could look like.")
                     .font(Typography.hero)
                     .tracking(Typography.tightTracking)
                     .foregroundStyle(.white)
                     .transition(.opacity.combined(with: .offset(y: 10)))
-                Text("Good things grow together.")
+                Text("Your adventure starts today.")
                     .font(Typography.title3.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.95))
                     .opacity(showSecond ? 1 : 0)

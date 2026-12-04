@@ -69,7 +69,7 @@ public struct TimelapseTimeline: Sendable, Equatable {
         growthDuration + (reduceMotion ? 0.5 : 1.2)
     }
 
-    /// "Good things grow together." then "Your journey starts today." and Milo waves.
+    /// "This is what your tree could look like." then "Your adventure starts today." and Milo waves.
     public var secondMessageAt: Double {
         firstMessageAt + (reduceMotion ? 0.9 : 1.1)
     }

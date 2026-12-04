@@ -52,6 +52,10 @@ public struct LifetimeScene: View {
     /// year (to have its views made ahead of time) does not, so it never crowds out the beginning.
     let prepares: Bool
 
+    /// Where the ground is on screen on the year's first day, as a share of the screen's height: the
+    /// garden before it settles its soil there, so one dissolves into the other without a jump.
+    public static let openingGroundShare: CGFloat = 0.66
+
     /// Records the layers a little ahead of the story, off the main thread (see `ScenePrerender`).
     @State private var prerender = ScenePrerender.shared
 
@@ -262,7 +266,7 @@ private extension View {
         let b = LifetimeCamera(age: to, size: size)
         let k = a.scale > 0 ? b.scale / a.scale : 1
         return scaleEffect(k, anchor: UnitPoint(x: 0.5, y: size.height > 0 ? a.groundY / size.height : 0.5))
-            .offset(y: b.groundY - a.groundY)
+            .offset(x: (a.centerX - b.centerX) * b.scale, y: b.groundY - a.groundY)
     }
 }
 
@@ -286,15 +290,36 @@ struct LifetimeCamera {
         let byHeight = size.height / CGFloat(visibleHeight)
         let reach = (76 + 39) * LifetimeLayout.spriteScale(age: age) + 16
         let byWidth = size.width / CGFloat(2 * reach)
-        return min(byHeight, byWidth)
+        let wide = min(byHeight, byWidth)
+        // Close up, but never so close that Milo (centred between him and the sprout) is cut off.
+        let m = LifetimeLayout.spriteScale(age: age)
+        let milosFarSide = (76 + 39) * m + Double(centerX) + 10 / max(0.0001, Double(wide))
+        let fits = Double(size.width / 2) / max(1, milosFarSide * Double(wide))
+        return wide * CGFloat(min(Self.closeUp(age: age), max(1, fits)))
     }
 
-    /// Where the ground is on screen. The year opens up in the night sky the camera lifted into, and
-    /// the camera comes down over the first stretch of it, until the tree stands on the ground near the
-    /// bottom of the screen.
+    /// The world x at the middle of the screen: while the camera is close it centres between Milo and
+    /// the sprout, then on the tree.
+    var centerX: CGFloat {
+        CGFloat(-34 * LifetimeLayout.spriteScale(age: age) * Self.closeness(age: age))
+    }
+
+    /// 1 while the camera is close on Milo and the sprout, easing to 0 for the wide view.
+    static func closeness(age: Double) -> Double {
+        1 - TimelapseTimeline.smooth(age / 1.5)
+    }
+
+    /// How much closer than the wide view the camera wants to be: it opens close on Milo and the sprout
+    /// (where it moved in from the garden) and eases out to the wide view over the first stretch of
+    /// the year.
+    static func closeUp(age: Double) -> Double {
+        1 + 0.75 * closeness(age: age)
+    }
+
+    /// Where the ground is on screen: near the bottom, from the first day. The year opens close on
+    /// the sprout and Milo, where the camera moved in from the garden, and pulls back as the tree grows.
     var groundY: CGFloat {
-        let descend = TimelapseTimeline.smooth(age / 1.1)
-        return size.height * (0.82 + 0.95 * (1 - descend))
+        size.height * (0.82 - (0.82 - LifetimeScene.openingGroundShare) * Self.closeness(age: age))
     }
 
     var userMiloSize: CGFloat {
@@ -302,7 +327,7 @@ struct LifetimeCamera {
     }
 
     func screen(x: Double, y: Double) -> CGPoint {
-        CGPoint(x: size.width / 2 + CGFloat(x) * scale, y: groundY + CGFloat(y) * scale)
+        CGPoint(x: size.width / 2 + (CGFloat(x) - centerX) * scale, y: groundY + CGFloat(y) * scale)
     }
 }
 
@@ -627,7 +652,7 @@ struct LifetimeRenderer {
         }
 
         var world = context
-        world.translateBy(x: size.width / 2, y: cam.groundY)
+        world.translateBy(x: size.width / 2 - cam.centerX * cam.scale, y: cam.groundY)
         world.scaleBy(x: cam.scale, y: cam.scale)
 
         if wants(.back) {

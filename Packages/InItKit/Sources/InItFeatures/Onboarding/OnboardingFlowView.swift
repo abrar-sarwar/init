@@ -19,11 +19,31 @@ public struct OnboardingFlowView: View {
     @State private var showEditor = false
     /// Where the garden's ground line is on screen, so the world behind it meets it.
     @State private var groundY: CGFloat?
-    @State private var screenHeight: CGFloat = 900
+    /// The page's frame on screen, so the camera knows where Milo and the plant are within it.
+    @State private var pageFrame: CGRect = .zero
 
-    /// How far the camera has lifted into the sky: all the way when the ending begins.
-    private var skyPan: CGFloat {
-        viewModel.scene == .ready && !reduceMotion ? screenHeight * 1.05 : 0
+    /// "I'm ready": the camera moves in toward Milo, his friends and the little plant, and the year
+    /// grows the tree from right there.
+    private var pushIn: CGFloat {
+        viewModel.scene == .ready && !reduceMotion ? 1.6 : 1
+    }
+
+    /// The whole screen, safe areas included, as the finale fills it.
+    @State private var screenSize: CGSize = .zero
+
+    /// As it moves in, the camera also settles the soil where the year's ground starts, so the garden
+    /// and the year's first picture line up when one dissolves into the other.
+    private var pushDrop: CGFloat {
+        guard viewModel.scene == .ready, !reduceMotion, let groundY, screenSize.height > 0 else { return 0 }
+        // The visible soil sits a little above the measured ground line.
+        let soilAfterPush = (groundY - 46) + 16 * pushIn
+        return screenSize.height * LifetimeScene.openingGroundShare - soilAfterPush
+    }
+
+    /// The point the camera moves in on: just above the soil, between Milo and the plant.
+    private var focus: UnitPoint {
+        guard let groundY, pageFrame.height > 0 else { return UnitPoint(x: 0.46, y: 0.3) }
+        return UnitPoint(x: 0.46, y: max(0, min(1, (groundY - 46 - pageFrame.minY) / pageFrame.height)))
     }
 
     @Environment(\.colors) private var colors
@@ -80,9 +100,7 @@ public struct OnboardingFlowView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // "I'm ready": the camera lifts away from the garden into the night sky above it, and the year
-        // begins up there before coming back down to the tree. A move of the finished picture, not of
-        // the layout: the whole page travels as one, on one curve, whatever its parts are animating.
+        // "I'm ready": the camera moves in on Milo and the plant, and the year grows the tree from there.
         .background {
             // The world behind the questions: one scene for the whole of onboarding, its light
             // warming as the person gets further in (held as it was on the last question while the
@@ -93,17 +111,42 @@ public struct OnboardingFlowView: View {
                 horizonY: groundY
             )
             .ignoresSafeArea()
+            // As the camera moves in and the garden settles, its top edge melts into the night sky
+            // instead of showing as a line.
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: viewModel.scene == .ready ? .clear : .black, location: 0),
+                        .init(color: .black, location: 0.16)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
         }
-        // The page and the garden behind it move as one picture.
-        .visualEffect { [skyPan] content, _ in content.offset(y: skyPan) }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: skyPan)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+        // The page and the garden behind it move as one picture: a move of the finished picture, not
+        // of the layout, so nothing inside it slides on its own.
+        .visualEffect { [pushIn, focus, pushDrop] content, _ in
+            content.scaleEffect(pushIn, anchor: focus).offset(y: pushDrop)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: pushIn)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { new in
+            if viewModel.scene != .ready {
+                pageFrame = new
+            }
+        }
         .background {
             ZStack {
                 colors.background
                 NightSky().equatable()
             }
             .ignoresSafeArea()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+                if viewModel.scene != .ready {
+                    screenSize = new
+                }
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: viewModel.scene == .ready)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: viewModel.scene)
