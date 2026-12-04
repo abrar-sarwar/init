@@ -222,6 +222,8 @@ public struct AppContainer: Sendable {
         var aiServices: AIServices?
         // Milo's explicit preferences: on this device, per account, removed with the account.
         let miloPreferences = UserDefaultsMiloPreferenceStore()
+        // Milo's conversations: on this device only, per account, protected file, never in backups.
+        let miloConversations = LocalMiloConversationStore(store: store)
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
             if configuration.aiMode == .gateway {
@@ -355,6 +357,7 @@ public struct AppContainer: Sendable {
             )
         }
         wired.ai = aiServices
+        wired.miloConversations = miloConversations
         let checkIns = aiServices?.dailyCheckIn
         wired.circlesSyncedWithServer = remoteCircles != nil
         wired.friends = friends
@@ -523,6 +526,7 @@ public struct AppContainer: Sendable {
                 },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
                 circleAchievementCache, circleCelebrations, localMedia, goalSyncOutbox, diagnosticsQueue, miloPreferences,
+                miloConversations,
                 ClosureDataWiper { _ in await store.removeQuarantined() },
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),

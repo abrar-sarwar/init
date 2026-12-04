@@ -17,6 +17,7 @@ public struct MiloView: View {
     @State private var showRecap = false
     @State private var confirmClearConversation = false
     @State private var showAISettings = false
+    @State private var showHistory = false
     /// Milo's goal suggestion being edited before it is added.
     @State private var editing: MiloChatMessage?
     /// An action card whose own screen is open (focus, shared goal, achievements).
@@ -76,8 +77,21 @@ public struct MiloView: View {
                 }
                 if viewModel.messages.count > 1 {
                     ToolbarItem(placement: .secondaryAction) {
+                        Button("New conversation", systemImage: "square.and.pencil") {
+                            composing = false
+                            viewModel.startNewConversation()
+                        }
+                        .accessibilityIdentifier("milo.newConversation")
+                    }
+                    ToolbarItem(placement: .secondaryAction) {
                         Button("Clear conversation", systemImage: "trash") { confirmClearConversation = true }
                             .accessibilityIdentifier("milo.clearConversation")
+                    }
+                }
+                if viewModel.keepsHistory {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Past conversations", systemImage: "clock.arrow.circlepath") { showHistory = true }
+                            .accessibilityIdentifier("milo.history.open")
                     }
                 }
                 if viewModel.offersAI {
@@ -126,6 +140,12 @@ public struct MiloView: View {
         // A Milo action card that opens one of InIt's own screens (focus, shared commitment, achievements).
         .sheet(item: $openAction) { message in
             actionSheet(message)
+        }
+        .sheet(isPresented: $showHistory) {
+            NavigationStack {
+                MiloConversationsView(viewModel: viewModel) { showHistory = false }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showHistory = false } } }
+            }
         }
         .sheet(isPresented: $showCustomize) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
@@ -425,6 +445,12 @@ public struct MiloView: View {
                     }
                 }
                 .accessibilityIdentifier("milo.replySource")
+            }
+            if let note = message.restoredNote {
+                // A card from a saved conversation: what it showed and how it ended. Not a button.
+                Label(note, systemImage: "clock.arrow.circlepath")
+                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                    .accessibilityIdentifier("milo.restoredNote")
             }
             if let proposal = message.proposal {
                 proposalCard(proposal, message: message)

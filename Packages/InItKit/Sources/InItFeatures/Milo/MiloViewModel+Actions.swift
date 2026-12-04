@@ -34,6 +34,7 @@ public extension MiloViewModel {
         }
         guard let current = messages.firstIndex(where: { $0.id == message.id }) else { return }
         messages[current].actionState = outcome
+        conversationChanged()
         if case .done = outcome {
             animator.react(.celebrating)
         } else if case .failed = outcome {
@@ -45,11 +46,13 @@ public extension MiloViewModel {
     func opened(_ message: MiloChatMessage) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }), messages[index].actionState == .offered else { return }
         messages[index].actionState = .done("Opened")
+        conversationChanged()
     }
 
     func dismissAction(_ message: MiloChatMessage) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }), messages[index].actionState == .offered else { return }
         messages[index].actionState = .dismissed
+        conversationChanged()
     }
 
     private func latestGoal(_ id: GoalID) async -> Goal? {
@@ -59,8 +62,10 @@ public extension MiloViewModel {
     private func adjust(_ goalID: GoalID, from: GoalTarget, to: GoalTarget) async -> MiloActionState {
         guard var goal = await latestGoal(goalID) else { return .failed("That goal isn't there any more.") }
         guard goal.target == from else { return .failed("That goal changed since. Nothing was updated.") }
-        guard to.value > 0, to.metric == from.metric, to.cadence == from.cadence else { return .failed("That change isn't valid.") }
-        goal.target = to
+        // Only the number may change: never the metric, cadence, bound or how days are counted.
+        guard to.value > 0, to.differsOnlyInValue(from: from) else { return .failed("That change isn't valid.") }
+        goal.target = from.changingValue(to: to.value)
+        goal.targetSince = dependencies.dateProvider.now() // earlier periods keep their own target, as in the goal editor
         do {
             try await dependencies.goals.save(goal)
             await GoalReminderService(dependencies: dependencies).refresh(goal)

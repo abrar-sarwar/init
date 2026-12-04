@@ -123,6 +123,7 @@ public struct RootTabView: View {
         .environment(\.dependencies, dependencies)
         .environment(\.miloStyle, miloLook.style)
         .environment(miloLook)
+        .environment(milo) // Settings > Milo & AI works on the same conversation and AI state as the Milo tab
         .environment(\.selectTab) { tab in selection = tab }
         .environment(\.replayTutorial, onReplayTutorial)
         .tutorialHost(tutorial, selection: $selection, dependencies: dependencies)

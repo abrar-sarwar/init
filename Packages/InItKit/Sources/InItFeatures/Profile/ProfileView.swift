@@ -22,6 +22,7 @@ public struct ProfileView: View {
     @State private var showRecap = false
     @State private var clipCollection: ClipsFeedViewModel.Collection?
     @Environment(MiloLookModel.self) private var look: MiloLookModel?
+    @Environment(MiloViewModel.self) private var milo: MiloViewModel?
     @Environment(\.colors) private var colors
     @Environment(\.replayTutorial) private var replayTutorial
     @AppStorage(AppearancePreference.storageKey) private var appearance = AppearancePreference.default.rawValue
@@ -396,6 +397,18 @@ public struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.friends")
+            if let milo {
+                Divider().padding(.leading, Spacing.xxxl)
+                NavigationLink { MiloSettingsView(viewModel: milo) } label: {
+                    SettingsRow(
+                        systemImage: "bubble.left.and.text.bubble.right",
+                        title: "Milo & AI",
+                        detail: milo.offersAI ? (milo.aiSettings.externalProcessing ? "AI on" : "AI off") : "Conversations"
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("profile.milo")
+            }
             Divider().padding(.leading, Spacing.xxxl)
             Menu {
                 Picker("Appearance", selection: $appearance) {

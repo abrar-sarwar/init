@@ -67,6 +67,8 @@ public struct AppDependencies: Sendable {
     public var miloProvider: any MiloModelProvider = RuleBasedMiloProvider()
     /// InIt AI (the authenticated gateway, or the development mock). `nil` = AI is off in this build.
     public var ai: AIServices?
+    /// Milo's saved conversations, on this device per account (with or without AI). `nil` = not kept.
+    public var miloConversations: (any MiloConversationStore)?
 
     /// Milo for the signed-in person: InIt AI when this build has it, built-in rules underneath and otherwise.
     /// Views and view models use this; which gateway sits behind it is decided only in `AppContainer`.

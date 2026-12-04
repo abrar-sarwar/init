@@ -172,6 +172,8 @@ public struct MiloChatMessage: Identifiable, Sendable, Hashable {
     public var action: MiloAction?
     public var actionState: MiloActionState = .offered
     public let sentAt: Date
+    /// A card from a saved conversation, shown as a read-only line (never as a live button).
+    public var restoredNote: String?
 
     public init(
         id: UUID = UUID(),
@@ -363,5 +365,13 @@ public enum MiloPersonality {
         var polished = reply
         polished.text = text
         return polished
+    }
+}
+
+public extension MiloChatMessage {
+    /// A message from a saved conversation: text plus a read-only note. No card in it can be confirmed again.
+    init(restoring saved: MiloSavedMessage) {
+        self.init(id: saved.id, role: saved.role == .user ? .user : .milo, text: saved.text, sentAt: saved.sentAt)
+        restoredNote = saved.note
     }
 }

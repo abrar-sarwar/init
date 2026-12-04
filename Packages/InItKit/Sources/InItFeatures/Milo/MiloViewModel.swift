@@ -49,6 +49,12 @@ public final class MiloViewModel {
     /// Actions being carried out, so a double tap never runs one twice.
     var runningActions: Set<UUID> = []
     private var handledAdjustments: Set<String> = []
+    /// Saved conversations on this device (newest first) and whether new ones are kept. See `MiloViewModel+History`.
+    public internal(set) var savedConversations: [MiloSavedConversation] = []
+    public internal(set) var savesConversations = true
+    var conversationID = UUID()
+    var conversationStartedAt: Date?
+    @ObservationIgnored var saveTask: Task<Void, Never>?
 
     public init(dependencies: AppDependencies) {
         self.dependencies = dependencies
@@ -103,6 +109,9 @@ public final class MiloViewModel {
     public func load() async {
         profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         await loadAISettings()
+        if started {
+            await refreshConversations()
+        }
         growth = await MiloGrowthCenter(dependencies: dependencies).refresh()
         newWardrobeItems = await dependencies.rewardGrants.newRewardIDs(for: dependencies.currentUserID).count
         if reaction == nil {
@@ -127,6 +136,8 @@ public final class MiloViewModel {
             .filter { !existing.contains($0.title.lowercased()) }
         guard !started else { return }
         started = true
+        await restoreConversation()
+        guard messages.isEmpty else { return } // a restored conversation keeps its own opening
         let name = context.displayName.split(separator: " ").first.map(String.init) ?? "there"
         let open = context.goals.filter { !$0.snapshot.isComplete }.count
         let opener = context.goals.isEmpty
@@ -251,7 +262,7 @@ public final class MiloViewModel {
             reply = local
         } else {
             let provider = dependencies.conversationalMilo
-            let history = messages
+            let history = contextHistory(now: context.now) // recent turns of this conversation only
             let task = Task { try await provider.reply(to: content, history: history, context: context) }
             replyTask = task
             do {
@@ -267,7 +278,6 @@ public final class MiloViewModel {
             }
             replyTask = nil
         }
-        try? await Task.sleep(for: .milliseconds(350)) // a beat, so replies don't feel instant and robotic
         guard activeReplyID == message.id else { return }
         activeReplyID = nil
         // The model may name an action; the device's own reading of the message stands in when it didn't.
@@ -309,6 +319,7 @@ public final class MiloViewModel {
         pendingMemory = nil
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
+        conversationChanged()
         animator.rest(in: expression == .cheering ? .happy : expression.animationState)
         if reply.proposal != nil {
             animator.react(.encouraging)
@@ -356,6 +367,7 @@ public final class MiloViewModel {
         guard let ai = dependencies.ai, let index = messages.firstIndex(where: { $0.id == message.id }),
               var memory = messages[index].memoryProposal, !messages[index].memoryDecided else { return }
         messages[index].memoryDecided = true
+        conversationChanged()
         guard keep else {
             messages.append(MiloChatMessage(role: .milo, text: "Okay, I won't keep it."))
             return
@@ -393,7 +405,7 @@ public final class MiloViewModel {
     public func applyAdjustment() async -> Goal? {
         guard let current = adjustment, handledAdjustments.insert(current.suggestion.id).inserted else { return nil }
         let latest = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID))?.first { $0.id == current.goal.id }
-        guard let goal = latest, let updated = current.suggestion.applied(to: goal) else {
+        guard let goal = latest, let updated = current.suggestion.applied(to: goal, now: dependencies.dateProvider.now()) else {
             adjustment = nil
             return nil
         }
@@ -418,6 +430,7 @@ public final class MiloViewModel {
     public func markAccepted(_ message: MiloChatMessage, goal: Goal) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }), !messages[index].proposalAccepted else { return }
         messages[index].proposalAccepted = true
+        conversationChanged()
         messages.append(MiloChatMessage(
             role: .milo,
             text: "Done! \"\(goal.title)\" is on your Today. It's private until you decide to share it."
@@ -474,7 +487,18 @@ public final class MiloViewModel {
         UserDefaultsSavedIdeas.store(savedChallengeIdeas)
     }
 
+    /// "Clear conversation": removes it from the screen and from the saved history.
     public func clearConversation() {
+        let id = conversationID
+        resetConversation()
+        Task { await deleteConversation(id) }
+    }
+
+    /// An empty, new conversation (nothing is deleted).
+    func resetConversation() {
+        saveTask = nil
+        conversationID = UUID()
+        conversationStartedAt = nil
         replyTask?.cancel()
         replyTask = nil
         activeReplyID = nil
@@ -496,6 +520,7 @@ public final class MiloViewModel {
         guard let id = reviewedMessageID, let index = messages.firstIndex(where: { $0.id == id }) else { return }
         reviewedMessageID = nil
         messages[index].proposalAccepted = true
+        conversationChanged()
         messages.append(MiloChatMessage(
             role: .milo,
             text: "Done! \"\(goal.title)\" is on your Today. It's private until you decide to share it."
@@ -519,6 +544,7 @@ public final class MiloViewModel {
             try await dependencies.goals.save(goal)
             guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return goal }
             messages[index].proposalAccepted = true
+            conversationChanged()
             messages.append(MiloChatMessage(
                 role: .milo,
                 text: "Done! \"\(goal.title)\" is on your Today. It's private until you decide to share it."
