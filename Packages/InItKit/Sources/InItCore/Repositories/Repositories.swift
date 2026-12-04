@@ -28,6 +28,19 @@ public protocol ProfileRepository: Sendable {
     func update(_ profile: UserProfile) async throws
     func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool
     func profiles(for userIDs: [UserID]) async throws -> [UserProfile]
+    /// Sets or clears one picture (`.avatar` or `.banner`) of a person's own profile and nothing else, so a
+    /// whole-profile save elsewhere cannot undo it (on the server, `set_own_profile_picture`, migration 0034).
+    func setPicture(_ url: URL?, kind: MediaKind, for userID: UserID) async throws
+}
+
+public extension ProfileRepository {
+    /// On a store that keeps whole profiles: the latest profile with that one picture changed.
+    func setPicture(_ url: URL?, kind: MediaKind, for userID: UserID) async throws {
+        guard kind == .avatar || kind == .banner else { throw MediaError.unsupported }
+        var profile = try await profile(for: userID)
+        profile.setPicture(url, kind: kind)
+        try await update(profile)
+    }
 }
 
 /// Account lifecycle. Implementations: Supabase Auth (production), a local development store.

@@ -10,6 +10,8 @@ private actor OrderedProfiles: ProfileRepository {
     let uploads: InMemoryProfileMediaStore
     private(set) var objectsAtSave: [[String]] = []
     var fails = false
+    /// The write lands, but its answer is lost (the caller sees an error).
+    var losesAnswer = false
 
     init(_ inner: any ProfileRepository, uploads: InMemoryProfileMediaStore) {
         self.inner = inner
@@ -18,6 +20,10 @@ private actor OrderedProfiles: ProfileRepository {
 
     func setFails(_ value: Bool) {
         fails = value
+    }
+
+    func setLosesAnswer(_ value: Bool) {
+        losesAnswer = value
     }
 
     func profile(for userID: UserID) async throws -> UserProfile {
@@ -34,6 +40,9 @@ private actor OrderedProfiles: ProfileRepository {
             throw RepositoryError.unauthorized
         }
         try await inner.update(profile)
+        if losesAnswer {
+            throw URLError(.networkConnectionLost)
+        }
     }
 
     func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool {
@@ -143,6 +152,19 @@ struct ProfileMediaUploadTests {
             .map { ProfileMediaPath.url(for: $0, project: InMemoryProfileMediaStore.project) } == #require(first.avatarURL))
     }
 
+    @Test("A save whose answer was lost keeps the picture the profile now points to")
+    func lostAnswerKeepsSavedPicture() async throws {
+        let rig = rig()
+        let service = ProfileMediaService(dependencies: rig.deps)
+        await rig.profiles.setLosesAnswer(true)
+        let local = try await service.store(jpeg, kind: .avatar, for: rig.me)
+        let saved = try await service.apply(local, kind: .avatar, to: rig.me)
+        let url = try #require(saved.avatarURL)
+        #expect(try await rig.deps.profiles.profile(for: rig.me).avatarURL == url)
+        #expect(await rig.uploads.objectNames.count == 1, "the object the profile points to was not deleted")
+        #expect(await rig.media.deleted.isEmpty)
+    }
+
     @Test("Objects go only into the owner's folder; another person's folder is refused")
     func ownerOnlyPaths() async throws {
         let rig = rig()
@@ -236,6 +258,11 @@ struct ProfileMediaUploadTests {
         await rig.uploads.setBlocked([rig.me])
         #expect(await rig.uploads.displayURL(for: url) == nil)
         let elsewhere = try #require(URL(string: "https://example.com/a.jpg"))
-        #expect(await rig.uploads.displayURL(for: elsewhere) == elsewhere, "other pictures pass through")
+        #expect(await rig.uploads.displayURL(for: elsewhere) == nil, "an https picture that is not ours is never loaded")
+        let file = URL(fileURLWithPath: "/tmp/a.jpg")
+        #expect(await rig.uploads.displayURL(for: file) == file, "a device file is shown as it is")
+        let name = try #require(ProfileMediaPath.objectName(in: url, project: InMemoryProfileMediaStore.project))
+        await rig.uploads.setBlocked([])
+        #expect(try await rig.uploads.displayURL(for: #require(URL(string: name))) == url, "a bare stored path resolves too")
     }
 }

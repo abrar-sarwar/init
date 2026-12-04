@@ -7,9 +7,9 @@ insert into auth.users (id, raw_user_meta_data) values
   ('b0000000-0002-4000-8000-0000000000b2', '{"display_name": "Bao"}'),
   ('c0000000-0003-4000-8000-0000000000c3', '{"display_name": "Cy"}');
 
-update public.profiles set handle = 'ana_blocks', bio = 'secret bio', avatar_url = 'https://example.com/a.jpg'
+update public.profiles set handle = 'ana_blocks', bio = 'secret bio', avatar_url = 'a0000000-0001-4000-8000-0000000000a1/avatar-abcdef1234.jpg'
   where id = 'a0000000-0001-4000-8000-0000000000a1';
-update public.profiles set handle = 'bao_blocked', bio = 'secret bio', avatar_url = 'https://example.com/b.jpg'
+update public.profiles set handle = 'bao_blocked', bio = 'secret bio', avatar_url = 'b0000000-0002-4000-8000-0000000000b2/avatar-abcdef1234.jpg'
   where id = 'b0000000-0002-4000-8000-0000000000b2';
 update public.profiles set handle = 'cy_blocker' where id = 'c0000000-0003-4000-8000-0000000000c3';
 
@@ -76,6 +76,48 @@ begin
   end if;
 end;
 $$;
+
+-- The name is the snapshot from block time: a later rename is not seen.
+reset role;
+update public.profiles set handle = 'bao_renamed', display_name = 'Bao Renamed'
+  where id = 'b0000000-0002-4000-8000-0000000000b2';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0001-4000-8000-0000000000a1', true);
+do $$
+begin
+  if not exists (
+    select from public.my_blocked_people()
+    where blocked_id = 'b0000000-0002-4000-8000-0000000000b2' and handle = 'bao_blocked' and display_name = 'Bao'
+  ) then
+    raise exception 'A rename after the block is visible to the blocker';
+  end if;
+end;
+$$;
+
+-- Cy blocked Ana first. If Ana blocks Cy back she learns no name (public_profiles already hid Cy from her),
+-- and she cannot follow Cy's renames.
+insert into public.user_blocks (blocker_id, blocked_id, blocked_handle, blocked_display_name)
+values ('a0000000-0001-4000-8000-0000000000a1', 'c0000000-0003-4000-8000-0000000000c3', 'forged', 'Forged');
+reset role;
+update public.profiles set handle = 'cy_renamed', display_name = 'Cy Renamed'
+  where id = 'c0000000-0003-4000-8000-0000000000c3';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0001-4000-8000-0000000000a1', true);
+do $$
+begin
+  if exists (
+    select from public.my_blocked_people()
+    where blocked_id = 'c0000000-0003-4000-8000-0000000000c3' and (handle is not null or display_name is not null)
+  ) then
+    raise exception 'Blocking back reveals the name of someone who blocked the caller (or a forged snapshot was kept)';
+  end if;
+  if not exists (select from public.my_blocked_people() where blocked_id = 'c0000000-0003-4000-8000-0000000000c3') then
+    raise exception 'Ana''s own block on Cy is missing';
+  end if;
+end;
+$$;
+delete from public.user_blocks
+  where blocker_id = 'a0000000-0001-4000-8000-0000000000a1' and blocked_id = 'c0000000-0003-4000-8000-0000000000c3';
 
 -- Unblocking removes the row.
 select set_config('request.jwt.claim.sub', 'a0000000-0001-4000-8000-0000000000a1', true);

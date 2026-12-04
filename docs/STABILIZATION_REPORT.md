@@ -776,11 +776,36 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
     warning in the Mail delegate; the fix (`MainActor.assumeIsolated`) builds without warnings in that file.
   - Not run on a simulator or device: the Safari and Mail sheets were built but not opened.
 
+### Security review of 0033 and 0034 (sixth commit; both migrations amended in place, never applied)
+- **0034, pictures are own-folder paths.** `avatar_url` / `banner_url` hold an object path, checked by the table
+  (`is_profile_media_path`: the row's own folder, the right kind). Column INSERT/UPDATE is revoked from `authenticated`;
+  the only writer is `set_own_profile_picture(kind, object_path)`, which changes one column. `save_own_profile` no
+  longer writes pictures. This closes: a direct PATCH; an attacker host or `project@attacker` host; a victim's object.
+  Every non-conforming stored value is cleared.
+- **0034, reads.** The owner reads their folder; others read only a *current* picture (definer yes/no check), never
+  across a block. No UPDATE policy, so nothing moves into or out of the bucket. Account deletion queues
+  `('profile-media', '<id>/')` in 0025's cleanup queue.
+- **0033, rename watching.** `user_blocks` gets a handle/display-name snapshot from a BEFORE INSERT trigger (client
+  values ignored; empty when the other person had already blocked the caller). `my_blocked_people()` returns it.
+- **Client.** Pictures are written by `ProfileRepository.setPicture` (one picture; the session's copy updates). Reads
+  turn a stored path into a URL on the app's own configured project. With media on, `displayURL` returns nil for any
+  https URL it doesn't manage. Signed links last 15 minutes (refreshed 2 minutes early); uploads use
+  `cacheControl` 900. A storage removal is tried twice and then logged without PII. After an apparent save failure the
+  profile is read again and an object it points to is never deleted. `SUPABASE_PROFILE_MEDIA` turns on only for an
+  https project URL with an empty path.
+- **SQL (throwaway container `ghcr.io/supabase/postgres:17.12.0.002` + shim, removed afterwards; migrations
+  0001–0034, one transaction each):** `profile_media`, `blocked_people_names`, `profile_sync`,
+  `blocked_relationship_visibility`, `profile_cosmetics`, `account_deletion` all psql exit 0. New SQL checks: attacker
+  host, userinfo host, a victim's path, wrong kind, a direct PATCH (insufficient_privilege), a replaced object
+  unreadable, listing shows only current pictures, an orphan unreadable, no move/rename by UPDATE, deletion queues the
+  folder, a rename after a block not shown, blocking back reveals nothing. Mutation checks (re-granting the column,
+  loosening the read policy, loosening the RPC, removing the snapshot) each made the tests fail.
+
 ### Migrations (Phase 6)
 | Migration | What | Status |
 |-----------|------|--------|
-| `0033_blocked_people_names.sql` | `my_blocked_people()`: the caller's own blocks with handle and display name | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval.** |
-| `0034_profile_media.sql` | Private `profile-media` bucket (JPEG, 8 MB, owner-folder writes, reads blocked across a block); https-only `avatar_url` / `banner_url` (constraint plus `save_own_profile`); clears stored device paths | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval; then set `SUPABASE_PROFILE_MEDIA = YES`.** |
+| `0033_blocked_people_names.sql` | `my_blocked_people()`: the caller's own blocks with the handle and display name snapshotted on `user_blocks` at block time (a later rename is not shown; empty if the other person had already blocked the caller) | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval.** |
+| `0034_profile_media.sql` | Private `profile-media` bucket (JPEG, 8 MB; owner-folder insert/delete, no UPDATE policy; others read only current pictures, never across a block). `avatar_url` / `banner_url` hold own-folder object paths (table CHECK), written only by `set_own_profile_picture` (column privileges revoked; `save_own_profile` no longer writes pictures). Clears every other stored value. Queues a deleted account's folder for Storage cleanup | Written and tested in a throwaway local container. **Not applied to any hosted or shared database; deploy needs approval; then set `SUPABASE_PROFILE_MEDIA = YES`.** |
 
 ### Verification (Phase 6)
 - **Package tests** (`swift test`, final sources): 1,347 tests, 1,345 passed, 2 failed (both explained below). New suites: `PhotoCropTests` (8),

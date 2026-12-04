@@ -25,14 +25,18 @@ public struct ProfileMediaService: Sendable {
     }
 
     private let dependencies: AppDependencies
-    private let persist: @Sendable (UserProfile) async throws -> Void
+    private let persistPicture: @Sendable (URL?, MediaKind, UserID) async throws -> Void
 
-    /// - Parameter persist: how a changed profile is written. Defaults to the profile store; the app passes the
-    ///   session's `updateProfile` so every screen that reads the session's profile sees the change at once.
-    public init(dependencies: AppDependencies, persist: (@Sendable (UserProfile) async throws -> Void)? = nil) {
+    /// - Parameter persistPicture: how one changed picture is written (only that picture, so a save elsewhere can't
+    ///   undo it). Defaults to the profile store; the app passes the session's `setPicture` so every screen that
+    ///   reads the session's profile sees the change at once.
+    public init(
+        dependencies: AppDependencies,
+        persistPicture: (@Sendable (URL?, MediaKind, UserID) async throws -> Void)? = nil
+    ) {
         self.dependencies = dependencies
         let profiles = dependencies.profiles
-        self.persist = persist ?? { try await profiles.update($0) }
+        self.persistPicture = persistPicture ?? { try await profiles.setPicture($0, kind: $1, for: $2) }
     }
 
     /// Whether the signed-in person may change the pictures of the profile with this id.
@@ -84,22 +88,23 @@ public struct ProfileMediaService: Sendable {
             }
             throw error
         }
-        if kind == .avatar {
-            profile.avatarURL = saved
-        } else {
-            profile.bannerURL = saved
-        }
         do {
-            try await persist(profile)
+            try await persistPicture(saved, kind, owner)
         } catch {
-            if let saved, saved != url {
-                await unpublish(saved, owner: owner)
+            // The write may have landed even though the answer was lost (or another save set this same picture):
+            // read the profile again before taking anything back, and never delete what it now points to.
+            let current = try? await dependencies.profiles.profile(for: owner)
+            guard let current, current.picture(kind) == saved else {
+                if let saved, saved != url {
+                    await unpublish(saved, owner: owner)
+                }
+                if let url {
+                    await discard(url)
+                }
+                throw Failure.saveFailed
             }
-            if let url {
-                await discard(url)
-            }
-            throw Failure.saveFailed
         }
+        profile.setPicture(saved, kind: kind)
         if let previous, previous != saved {
             await removePicture(previous, owner: owner)
         }

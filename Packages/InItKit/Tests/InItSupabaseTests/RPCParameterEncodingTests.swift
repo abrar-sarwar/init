@@ -50,36 +50,50 @@ struct RPCParameterEncodingTests {
     }
 }
 
-@Suite("A profile save never sends a picture that lives on one device")
-struct ProfilePictureUploadGuardTests {
-    @Test("A file path is replaced by the server's https picture or none; https and removal go as they are")
-    func onlyHTTPS() {
-        let me = UserID()
-        let file = URL(fileURLWithPath: "/var/mobile/media/a.jpg")
-        let web = URL(string: "https://example.com/a.jpg")
-        var profile = UserProfile(id: me, handle: "ana", displayName: "Ana")
-        profile.avatarURL = file
-        profile.bannerURL = file
+@Suite("Profile pictures are stored as paths in the owner's own folder; the host is the app's own")
+struct ProfilePicturePathTests {
+    private let project = URL(string: "https://abc.supabase.co")!
+    private let me = UserID(UUID(uuidString: "a0000000-0001-4000-8000-0000000000a1")!)
+    private let victim = UserID(UUID(uuidString: "b0000000-0002-4000-8000-0000000000b2")!)
 
-        let noServer = SupabaseProfileRepository.withShareablePictures(profile, server: nil)
-        #expect(noServer.avatarURL == nil && noServer.bannerURL == nil)
+    @Test("Only a picture of the right kind in the owner's own folder, on this project or as a bare path, is stored")
+    func storedPaths() throws {
+        let own = "a0000000-0001-4000-8000-0000000000a1/avatar-abcdef1234.jpg"
+        let prefix = "storage/v1/object/authenticated/profile-media/"
+        let stable = try #require(URL(string: "https://abc.supabase.co/" + prefix + own))
+        #expect(SupabaseProfileRepository.picturePath(stable, kind: .avatar, owner: me, project: project) == own)
+        #expect(try SupabaseProfileRepository.picturePath(#require(URL(string: own)), kind: .avatar, owner: me, project: project) == own)
+        let refused = [
+            "https://attacker.example/" + prefix + own,
+            "https://abc.supabase.co@attacker.example/" + prefix + own,
+            "https://user@abc.supabase.co/" + prefix + own,
+            "https://abc.supabase.co:8443/" + prefix + own,
+            "https://abc.supabase.co/" + prefix + own + "?x=1",
+            "http://abc.supabase.co/" + prefix + own,
+            "https://abc.supabase.co/" + prefix + "b0000000-0002-4000-8000-0000000000b2/avatar-abcdef1234.jpg",
+            "b0000000-0002-4000-8000-0000000000b2/avatar-abcdef1234.jpg",
+            "file:///var/mobile/a.jpg",
+        ]
+        for text in refused {
+            let url = try #require(URL(string: text))
+            #expect(SupabaseProfileRepository.picturePath(url, kind: .avatar, owner: me, project: project) == nil, "\(text)")
+        }
+        #expect(SupabaseProfileRepository.picturePath(stable, kind: .banner, owner: me, project: project) == nil, "wrong kind")
+    }
 
-        var server = profile
-        server.avatarURL = web
-        server.bannerURL = file // an older row that already holds a path is not repeated
-        let kept = SupabaseProfileRepository.withShareablePictures(profile, server: server)
-        #expect(kept.avatarURL == web)
-        #expect(kept.bannerURL == nil)
-
-        let someoneElse = UserProfile(id: UserID(), handle: "bo", displayName: "Bo", avatarURL: web)
-        #expect(SupabaseProfileRepository.withShareablePictures(profile, server: someoneElse).avatarURL == nil)
-
-        var removed = profile
-        removed.avatarURL = nil
-        removed.bannerURL = web
-        let sent = SupabaseProfileRepository.withShareablePictures(removed, server: server)
-        #expect(sent.avatarURL == nil, "a removal is sent")
-        #expect(sent.bannerURL == web)
+    @Test("A stored path is shown as a URL on this project; anything else a row holds is dropped")
+    func projectURLs() {
+        let own = "a0000000-0001-4000-8000-0000000000a1/banner-abcdef1234.jpg"
+        let shown = SupabaseProfileRepository.projectURL(URL(string: own), kind: .banner, owner: me, project: project)
+        #expect(shown?.absoluteString == "https://abc.supabase.co/storage/v1/object/authenticated/profile-media/" + own)
+        #expect(SupabaseProfileRepository.projectURL(URL(string: own), kind: .banner, owner: victim, project: project) == nil)
+        #expect(SupabaseProfileRepository.projectURL(
+            URL(string: "https://tracker.example/p.jpg"),
+            kind: .banner,
+            owner: me,
+            project: project
+        ) == nil)
+        #expect(SupabaseProfileRepository.projectURL(nil, kind: .avatar, owner: me, project: project) == nil)
     }
 }
 
