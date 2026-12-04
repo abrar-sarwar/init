@@ -89,6 +89,7 @@ targets:
         InItSupabaseProfileSync: $(SUPABASE_PROFILE_SYNC)
         InItSupabaseFriendsSync: $(SUPABASE_FRIENDS_SYNC)
         InItSupabasePhoneAuth: $(SUPABASE_PHONE_AUTH)
+        InItSupabaseGoalSync: $(SUPABASE_GOAL_SYNC)
         # off | gateway | mock. Not a secret; the AI provider key never reaches the app.
         InItAIMode: $(AI_MODE)
         # Google sign-in: public OAuth client ids (no secret exists for iOS clients).

@@ -44,6 +44,8 @@ public struct AppDependencies: Sendable {
     public var phoneAuth: (any PhoneAuthenticating)?
     /// Forgotten-password codes by email. `nil` when the backend can't send them (no backend configured).
     public var passwordRecovery: (any PasswordRecovering)?
+    /// The owner-only server copy of goals and check-ins. `nil` when not configured (`SUPABASE_GOAL_SYNC`).
+    public var goalSync: GoalSyncEngine?
     public var milo: any MiloGuidanceProviding
     public var dateProvider: any DateProviding
     public var engine: ProgressionEngine

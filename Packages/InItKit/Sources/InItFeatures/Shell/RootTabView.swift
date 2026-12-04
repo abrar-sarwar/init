@@ -128,6 +128,12 @@ public struct RootTabView: View {
         .tutorialHost(tutorial, selection: $selection, dependencies: dependencies)
         .task { await miloLook.load() }
         .task {
+            // Goals and check-ins from the server: restores them on a new phone, then sends what is waiting.
+            guard let sync = dependencies.goalSync else { return }
+            await sync.activate(for: dependencies.currentUserID)
+            await today.load()
+        }
+        .task {
             // While the app is open, new Health data refreshes Today on its own.
             for await _ in TrackingCoordinator(dependencies: dependencies).changes() {
                 await today.load()
@@ -163,6 +169,7 @@ public struct RootTabView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {
+                await dependencies.goalSync?.refresh()
                 await TrackingCoordinator(dependencies: dependencies).reconcilePlaces()
                 await today.load()
                 await AchievementEventPublisher(dependencies: dependencies).reconcile()

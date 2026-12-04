@@ -184,12 +184,14 @@ public struct AppContainer: Sendable {
         let inventoryStore = LocalRewardInventoryStore(store: store)
         // Shared with the dependencies below: whether this device's reward inventory is known to be complete this session.
         let inventoryTrust = RewardInventoryTrust()
+        let goalChangeRelay = GoalChangeRelay()
         let goals = LocalGoalRepository(
             store: store,
             seed: seedsSampleData ? (
                 DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
                 DevelopmentFixtures.sampleEntries(now: Date()) + DevelopmentFixtures.challengeSampleEntries(now: Date())
-            ) : nil
+            ) : nil,
+            changeObserver: { change in await goalChangeRelay.forward(change) }
         )
 
         // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
@@ -211,6 +213,8 @@ public struct AppContainer: Sendable {
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
         var passwordRecovery: (any PasswordRecovering)?
+        var goalSync: GoalSyncEngine?
+        let goalSyncOutbox = LocalGoalSyncOutboxStore(store: store)
         let backendDescription: String
         var aiServices: AIServices?
         if let supabase = configuration.supabase {
@@ -231,6 +235,13 @@ public struct AppContainer: Sendable {
                 phoneAuth = supabaseAuth
             }
             passwordRecovery = supabaseAuth
+            if supabase.syncsGoals {
+                goalSync = GoalSyncEngine(
+                    remote: SupabaseGoalBackup(client: client, configuration: supabase),
+                    local: goals,
+                    outboxStore: goalSyncOutbox
+                )
+            }
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
@@ -376,6 +387,8 @@ public struct AppContainer: Sendable {
         wired.blocks = blocks
         wired.phoneAuth = phoneAuth
         wired.passwordRecovery = passwordRecovery
+        wired.goalSync = goalSync
+        goalChangeRelay.connect(goalSync)
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
         wired.directMessages = directMessages
@@ -482,7 +495,8 @@ public struct AppContainer: Sendable {
                     UserDefaultsFocusTimerStore().removeTimers(for: owned)
                 },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
-                circleAchievementCache, circleCelebrations, localMedia,
+                circleAchievementCache, circleCelebrations, localMedia, goalSyncOutbox,
+                ClosureDataWiper { _ in await store.removeQuarantined() },
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),
                 ClosureDataWiper { user in

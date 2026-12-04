@@ -27,6 +27,8 @@ SUPABASE_PROFILE_SYNC = NO
 SUPABASE_FRIENDS_SYNC = NO
 // Phone sign-in needs an SMS provider on the Supabase project (docs/PHONE_AUTH_SETUP.md). Keep NO until one delivers codes.
 SUPABASE_PHONE_AUTH = NO
+// Personal goals and check-ins on the server for their owner (migration 0041). YES only once 0041 is applied.
+SUPABASE_GOAL_SYNC = NO
 // InIt AI (docs/ai/gemini-setup.md): off | gateway (the ai-gateway Edge Function) | mock (development only, on-device).
 // No AI key ever goes here: the provider key lives only in the Edge Function's secrets.
 AI_MODE = off

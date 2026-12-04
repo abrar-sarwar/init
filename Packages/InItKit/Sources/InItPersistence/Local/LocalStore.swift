@@ -65,6 +65,14 @@ public actor LocalStore {
         return try? decoder.decode(T.self, from: data)
     }
 
+    /// Removes every file set aside as unreadable (account deletion: they may hold the account's data).
+    public func removeQuarantined() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.contains(".unreadable-") && name.hasSuffix(".json") {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
     /// Files moved aside because they couldn't be decoded, newest last. Kept for recovery; never loaded.
     public func quarantined(key: String) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []

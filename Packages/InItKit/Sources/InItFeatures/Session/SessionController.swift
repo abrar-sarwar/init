@@ -91,6 +91,7 @@ public final class SessionController {
             profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         case .signedOut:
             await dependencies.reminders?.activate(for: nil)
+            await dependencies.goalSync?.activate(for: nil)
             await dependencies.tracking.store.bindAccount(nil)
             profile = nil
             phase = .signedOut

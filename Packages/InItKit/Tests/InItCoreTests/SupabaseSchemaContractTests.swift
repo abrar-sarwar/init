@@ -327,7 +327,7 @@ struct SupabaseSchemaContractTests {
     }
 
     /// Task rule: circle_members insert only via the owner or an approved request.
-    @Test("Circle admission is owner or approved request only")
+    @Test("Circle admission: approved requests and definer functions only; the owner re-roles (0042)")
     func circleAdmissionRule() throws {
         let sql = try Self.loadSQL()
         let writePolicies = try Self.captures(
@@ -343,6 +343,18 @@ struct SupabaseSchemaContractTests {
         }
         let insertPolicy = try #require(writePolicies.first)
         #expect(insertPolicy.contains("r.status = 'approved'"))
+        // 0042 (friends beta): the owner may no longer insert a row for someone else. Through the API a person
+        // inserts only their own row, as a member, holding an approved request; every other admission goes through
+        // the definer functions (invite code, public join, request approval).
+        let tightened = try Self.captures(
+            #"alter\s+policy\s+"circle_members: self-join with approved request"\s+on\s+public\.circle_members\s+with\s+check\s*\(([^;]*)\)\s*;"#,
+            in: sql
+        )
+        let check = try #require(tightened.last, "0042 must tighten the circle_members insert policy")
+        #expect(check.contains("user_id = (select auth.uid())"))
+        #expect(check.contains("role = 'member'"))
+        #expect(check.contains("r.status = 'approved'"))
+        #expect(!check.contains("is_circle_owner"), "An owner must not add other people directly")
         // Approvals are consumed on join and cleared when the membership ends.
         #expect(sql.contains("after insert on public.circle_members"))
         #expect(sql.contains("after delete on public.circle_members"))

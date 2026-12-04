@@ -18,19 +18,24 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// Phone sign-in is offered. Off until the project has an SMS provider (`docs/PHONE_AUTH_SETUP.md`): without
     /// one no code is ever delivered, so the option must not be shown.
     public let offersPhoneSignIn: Bool
+    /// Personal goals and check-ins are copied to the owner's server rows (migration 0041). Off until the project
+    /// has that migration.
+    public let syncsGoals: Bool
 
     public init(
         url: URL,
         anonKey: String,
         syncsProfiles: Bool = false,
         syncsFriends: Bool = false,
-        offersPhoneSignIn: Bool = false
+        offersPhoneSignIn: Bool = false,
+        syncsGoals: Bool = false
     ) {
         self.url = url
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
         self.syncsFriends = syncsProfiles && syncsFriends
         self.offersPhoneSignIn = offersPhoneSignIn
+        self.syncsGoals = syncsGoals
     }
 }
 

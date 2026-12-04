@@ -12,10 +12,25 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
     private let store: LocalStore
     private var data: Persisted?
     private let seed: (goals: [Goal], entries: [ProgressEntry])?
+    /// Told about every saved change, for the server copy (`GoalSyncEngine`). Health readings are never reported.
+    private var changeObserver: (@Sendable (GoalChange) async -> Void)?
 
-    public init(store: LocalStore, seed: (goals: [Goal], entries: [ProgressEntry])? = nil) {
+    public func observeChanges(_ observer: (@Sendable (GoalChange) async -> Void)?) {
+        changeObserver = observer
+    }
+
+    private func notify(_ change: GoalChange) async {
+        await changeObserver?(change)
+    }
+
+    public init(
+        store: LocalStore,
+        seed: (goals: [Goal], entries: [ProgressEntry])? = nil,
+        changeObserver: (@Sendable (GoalChange) async -> Void)? = nil
+    ) {
         self.store = store
         self.seed = seed
+        self.changeObserver = changeObserver
     }
 
     private func loaded() async -> Persisted {
@@ -108,6 +123,7 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
             value.goals.append(goal)
         }
         await persist(value)
+        await notify(.goalSaved(goal.id))
     }
 
     public func delete(goalID: GoalID) async {
@@ -115,6 +131,7 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
         value.goals.removeAll { $0.id == goalID }
         value.entries.removeAll { $0.goalID == goalID }
         await persist(value)
+        await notify(.goalDeleted(goalID))
     }
 
     public func entries(for goalID: GoalID) async throws -> [ProgressEntry] {
@@ -130,12 +147,80 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
             value.entries.append(entry)
         }
         await persist(value)
+        if entry.isShareable {
+            await notify(.entrySaved(entry.id))
+        }
     }
 
     public func deleteEntry(id: ProgressEntryID) async {
         var value = await loaded()
+        let removed = value.entries.first { $0.id == id }
         value.entries.removeAll { $0.id == id }
         await persist(value)
+        if let removed, removed.isShareable {
+            await notify(.entryDeleted(id, goal: removed.goalID))
+        }
+    }
+}
+
+extension LocalGoalRepository: GoalSyncLocal {
+    public func syncableGoals(ownedBy owner: UserID) async -> [Goal] {
+        await loaded().goals.filter { $0.ownerID == owner }
+    }
+
+    /// Check-ins on the owner's goals, without HealthKit readings: those stay on the device and are read again
+    /// from Health on another one.
+    public func syncableEntries(ownedBy owner: UserID) async -> [ProgressEntry] {
+        let value = await loaded()
+        let owned = Set(value.goals.filter { $0.ownerID == owner }.map(\.id))
+        return value.entries.filter { owned.contains($0.goalID) && $0.isShareable }
+    }
+
+    public func mergeRemote(
+        _ snapshot: GoalBackupSnapshot,
+        owner: UserID,
+        pendingGoals: Set<GoalID>,
+        pendingEntries: Set<ProgressEntryID>
+    ) async {
+        var value = await loaded()
+        var changed = false
+        for goal in snapshot.goals where goal.ownerID == owner && !pendingGoals.contains(goal.id) {
+            if let index = value.goals.firstIndex(where: { $0.id == goal.id }) {
+                if value.goals[index] != goal {
+                    value.goals[index] = goal
+                    changed = true
+                }
+            } else {
+                value.goals.append(goal)
+                changed = true
+            }
+        }
+        for id in snapshot.deletedGoalIDs where !pendingGoals.contains(id) {
+            guard value.goals.contains(where: { $0.id == id && $0.ownerID == owner }) else { continue }
+            value.goals.removeAll { $0.id == id }
+            value.entries.removeAll { $0.goalID == id }
+            changed = true
+        }
+        let goalIDs = Set(value.goals.filter { $0.ownerID == owner }.map(\.id))
+        for entry in snapshot.entries where goalIDs.contains(entry.goalID) && !pendingEntries.contains(entry.id) && entry.isShareable {
+            if let index = value.entries.firstIndex(where: { $0.id == entry.id }) {
+                if value.entries[index] != entry {
+                    value.entries[index] = entry
+                    changed = true
+                }
+            } else {
+                value.entries.append(entry)
+                changed = true
+            }
+        }
+        for id in snapshot.deletedEntryIDs where !pendingEntries.contains(id) {
+            let before = value.entries.count
+            value.entries.removeAll { $0.id == id && goalIDs.contains($0.goalID) && $0.isShareable }
+            changed = changed || value.entries.count != before
+        }
+        if changed {
+            await persist(value)
+        }
     }
 }
 
