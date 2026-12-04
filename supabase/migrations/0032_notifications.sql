@@ -82,6 +82,11 @@ create table public.notifications (
   deliver_after timestamptz not null default now(),
   push_state text not null default 'pending' check (push_state in ('pending', 'sent', 'suppressed', 'failed', 'skipped')),
   push_attempted_at timestamptz,
+  -- Shared progress for the expanded notification ("50 of 100, of the goal"): whole numbers only, never anything personal.
+  progress jsonb check (progress is null or (
+    jsonb_typeof(progress -> 'done') = 'number' and jsonb_typeof(progress -> 'total') = 'number'
+    and (progress ->> 'total')::numeric between 1 and 10000 and (progress ->> 'done')::numeric between 0 and (progress ->> 'total')::numeric
+    and char_length(coalesce(progress ->> 'label', '')) <= 40)),
   constraint notifications_dedupe unique (user_id, dedupe_key)
 );
 create index notifications_history_idx on public.notifications (user_id, created_at desc);
@@ -162,7 +167,8 @@ revoke execute on function init_notifications.circle_name(uuid) from public, ano
 -- Returns the new row's id, or null when nothing was stored (blocked, switched off, duplicate, cooling down, invalid).
 create function public.init_enqueue_notification(
   p_user uuid, p_kind text, p_title text, p_body text, p_link text,
-  p_actor uuid default null, p_circle uuid default null, p_dedupe_key text default null, p_category text default null
+  p_actor uuid default null, p_circle uuid default null, p_dedupe_key text default null, p_category text default null,
+  p_progress jsonb default null
 )
 returns uuid
 language plpgsql security definer set search_path = ''
@@ -249,19 +255,27 @@ begin
   end if;
 
   insert into public.notifications (
-    user_id, kind, category, title, body, link, actor_id, circle_id, dedupe_key, deliver_after, push_state)
+    user_id, kind, category, title, body, link, actor_id, circle_id, dedupe_key, deliver_after, push_state, progress)
   values (
     p_user, p_kind, cat, left(btrim(p_title), 80), left(btrim(coalesce(p_body, '')), 180), left(p_link, 200),
-    p_actor, p_circle, left(p_dedupe_key, 200), deliver, state)
+    p_actor, p_circle, left(p_dedupe_key, 200), deliver, state, p_progress)
   on conflict (user_id, dedupe_key) do nothing
   returning id into new_id;
   return new_id;
 end;
 $$;
-revoke execute on function public.init_enqueue_notification(uuid, text, text, text, text, uuid, uuid, text, text)
+revoke execute on function public.init_enqueue_notification(uuid, text, text, text, text, uuid, uuid, text, text, jsonb)
   from public, anon, authenticated;
 
 -- 5. Triggers ------------------------------------------------------------------------------------------------------
+
+-- One of several ways to say the same thing, chosen from a stable seed (the event), so the same event always reads the
+-- same and a run of similar events doesn't repeat word for word. Lines follow the client's NotificationVoice rules.
+create function init_notifications.pick(variants text[], seed text)
+returns text
+language sql immutable set search_path = ''
+as $$ select variants[1 + mod(abs(hashtext(seed)::bigint), cardinality(variants))] $$;
+revoke execute on function init_notifications.pick(text[], text) from public, anon, authenticated;
 
 -- Friend requests and acceptances. One request notification per person and day, whatever the retries.
 create function init_notifications.on_friendship()
@@ -272,13 +286,14 @@ begin
   if tg_op = 'INSERT' and new.accepted_at is null then
     perform public.init_enqueue_notification(
       new.recipient_id, 'friend_request',
-      init_notifications.person_name(new.requester_id) || ' wants to lock in with you',
-      'Say yes to see each other''s progress.', 'initapp://friends', new.requester_id, null,
+      init_notifications.person_name(new.requester_id) || ' sent you a friend request.',
+      init_notifications.pick(array['Accept to see each other''s progress.',
+        'Say yes and you''ll see each other''s progress.'], new.requester_id::text || new.recipient_id::text), 'initapp://friends', new.requester_id, null,
       'friend_request:' || new.requester_id || ':' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD'));
   elsif tg_op = 'UPDATE' and old.accepted_at is null and new.accepted_at is not null then
     perform public.init_enqueue_notification(
       new.requester_id, 'friend_accepted',
-      init_notifications.person_name(new.recipient_id) || ' is in',
+      init_notifications.person_name(new.recipient_id) || ' accepted your friend request.',
       'You can see each other''s progress now.', 'initapp://friends', new.recipient_id, null,
       'friend_accepted:' || new.recipient_id);
   end if;
@@ -304,7 +319,7 @@ begin
     where m.circle_id = new.circle_id and m.role in ('owner', 'admin') and m.user_id <> new.user_id
   loop
     perform public.init_enqueue_notification(
-      staff, 'circle_join_request', 'Someone wants into ' || init_notifications.circle_name(new.circle_id),
+      staff, 'circle_join_request', 'Someone asked to join ' || init_notifications.circle_name(new.circle_id) || '.',
       'Open the circle to answer.', 'initapp://circle/' || new.circle_id, new.user_id, new.circle_id,
       'circle_join_request:' || new.id);
   end loop;
@@ -328,7 +343,7 @@ begin
   from public.direct_conversations c where c.id = new.conversation_id;
   if other is null then return null; end if;
   perform public.init_enqueue_notification(
-    other, 'direct_message', init_notifications.person_name(new.sender_id) || ' sent you a message',
+    other, 'direct_message', init_notifications.person_name(new.sender_id) || ' sent you a message.',
     'Tap to read it.', 'initapp://messages', new.sender_id, null, 'direct_message:' || new.id);
   return null;
 end;
@@ -361,7 +376,8 @@ begin
     label := coalesce(nullif(left(btrim(ch.title), 50), ''), 'a new commitment');
   end if;
   perform public.init_enqueue_notification(
-    new.invitee_id, 'circle_invitation', 'You''re invited to ' || label, 'Same goal. Different people.',
+    new.invitee_id, 'circle_invitation', 'You''re invited to ' || label || '.',
+    init_notifications.pick(array['Same goal. Different people.', 'Join in when you''re ready.'], new.challenge_id::text),
     'initapp://commitment/' || new.challenge_id, new.invited_by, ch.circle_id,
     'circle_invitation:' || new.challenge_id
       || case when tg_op = 'UPDATE' then ':' || floor(extract(epoch from now()))::bigint else '' end);
@@ -391,24 +407,32 @@ declare
 begin
   case new.kind
     when 'milestone_reached' then
-      n_kind := 'milestone'; loud_only := false; body := 'Your circle is on a roll.';
-      title := circle_label || case new.milestone_percent
-        when 50 then ' is halfway there'
-        when 100 then ' reached the goal'
-        when 25 then ' is 25% of the way there'
-        when 75 then ' is 75% of the way there'
-        else ' hit a milestone' end;
+      n_kind := 'milestone'; loud_only := false;
+      body := init_notifications.pick(array['Your circle is on a roll.', 'Your people are making progress.',
+        'Better together, apparently.'], new.id::text);
+      title := case new.milestone_percent
+        when 50 then init_notifications.pick(array[circle_label || ' is halfway there.',
+          'Halfway there, together.'], new.id::text)
+        when 100 then circle_label || ' reached the goal.'
+        when 25 then circle_label || ' is a quarter of the way there.'
+        when 75 then circle_label || ' is three quarters of the way there.'
+        else circle_label || ' hit a milestone.' end;
     when 'challenge_completed' then
-      n_kind := 'challenge_update'; loud_only := false; title := circle_label || ' did it'; body := 'Everyone showed up.';
+      n_kind := 'challenge_update'; loud_only := false; title := circle_label || ' did it.';
+      body := init_notifications.pick(array['Everyone showed up.', 'That''s another one done.'], new.id::text);
     when 'member_completed_commitment' then
       n_kind := 'accountability'; loud_only := true;
-      title := init_notifications.person_name(new.actor_id) || ' just checked in'; body := 'Your circle is active.';
+      title := init_notifications.pick(array[init_notifications.person_name(new.actor_id) || ' just checked in.',
+        init_notifications.person_name(new.actor_id) || ' got one done.'], new.id::text);
+      body := init_notifications.pick(array['Your circle is active.', 'Your circle is moving today.',
+        'Your people are making progress.'], new.id::text);
     when 'challenge_started' then
       n_kind := 'challenge_update'; loud_only := true;
-      title := circle_label || ' started something new'; body := 'Join in when you''re ready.';
+      title := circle_label || ' started something new.'; body := 'Join in when you''re ready.';
     when 'member_joined' then
       n_kind := 'accountability'; loud_only := true;
-      title := init_notifications.person_name(new.actor_id) || ' joined ' || circle_label; body := 'Say hello when you get a chance.';
+      title := init_notifications.person_name(new.actor_id) || ' joined ' || circle_label || '.';
+      body := 'Say hello when you get a chance.';
     else
       return null;
   end case;
@@ -425,7 +449,9 @@ begin
   loop
     perform public.init_enqueue_notification(
       recipient, n_kind, title, body, 'initapp://circle/' || new.circle_id, new.actor_id, new.circle_id,
-      'circle_event:' || new.id);
+      'circle_event:' || new.id, null,
+      case when new.kind = 'milestone_reached' and new.milestone_percent between 1 and 100
+        then jsonb_build_object('done', new.milestone_percent, 'total', 100, 'label', 'of the goal') end);
   end loop;
   return null;
 end;
@@ -558,7 +584,11 @@ create function public.claim_pending_notifications(p_limit integer default 100)
 returns table (
   id uuid, user_id uuid, kind text, category text, title text, body text, link text,
   actor_id uuid, actor_name text, circle_id uuid, circle_name text, dedupe_key text, created_at timestamptz,
-  sensitive_previews boolean, devices jsonb
+  sensitive_previews boolean, devices jsonb, progress jsonb,
+  -- For the picture on the notification (docs/NOTIFICATIONS.md, "Outside the app"): the person's profile picture when
+  -- it's an HTTPS link, the circle's identity, and the storage path of its uploaded photo (send-push signs it for an
+  -- hour). The people involved can already see all of these in the app.
+  actor_avatar text, circle_art jsonb, circle_avatar_path text
 )
 language sql volatile security definer set search_path = ''
 as $$
@@ -586,7 +616,14 @@ as $$
     s.dedupe_key, s.created_at,
     coalesce((select np.sensitive_previews from public.notification_preferences np where np.user_id = s.user_id), false),
     coalesce((select jsonb_agg(jsonb_build_object('token', d.token, 'environment', d.environment) order by d.last_seen_at desc)
-              from public.push_devices d where d.user_id = s.user_id), '[]'::jsonb)
+              from public.push_devices d where d.user_id = s.user_id), '[]'::jsonb),
+    s.progress,
+    (select p.avatar_url from public.profiles p
+     where p.id = s.actor_id and p.avatar_url ~ '^https://[^/@[:space:]]+/' and length(p.avatar_url) <= 2048),
+    (select jsonb_strip_nulls(jsonb_build_object('kind', c.identity_kind, 'emblem', c.emblem_id,
+       'bg', c.background_color_id, 'fg', c.foreground_color_id, 'pattern', c.pattern_id, 'initials', c.initials))
+     from public.circles c where c.id = s.circle_id),
+    (select c.avatar_path from public.circles c where c.id = s.circle_id and c.identity_kind = 'image')
   from stamped s
   order by s.deliver_after, s.created_at;
 $$;

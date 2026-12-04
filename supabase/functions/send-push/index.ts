@@ -33,6 +33,10 @@ type Claimed = {
   created_at: string;
   sensitive_previews: boolean;
   devices: Device[];
+  progress: { done: number; total: number; label?: string } | null;
+  actor_avatar: string | null;
+  circle_art: Record<string, string> | null;
+  circle_avatar_path: string | null;
 };
 
 type Outcome = "sent" | "failed" | "skipped";
@@ -105,13 +109,38 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 // ---------------------------------------------------------------------------------------------------------------
 // Payload (a contract with the iOS client: docs/NOTIFICATIONS_BACKEND.md).
 
-function apsCategory(kind: string): string {
-  if (kind === "friend_request") return "FRIEND_REQUEST";
-  if (kind === "circle_invitation" || kind === "circle_join_request") return "CIRCLE_INVITE";
-  return "GENERAL";
+// The same mapping as PushPayload.Category(kind:) in the app: it decides the buttons and the expanded view.
+export function apsCategory(kind: string): string {
+  switch (kind) {
+    case "friend_request":
+      return "FRIEND_REQUEST";
+    case "circle_invitation":
+      return "CIRCLE_INVITE";
+    case "direct_message":
+    case "circle_message":
+      return "MESSAGE";
+    case "friend_accepted":
+    case "circle_join_request":
+    case "shared_goal":
+    case "accountability":
+    case "challenge_update":
+    case "milestone":
+      return "PROGRESS";
+    case "achievement":
+      return "ACHIEVEMENT";
+    case "goal_reminder":
+    case "milo":
+    case "focus_complete":
+      return "REMINDER";
+    default:
+      return "GENERAL";
+  }
 }
 
-export function payloadFor(n: Claimed): Record<string, unknown> {
+const CIRCLE_ART_KEYS = new Set(["kind", "emblem", "bg", "fg", "pattern", "initials"]);
+
+// `circleImage` is a signed link to the circle's uploaded photo (made by `signCircleImage`), or null.
+export function payloadFor(n: Claimed, circleImage: string | null = null): Record<string, unknown> {
   const generic = !n.sensitive_previews && SENSITIVE_KINDS.has(n.kind) ? GENERIC_COPY[n.kind] : null;
   const init: Record<string, unknown> = {
     v: 1,
@@ -120,11 +149,29 @@ export function payloadFor(n: Claimed): Record<string, unknown> {
     category: n.category,
     link: n.link,
     dedupe: n.dedupe_key,
+    // Who it was for: the app refuses an action if a different account is signed in by the time it's pressed.
+    to: n.user_id,
   };
+  if (n.progress && Number.isInteger(n.progress.done) && Number.isInteger(n.progress.total)) {
+    init.progress = { done: n.progress.done, total: n.progress.total, label: n.progress.label ?? "" };
+  }
+  // Ids are never shown; the app needs them to answer (reply, accept) even when previews are private.
   if (n.actor_id) init.actor_id = n.actor_id;
-  if (n.actor_name) init.actor_name = n.actor_name;
   if (n.circle_id) init.circle_id = n.circle_id;
-  if (n.circle_name) init.circle_name = n.circle_name;
+  if (generic) {
+    // Previews are private: no names or pictures anywhere in the payload, only InIt's own art.
+    init.private = true;
+  } else {
+    if (n.actor_name) init.actor_name = n.actor_name;
+    if (n.actor_avatar?.startsWith("https://")) init.actor_avatar = n.actor_avatar;
+    if (n.circle_name) init.circle_name = n.circle_name;
+    if (n.circle_art) {
+      init.circle_art = Object.fromEntries(
+        Object.entries(n.circle_art).filter(([key, value]) => CIRCLE_ART_KEYS.has(key) && typeof value === "string"),
+      );
+    }
+    if (circleImage) init.circle_image = circleImage;
+  }
   return {
     aps: {
       alert: { title: generic?.title ?? n.title, body: generic?.body ?? n.body },
@@ -182,9 +229,33 @@ async function sendToDevice(n: Claimed, device: Device, payload: string): Promis
   return "failed";
 }
 
+// A one-hour signed link to a circle's photo in the private `circle-avatars` bucket, or null (no photo, or signing
+// failed: the app then draws the circle's emblem instead).
+async function signCircleImage(path: string | null): Promise<string | null> {
+  if (!path || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png)$/.test(path)) return null;
+  try {
+    const key = env("SUPABASE_SERVICE_ROLE_KEY");
+    const base = env("SUPABASE_URL");
+    const response = await fetch(`${base}/storage/v1/object/sign/circle-avatars/${path}`, {
+      method: "POST",
+      headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ expiresIn: 3600 }),
+    });
+    if (!response.ok) return null;
+    const signed = (await response.json())?.signedURL as string | undefined;
+    if (!signed) return null;
+    const url = new URL(`${base}/storage/v1${signed.startsWith("/") ? "" : "/"}${signed}`);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function deliver(n: Claimed): Promise<Outcome> {
   if (!n.devices?.length) return "skipped";
-  const payload = JSON.stringify(payloadFor(n));
+  const generic = !n.sensitive_previews && SENSITIVE_KINDS.has(n.kind);
+  const circleImage = generic ? null : await signCircleImage(n.circle_avatar_path);
+  const payload = JSON.stringify(payloadFor(n, circleImage));
   const results = await Promise.all(n.devices.map(async (device) => {
     try {
       const result = await sendToDevice(n, device, payload);

@@ -90,7 +90,7 @@ begin
   perform public._ok(public.change_friendship(public._u(2), 'request'), 'Ann requests Ben');
   reset role;
   select * into r from public._n(public._u(2), 'friend_request');
-  perform public._ok(r.title = 'Ann wants to lock in with you' and r.body = 'Say yes to see each other''s progress.'
+  perform public._ok(r.title = 'Ann sent you a friend request.' and r.body in ('Accept to see each other''s progress.', 'Say yes and you''ll see each other''s progress.')
     and r.link = 'initapp://friends' and r.category = 'social' and r.actor_id = public._u(1) and r.push_state = 'pending',
     'a friend request notifies the recipient with the agreed copy');
   perform public._ok(not exists (select 1 from public._n(public._u(1), null)), 'the requester is not notified of their own request');
@@ -98,7 +98,7 @@ begin
   perform public._ok(public.change_friendship(public._u(1), 'accept'), 'Ben accepts');
   reset role;
   select * into r from public._n(public._u(1), 'friend_accepted');
-  perform public._ok(r.title = 'Ben is in' and r.body = 'You can see each other''s progress now.' and r.actor_id = public._u(2)
+  perform public._ok(r.title = 'Ben accepted your friend request.' and r.body = 'You can see each other''s progress now.' and r.actor_id = public._u(2)
     and r.category = 'social', 'acceptance notifies the requester');
 end $$;
 reset role;
@@ -152,7 +152,7 @@ begin
   perform public._ok(public.send_direct_message(conv, '00000002-0d00-4000-8000-000000000031', 'second banana'), 'Ann sends another');
   reset role;
   select * into r from public._n(public._u(2), 'direct_message');
-  perform public._ok(r.title = 'Ann sent you a message' and r.body = 'Tap to read it.' and r.link = 'initapp://messages'
+  perform public._ok(r.title = 'Ann sent you a message.' and r.body = 'Tap to read it.' and r.link = 'initapp://messages'
     and r.category = 'social', 'a message notifies the other person');
   perform public._ok((select count(*) from public._n(public._u(2), 'direct_message')) = 1, 'a second message within 10 minutes collapses');
   perform public._ok(not exists (select 1 from public.notifications n where n.title ilike '%banana%' or n.body ilike '%banana%'),
@@ -184,9 +184,9 @@ end $$;
 insert into public.user_blocks (blocker_id, blocked_id) values (public._u(4), public._u(5));
 do $$
 begin
-  perform public._ok(public.init_enqueue_notification(public._u(4), 'friend_request', 'Eve wants to lock in with you', '',
+  perform public._ok(public.init_enqueue_notification(public._u(4), 'friend_request', 'Eve sent you a friend request', '',
     'initapp://friends', public._u(5), null, 'test:block-1') is null, 'the blocker is not notified about the blocked person');
-  perform public._ok(public.init_enqueue_notification(public._u(5), 'friend_request', 'Dan wants to lock in with you', '',
+  perform public._ok(public.init_enqueue_notification(public._u(5), 'friend_request', 'Dan sent you a friend request', '',
     'initapp://friends', public._u(4), null, 'test:block-2') is null, 'the blocked person is not notified about the blocker');
 end $$;
 
@@ -266,7 +266,7 @@ begin
   perform public.request_to_join_circle(c);
   reset role;
   select * into r from public._n(public._u(1), 'circle_join_request');
-  perform public._ok(r.title = 'Someone wants into Run club' and r.body = 'Open the circle to answer.'
+  perform public._ok(r.title = 'Someone asked to join Run club.' and r.body = 'Open the circle to answer.'
     and r.link = 'initapp://circle/' || c and r.circle_id = c and r.category = 'circles', 'the owner is asked');
   perform public._ok(exists (select 1 from public._n(public._u(2), 'circle_join_request')), 'the admin is asked');
   perform public._ok(not exists (select 1 from public._n(public._u(6), 'circle_join_request'))
@@ -288,21 +288,22 @@ do $$
 declare r public.notifications;
 begin
   select * into r from public._n(public._u(2), 'milestone');
-  perform public._ok(r.title = 'Run club is halfway there' and r.body = 'Your circle is on a roll.' and r.category = 'circles'
+  perform public._ok(r.title in ('Run club is halfway there.', 'Halfway there, together.') and r.body in ('Your circle is on a roll.', 'Your people are making progress.', 'Better together, apparently.') and r.category = 'circles'
     and r.link = 'initapp://circle/00000001-0c00-4000-8000-000000000031', 'a milestone reaches a default-level member');
+  perform public._ok(r.progress = '{"done": 50, "total": 100, "label": "of the goal"}'::jsonb, 'a milestone carries the shared progress shown when expanded');
   perform public._ok(exists (select 1 from public._n(public._u(6), 'milestone')), 'a milestone reaches an all-level member');
   perform public._ok(not exists (select 1 from public._n(public._u(1), 'milestone')), 'the person who caused it is not notified');
   perform public._ok(not exists (select 1 from public._n(public._u(8), null)), 'a muted member gets nothing');
   perform public._ok(not exists (select 1 from public._n(public._u(9), 'milestone')), 'a hidden kind is respected');
   select * into r from public._n(public._u(6), 'accountability');
-  perform public._ok(r.title = 'Ben just checked in' and r.body = 'Your circle is active.' and r.actor_id = public._u(2),
+  perform public._ok(r.title in ('Ben just checked in.', 'Ben got one done.') and r.body in ('Your circle is active.', 'Your circle is moving today.', 'Your people are making progress.') and r.actor_id = public._u(2),
     'a check-in reaches an all-level member');
   perform public._ok(not exists (select 1 from public._n(public._u(1), 'accountability'))
     and not exists (select 1 from public._n(public._u(9), 'accountability'))
     and not exists (select 1 from public._n(public._u(2), 'accountability')),
     'a check-in does not reach mentions-and-milestones members or the actor');
   select * into r from public._n(public._u(9), 'challenge_update');
-  perform public._ok(r.title = 'Run club did it' and r.body = 'Everyone showed up.', 'a finished challenge reaches a mentions-and-milestones member');
+  perform public._ok(r.title = 'Run club did it.' and r.body in ('Everyone showed up.', 'That''s another one done.'), 'a finished challenge reaches a mentions-and-milestones member');
 end $$;
 
 -- 13. Commitment invitations; sensitive titles stay off the lock screen ----------------------------------------------
@@ -317,10 +318,10 @@ begin
       c, 0, 'overall', 1, 1, current_date, current_date + 10, 'UTC', 'completion_only', false, null), 'Fay starts a sleep commitment');
   reset role;
   select * into r from public._n(public._u(1), 'circle_invitation') where link like '%00000001-0f00%';
-  perform public._ok(r.title = 'You''re invited to Morning reading' and r.body = 'Same goal. Different people.'
+  perform public._ok(r.title = 'You''re invited to Morning reading.' and r.body in ('Same goal. Different people.', 'Join in when you''re ready.')
     and r.link = 'initapp://commitment/00000001-0f00-4000-8000-000000000031' and r.category = 'circles', 'an invitee is notified');
   select * into r from public._n(public._u(1), 'circle_invitation') where link like '%00000002-0f00%';
-  perform public._ok(r.title = 'You''re invited to a new commitment', 'a sensitive commitment title is not shown');
+  perform public._ok(r.title = 'You''re invited to a new commitment.', 'a sensitive commitment title is not shown');
   perform public._ok(not exists (select 1 from public.notifications n where n.title ilike '%lights out%'), 'the sensitive title appears nowhere');
 end $$;
 reset role;
