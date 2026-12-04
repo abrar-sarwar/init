@@ -19,11 +19,31 @@ public struct OnboardingFlowView: View {
     @State private var showEditor = false
     /// Where the garden's ground line is on screen, so the world behind it meets it.
     @State private var groundY: CGFloat?
-    @State private var screenHeight: CGFloat = 900
+    /// The page's frame on screen, so the camera knows where Milo and the plant are within it.
+    @State private var pageFrame: CGRect = .zero
 
-    /// How far the camera has lifted into the sky: all the way when the ending begins.
-    private var skyPan: CGFloat {
-        viewModel.scene == .ready && !reduceMotion ? screenHeight * 1.05 : 0
+    /// "I'm ready": the camera moves in toward Milo, his friends and the little plant, and the year
+    /// grows the tree from right there.
+    private var pushIn: CGFloat {
+        viewModel.scene == .ready && !reduceMotion ? 1.6 : 1
+    }
+
+    /// The whole screen, safe areas included, as the finale fills it.
+    @State private var screenSize: CGSize = .zero
+
+    /// As it moves in, the camera also settles the soil where the year's ground starts, so the garden
+    /// and the year's first picture line up when one dissolves into the other.
+    private var pushDrop: CGFloat {
+        guard viewModel.scene == .ready, !reduceMotion, let groundY, screenSize.height > 0 else { return 0 }
+        // The visible soil sits a little above the measured ground line.
+        let soilAfterPush = (groundY - 46) + 16 * pushIn
+        return screenSize.height * LifetimeScene.openingGroundShare - soilAfterPush
+    }
+
+    /// The point the camera moves in on: just above the soil, between Milo and the plant.
+    private var focus: UnitPoint {
+        guard let groundY, pageFrame.height > 0 else { return UnitPoint(x: 0.46, y: 0.3) }
+        return UnitPoint(x: 0.46, y: max(0, min(1, (groundY - 46 - pageFrame.minY) / pageFrame.height)))
     }
 
     @Environment(\.colors) private var colors
@@ -56,46 +76,87 @@ public struct OnboardingFlowView: View {
             if viewModel.isLoaded {
                 gardenBand
                 stage
-                    .id(viewModel.scene)
+                    // The last question and the finale are one page, so it moves with the camera.
+                    .id(viewModel.scene == .ready ? OnboardingScene.circles : viewModel.scene)
                     // A slow, deliberate hand-off: the old page lets go first, then the new one rises in, so the
                     // two are never on screen together and the garden has time to move between them.
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .offset(y: 30)).animation(.easeOut(duration: 0.85).delay(0.45)),
                         removal: .opacity.animation(.easeIn(duration: 0.4))
                     ))
-                // The ending has no footer: its one button appears only when the time-lapse is over.
-                if viewModel.scene != .ready {
-                    footer
-                }
+                // The ending has no footer: its one button appears only when the time-lapse is over. The
+                // last one stays in place and fades as it travels down with the rest of the page.
+                let leaving = viewModel.scene == .ready
+                footer
+                    .opacity(leaving ? 0 : 1)
+                    .animation(reduceMotion ? nil : .easeIn(duration: 0.7), value: leaving)
+                    .allowsHitTesting(!leaving)
+                    .disabled(leaving)
+                    // Out of reach while it fades: no button exists during the dissolve into the year.
+                    .accessibilityElement(children: leaving ? .ignore : .contain)
+                    .accessibilityHidden(leaving)
             } else {
                 Spacer()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // "I'm ready": the camera lifts away from the garden into the night sky above it, and the year
-        // begins up there before coming back down to the tree.
-        .offset(y: skyPan)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+        // "I'm ready": the camera moves in on Milo and the plant, and the year grows the tree from there.
+        .background {
+            // The world behind the questions: one scene for the whole of onboarding, its light
+            // warming as the person gets further in (held as it was on the last question while the
+            // camera lifts away, so pressing "I'm ready" never makes it redraw).
+            OnboardingGardenScene(
+                mood: Double(layoutScene.index) / Double(max(1, OnboardingScene.allCases.count - 1)),
+                horizon: 0.335,
+                horizonY: groundY
+            )
+            .ignoresSafeArea()
+            // As the camera moves in and the garden settles, its top edge melts into the night sky
+            // instead of showing as a line.
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: viewModel.scene == .ready ? .clear : .black, location: 0),
+                        .init(color: .black, location: 0.16)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
+        }
+        // The page and the garden behind it move as one picture: a move of the finished picture, not
+        // of the layout, so nothing inside it slides on its own.
+        .visualEffect { [pushIn, focus, pushDrop] content, _ in
+            content.scaleEffect(pushIn, anchor: focus).offset(y: pushDrop)
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: pushIn)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { new in
+            if viewModel.scene != .ready {
+                pageFrame = new
+            }
+        }
         .background {
             ZStack {
                 colors.background
                 NightSky().equatable()
-                // The world behind the questions: one scene for the whole of onboarding, its light
-                // warming as the person gets further in.
-                OnboardingGardenScene(
-                    mood: Double(viewModel.scene.index) / Double(max(1, OnboardingScene.allCases.count - 1)),
-                    horizon: 0.335,
-                    horizonY: groundY
-                )
-                .offset(y: skyPan)
             }
             .ignoresSafeArea()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+                if viewModel.scene != .ready {
+                    screenSize = new
+                }
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: viewModel.scene == .ready)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: viewModel.scene)
         .overlay {
             if viewModel.scene == .ready, viewModel.isLoaded {
                 OnboardingEndingOverlay(viewModel: viewModel)
+            } else if viewModel.scene == .circles, viewModel.isLoaded {
+                // Built out of sight on the last question, so the finale starts with nothing to set up.
+                FinaleWarmup(viewModel: viewModel)
+                    .transition(.identity)
             }
         }
         .environment(\.miloStyle, viewModel.style)
@@ -145,9 +206,15 @@ public struct OnboardingFlowView: View {
 
     /// How close the garden is framed. Its height follows what has grown (see `GardenView`); short
     /// screens and large text pull back a little so the questions keep their room.
+    /// The page's layout. On "I'm ready" it stays exactly as the last question had it, so the camera
+    /// carries the whole page away as one picture: nothing inside it resizes or slides on its own.
+    private var layoutScene: OnboardingScene {
+        viewModel.scene == .ready ? .circles : viewModel.scene
+    }
+
     private var gardenZoom: CGFloat {
         let compact = verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
-        let base: CGFloat = switch viewModel.scene {
+        let base: CGFloat = switch layoutScene {
         case .interests, .firstGoal: 1.15
         case .name, .username: 1.4
         case .appleHealth, .meetMilo: 1.3
@@ -164,15 +231,15 @@ public struct OnboardingFlowView: View {
             GardenView(
                 state: viewModel.garden,
                 milo: viewModel.animator.state,
-                miloX: viewModel.scene == .circles && viewModel.participation == .independently
+                miloX: layoutScene == .circles && viewModel.participation == .independently
                     ? OnboardingArt.miloX(for: .appleHealth)
-                    : OnboardingArt.miloX(for: viewModel.scene),
-                isWatering: viewModel.scene == .appleHealth || (viewModel.scene == .circles && viewModel.participation == .independently),
-                isWide: viewModel.scene == .ready,
+                    : OnboardingArt.miloX(for: layoutScene),
+                isWatering: layoutScene == .appleHealth || (layoutScene == .circles && viewModel.participation == .independently),
+                isWide: false,
                 zoom: gardenZoom,
-                // Room above for Milo's bubble.
-                headroom: viewModel.line.isEmpty ? 8 : 58,
-                featuresMilo: viewModel.scene == .ready
+                // Room above for Milo's bubble (kept as it was while the page is carried away).
+                headroom: viewModel.line.isEmpty && viewModel.scene != .ready ? 8 : 58,
+                featuresMilo: false
             )
             .miloFlourish(viewModel.flourish?.value, trigger: viewModel.flourish?.count ?? 0)
             .frame(maxWidth: .infinity)
@@ -180,7 +247,12 @@ public struct OnboardingFlowView: View {
                 // The soil sits near the bottom of the band.
                 let frame = proxy.frame(in: .global)
                 return (frame.minY + frame.height * 0.86).rounded()
-            } action: { groundY = $0 }
+            } action: { new in
+                // Held while the camera lifts away, so the meadow stays joined to the page.
+                if viewModel.scene != .ready {
+                    groundY = new
+                }
+            }
             // At the ending the year takes over; his last line would only ghost through the dissolve.
             if !viewModel.line.isEmpty, viewModel.scene != .ready {
                 SpeechBubble(viewModel.line, tail: .bottom)
@@ -203,14 +275,26 @@ public struct OnboardingFlowView: View {
         case .interests: InterestsScene(viewModel: viewModel)
         case .firstGoal: FirstGoalScene(viewModel: viewModel) { showEditor = true }
         case .appleHealth: healthScene
-        case .circles, .participation: CirclesScene(viewModel: viewModel)
+        // "I'm ready" keeps the last question where it is, so it travels down with the garden as the
+        // camera lifts and fades out on the way: one picture moving, nothing jumping out of it.
+        case .circles, .participation, .ready:
+            let leaving = viewModel.scene == .ready
+            CirclesScene(viewModel: viewModel)
+                .opacity(leaving ? 0 : 1)
+                .animation(reduceMotion ? nil : .easeIn(duration: 0.9), value: leaving)
+                .allowsHitTesting(!leaving)
+                .disabled(leaving)
+                .accessibilityElement(children: leaving ? .ignore : .contain)
+                .accessibilityHidden(leaving)
+                .overlay {
+                    if leaving {
+                        Color.clear
+                            .accessibilityElement()
+                            .accessibilityIdentifier("onboarding.scene.ready")
+                    }
+                }
         case .friends: EmptyView()
         case .habit: EmptyView()
-        case .ready:
-            // No page here: the garden stays exactly as it is and the year begins around it.
-            Color.clear
-                .accessibilityElement()
-                .accessibilityIdentifier("onboarding.scene.ready")
         }
     }
 
@@ -353,7 +437,11 @@ public struct OnboardingFlowView: View {
             // Stays tappable when a scene isn't complete: Milo then says what is missing.
             .opacity(viewModel.canContinue ? 1 : 0.55)
             .accessibilityHint(viewModel.canContinue ? "" : "Something on this screen still needs an answer")
-            .accessibilityIdentifier(viewModel.isChoosingCommitment ? "onboarding.goal.accept" : "onboarding.continue")
+            .accessibilityIdentifier(
+                viewModel
+                    .scene == .ready ? "onboarding.leaving" :
+                    (viewModel.isChoosingCommitment ? "onboarding.goal.accept" : "onboarding.continue")
+            )
         }
         .padding(.horizontal, Spacing.screenMargin)
         .padding(.top, Spacing.sm)
@@ -450,6 +538,52 @@ struct OnboardingPage<Content: View>: View {
         OnboardingFlowView(session: SessionController(dependencies: .preview), dependencies: .preview).theme(.matcha)
     }
 #endif
+
+/// Everything the finale shows, made once out of sight while the last question is on screen: after
+/// that screen has settled, a piece at a time (the picture, the words, the closing lines, Milo's
+/// celebration), so neither the tap on "I'm ready" nor the first frame of the year has anything to set
+/// up, and the first second of the year is already recorded in the background.
+private struct FinaleWarmup: View {
+    let viewModel: OnboardingViewModel
+    @State private var parts = 0
+    @State private var celebration = 0
+
+    private static let poses: [MiloAnimationState] = [.excited, MiloAnimationState(cue: "watching"), .proud, .happy, .waving]
+
+    var body: some View {
+        ZStack {
+            if parts >= 1 {
+                OnboardingEndingOverlay(viewModel: viewModel, warmup: .start)
+            }
+            if parts >= 2 {
+                OnboardingEndingOverlay(viewModel: viewModel, warmup: .end)
+            }
+            if parts == 3 {
+                // Milo's hop when "I'm ready" is pressed, and each pose he takes from there on.
+                Color.clear.frame(width: 1, height: 1)
+                    .miloFlourish(.hop, trigger: celebration)
+                ForEach(Array(Self.poses.enumerated()), id: \.offset) { _, pose in
+                    MiloAvatarView(state: pose, size: 120, style: viewModel.style, grounded: true)
+                }
+            }
+        }
+        // Drawn, but so faintly it can never be seen.
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            try? await Task.sleep(for: .seconds(1.5))
+            for _ in 0 ..< 3 {
+                parts += 1
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            celebration += 1
+            // Once made and drawn, the Milos are let go: no need to keep them animating unseen.
+            try? await Task.sleep(for: .seconds(1.2))
+            parts += 1
+        }
+    }
+}
 
 /// The night sky above the garden, with a scatter of stars: what the camera lifts into before the year
 /// begins. Drawn once.
