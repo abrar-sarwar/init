@@ -103,8 +103,8 @@ public struct RootView: View {
     private var splash: some View {
         ZStack {
             colors.background.ignoresSafeArea()
-            // The app icon, where the welcome picks it up and turns it into Milo.
-            BrandMark()
+            // The app icon's mark, where the welcome picks it up and turns it into Milo.
+            BrandMark(showsTile: false)
                 .frame(width: BrandMark.introSide, height: BrandMark.introSide)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()

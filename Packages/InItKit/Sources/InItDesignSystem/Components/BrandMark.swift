@@ -14,6 +14,7 @@ public struct BrandMark: View {
     private let drawn: Double
     private let merge: Double
     private let release: Double
+    private let showsTile: Bool
 
     /// Its size on the splash and at the start of the welcome, which pick up from each other.
     public static let introSide: CGFloat = 200
@@ -21,10 +22,12 @@ public struct BrandMark: View {
     /// Where the two heads meet, in the mark's unit square (0...1 on both axes).
     public static let mergePoint = UnitPoint(x: 0.545, y: 0.43)
 
-    public init(drawn: Double = 1, merge: Double = 0, release: Double = 0) {
+    /// - Parameter showsTile: `false` draws the mark alone, straight on the page, with no rounded tile.
+    public init(drawn: Double = 1, merge: Double = 0, release: Double = 0, showsTile: Bool = true) {
         self.drawn = drawn
         self.merge = merge
         self.release = release
+        self.showsTile = showsTile
     }
 
     private static let tileTop = ColorValue(hex: 0x21402A).color
@@ -37,9 +40,11 @@ public struct BrandMark: View {
         GeometryReader { proxy in
             let side = min(proxy.size.width, proxy.size.height)
             ZStack {
-                tile(side)
-                    .opacity(1 - release)
-                    .scaleEffect(1 + 0.12 * release)
+                if showsTile {
+                    tile(side)
+                        .opacity(1 - release)
+                        .scaleEffect(1 + 0.12 * release)
+                }
                 InfinityStroke()
                     .trim(from: 0.5 * merge, to: max(0.5 * merge, drawn - 0.5 * merge))
                     .stroke(
