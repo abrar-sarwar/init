@@ -31,8 +31,12 @@ final class TrackingUITests: XCTestCase {
         UITestSupport.createAccountAndOnboard(app, test: self)
         createGoal(app, title: "Walk 8000 steps") {
             UITestSupport.tap("goal.metric.count", in: app)
-            UITestSupport.type("8000", into: app.textFields["goal.target"])
-            UITestSupport.type("steps", into: app.textFields["goal.unit"])
+            // The name already filled in 8,000 steps (TypedGoalShape), and choosing "Times" keeps them.
+            let target = app.textFields["goal.target"]
+            let unit = app.textFields["goal.unit"]
+            XCTAssertTrue(target.waitForExistence(timeout: 4) && unit.exists)
+            XCTAssertEqual((target.value as? String)?.replacingOccurrences(of: ",", with: ""), "8000", "the name set the amount")
+            XCTAssertEqual(unit.value as? String, "steps", "the name set the unit")
             UITestSupport.dismissKeyboard(app)
             UITestSupport.tap("goal.cadence.daily", in: app)
             // Tracking lives one tap away, so the first screen stays short.

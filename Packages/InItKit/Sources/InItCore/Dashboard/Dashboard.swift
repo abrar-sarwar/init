@@ -10,6 +10,7 @@ public enum DashboardModuleKind: String, Sendable, Codable, CaseIterable, Identi
     case exerciseDuration
     case walkingDistance
     case sleep
+    case activeEnergy
     case nutrition
     case caloriesRemaining
     case protein
@@ -32,6 +33,7 @@ public enum DashboardModuleKind: String, Sendable, Codable, CaseIterable, Identi
         case .exerciseDuration: "Exercise time"
         case .walkingDistance: "Walking distance"
         case .sleep: "Sleep"
+        case .activeEnergy: "Active energy"
         case .nutrition: "Meals"
         case .caloriesRemaining: "Calories remaining"
         case .protein: "Protein"
@@ -51,6 +53,7 @@ public enum DashboardModuleKind: String, Sendable, Codable, CaseIterable, Identi
         case .exerciseDuration: "stopwatch"
         case .walkingDistance: "point.topleft.down.to.point.bottomright.curvepath"
         case .sleep: "bed.double"
+        case .activeEnergy: "flame.fill"
         case .nutrition: "fork.knife"
         case .caloriesRemaining: "flame"
         case .protein: "bolt"
@@ -66,7 +69,7 @@ public enum DashboardModuleKind: String, Sendable, Codable, CaseIterable, Identi
     /// What the module reads from, in words for the Edit Dashboard screen.
     public var sourceDescription: String {
         switch self {
-        case .steps, .workouts, .exerciseDuration, .walkingDistance, .sleep:
+        case .steps, .workouts, .exerciseDuration, .walkingDistance, .sleep, .activeEnergy:
             "From Apple Health, once you connect it."
         case .nutrition, .caloriesRemaining, .protein, .water:
             "From the meals and drinks you log."
@@ -86,6 +89,7 @@ public enum DashboardModuleKind: String, Sendable, Codable, CaseIterable, Identi
         case .exerciseDuration: .healthWorkoutMinutes
         case .walkingDistance: .healthDistance
         case .sleep: .healthSleep
+        case .activeEnergy: .healthActiveEnergy
         default: nil
         }
     }
@@ -128,12 +132,18 @@ public struct DashboardContext: Sendable, Hashable {
     /// The person has set a nutrition target or logged a meal.
     public var usesNutrition: Bool
     public var hasFocusSessions: Bool
+    /// The person connected Apple Health and steps can be read: today's steps are shown without a goal.
+    public var readsDailySteps: Bool
 
-    public init(goals: [Goal], interests: [GoalCategory] = [], usesNutrition: Bool = false, hasFocusSessions: Bool = false) {
+    public init(
+        goals: [Goal], interests: [GoalCategory] = [], usesNutrition: Bool = false, hasFocusSessions: Bool = false,
+        readsDailySteps: Bool = false
+    ) {
         self.goals = goals
         self.interests = interests
         self.usesNutrition = usesNutrition
         self.hasFocusSessions = hasFocusSessions
+        self.readsDailySteps = readsDailySteps
     }
 }
 
@@ -150,8 +160,9 @@ public enum DashboardPlanner {
         projectCategories
     }
 
-    /// The modules shown before the person has arranged anything: only ones their goals back.
-    /// Nobody is shown a health or nutrition tile they did not ask for.
+    /// The modules shown before the person has arranged anything: only ones their goals back, plus
+    /// today's steps once they have connected Apple Health (connecting it is the asking). Nobody is
+    /// shown any other health or nutrition tile they did not ask for.
     public static func suggested(for context: DashboardContext) -> [DashboardModule] {
         // The same goals always give the same dashboard, whatever order a store hands them over in.
         let goals = context.goals.filter { !$0.isArchived }.sorted { ($0.createdAt, $0.title) < ($1.createdAt, $1.title) }
@@ -170,6 +181,9 @@ public enum DashboardPlanner {
             guard let source, let kind = DashboardModuleKind.allCases.first(where: { $0.healthSource == source }) else { continue }
             healthKinds.insert(kind)
             covered.insert(goal.id)
+        }
+        if context.readsDailySteps {
+            healthKinds.insert(.steps)
         }
         DashboardModuleKind.allCases.filter(healthKinds.contains).forEach { add($0) }
         if context.usesNutrition {
@@ -206,7 +220,7 @@ public enum DashboardPlanner {
         let interests = Set(context.interests).union(context.goals.filter { !$0.isArchived }.map(\.category))
         func relevance(_ kind: DashboardModuleKind) -> Int {
             switch kind {
-            case .steps, .workouts, .exerciseDuration, .walkingDistance:
+            case .steps, .workouts, .exerciseDuration, .walkingDistance, .activeEnergy:
                 interests.isDisjoint(with: [.fitness, .sports]) ? 2 : 0
             case .sleep: interests.isDisjoint(with: [.sleep, .wellness, .recovery]) ? 2 : 0
             case .nutrition, .caloriesRemaining, .protein, .water:

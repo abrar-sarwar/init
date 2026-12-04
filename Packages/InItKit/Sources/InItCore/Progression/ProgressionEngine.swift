@@ -18,7 +18,7 @@ public struct ProgressionEngine: Sendable {
 
     public func snapshot(for goal: Goal, entries: [ProgressEntry], asOf now: Date) -> ProgressSnapshot {
         // Counted the way the goal's calendar counts them (once per day for day-counted goals).
-        let relevant = commitments.countable(entries, for: goal, asOf: now)
+        let relevant = commitments.qualifying(entries, for: goal, asOf: now)
         let period = currentPeriod(for: goal, asOf: now)
         let inPeriod = relevant.filter { period.contains($0.recordedAt) }
 

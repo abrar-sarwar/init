@@ -70,11 +70,14 @@ public struct DashboardService: Sendable {
         let interests = await (try? dependencies.profiles.profile(for: me))?.interests ?? []
         let mine = Set(goals.map(\.id))
         let sessions = await dependencies.tracking.store.focusSessions(goalID: nil)
+        // Real Health access only: sample data in development doesn't count as the person connecting it.
+        let steps = await TrackingCoordinator(dependencies: dependencies).status(for: .healthSteps)
         return await DashboardContext(
             goals: goals,
             interests: interests,
             usesNutrition: dependencies.nutrition.isInUse(by: me),
-            hasFocusSessions: sessions.contains { $0.outcome == .logged && mine.contains($0.goalID) }
+            hasFocusSessions: sessions.contains { $0.outcome == .logged && mine.contains($0.goalID) },
+            readsDailySteps: steps.map { $0.isActive && !$0.usingSampleData } ?? false
         )
     }
 
@@ -109,7 +112,7 @@ public struct DashboardService: Sendable {
         var nutritionDay: NutritionDay?
         for module in modules {
             switch module.kind {
-            case .steps, .workouts, .exerciseDuration, .walkingDistance, .sleep:
+            case .steps, .workouts, .exerciseDuration, .walkingDistance, .sleep, .activeEnergy:
                 await result.append(health(module, items: items, now: now))
             case .nutrition, .caloriesRemaining, .protein, .water:
                 if nutritionDay == nil {
@@ -224,6 +227,7 @@ public struct DashboardService: Sendable {
         case .exerciseDuration: (duration(value), "")
         case .walkingDistance: ((value / 1000).formatted(.number.precision(.fractionLength(1))), "km")
         case .sleep: (duration(value), "")
+        case .activeEnergy: (value.formatted(.number.precision(.fractionLength(0))), "kcal")
         default: (value.formatted(.number.precision(.fractionLength(0 ... 1))), "")
         }
     }

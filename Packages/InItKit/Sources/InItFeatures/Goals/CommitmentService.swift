@@ -135,8 +135,12 @@ public struct CommitmentService: Sendable {
 
     /// Records every period of `goal` that has reached its target and is not recorded yet.
     /// Returns the periods that were new this time: asking again returns nothing.
+    ///
+    /// - Parameter announce: also notify the person (`ReminderScheduling.announce`). Callers that settle
+    ///   what arrived without a tap (Today's load after an Apple Health sync, a restore) pass true. A check-in
+    ///   the person made is settled by `log` first, so it is never announced: Milo celebrates it in place.
     @discardableResult
-    public func settle(_ goal: Goal, entries: [ProgressEntry]? = nil) async -> [PeriodCompletion] {
+    public func settle(_ goal: Goal, entries: [ProgressEntry]? = nil, announce: Bool = false) async -> [PeriodCompletion] {
         let known: [ProgressEntry] = if let entries {
             entries
         } else {
@@ -147,6 +151,15 @@ public struct CommitmentService: Sendable {
         let added = await dependencies.completions.record(reached)
         // Only periods that were new this time are announced; asking again publishes nothing.
         await AchievementEventPublisher(dependencies: dependencies).periodsCompleted(added, for: goal, entries: known)
+        if announce, let scheduler = dependencies.reminders {
+            let now = now
+            for completion in added where now.timeIntervalSince(completion.completedAt) <= CompletionAnnouncement.freshness {
+                await scheduler.announce(
+                    CompletionAnnouncement.make(for: goal, completion: completion, calendar: calendar),
+                    ownerID: goal.ownerID
+                )
+            }
+        }
         return added
     }
 

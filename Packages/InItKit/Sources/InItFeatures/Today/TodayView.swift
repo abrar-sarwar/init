@@ -453,6 +453,7 @@ public struct TodayView: View {
     private var commitments: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             SectionHeader("Today", subtitle: commitmentsSubtitle)
+            checkInStatus
             ForEach(viewModel.open) { item in
                 // A goal InIt counts by itself (Apple Health, gym visits, the focus timer) has no check-in button.
                 GoalCard(
@@ -471,6 +472,50 @@ public struct TodayView: View {
                 .accessibilityIdentifier("today.goal.\(item.goal.id.rawValue.uuidString)")
             }
         }
+    }
+
+    /// Said only when it is true: what's left is automatic and its sources can deliver, or they can't.
+    @ViewBuilder private var checkInStatus: some View {
+        switch viewModel.checkInState {
+        case .caughtUp:
+            checkInStatusCard(
+                title: "You're all caught up!",
+                detail: "InIt is automatically tracking your remaining goals.",
+                milo: .happy
+            )
+            .accessibilityIdentifier("today.caughtUp")
+        case let .trackingUnavailable(sources):
+            Button { showTracking = true } label: {
+                checkInStatusCard(
+                    title: "Some goals can't update right now",
+                    detail: "\(ListFormatter.localizedString(byJoining: sources)) isn't sending readings. Tap to check tracking.",
+                    milo: .encouraging,
+                    showsChevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("today.trackingUnavailable")
+        case .noGoals, .allDone, .needsAction:
+            EmptyView()
+        }
+    }
+
+    private func checkInStatusCard(title: String, detail: String, milo: MiloAnimationState, showsChevron: Bool = false) -> some View {
+        HStack(spacing: Spacing.md) {
+            MiloAvatarView(state: milo, size: Size.miloRow, animated: false)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Text(detail).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            }
+            Spacer(minLength: 0)
+            if showsChevron {
+                Image(systemName: "chevron.right").font(Typography.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
+            }
+        }
+        .padding(Spacing.md)
+        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private var commitmentsSubtitle: String {

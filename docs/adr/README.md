@@ -29,3 +29,4 @@
 | [0029](0029-shared-circles.md) | Circles are shared through the server, and the server, not the client, decides who is in one |
 | [0030](0030-goal-matching-and-focus-2.md) | Goal matching and Focus Mode 2.0 are built on group commitments, the achievement engine, shared rooms and a timestamp clock |
 | [0031](0031-tracking-policy-and-day-counted-goals.md) | One tracking policy decides how a goal is checked in; weekly occasion goals count days |
+| [0032](0032-one-source-of-truth-for-goal-progress.md) | Recorded activity, qualifying activity, goal progress and completion events are kept apart; every feature reads qualifying activity from one function |

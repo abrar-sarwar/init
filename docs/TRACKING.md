@@ -26,6 +26,16 @@ ProgressionEngine (unchanged: never imports a device framework)
   energy, minutes) takes none, so nothing is counted twice; a goal fed by workouts or gym visits keeps a one-tap
   manual fallback on its page; manual goals always take check-ins. A source that is unavailable, denied or empty is
   skipped; it never produces a zero.
+- Progress is read from one function (ADR 0032): `CommitmentCalendar.qualifying`. Goals, circles, challenges, costume
+  rewards, Wrapped and the activity log all count the same qualifying activity; raw entries are never rewritten.
+- Existing activity: a reading counts toward a goal when its period reaches into the goal's life, so today's steps
+  count toward a goal made this afternoon and earlier days don't. A sync that skips the device read because it read
+  recently still imports what is stored. Editing a target (`Goal.targetSince`) never completes earlier periods.
+- Completions that arrive without a tap (an import found on Today's load) are announced once through
+  `ReminderScheduling.announce`, with the completion's id as the notification id, only within 12 hours of the
+  moment, and never for a check-in the person made. Several at once get one Milo celebration.
+- Today's steps are on the dashboard without any goal once Health is connected (`DashboardContext.readsDailySteps`).
+  Active energy is an optional tile. Weight is not a dashboard reading yet (it is read only for weight goals).
 
 ## Apple Health in onboarding
 
@@ -241,6 +251,14 @@ Sample data proves the pipeline after the provider, nothing about the providers 
 11. **Insights.** Switch one on and confirm the system sheet lists only that type. The trend needs a
    month of readings, so check it after one. Never run on a real device.
 12. **Sleep consistency across a time-zone trip or DST change** on a real device's data.
+13. **Existing steps on a new goal (stabilization Phase 2).** Walk a few thousand steps, create "Walk 10,000 steps every
+   day" in the afternoon: the goal shows today's steps at once, and yesterday's total is not counted.
+14. **Completion while closed.** With InIt closed, pass a step target; open InIt that evening: one notification, one Milo
+   celebration, and none on the next open. With notifications denied: the celebration only.
+15. **Two devices.** Personal goals don't sync yet, so two iPhones each count their own Health reads; the same Apple ID's
+   Health data is merged by Health itself before InIt reads it. Nothing to verify until goal sync exists.
+16. **Battery.** Leave InIt in the foreground for 30 minutes with three Health-tracked goals: observers coalesce changes
+   (1.5 s) and reads are skipped within 2 minutes of the last one. Check Settings › Battery for InIt's share.
 
 ## Automatic group contributions (ADR 0021)
 

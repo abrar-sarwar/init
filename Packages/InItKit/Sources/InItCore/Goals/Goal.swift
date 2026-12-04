@@ -17,6 +17,10 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
     /// When the current `trackingSource` was chosen. Observations that ended before this are not
     /// imported, so switching source can't count the same activity a second time.
     public var trackingSince: Date?
+    /// When the target (amount, unit or cadence) last changed. Periods that ended before it are not
+    /// completed after the fact: lowering 10,000 steps to 5,000 doesn't complete last week's days, earn
+    /// their rewards or celebrate them. `nil` for goals whose target never changed.
+    public var targetSince: Date?
     /// The journey this goal was started from (for example from a reel). `nil` for goals made from scratch.
     public var journeyID: UUID?
     /// Which days the commitment is on, when it ends, its reminders and its time zone.
@@ -88,6 +92,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         case tracking
         case trackingSource
         case trackingSince
+        case targetSince
         case journeyID
         case schedule
         case healthKind
@@ -111,6 +116,7 @@ public struct Goal: Identifiable, Sendable, Codable, Hashable {
         tracking = try c.decode(TrackingPreference.self, forKey: .tracking)
         trackingSource = try c.decodeIfPresent(TrackingSourceID.self, forKey: .trackingSource)
         trackingSince = try c.decodeIfPresent(Date.self, forKey: .trackingSince)
+        targetSince = try c.decodeIfPresent(Date.self, forKey: .targetSince)
         journeyID = try c.decodeIfPresent(UUID.self, forKey: .journeyID)
         schedule = try c.decodeIfPresent(GoalSchedule.self, forKey: .schedule)
         // A kind this build doesn't know (written by a newer one) reads as an ordinary goal.

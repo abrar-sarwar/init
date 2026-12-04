@@ -99,6 +99,8 @@ struct GoalCompletionStabilizationTests {
         let friday = try #require(today.items.first { $0.goal.id == goal.id }?.commitment)
         #expect(friday.accumulated == 5 && friday.isComplete)
         #expect(await deps.completions.completions(for: goal.id).map(\.periodKey) == ["w:2026-12-06"])
+        #expect(today.reaction?.flourish == .confetti, "the fifth day completes the week and Milo celebrates it")
+        #expect(thursday.isComplete == false)
     }
 
     @Test("The words on the row say how many of the week's days are done")

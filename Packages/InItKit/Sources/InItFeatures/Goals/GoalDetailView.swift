@@ -26,6 +26,12 @@ public final class GoalDetailViewModel {
     /// A yes/no commitment that can't be answered right now, and why: already done for the
     /// period, a rest day, or outside the goal's dates. `nil` when checking in is possible.
     public var lockedLine: String? {
+        let policy = TrackingPolicy(for: goal)
+        // A measured reading (steps, distance, sleep) is never typed in: say who fills it in (ADR 0031).
+        if !policy.allowsManualCheckIn {
+            let source = policy.source.flatMap(TrackingSource.source)
+            return "Tracked by \(source?.permission == .health ? "Apple Health" : source?.title ?? "your device")"
+        }
         guard let commitment, commitment.isBinary, !commitment.acceptsCompletion else { return nil }
         return CommitmentFormatter.headline(commitment)
     }
@@ -123,6 +129,8 @@ public struct GoalDetailView: View {
                 GoalCalendarCard(
                     goal: viewModel.goal, entries: viewModel.entries, now: viewModel.now, commitments: viewModel.commitments
                 ) { day in
+                    // Past days of a measured goal come from the source, not from a sheet.
+                    guard TrackingPolicy(for: viewModel.goal).allowsManualCheckIn else { return }
                     checkInDate = day
                     showCheckIn = true
                 }
@@ -275,7 +283,8 @@ public struct GoalDetailView: View {
             Button { showCheckIn = true } label: {
                 Label(
                     viewModel.lockedLine ?? "Check in",
-                    systemImage: viewModel.lockedLine == nil ? "plus.circle.fill" : "checkmark.circle.fill"
+                    systemImage: viewModel.lockedLine == nil ? "plus.circle.fill"
+                        : TrackingPolicy(for: viewModel.goal).allowsManualCheckIn ? "checkmark.circle.fill" : "heart.text.square"
                 )
             }
             .buttonStyle(.inIt(.primary, fullWidth: true))

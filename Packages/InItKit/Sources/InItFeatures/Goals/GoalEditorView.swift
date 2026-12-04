@@ -178,10 +178,32 @@ public struct GoalEditorView: View {
                 }
             }
         } label: {
-            Label(viewModel.healthKind?.title ?? "Health and fitness goals", systemImage: "heart.text.square")
-                .font(Typography.bodyEmphasis)
-                .foregroundStyle(colors.accentStrong)
-                .frame(minHeight: Size.minimumTouchTarget)
+            // A row that reads as tappable: what it is, what it does, and the system's menu chevron.
+            HStack(spacing: Spacing.md) {
+                Image(systemName: viewModel.healthKind?.symbolName ?? "heart.text.square")
+                    .font(Typography.bodyEmphasis)
+                    .foregroundStyle(colors.accentStrong)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(viewModel.healthKind?.title ?? "Health and fitness goals")
+                        .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Text(viewModel
+                        .healthKind == nil ? "Steps, sleep, workouts and more, set up for Apple Health" :
+                        "Change or go back to a custom goal")
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(Typography.footnote.weight(.semibold))
+                    .foregroundStyle(colors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.sm)
+            .frame(minHeight: Size.minimumTouchTarget)
+            .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Rectangle())
         }
         .accessibilityIdentifier("goal.health.kind")
     }

@@ -54,7 +54,10 @@ public final class GoalEditorViewModel {
     }
 
     public var title = "" {
-        didSet { suggestCategory() }
+        didSet {
+            suggestCategory()
+            inferShape()
+        }
     }
 
     public var detail = ""
@@ -73,10 +76,22 @@ public final class GoalEditorViewModel {
     }
 
     /// A new goal starts as a simple check-off, so a name is all it needs.
-    public var metricKind: MetricKind = .completion
-    public var unitLabel = ""
-    public var targetText = ""
-    public var cadence: CadenceKind = .weekly
+    public var metricKind: MetricKind = .completion {
+        didSet { noteShapeChoice() }
+    }
+
+    public var unitLabel = "" {
+        didSet { noteShapeChoice() }
+    }
+
+    public var targetText = "" {
+        didSet { noteShapeChoice() }
+    }
+
+    public var cadence: CadenceKind = .weekly {
+        didSet { noteShapeChoice() }
+    }
+
     /// A floor ("at least 8 hours") or a ceiling ("at most 2 hours"). Floors are the default.
     public var bound: TargetBound = .atLeast
     /// How a duration is typed: minutes or hours. Stored as seconds either way.
@@ -179,6 +194,11 @@ public final class GoalEditorViewModel {
     private var suppressVisibilityTracking = false
     private var userChoseCategory = false
     private var suppressCategoryTracking = false
+    /// The person set the amount, unit or cadence themselves: the name no longer shapes the target.
+    private var userShapedTarget = false
+    private var suppressShapeTracking = false
+    /// The target currently on the form came from the name, so a name that stops naming one can take it back.
+    private var shapeCameFromWords = false
     /// Where the area starts when the name gives no clue.
     private var baseCategory: GoalCategory = .other
     /// The person switched tracking themselves. Until they do, a new goal follows what is connected.
@@ -279,6 +299,59 @@ public final class GoalEditorViewModel {
     }
 
     /// Keeps the area in step with the name while the person hasn't chosen one themselves.
+    private func noteShapeChoice() {
+        if !suppressShapeTracking {
+            userShapedTarget = true
+        }
+    }
+
+    /// "Walk 10,000 steps every day" sets 10,000 steps, daily, counted by Apple Health. Only for a new goal,
+    /// and only until the person sets the target or the tracking themselves (`TypedGoalShape`).
+    private func inferShape() {
+        guard !isEditing, healthKind == nil, !userShapedTarget else { return }
+        suppressShapeTracking = true
+        defer { suppressShapeTracking = false }
+        guard let shape = TypedGoalShape.infer(from: title) else {
+            if shapeCameFromWords {
+                metricKind = .completion
+                unitLabel = ""
+                targetText = ""
+                cadence = .weekly
+                shapeCameFromWords = false
+                shapeChanged()
+            }
+            return
+        }
+        switch shape.metric {
+        case .duration:
+            metricKind = .duration
+            unitLabel = ""
+            let hours = shape.amount >= 60 && shape.amount.truncatingRemainder(dividingBy: 60) == 0
+            durationUnit = hours ? .hours : .minutes
+            targetText = Self.format(hours ? shape.amount / 60 : shape.amount)
+        case let .quantity(unit):
+            metricKind = .quantity
+            unitLabel = unit
+            targetText = Self.format(shape.amount)
+        case let .count(unit):
+            metricKind = .count
+            unitLabel = unit
+            targetText = Self.format(shape.amount)
+        case .completion:
+            metricKind = .completion
+        }
+        cadence = switch shape.cadence {
+        case .daily: .daily
+        case .weekly: .weekly
+        case .monthly: .monthly
+        case .total: .total
+        }
+        shapeCameFromWords = true
+        // The existing rule decides tracking: on with Apple Health when it's connected and a reading fits,
+        // otherwise the form offers the "Apple Health" switch for this reading.
+        shapeChanged()
+    }
+
     private func suggestCategory() {
         guard !isEditing, !userChoseCategory, !suppressCategoryTracking else { return }
         let suggested = GoalCategory.suggested(forTitle: title) ?? baseCategory
@@ -880,8 +953,16 @@ public final class GoalEditorViewModel {
         case .monthly: .monthly
         case .total: .total(deadline: deadline)
         }
-        let target = GoalTarget(metric: metric, value: value, cadence: goalCadence, bound: canSetBound ? bound : .atLeast)
+        // An edit keeps the goal's own choice about counting days; a new goal takes the default for its unit.
+        let target = GoalTarget(
+            metric: metric, value: value, cadence: goalCadence, bound: canSetBound ? bound : .atLeast,
+            countsOncePerDay: existing.map(\.target.countsOncePerDay)
+        )
         if var goal = existing {
+            if goal.target != target {
+                // Earlier periods keep the verdict of the target they had (ADR 0032).
+                goal.targetSince = now()
+            }
             goal.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             goal.detail = detail.isEmpty ? nil : detail
             goal.category = category
