@@ -207,20 +207,17 @@ public enum ActivityLogBuilder {
     /// The moment each period's target was first reached. A period reached once is one line,
     /// however much more is logged after it.
     static func completions(of goal: Goal, entries: [ProgressEntry], engine: ProgressionEngine) -> [ActivityLogItem] {
-        let target = goal.target.value
-        guard target > 0, !goal.target.isLimit else { return [] }
-        var totals: [Date: Double] = [:]
-        var reached: Set<Date> = []
+        guard goal.target.value > 0, !goal.target.isLimit else { return [] }
+        // The same completions every other screen uses (ADR 0032), so a day-counted goal's line
+        // appears on its fifth gym day, not after five taps.
+        let latest = entries.map(\.recordedAt).max() ?? goal.startDate
         var result: [ActivityLogItem] = []
-        for entry in entries where entry.recordedAt >= goal.startDate {
-            let period = engine.currentPeriod(for: goal, asOf: entry.recordedAt)
-            guard period.contains(entry.recordedAt) else { continue }
-            totals[period.start, default: 0] += entry.value * entry.evidence.progressWeight
-            guard totals[period.start, default: 0] >= target, reached.insert(period.start).inserted else { continue }
+        for completion in engine.commitments.completions(for: goal, entries: entries, asOf: latest) {
+            let period = engine.commitments.period(for: goal, containing: completion.completedAt)
             result.append(ActivityLogItem(
                 id: "completion|\(goal.id)|\(Int(period.start.timeIntervalSince1970))",
                 kind: .goalCompletion,
-                timestamp: entry.recordedAt,
+                timestamp: completion.completedAt,
                 title: goal.title,
                 measure: .none,
                 provenance: goal.target.cadence.isRecurring ? "Target reached for the period" : "Goal reached",

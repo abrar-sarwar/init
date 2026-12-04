@@ -355,7 +355,8 @@ struct FirstGoalScene: View {
 
     /// A handful to start with, so typing your own is never a scroll away.
     private var shownSuggestions: [GoalSuggestion] {
-        showsAll ? viewModel.unaddedSuggestions : Array(viewModel.unaddedSuggestions.prefix(4))
+        // An objective's commitments are already a short list: all of them, so none is hidden.
+        showsAll || viewModel.objective != nil ? viewModel.unaddedSuggestions : Array(viewModel.unaddedSuggestions.prefix(4))
     }
 
     private var picker: some View {
@@ -384,6 +385,14 @@ struct FirstGoalScene: View {
                     .accessibilityIdentifier("onboarding.goal.suggestion.\(suggestion.id)")
                     Rectangle().fill(colors.border).frame(height: Size.hairline).accessibilityHidden(true)
                 }
+            }
+            if viewModel.objective != nil {
+                Button("Back to my ideas") { viewModel.clearObjective() }
+                    .buttonStyle(.plain)
+                    .font(Typography.footnote.weight(.semibold))
+                    .foregroundStyle(colors.accentStrong)
+                    .frame(minHeight: Size.minimumTouchTarget)
+                    .accessibilityIdentifier("onboarding.goal.objective.clear")
             }
             if !showsAll, viewModel.unaddedSuggestions.count > shownSuggestions.count {
                 Button("More ideas") { showsAll = true }

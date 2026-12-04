@@ -83,15 +83,13 @@ public enum ConsistencyEngine {
         guard !goal.target.isLimit else { return [] }
         let commitments = CommitmentCalendar(calendar: calendar)
         let own = commitments.ownCalendar(for: goal)
-        // The same record delivered twice (a re-import, a retried save) is one record.
-        var unique: [ProgressEntryID: ProgressEntry] = [:]
-        for entry in entries
-            where entry.goalID == goal.id && entry.value > 0 && entry.recordedAt >= goal.startDate && entry.recordedAt <= now
-            && commitments.isActive(goal, on: entry.recordedAt) {
-            unique[entry.id] = entry
-        }
+        // Qualifying activity only (ADR 0032): one record per id, one per day for day-counted goals.
+        let usable = commitments.qualifying(entries, for: goal, asOf: now)
+            .filter { $0.value > 0 && commitments.isActive(goal, on: $0.recordedAt) }
+            // Days before the target last changed were credited (or not) under the old target.
+            .filter { entry in goal.targetSince.map { entry.recordedAt >= own.startOfDay(for: $0) } ?? true }
         var totals: [Date: Double] = [:]
-        for entry in unique.values {
+        for entry in usable {
             totals[own.startOfDay(for: entry.recordedAt), default: 0] += entry.value * entry.evidence.progressWeight
         }
         let target = goal.target.value

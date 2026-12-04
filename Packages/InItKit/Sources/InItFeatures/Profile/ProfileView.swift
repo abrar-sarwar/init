@@ -367,6 +367,21 @@ public struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("profile.tracking")
+            Divider().padding(.leading, Spacing.xxxl)
+            // The full log of everything recorded, and where entries are corrected or removed.
+            // A goal's own history stays on its page.
+            NavigationLink { ActivityLogView(dependencies: dependencies) } label: {
+                SettingsRow(systemImage: "list.bullet.rectangle", title: "Activity & history", detail: "View and edit")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.activityLog")
+            Divider().padding(.leading, Spacing.xxxl)
+            // Optional and private. Existing meal records are kept; it's simply no longer on Today.
+            NavigationLink { NutritionView(dependencies: dependencies) } label: {
+                SettingsRow(systemImage: "fork.knife", title: "Meals & water", detail: "Optional")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.nutrition")
         }
     }
 

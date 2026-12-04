@@ -248,9 +248,27 @@ public final class OnboardingViewModel {
         MiloInteractionEngine.firstName(from: displayName)
     }
 
-    /// Starter goals for the interests that were explicitly picked.
+    /// A broad outcome the person typed ("I want to lose weight"). While set, the ideas are Milo's supporting
+    /// commitments for it instead of the interest starters. Nothing is added until the person adds one.
+    public private(set) var objective: GoalObjective?
+    /// The words the objective was recognised in. They stay the first idea, so the person can always add their own goal.
+    private var objectiveTitle = ""
+    /// A similar commitment the person was already told about; confirming again adds this one alongside it.
+    private var acknowledgedSimilarID: GoalID?
+
+    /// Starter goals for the interests that were explicitly picked, or the commitments for a typed objective.
     public var suggestions: [GoalSuggestion] {
-        GoalSuggestionCatalog.suggestions(for: interests, limit: 8)
+        if let objective {
+            let own = objective.healthKind.map { $0.commitment.adopting(words: objectiveTitle) }
+                ?? .custom(title: objectiveTitle, category: interests.first ?? .other)
+            return [own] + objective.commitments
+        }
+        return GoalSuggestionCatalog.suggestions(for: interests, limit: 8)
+    }
+
+    /// Goes back to the ideas for the person's interests.
+    public func clearObjective() {
+        objective = nil
     }
 
     public var commitmentSummary: String? {
@@ -880,6 +898,14 @@ public final class OnboardingViewModel {
             apply(engine.handle(.validationFailed("Type what you'd like to do and I'll help shape it.")))
             return
         }
+        // An outcome, not a commitment: offer the habits that work toward it, and let the person pick.
+        if let recognized = GoalObjective.recognize(title) {
+            objective = recognized
+            objectiveTitle = title
+            customGoalTitle = ""
+            apply(MiloReaction(line: recognized.intro, cue: .encouraging))
+            return
+        }
         isWorking = true
         defer { isWorking = false }
         animator.react(.thinking)
@@ -914,6 +940,19 @@ public final class OnboardingViewModel {
         guard let suggestion, !isWorking else { return }
         let id = editingGoalID ?? goals.first { suggestion.matches(goalTitle: $0.title) }?.id ?? goalID(for: suggestion)
         let isNew = !goals.contains { $0.id == id }
+        if isNew {
+            // The same commitment under another name: say so once; confirming again keeps both (never merged).
+            let candidate = Goal(
+                id: id, ownerID: dependencies.currentUserID, title: suggestion.goalTitle(for: commitment),
+                category: suggestion.category, target: suggestion.target(for: commitment)
+            )
+            if let similar = GoalSimilarity.similar(to: candidate, among: goals).first, similar.id != acknowledgedSimilarID {
+                acknowledgedSimilarID = similar.id
+                errorMessage = "That looks a lot like \u{201C}\(similar.title)\u{201D}, which you've already planted. Add it again to keep both."
+                apply(MiloReaction(cue: .curious))
+                return
+            }
+        }
         if isNew, goals.count >= Self.maximumCommitments {
             errorMessage = "That's plenty to start with. Remove one to add another."
             apply(MiloReaction(cue: .curious, haptic: .warning))

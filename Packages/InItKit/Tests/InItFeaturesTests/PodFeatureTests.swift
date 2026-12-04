@@ -19,6 +19,12 @@ struct PodFeatureTests {
         let friend: UserID
         let circle: InItCore.Circle
 
+        /// A minute before the world's (frozen) clock. Goals made with the default `createdAt: Date()`
+        /// start at the wall clock, which is after the frozen fixture date, so their entries were ignored.
+        var started: Date {
+            dependencies.dateProvider.now().addingTimeInterval(-60)
+        }
+
         func `as`(_ user: UserID) -> AppDependencies {
             var copy = dependencies
             copy.currentUserID = user
@@ -261,6 +267,7 @@ struct PodFeatureTests {
             category: .education,
             target: .completion(),
             visibility: .circles,
+            createdAt: w.started,
             sharedWith: [w.circle.id]
         )
         let unfinished = Goal(
@@ -269,9 +276,10 @@ struct PodFeatureTests {
             category: .reading,
             target: .completion(),
             visibility: .circles,
+            createdAt: w.started,
             sharedWith: [w.circle.id]
         )
-        let secret = Goal(ownerID: w.owner, title: "Private thing", category: .finance, target: .completion())
+        let secret = Goal(ownerID: w.owner, title: "Private thing", category: .finance, target: .completion(), createdAt: w.started)
         try await w.goals.save(shared)
         try await w.goals.save(unfinished)
         try await w.goals.save(secret)
@@ -333,9 +341,10 @@ struct PodFeatureTests {
             category: .education,
             target: .completion(),
             visibility: .circles,
+            createdAt: w.started,
             sharedWith: [w.circle.id]
         )
-        let secret = Goal(ownerID: w.owner, title: "Secret", category: .education, target: .completion())
+        let secret = Goal(ownerID: w.owner, title: "Secret", category: .education, target: .completion(), createdAt: w.started)
         try await w.goals.save(shared)
         try await w.goals.save(secret)
         try await w.goals.record(ProgressEntry(goalID: shared.id, value: 1, recordedAt: now))
@@ -352,12 +361,13 @@ struct PodFeatureTests {
     @Test("Today: the week strip, Milo's line, and his reaction to a first check-in")
     func todayMilo() async throws {
         let w = try await world()
-        let goal = Goal(ownerID: w.me, title: "Read before bed", category: .reading, target: .completion())
+        let goal = Goal(ownerID: w.me, title: "Read before bed", category: .reading, target: .completion(), createdAt: w.started)
         let other = Goal(
             ownerID: w.me,
             title: "Run",
             category: .fitness,
-            target: GoalTarget(metric: .count(unitLabel: "runs"), value: 3, cadence: .weekly)
+            target: GoalTarget(metric: .count(unitLabel: "runs"), value: 3, cadence: .weekly),
+            createdAt: w.started
         )
         try await w.goals.save(goal)
         try await w.goals.save(other)

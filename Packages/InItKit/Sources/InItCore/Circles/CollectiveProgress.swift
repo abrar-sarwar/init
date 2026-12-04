@@ -285,13 +285,8 @@ public struct CollectiveEngine: Sendable {
         week: DateInterval,
         now: Date
     ) -> (fraction: Double, hasData: Bool) {
-        // The same entry delivered twice counts once; the later copy wins, as it does when recording.
-        var unique: [ProgressEntryID: ProgressEntry] = [:]
-        for entry in entries
-            where entry.goalID == goal.id && entry.isShareable && entry.recordedAt <= now && entry.recordedAt >= goal.startDate {
-            unique[entry.id] = entry
-        }
-        let usable = Array(unique.values)
+        // What the circle may see (shareable entries), counted the way the goal counts them.
+        let usable = CommitmentCalendar(calendar: calendar).qualifying(entries.filter(\.isShareable), for: goal, asOf: now)
         let target = goal.target.value
         func sum(_ interval: DateInterval) -> Double {
             usable.filter { $0.recordedAt >= interval.start && $0.recordedAt < interval.end }

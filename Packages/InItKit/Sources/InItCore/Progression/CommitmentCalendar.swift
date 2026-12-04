@@ -344,10 +344,71 @@ public struct CommitmentCalendar: Sendable {
 
     // MARK: Status
 
-    /// Entries that can count toward `goal` at `now`: its own, positive, from its start, not in the future.
+    /// The qualifying activity of `goal` at `now`: the entries that count toward it.
+    ///
+    /// Four things are kept apart (ADR 0032):
+    /// 1. **Recorded activity**: every `ProgressEntry`, as stored. Never rewritten; the activity log
+    ///    and a goal's history show it.
+    /// 2. **Qualifying activity**: this function. Its own entries, from its start, not in the future,
+    ///    each identifier once (the later copy of a re-delivered entry wins), and for a goal that
+    ///    counts once per day (`GoalTarget.countsOncePerDay`) one entry per day, counted as one.
+    /// 3. **Goal progress**: `status`, `periods`, `days` and `ProgressionEngine.snapshot`, all
+    ///    totals of (2).
+    /// 4. **Completion events**: `completions` / `PeriodCompletion`, one per goal and period.
+    ///
+    /// Everything that turns a person's entries into progress (their own goals, circles, challenges,
+    /// costume rewards, Wrapped, the activity log's "completed" lines) reads (2) from here, so five gym
+    /// taps on Monday are one gym day everywhere.
+    public func qualifying(_ entries: [ProgressEntry], for goal: Goal, asOf now: Date) -> [ProgressEntry] {
+        // Newest copy first, so the later copy of a re-delivered entry is the one kept.
+        var seen = Set<ProgressEntryID>()
+        var sorted: [ProgressEntry] = []
+        sorted.reserveCapacity(entries.count)
+        for entry in entries.reversed()
+            where entry.goalID == goal.id && entry.recordedAt >= goal.startDate && entry.recordedAt <= now {
+            if seen.insert(entry.id).inserted {
+                sorted.append(entry)
+            }
+        }
+        // Dates first; the identifier only breaks a tie, so no text is built for most comparisons.
+        sorted.sort { lhs, rhs in
+            lhs.recordedAt != rhs.recordedAt ? lhs.recordedAt < rhs.recordedAt : lhs.id.description < rhs.id.description
+        }
+        let own = ownCalendar(for: goal)
+        // A manual fallback on a goal counted from workouts or gym visits means "the device missed it".
+        // On a day the device did record one, the fallback steps aside, so the same workout logged by
+        // hand and then imported from Apple Health counts once (ADR 0031).
+        if let source = goal.trackingSource, goal.tracking == .automaticWhenAuthorized,
+           TrackingPolicy.occasionSources.contains(source) {
+            let deviceDays = Set(sorted.filter { $0.source != .manual && $0.value > 0 }.map { Self.dayKey($0.recordedAt, own) })
+            sorted.removeAll { $0.source == .manual && deviceDays.contains(Self.dayKey($0.recordedAt, own)) }
+        }
+        guard goal.target.countsOncePerDay else { return sorted }
+        var days = Set<String>()
+        return sorted.compactMap { entry in
+            guard entry.value > 0, days.insert(Self.dayKey(entry.recordedAt, own)).inserted else { return nil }
+            var day = entry
+            day.value = 1
+            return day
+        }
+    }
+
     private func counted(_ entries: [ProgressEntry], for goal: Goal, asOf now: Date) -> [ProgressEntry] {
-        entries.filter { $0.goalID == goal.id && $0.recordedAt >= goal.startDate && $0.recordedAt <= now }
-            .sorted { ($0.recordedAt, $0.id.description) < ($1.recordedAt, $1.id.description) }
+        qualifying(entries, for: goal, asOf: now)
+    }
+
+    /// True when a day-counted goal already has its day: logging again on `date` would add nothing.
+    public func dayAlreadyCounted(on date: Date, for goal: Goal, existing: [ProgressEntry]) -> Bool {
+        guard goal.target.countsOncePerDay else { return false }
+        let own = ownCalendar(for: goal)
+        let key = Self.dayKey(date, own)
+        return existing.contains { $0.goalID == goal.id && $0.value > 0 && Self.dayKey($0.recordedAt, own) == key }
+    }
+
+    /// The identifier of the one manual entry a day-counted goal can have for a day. Like
+    /// `checkOffID`, a second tap, a retry or another device produce the same identifier.
+    public static func dayCheckInID(goal: GoalID, dayKey: String) -> ProgressEntryID {
+        ProgressEntryID(StableID.uuid("\(goal.rawValue.uuidString)|day|\(dayKey)"))
     }
 
     /// The moment a run of entries first reached `target`, if it did.
@@ -543,7 +604,13 @@ public struct CommitmentCalendar: Sendable {
         guard target > 0 else { return [] }
         var byPeriod: [String: [ProgressEntry]] = [:]
         for entry in counted(entries, for: goal, asOf: now) where isActive(goal, on: entry.recordedAt) {
-            byPeriod[period(for: goal, containing: entry.recordedAt).key, default: []].append(entry)
+            let period = period(for: goal, containing: entry.recordedAt)
+            // A period that was over before the target last changed is judged by the target it had then,
+            // which this goal no longer knows: it is never completed after the fact.
+            if let changed = goal.targetSince, let end = period.end, end <= changed {
+                continue
+            }
+            byPeriod[period.key, default: []].append(entry)
         }
         if goal.target.isLimit {
             // A ceiling is kept once its period is over and what was recorded stayed within it.

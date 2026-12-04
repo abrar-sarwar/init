@@ -76,9 +76,11 @@ public struct SelectableChip: View {
                 if let systemImage {
                     Image(systemName: systemImage).imageScale(.small)
                 }
-                Text(title).lineLimit(1)
+                Text(title).lineLimit(1).truncationMode(.tail)
             }
-            .fixedSize()
+            // Ideal width when there is room (or no width is offered, as in a horizontal scroll view);
+            // truncated to one line only when offered less, never drawn past the screen's edge.
+            .fixedSize(horizontal: false, vertical: true)
             .font(Typography.bodyEmphasis)
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.sm + Spacing.xxs)
@@ -91,6 +93,8 @@ public struct SelectableChip: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        // Beside text in a row it keeps its full label and the text gives way first, as before.
+        .layoutPriority(1)
     }
 }
 

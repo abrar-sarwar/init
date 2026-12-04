@@ -40,6 +40,13 @@ public enum ChallengeKind: String, Sendable, Codable, CaseIterable, Identifiable
     }
 }
 
+public extension Challenge {
+    /// The SF Symbol a challenge is drawn with: its first category when it has one, its kind otherwise.
+    var symbolName: String {
+        categories.first?.symbolName ?? kind.symbolName
+    }
+}
+
 /// What a challenge adds up.
 public enum ChallengeMeasure: Sendable, Codable, Hashable {
     /// Time on duration goals, in seconds.
@@ -116,6 +123,8 @@ public struct Challenge: Identifiable, Sendable, Codable, Hashable {
     public let creatorID: UserID
     public var title: String
     public var detail: String
+    /// Legacy. Challenges no longer show an emoji; see `symbolName`. Kept so saved challenges still
+    /// decode. Never sent to the server (`group_challenges` has no such column).
     public var emoji: String
     public var coverURL: URL?
     public var startDate: Date
@@ -145,7 +154,7 @@ public struct Challenge: Identifiable, Sendable, Codable, Hashable {
         creatorID: UserID,
         title: String,
         detail: String = "",
-        emoji: String = "🎯",
+        emoji: String = "",
         coverURL: URL? = nil,
         startDate: Date,
         endDate: Date,

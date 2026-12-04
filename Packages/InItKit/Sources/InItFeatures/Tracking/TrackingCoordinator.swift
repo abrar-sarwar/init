@@ -131,6 +131,21 @@ public struct TrackingCoordinator: Sendable {
             source.id
         }
 
+        /// Whether this source can be expected to bring readings: on in InIt, available on this device,
+        /// and asked for. Apple Health never says whether *read* access was granted, so "asked" is as
+        /// far as it can be known; a source that was asked and has no data is not called broken.
+        public var canDeliver: Bool {
+            guard isEnabled else { return false }
+            if usingSampleData {
+                return true
+            }
+            guard case .available = availability else { return false }
+            switch authorization {
+            case .authorized, .requested: return true
+            case .notDetermined, .denied, .restricted, .unavailable: return false
+            }
+        }
+
         /// One honest line about where this source stands.
         public var summary: String {
             if !isEnabled {
@@ -503,9 +518,9 @@ public struct TrackingCoordinator: Sendable {
                 continue
             }
             let sample = await usesSample(sourceID)
-            if await isRecentlySynced(sourceID, sample: sample, now: now, window: skipIfSyncedWithin) {
-                continue
-            }
+            // Read recently: don't ask the device again, but still give goals what is already stored. A goal
+            // made a minute after the dashboard read today's steps counts them now, not after the next read.
+            let readRecently = await isRecentlySynced(sourceID, sample: sample, now: now, window: skipIfSyncedWithin)
             guard let provider = services.provider(for: sourceID, sample: sample) else {
                 report.notes.append("\(title) isn't available in this build.")
                 continue
@@ -520,28 +535,30 @@ public struct TrackingCoordinator: Sendable {
             }
             let key = anchorKey(sourceID, sample: sample)
             let healthOwner = TrackingSource.source(sourceID)?.permission == .health ? dependencies.currentUserID : nil
-            do {
-                await services.freshness.clear(sourceID)
-                let batch = try await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now)
-                let scoped = batch.events.map { observation in
-                    var event = observation
-                    event.healthOwnerID = healthOwner
-                    return event
+            if !readRecently {
+                do {
+                    await services.freshness.clear(sourceID)
+                    let batch = try await provider.events(for: sourceID, since: services.store.anchor(for: key), now: now)
+                    let scoped = batch.events.map { observation in
+                        var event = observation
+                        event.healthOwnerID = healthOwner
+                        return event
+                    }
+                    var anchor = batch.anchor
+                    anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
+                    await services.store.recordSync(events: scoped, anchor: anchor, anchorKey: key, at: now, for: sourceID)
+                    if batch.events.isEmpty {
+                        // Health can lag behind the watch; the next read looks back over the last days again.
+                        report.notes
+                            .append(
+                                "No new \(title.lowercased()) data yet. Health can take a while to sync, so this will fill in when it does."
+                            )
+                    }
+                } catch {
+                    // Offline or a failed read: keep what we have and try again next time.
+                    report.notes.append("\(title): \((error as? any LocalizedError)?.errorDescription ?? "Couldn't read new data.")")
+                    continue
                 }
-                var anchor = batch.anchor
-                anchor.lastDataSync = batch.events.isEmpty ? await services.store.anchor(for: key)?.lastDataSync : now
-                await services.store.recordSync(events: scoped, anchor: anchor, anchorKey: key, at: now, for: sourceID)
-                if batch.events.isEmpty {
-                    // Health can lag behind the watch; the next read looks back over the last days again.
-                    report.notes
-                        .append(
-                            "No new \(title.lowercased()) data yet. Health can take a while to sync, so this will fill in when it does."
-                        )
-                }
-            } catch {
-                // Offline or a failed read: keep what we have and try again next time.
-                report.notes.append("\(title): \((error as? any LocalizedError)?.errorDescription ?? "Couldn't read new data.")")
-                continue
             }
             let events = await services.store.events(source: sourceID).filter { $0.isSample == sample && $0.healthOwnerID == healthOwner }
             for goal in goals where goal.trackingSource == sourceID {

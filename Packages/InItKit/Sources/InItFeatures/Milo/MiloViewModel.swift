@@ -410,6 +410,22 @@ public final class MiloViewModel {
         animator.rest(in: .happy)
     }
 
+    /// A proposal that looks like a goal the person already has. It opens in the goal editor, which asks whether to
+    /// edit or use the existing goal or create a separate one, instead of being saved straight away.
+    public var proposalToReview: GoalProposal?
+    private var reviewedMessageID: UUID?
+
+    /// The reviewed proposal was saved from the editor.
+    public func reviewedProposalSaved(_ goal: Goal) {
+        guard let id = reviewedMessageID, let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        reviewedMessageID = nil
+        messages[index].proposalAccepted = true
+        messages.append(MiloChatMessage(
+            role: .milo,
+            text: "Done! \"\(goal.title)\" is on your Today. It's private until you decide to share it."
+        ))
+    }
+
     /// The only way a proposal becomes a goal: the user taps approve.
     public func approve(_ message: MiloChatMessage) async -> Goal? {
         guard let current = messages.first(where: { $0.id == message.id }),
@@ -417,6 +433,12 @@ public final class MiloViewModel {
               pendingApprovals.insert(message.id).inserted else { return nil }
         defer { pendingApprovals.remove(message.id) }
         let goal = proposal.makeGoal(ownerID: dependencies.currentUserID, now: dependencies.dateProvider.now())
+        let existing = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID)) ?? []
+        if !GoalSimilarity.similar(to: goal, among: existing).isEmpty {
+            reviewedMessageID = message.id
+            proposalToReview = proposal
+            return nil
+        }
         do {
             try await dependencies.goals.save(goal)
             guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return goal }

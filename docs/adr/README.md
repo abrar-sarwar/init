@@ -28,4 +28,8 @@
 | [0024](0024-verifiable-profile-rewards.md) | Frames and banners other people see are backed by something the server verifies; growth ones stay private to the owner |
 | [0029](0029-shared-circles.md) | Circles are shared through the server, and the server, not the client, decides who is in one |
 | [0030](0030-goal-matching-and-focus-2.md) | Goal matching and Focus Mode 2.0 are built on group commitments, the achievement engine, shared rooms and a timestamp clock |
+| [0031](0031-tracking-policy-and-day-counted-goals.md) | One tracking policy decides how a goal is checked in; weekly occasion goals count days |
+| [0032](0032-one-source-of-truth-for-goal-progress.md) | Recorded activity, qualifying activity, goal progress and completion events are kept apart; every feature reads qualifying activity from one function |
 | [0033](0033-init-ai-gateway.md) | InIt AI goes through one authenticated, model-agnostic gateway; the model never acts; off by default |
+| [0035](0035-objectives-and-similar-goals.md) | Broad outcomes get optional supporting commitments linked by one field; similar goals are warned about, never merged |
+| [0037](0037-editable-today-layout.md) | Today's section order, hidden sections and goals put first extend the per-account dashboard record on the device; not synced (no backend table) |

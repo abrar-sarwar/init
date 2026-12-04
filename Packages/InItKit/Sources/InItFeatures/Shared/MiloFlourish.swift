@@ -100,10 +100,9 @@ private struct MusicNotes: View {
 
     var body: some View {
         HStack(spacing: Spacing.xs) {
-            Text("♪").offset(y: rising ? -34 : 0)
-            Text("♫").offset(y: rising ? -52 : -6)
+            InItSymbol(.musicNote, scale: .row, tone: .inherited).offset(y: rising ? -34 : 0)
+            InItSymbol(.musicNotes, scale: .row, tone: .inherited).offset(y: rising ? -52 : -6)
         }
-        .font(Typography.title2)
         .foregroundStyle(colors.accent)
         .opacity(rising ? 0 : 1)
         .task(id: trigger) {

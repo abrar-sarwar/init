@@ -305,75 +305,53 @@ public struct FocusTimerView: View {
 
     public var body: some View {
         NavigationStack {
-            VStack(spacing: Spacing.xl) {
-                Text(viewModel.goal.title).font(Typography.headline).foregroundStyle(colors.textSecondary).padding(.top, Spacing.lg)
-                ZStack {
-                    Circle().stroke(colors.progressTrack, lineWidth: Spacing.lg)
-                    Circle().trim(from: 0, to: viewModel.progress)
-                        .stroke(
-                            viewModel.progress >= 1 ? colors.success : colors.progress,
-                            style: StrokeStyle(lineWidth: Spacing.lg, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.progress)
-                    VStack(spacing: Spacing.xs) {
-                        // Milo keeps you company inside the ring: focused while it runs, never impatient.
-                        MiloAvatarView(
-                            state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging),
-                            size: Size.miloCompanion - Spacing.md
-                        )
-                        .accessibilityHidden(true)
-                        Text(viewModel.clockText).font(Typography.display).monospacedDigit()
-                            .foregroundStyle(colors.textPrimary)
-                            .accessibilityIdentifier("timer.clock")
-                        Text(viewModel
-                            .isCountdownComplete ? "Time's up" :
-                            (viewModel
-                                .isCountdown ? "left of \(Int(viewModel.targetSeconds / 60)) min" :
-                                "of \(Int(viewModel.targetSeconds / 60)) min"))
-                            .font(Typography.subheadline)
-                            .foregroundStyle(colors.textSecondary)
-                            .accessibilityIdentifier("timer.caption")
-                    }
-                }
-                .frame(width: Size.timerRing, height: Size.timerRing)
-                if !viewModel.hasSession {
-                    modePicker
-                }
-                if let message = viewModel.errorMessage {
-                    NoticeBanner(message, kind: .info).padding(.horizontal, Spacing.screenMargin)
-                }
-                Spacer()
-                VStack(spacing: Spacing.sm) {
-                    if !viewModel.isCountdownComplete {
-                        Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
-                            viewModel.isRunning ? viewModel.pause() : viewModel.start()
+            // Only the title and ring scroll, and only when they need to (a compact phone, large text, a
+            // notice); Start, Finish and Cancel stay pinned above the bottom edge.
+            ScrollView {
+                VStack(spacing: Spacing.xl) {
+                    Text(viewModel.goal.title).font(Typography.headline).foregroundStyle(colors.textSecondary).padding(.top, Spacing.lg)
+                    ZStack {
+                        Circle().stroke(colors.progressTrack, lineWidth: Spacing.lg)
+                        Circle().trim(from: 0, to: viewModel.progress)
+                            .stroke(
+                                viewModel.progress >= 1 ? colors.success : colors.progress,
+                                style: StrokeStyle(lineWidth: Spacing.lg, lineCap: .round)
+                            )
+                            .rotationEffect(.degrees(-90))
+                            .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.progress)
+                        VStack(spacing: Spacing.xs) {
+                            // Milo keeps you company inside the ring: focused while it runs, never impatient.
+                            MiloAvatarView(
+                                state: viewModel.progress >= 1 ? .celebrating : (viewModel.isRunning ? .focused : .encouraging),
+                                size: Size.miloCompanion - Spacing.md
+                            )
+                            .accessibilityHidden(true)
+                            Text(viewModel.clockText).font(Typography.display).monospacedDigit()
+                                .foregroundStyle(colors.textPrimary)
+                                .accessibilityIdentifier("timer.clock")
+                            Text(viewModel
+                                .isCountdownComplete ? "Time's up" :
+                                (viewModel
+                                    .isCountdown ? "left of \(Int(viewModel.targetSeconds / 60)) min" :
+                                    "of \(Int(viewModel.targetSeconds / 60)) min"))
+                                .font(Typography.subheadline)
+                                .foregroundStyle(colors.textSecondary)
+                                .accessibilityIdentifier("timer.caption")
                         }
-                        .buttonStyle(.inIt(.primary, fullWidth: true))
-                        .accessibilityIdentifier("timer.toggle")
                     }
-                    if viewModel.hasSession {
-                        Button("Finish and log") { Task { await viewModel.finish()
-                            if viewModel.savedEntry != nil {
-                                onLogged()
-                                dismiss()
-                            }
-                        } }
-                        .buttonStyle(.inIt(.secondary, fullWidth: true))
-                        .accessibilityIdentifier("timer.finish")
-                        Button("Cancel session") { Task { await viewModel.cancel() } }
-                            .buttonStyle(.inIt(.destructive, fullWidth: true))
-                            .accessibilityIdentifier("timer.cancel")
+                    .frame(width: Size.timerRing, height: Size.timerRing)
+                    if !viewModel.hasSession {
+                        modePicker
                     }
-                    HStack(spacing: Spacing.xs) {
-                        EvidenceBadge(.deviceCorroborated)
-                        Text("Timed on this device.").font(Typography.caption).foregroundStyle(colors.textTertiary)
+                    if let message = viewModel.errorMessage {
+                        NoticeBanner(message, kind: .info).padding(.horizontal, Spacing.screenMargin)
                     }
                 }
-                .padding(.horizontal, Spacing.screenMargin)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, Spacing.lg)
             }
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom, spacing: 0) { controls }
             .background(colors.background)
             .navigationTitle("Focus timer")
             .inlineTitle()
@@ -395,6 +373,40 @@ public struct FocusTimerView: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+    }
+
+    /// The session's buttons, pinned to the bottom of the sheet.
+    private var controls: some View {
+        VStack(spacing: Spacing.sm) {
+            if !viewModel.isCountdownComplete {
+                Button(viewModel.isRunning ? "Pause" : (viewModel.hasSession ? "Resume" : "Start")) {
+                    viewModel.isRunning ? viewModel.pause() : viewModel.start()
+                }
+                .buttonStyle(.inIt(.primary, fullWidth: true))
+                .accessibilityIdentifier("timer.toggle")
+            }
+            if viewModel.hasSession {
+                Button("Finish and log") { Task { await viewModel.finish()
+                    if viewModel.savedEntry != nil {
+                        onLogged()
+                        dismiss()
+                    }
+                } }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("timer.finish")
+                Button("Cancel session") { Task { await viewModel.cancel() } }
+                    .buttonStyle(.inIt(.destructive, fullWidth: true))
+                    .accessibilityIdentifier("timer.cancel")
+            }
+            HStack(spacing: Spacing.xs) {
+                EvidenceBadge(.deviceCorroborated)
+                Text("Timed on this device.").font(Typography.caption).foregroundStyle(colors.textTertiary)
+            }
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.top, Spacing.md)
+        .padding(.bottom, Spacing.lg)
+        .background(colors.background)
     }
 
     private var modePicker: some View {

@@ -114,6 +114,13 @@ public struct MiloView: View {
                 }
             }
         }
+        // Looks like a goal the person already has: the editor asks what to do before anything is created.
+        .sheet(item: $viewModel.proposalToReview) { proposal in
+            GoalEditorView(viewModel: GoalEditorViewModel(dependencies: viewModel.dependencies, proposal: proposal)) { goal in
+                viewModel.reviewedProposalSaved(goal)
+                onGoalCreated()
+            }
+        }
         .sheet(isPresented: $showCustomize) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }

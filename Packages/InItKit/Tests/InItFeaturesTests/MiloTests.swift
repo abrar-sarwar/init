@@ -78,7 +78,10 @@ struct MiloTests {
 
     @Test("A proposal only becomes a goal when the user approves it, exactly once")
     func approval() async throws {
-        let deps = AppDependencies.preview
+        // Someone with no goals yet: the preview person already reads every night, and a similar proposal goes to the
+        // editor first (see `similarProposalIsReviewed`).
+        var deps = AppDependencies.preview
+        deps.goals = InMemoryGoalRepository()
         let viewModel = MiloViewModel(dependencies: deps)
         await viewModel.load()
         let before = try await deps.goals.goals(ownedBy: deps.currentUserID).count
@@ -92,5 +95,18 @@ struct MiloTests {
         #expect(!viewModel.isTalking)
         #expect(await viewModel.approve(message) == nil, "a cleared proposal cannot be approved")
         #expect(try await deps.goals.goals(ownedBy: deps.currentUserID).count == before + 1)
+    }
+
+    @Test("A proposal like a goal the person already has opens the editor instead of being saved")
+    func similarProposalIsReviewed() async throws {
+        let deps = AppDependencies.preview
+        let viewModel = MiloViewModel(dependencies: deps)
+        await viewModel.load()
+        let before = try await deps.goals.goals(ownedBy: deps.currentUserID).count
+        await viewModel.send("I want to read more books")
+        let message = try #require(viewModel.messages.last { $0.proposal != nil })
+        #expect(await viewModel.approve(message) == nil)
+        #expect(viewModel.proposalToReview == message.proposal)
+        #expect(try await deps.goals.goals(ownedBy: deps.currentUserID).count == before, "nothing saved before the person decides")
     }
 }

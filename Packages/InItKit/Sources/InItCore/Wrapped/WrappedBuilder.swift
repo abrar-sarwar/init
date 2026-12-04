@@ -84,6 +84,11 @@ public struct WrappedBuilder: Sendable {
         var comebacks = 0
         var activeDays = Set<String>()
         var perGoal: [GoalID: Int] = [:]
+        /// Every entry recorded in the period (recorded activity, ADR 0032).
+        var recorded = 0
+        /// The entries that counted toward a goal (qualifying activity): fewer when a day-counted
+        /// goal was logged more than once on a day, or an entry was delivered twice.
+        var qualifying = 0
     }
 
     public func report(for period: WrappedPeriod, input: WrappedInput, now: Date) -> WrappedReport {
@@ -156,7 +161,9 @@ public struct WrappedBuilder: Sendable {
         let usable = entries.filter { $0.recordedAt <= now }
         for entry in usable where period.contains(entry.recordedAt) {
             tally.activeDays.insert(CommitmentCalendar.dayKey(entry.recordedAt, own))
+            tally.recorded += 1
         }
+        tally.qualifying += commitments.qualifying(usable, for: goal, asOf: now).filter { period.contains($0.recordedAt) }.count
         let completions = commitments.completions(for: goal, entries: usable, asOf: now)
             .filter { period.contains($0.completedAt) }
         tally.completed += completions.count
@@ -279,6 +286,15 @@ public struct WrappedBuilder: Sendable {
             stats.append(WrappedStat(
                 id: "consistency.activeDays", category: .consistency, sensitivity: .publicSafe,
                 value: "\(general.activeDays.count)", label: "days you showed up", symbolName: "sun.max.fill"
+            ))
+        }
+        if general.qualifying > 0 {
+            // Qualifying progress first; the raw count only when it says something different.
+            stats.append(WrappedStat(
+                id: "activity.counted", category: .consistency, sensitivity: .personal,
+                value: "\(general.qualifying)",
+                label: general.qualifying == 1 ? "check-in counted toward your goals" : "check-ins counted toward your goals",
+                detail: general.recorded > general.qualifying ? "\(general.recorded) logged in all." : nil, symbolName: "checkmark.circle"
             ))
         }
         if health.met > 0 {

@@ -39,6 +39,54 @@ public protocol ReminderScheduling: Sendable {
     func activate(for userID: UserID?) async
     /// Replaces every pending reminder for this goal. An empty list clears them.
     func replace(_ reminders: [PlannedReminder], for goalID: GoalID, ownerID: UserID) async
+    /// Tells the person, now, that a commitment was completed without them in the app (an Apple Health
+    /// import, a restore). Delivered only where notifications are allowed; the same announcement twice
+    /// is one notification (its id names the goal and the period).
+    func announce(_ announcement: CompletionAnnouncement, ownerID: UserID) async
+}
+
+public extension ReminderScheduling {
+    func announce(_: CompletionAnnouncement, ownerID _: UserID) async {}
+}
+
+/// A completed commitment, said once. Built from the goal and its completion record, so the wording is
+/// testable and the identifier is the completion's own: one per goal and period, on every device.
+public struct CompletionAnnouncement: Sendable, Hashable, Identifiable {
+    public let id: String
+    public let title: String
+    public let body: String
+
+    /// How long after the moment it was reached a completion is still news.
+    public static let freshness: TimeInterval = 12 * 3600
+
+    public static func make(for goal: Goal, completion: PeriodCompletion, calendar: CommitmentCalendar) -> CompletionAnnouncement {
+        let period = calendar.period(for: goal, containing: completion.completedAt)
+        let when = switch period.kind {
+        case .day: "today"
+        case .week: "this week"
+        case .month: "this month"
+        case .whole: ""
+        }
+        let title: String
+        // Sensitive goals are never named on a lock screen.
+        if goal.category.isSensitiveByDefault {
+            title = when.isEmpty ? "You reached a goal" : "You kept a commitment \(when)"
+        } else {
+            switch goal.target.metric {
+            case let .count(unit), let .quantity(unit):
+                let amount = goal.target.value.formatted(.number.precision(.fractionLength(0 ... 1)))
+                title = "You hit \(amount) \(unit)\(when.isEmpty ? "" : " " + when)!"
+            case .duration, .completion:
+                title = "\(goal.title): done\(when.isEmpty ? "" : " " + when)!"
+            }
+        }
+        return CompletionAnnouncement(
+            id: completion.id, title: title,
+            body: goal.trackingSource.map { TrackingSource.source($0)?.permission == .health } == true
+                ? "Milo saw it come in from Apple Health. Nice work."
+                : "Milo noticed. Nice work."
+        )
+    }
 }
 
 /// Works out which reminders a goal should have pending. Pure, so the rules are testable:
