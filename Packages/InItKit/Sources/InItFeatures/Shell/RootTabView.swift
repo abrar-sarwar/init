@@ -167,6 +167,17 @@ public struct RootTabView: View {
                 try? await Task.sleep(for: .seconds(45))
             }
         }
+        .task(id: scenePhase) {
+            // Friends' progress without reopening the app: the shared parts of Today, and goals from the owner's
+            // other phone, refresh on a timer while InIt is in front. Stops in the background.
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: TodayViewModel.sharedRefreshInterval)
+                guard !Task.isCancelled else { return }
+                await today.refreshShared()
+                await dependencies.goalSync?.refresh()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {

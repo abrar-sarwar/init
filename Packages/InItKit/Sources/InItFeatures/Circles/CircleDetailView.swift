@@ -442,6 +442,7 @@ public struct CircleDetailView: View {
     @State private var challengeReload = 0
     @State private var motdDraft = ""
     @Environment(\.colors) private var colors
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     /// Absent in previews and tests that show this screen without the shell.
     @Environment(PeopleSignal.self) private var people: PeopleSignal?
@@ -531,6 +532,15 @@ public struct CircleDetailView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(viewModel.errorMessage ?? "") }
         .task { await viewModel.load() }
+        .task(id: scenePhase) {
+            // Members' check-ins appear while the circle is open, without leaving and coming back.
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                await viewModel.load()
+            }
+        }
         .onChange(of: viewModel.blockChanges) { _, _ in people?.changed() }
         .reloadingWhenPeopleChange { await viewModel.load() }
         // A welcome or a cheer lasts a few seconds, then everyone settles.

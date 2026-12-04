@@ -505,6 +505,14 @@ private struct EmailAuthView: View {
         }
         .inlineTitle()
         .navigationDestination(isPresented: $showReset) { PasswordResetView(session: session, email: email) }
+        .navigationDestination(isPresented: Binding(
+            get: { session.pendingConfirmationEmail != nil && session.confirmsSignUpInApp },
+            set: {
+                if !$0 {
+                    session.pendingConfirmationEmail = nil
+                }
+            }
+        )) { SignUpCodeView(session: session) }
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
     }

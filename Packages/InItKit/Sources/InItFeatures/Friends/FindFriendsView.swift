@@ -321,7 +321,8 @@ struct FindFriendsView: View {
                 get: { settings.byEmail },
                 set: { value in Task { await viewModel.setDiscoverable(byEmail: value, byPhone: settings.byPhone) } }
             )) {
-                Text(settings.emailVerified ? "By my email address" : "By my email address (not verified yet)").font(Typography.body)
+                Text(settings.emailVerified ? "By my email address" : "By my email address (needs a Google sign-in for now)")
+                    .font(Typography.body)
             }
             .disabled(!settings.emailVerified)
             .tint(colors.accentStrong)

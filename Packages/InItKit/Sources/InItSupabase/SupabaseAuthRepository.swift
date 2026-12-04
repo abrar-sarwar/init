@@ -51,8 +51,8 @@ public struct SupabaseAuthRepository: AuthRepository {
             if let session = response.session {
                 return Self.map(session)
             }
-            // Email confirmation required: no session yet. Surface as a clear, non-secret message.
-            throw InItCore.AuthError.unavailable(reason: "Check your email to confirm your account, then sign in.")
+            // Email confirmation is on: no session until the emailed code is entered in the app.
+            throw InItCore.AuthError.confirmationRequired(email: AuthValidation.normalize(email: email))
         } catch let error as InItCore.AuthError {
             throw error
         } catch {
@@ -64,6 +64,12 @@ public struct SupabaseAuthRepository: AuthRepository {
         do {
             return try await Self.map(client.auth.signIn(email: AuthValidation.normalize(email: email), password: password))
         } catch {
+            // An account that never entered its confirmation code: send a fresh code and ask for it.
+            if case .confirmationRequired = Self.map(error) {
+                let address = AuthValidation.normalize(email: email)
+                try? await client.auth.resend(email: address, type: .signup)
+                throw InItCore.AuthError.confirmationRequired(email: address)
+            }
             throw Self.map(error)
         }
     }
@@ -150,6 +156,9 @@ public struct SupabaseAuthRepository: AuthRepository {
 
     private static func map(_ error: any Error) -> InItCore.AuthError {
         let text = String(describing: error).lowercased()
+        if text.contains("email_not_confirmed") || text.contains("email not confirmed") {
+            return .confirmationRequired(email: "")
+        }
         if text.contains("already registered") || text.contains("already exists") {
             return .emailAlreadyRegistered
         }
@@ -157,6 +166,31 @@ public struct SupabaseAuthRepository: AuthRepository {
             return .invalidCredentials
         }
         return .unavailable(reason: "The sign-in service returned an error.")
+    }
+}
+
+// MARK: - Email confirmation (code)
+
+extension SupabaseAuthRepository: SignUpConfirming {
+    public func confirmSignUp(email: String, code: String) async throws -> AuthSession {
+        guard let token = RecoveryCode.normalized(code) else { throw PasswordRecoveryError.invalidCode }
+        do {
+            let response = try await client.auth.verifyOTP(email: AuthValidation.normalize(email: email), token: token, type: .signup)
+            guard let session = response.session else { throw PasswordRecoveryError.unavailable }
+            return Self.map(session)
+        } catch let error as PasswordRecoveryError {
+            throw error
+        } catch {
+            throw Self.recoveryError(error)
+        }
+    }
+
+    public func resendSignUpCode(to email: String) async throws {
+        do {
+            try await client.auth.resend(email: AuthValidation.normalize(email: email), type: .signup)
+        } catch {
+            throw Self.recoveryError(error)
+        }
     }
 }
 

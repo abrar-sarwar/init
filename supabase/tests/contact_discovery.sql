@@ -2,6 +2,10 @@
 -- rate limited, block-aware. Run on a disposable local database only.
 begin;
 
+-- 0045 makes trusting email_confirmed_at a switch (off on the auto-confirming hosted project); this file checks 0013's
+-- rules with it on. supabase/tests/discovery_proven_email.sql checks the default.
+create or replace function init_discovery.trusts_confirmed_email() returns boolean language sql immutable set search_path = '' as $f$ select true $f$;
+
 insert into auth.users (id, email, email_confirmed_at, phone, phone_confirmed_at) values
   ('a4000000-0000-4000-8000-00000000000a', 'asker@example.com', now(), null, null),
   ('b4000000-0000-4000-8000-00000000000b', 'Opted.In@Example.com', now(), '15551230001', now()),  -- verified, opts in

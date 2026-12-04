@@ -404,6 +404,9 @@ public final class TodayViewModel {
             let achievements = await AchievementCenter(dependencies: dependencies).refresh()
             // Milo's reactions to real events (a finished commitment, a milestone, a new badge or item,
             // a welcome back) were posted by the publisher and centers; Today only shows the oldest one.
+            celebrationLog.info(
+                "today load completedNow=\(completedNow.count) held=\(self.holdsReactionFeed) showing=\(self.reaction != nil)"
+            )
             if !holdsReactionFeed, reaction == nil, completedNow.count > 1 {
                 // Several commitments finished at once (an Apple Health sync, opening the app in the
                 // evening): one celebration for all of them, not one per load until the queue drains.
@@ -521,6 +524,19 @@ public final class TodayViewModel {
             moments.append(CircleMoment(circle: circle, pod: pod, completedToday: completed))
         }
         return moments
+    }
+
+    /// How often the shared parts of Today (circle moments, group totals, friends right now) refresh while the app is
+    /// in front, so friends' progress appears without reopening the app.
+    public static let sharedRefreshInterval: Duration = .seconds(60)
+
+    /// Only what other people change: no reconciliation, no celebrations, no reminders. Cheap enough to run on a timer.
+    public func refreshShared() async {
+        guard case .loaded = state else { return }
+        let now = dependencies.dateProvider.now()
+        circleMoments = await loadCircleMoments(now: now)
+        contributions = await CollectiveService(dependencies: dependencies).contributions()
+        await loadFriendsRightNow(now: now)
     }
 
     // MARK: Friends right now
@@ -673,6 +689,9 @@ public final class TodayViewModel {
         // Completing is celebrated when the period is recorded as complete, which happens once.
         // Removing an entry and logging it again shows the goal as done without a second cheer.
         let completed = !wasComplete && item.snapshot.isComplete && (completedPeriod || newlyCompleted.contains(goal.id))
+        celebrationLog.info(
+            "check-in wasComplete=\(wasComplete) isComplete=\(item.snapshot.isComplete) recordedPeriod=\(completedPeriod) celebrate=\(completed)"
+        )
         let checkIn = MiloMoments.checkIn(.init(
             isFirstEver: hadEntries == 0 && totalEntries > 0,
             completedGoal: completed,
