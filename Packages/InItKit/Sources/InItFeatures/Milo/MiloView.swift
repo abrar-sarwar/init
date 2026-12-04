@@ -19,6 +19,8 @@ public struct MiloView: View {
     @State private var showAISettings = false
     /// Milo's goal suggestion being edited before it is added.
     @State private var editing: MiloChatMessage?
+    /// An action card whose own screen is open (focus, shared goal, achievements).
+    @State private var openAction: MiloChatMessage?
     @FocusState private var composing: Bool
     @Environment(\.colors) private var colors
     @Environment(\.dependencies) private var dependencies
@@ -54,7 +56,7 @@ public struct MiloView: View {
                         }
                     }
                 }
-                if !viewModel.isTalking || viewModel.messages.count <= 1 {
+                if !viewModel.isThinking {
                     prompts
                 }
                 composer
@@ -113,6 +115,9 @@ public struct MiloView: View {
                     onGoalCreated()
                 }
             }
+        }
+        .sheet(item: $openAction) { message in
+            actionSheet(message)
         }
         .sheet(isPresented: $showCustomize) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
@@ -422,6 +427,25 @@ public struct MiloView: View {
             if let memory = message.memoryProposal {
                 memoryCard(memory, message: message)
             }
+            if let action = message.action {
+                MiloActionCard(
+                    action: action,
+                    state: message.actionState,
+                    relatedFriends: viewModel.relatedFriends[message.id],
+                    confirm: {
+                        switch action.kind {
+                        case .adjustGoal, .addReminder: Task {
+                                await viewModel.confirm(message)
+                                onGoalCreated()
+                            }
+                        case .createGoal: Task { await viewModel.send("Help me set up a new goal") }
+                        default: openAction = message
+                        }
+                    },
+                    dismiss: { viewModel.dismissAction(message) }
+                )
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
@@ -553,9 +577,26 @@ public struct MiloView: View {
         .accessibilityIdentifier("milo.challengeProposal")
     }
 
+    @ViewBuilder
+    private func actionSheet(_ message: MiloChatMessage) -> some View {
+        switch message.action {
+        case let .some(action) where action.kind == .startFocus:
+            FocusHomeView(controller: viewModel.focusController(for: action), dependencies: dependencies)
+                .onAppear { viewModel.opened(message) }
+        case .sharedGoal:
+            CreateGroupCommitmentView(dependencies: dependencies) { _ in viewModel.opened(message) }
+        case .showAchievements:
+            NavigationStack { AchievementsView(viewModel: AchievementsViewModel(dependencies: dependencies)) }
+                .onAppear { viewModel.opened(message) }
+        default:
+            EmptyView()
+        }
+    }
+
     private var typing: some View {
         HStack(spacing: Spacing.sm) {
             MiloAvatarView(state: .thinking, size: Size.miloInline)
+            ThinkingDots()
             Text("Milo is thinking…").font(Typography.footnote).foregroundStyle(colors.textTertiary)
             Spacer()
             Button("Stop") { viewModel.cancelReply() }
@@ -569,7 +610,7 @@ public struct MiloView: View {
     private var prompts: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.sm) {
-                ForEach(viewModel.suggestions, id: \.self) { prompt in
+                ForEach(viewModel.isTalking ? viewModel.followUps : viewModel.suggestions, id: \.self) { prompt in
                     Button(prompt) { composing = false
                         Task { await viewModel.send(prompt) }
                     }

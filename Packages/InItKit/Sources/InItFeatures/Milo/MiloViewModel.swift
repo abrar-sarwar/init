@@ -10,7 +10,7 @@ import Observation
 @MainActor
 @Observable
 public final class MiloViewModel {
-    public private(set) var messages: [MiloChatMessage] = []
+    public internal(set) var messages: [MiloChatMessage] = []
     public private(set) var expression: MiloExpression = .happy
     public private(set) var isThinking = false
     public var draft = ""
@@ -41,6 +41,13 @@ public final class MiloViewModel {
     /// A target change the person's own history suggests, waiting for their yes or no.
     public private(set) var adjustment: (suggestion: AccountabilityAdjustment, goal: Goal, message: String)?
     private var dismissedAdjustments: Set<String> = []
+    /// What the person told Milo, and what InIt noticed (labelled as such in Milo's AI settings).
+    public internal(set) var preferences: MiloPreferences = .none
+    public internal(set) var patterns: [MiloPattern] = []
+    /// Friends with a related, discoverable goal, by message, for shared-goal cards. A count only.
+    public internal(set) var relatedFriends: [UUID: Int] = [:]
+    /// Actions being carried out, so a double tap never runs one twice.
+    var runningActions: Set<UUID> = []
     private var handledAdjustments: Set<String> = []
 
     public init(dependencies: AppDependencies) {
@@ -130,15 +137,17 @@ public final class MiloViewModel {
         animator.rest(in: expression.animationState)
     }
 
-    private func makeContext(includeCommunities: Bool = false) async -> MiloContext {
+    func makeContext(includeCommunities: Bool = false) async -> MiloContext {
         let now = dependencies.dateProvider.now()
         let goals = await (try? dependencies.goals.goals(ownedBy: dependencies.currentUserID)) ?? []
         var states: [MiloContext.GoalState] = []
         var adjustments: [AccountabilityAdjustment] = []
         var dueToday: Set<GoalID> = []
         let commitments = CommitmentCalendar(calendar: dependencies.engine.calendar)
+        var allEntries: [GoalID: [ProgressEntry]] = [:]
         for goal in goals {
             let entries = await (try? dependencies.goals.entries(for: goal.id)) ?? []
+            allEntries[goal.id] = entries
             states.append(.init(goal: goal, snapshot: dependencies.engine.snapshot(for: goal, entries: entries, asOf: now)))
             if let suggestion = AdaptiveAccountability.analyze(goal: goal, entries: entries, calendar: commitments, now: now) {
                 adjustments.append(suggestion)
@@ -158,6 +167,32 @@ public final class MiloViewModel {
         )
         context.adjustments = adjustments
         context.dueToday = dueToday
+        context.entries = allEntries
+        // What Milo can help with, from what this build and this person actually have.
+        let inCircles = await ((try? dependencies.circles.circles(containing: dependencies.currentUserID)) ?? []).isEmpty == false
+        context.registry = MiloCapabilityRegistry(MiloAvailability(
+            reminders: dependencies.reminders != nil,
+            circles: true,
+            sharedGoals: inCircles,
+            focusSessions: true,
+            achievements: true,
+            automaticTracking: true,
+            preferences: dependencies.ai?.preferences != nil
+        ))
+        preferences = await dependencies.ai?.preferences?.preferences(for: dependencies.currentUserID) ?? .none
+        context.preferences = preferences
+        let focus = await dependencies.focusHistory.records(for: dependencies.currentUserID)
+        patterns = MiloPatternDetector.detect(
+            goals: goals,
+            entries: allEntries,
+            adjustments: adjustments,
+            sharedGoalIDs: Set(goals.filter { !$0.sharedWith.isEmpty }.map(\.id)),
+            focus: focus,
+            calendar: dependencies.engine.calendar,
+            now: now,
+            dismissed: preferences.dismissedPatterns
+        )
+        context.patterns = patterns
         // Only how many friends there are; nothing about who they are or what they're doing.
         if let friends = dependencies.friends {
             context.friendCount = await ((try? friends.connections(viewer: dependencies.currentUserID)) ?? [])
@@ -206,9 +241,14 @@ public final class MiloViewModel {
         let wantsCommunity = query.contains("community") || query.contains("circle")
         let context = await makeContext(includeCommunities: wantsCommunity)
         guard activeReplyID == message.id else { return }
-        let reply: MiloReply
+        let sent = AIContextBuilder().eligibleGoals(context.goals)
+        let detected = MiloActionIntent.detect(content, goals: sent.map(\.goal), patterns: context.patterns)
+        var reply: MiloReply
         if let memoryReply = await memoryReply(to: content) {
             reply = memoryReply
+        } else if let local = localReply(for: detected, context: context) {
+            // Answered on the device from InIt's own data: no model call, no neurons.
+            reply = local
         } else {
             let provider = dependencies.conversationalMilo
             let history = messages
@@ -230,20 +270,56 @@ public final class MiloViewModel {
         try? await Task.sleep(for: .milliseconds(350)) // a beat, so replies don't feel instant and robotic
         guard activeReplyID == message.id else { return }
         activeReplyID = nil
-        messages.append(MiloChatMessage(
+        // The model may name an action; the device's own reading of the message stands in when it didn't.
+        // Either way InIt builds it from its own numbers and nothing runs until the person confirms.
+        var action: MiloAction?
+        if reply.source != .safety, reply.proposal == nil {
+            let planner = MiloActionPlanner(
+                registry: context.registry ?? MiloCapabilityRegistry(MiloAvailability()),
+                preferences: context.preferences, sentGoals: sent, context: context
+            )
+            let summary = { MiloWeekSummarizer.summarize(
+                goals: context.goals,
+                entries: context.entries,
+                calendar: CommitmentCalendar(calendar: self.dependencies.engine.calendar),
+                now: context.now
+            ) }
+            action = reply.wireAction.flatMap { planner.resolve($0, summary: summary) }
+            if action == nil, case let .action(wire) = detected {
+                action = planner.resolve(wire, summary: summary)
+                // Built-in words weren't written about this card; InIt introduces it so text and card agree.
+                if let action, reply.source != .live {
+                    reply.text = action.introduction
+                }
+            }
+        }
+        var milo = MiloChatMessage(
             role: .milo,
             text: reply.text,
             proposal: reply.proposal,
             challengeProposal: reply.challengeProposal,
             memoryProposal: pendingMemory,
             source: reply.source
-        ))
+        )
+        milo.action = action
+        messages.append(milo)
+        if case let .sharedGoal(goalID, _) = action {
+            await countRelatedFriends(for: goalID, message: milo.id)
+        }
         pendingMemory = nil
         expression = MiloExpression(rawValue: reply.mood.rawValue) ?? .happy
         isThinking = false
         animator.rest(in: expression == .cheering ? .happy : expression.animationState)
         if reply.proposal != nil {
             animator.react(.encouraging)
+        } else if let action {
+            // Milo's own animation for what he's offering.
+            switch action.kind {
+            case .weeklySummary: animator.react(expression == .cheering ? .excited : .curious)
+            case .adjustGoal, .addReminder: animator.react(.encouraging)
+            case .startFocus, .createGoal: animator.react(.curious)
+            case .sharedGoal, .showAchievements: animator.react(.excited)
+            }
         } else if expression == .cheering {
             animator.react(.excited)
         }
