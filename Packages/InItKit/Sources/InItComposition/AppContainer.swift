@@ -358,6 +358,7 @@ public struct AppContainer: Sendable {
         }
         wired.ai = aiServices
         wired.miloConversations = miloConversations
+        wired.miloDeveloperTools = configuration.aiDevTools
         let checkIns = aiServices?.dailyCheckIn
         wired.circlesSyncedWithServer = remoteCircles != nil
         wired.friends = friends

@@ -15,7 +15,8 @@ import { renderContext } from "./context-render.ts";
 
 export type Consent = { externalProcessing: boolean; memory: boolean };
 
-export type ReserveOutcome = "ok" | "user_requests" | "user_burst" | "user_budget" | "global_budget";
+/** `not_enrolled` and `paused` come from the alpha controls (migration 0044), checked before any counter moves. */
+export type ReserveOutcome = "ok" | "user_requests" | "user_burst" | "user_budget" | "global_budget" | "not_enrolled" | "paused";
 
 export type UsageRecord = {
   task: string;
@@ -77,6 +78,7 @@ export type GatewayErrorCode =
   | "disabled"
   | "invalid_request"
   | "consent_required"
+  | "not_enrolled"
   | "rate_limited"
   | "budget_exhausted"
   | "provider_unavailable"
@@ -214,6 +216,8 @@ export async function handleGatewayRequest(userId: string, rawBody: unknown, dep
   const reservation = await store.reserve(userId, reserved, config);
   if (reservation !== "ok") {
     deps.log({ event: "limited", task: task.id, reason: reservation });
+    if (reservation === "not_enrolled") return fail(403, "not_enrolled");
+    if (reservation === "paused") return fail(503, "disabled");
     return reservation === "global_budget" ? fail(503, "budget_exhausted") : fail(429, reservation === "user_budget" ? "budget_exhausted" : "rate_limited");
   }
 
@@ -324,7 +328,13 @@ export class MemoryStore implements AIStore {
     return Promise.resolve((this.memories.get(userId) ?? []).slice(0, limit));
   }
 
+  /** Alpha controls, as migration 0044: `null` = no allowlist. */
+  testers: Set<string> | null = null;
+  paused = false;
+
   reserve(userId: string, estimate: number, config: AIConfig): Promise<ReserveOutcome> {
+    if (this.paused) return Promise.resolve("paused");
+    if (this.testers && !this.testers.has(userId)) return Promise.resolve("not_enrolled");
     const minute = Math.floor(this.now() / 60_000);
     const row = this.day.get(userId) ?? { requests: 0, cost: 0, minute, minuteCount: 0 };
     if (row.minute !== minute) Object.assign(row, { minute, minuteCount: 0 });

@@ -34,6 +34,7 @@ SUPABASE_BETA_REPORTS = NO
 // InIt AI (docs/ai/gemini-setup.md): off | gateway (the ai-gateway Edge Function) | mock (development only, on-device).
 // No AI key ever goes here: the provider key lives only in the Edge Function's secrets.
 AI_MODE = off
+AI_DEV_TOOLS = NO
 DEVELOPMENT_TEAM =
 
 // Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.

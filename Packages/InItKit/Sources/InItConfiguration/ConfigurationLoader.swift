@@ -39,6 +39,7 @@ public enum ConfigurationKey {
     public static let supabaseBetaReports = "InItSupabaseBetaReports"
     /// `off` (default), `gateway` or `mock` (development only). See `AIClientMode`.
     public static let aiMode = "InItAIMode"
+    public static let aiDevTools = "InItAIDevTools"
     public static let googleClientID = "GIDClientID"
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
@@ -91,6 +92,7 @@ public struct ConfigurationLoader: Sendable {
                 ) : nil
             },
             aiMode: trimmed(ConfigurationKey.aiMode).flatMap { AIClientMode(rawValue: $0.lowercased()) } ?? .off,
+            aiDevTools: trimmed(ConfigurationKey.aiDevTools)?.uppercased() == "YES",
             appVersion: trimmed(ConfigurationKey.shortVersion) ?? "0.0.0",
             buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0"
         )

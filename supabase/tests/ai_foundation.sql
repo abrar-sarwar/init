@@ -10,6 +10,9 @@ insert into auth.users (id) values
   ('b1000000-0000-4000-8000-00000000000b');
 -- The gateway's key is 'test-gateway-key'; only its hash is stored.
 insert into init_ai.gateway_key (key_hash) values (encode(sha256(convert_to('test-gateway-key', 'utf8')), 'hex'));
+-- Since 0044 only allowlisted testers may use InIt AI; both people here are testers (0044's own test covers the rest).
+insert into init_ai.testers (user_id) values ('a1000000-0000-4000-8000-00000000000a'), ('b1000000-0000-4000-8000-00000000000b')
+  on conflict do nothing;
 
 -- A and B each set their consent and save a memory, as themselves.
 set local role authenticated;

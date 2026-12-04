@@ -125,6 +125,14 @@ public struct SupabaseAISettingsStore: AISettingsStore {
         try await api.from("ai_settings").upsert(Self.row(settings, user: user), onConflict: "user_id").execute()
     }
 
+    /// `public.ai_access()` (migration 0044): the signed-in person's own status, nobody else's.
+    public func access(for user: UserID) async -> AIAccess {
+        guard let api = try? await database(),
+              let value: String = try? await api.rpc("ai_access").execute().value
+        else { return .unknown }
+        return AIAccess(rawValue: value) ?? .unknown
+    }
+
     private func database() async throws -> PostgrestClient {
         let session = try await client.auth.session
         return PostgrestClient(

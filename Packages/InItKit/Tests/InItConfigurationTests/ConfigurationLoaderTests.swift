@@ -201,4 +201,12 @@ struct ConfigurationLoaderTests {
             #expect(try supabase(on).offersPhoneSignIn)
         }
     }
+
+    @Test("Milo's development tools need the explicit flag and a development environment")
+    func aiDevTools() throws {
+        #expect(try loader([ConfigurationKey.environment: "development"]).load().aiDevTools == false)
+        #expect(try loader([ConfigurationKey.environment: "development", ConfigurationKey.aiDevTools: "YES"]).load().aiDevTools)
+        let production = AppConfiguration(environment: .production, supabase: nil, aiDevTools: true, appVersion: "1", buildNumber: "1")
+        #expect(production.aiDevTools == false)
+    }
 }

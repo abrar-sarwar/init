@@ -88,6 +88,15 @@ public final class MiloViewModel {
             return
         }
         aiSettings = await (try? ai.settings.settings(for: dependencies.currentUserID)) ?? .off
+        aiAccess = await ai.settings.access(for: dependencies.currentUserID)
+    }
+
+    /// The alpha allowlist status from the server (display only; the gateway enforces it).
+    public private(set) var aiAccess: AIAccess = .unknown
+
+    /// Not on the alpha allowlist: the screen says so instead of inviting the person to turn AI on.
+    public var aiClosedForAccount: Bool {
+        aiAccess == .notEnrolled
     }
 
     /// Saves the person's AI choices. Returns false if they could not be saved (nothing changes then).

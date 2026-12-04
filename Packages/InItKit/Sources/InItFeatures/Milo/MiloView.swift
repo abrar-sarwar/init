@@ -177,7 +177,7 @@ public struct MiloView: View {
         } else if let advice = viewModel.advice {
             adviceCard(advice)
         }
-        if viewModel.offersAI, !viewModel.aiSettings.externalProcessing {
+        if viewModel.offersAI, !viewModel.aiSettings.externalProcessing, !viewModel.aiClosedForAccount {
             aiInvitation
         }
         doors
@@ -493,6 +493,7 @@ public struct MiloView: View {
             case .offline: "Built-in reply: you're offline."
             case .rateLimited, .budgetExhausted, .quotaExhausted: "Built-in reply: Milo's AI is resting for today."
             case .disabled: "Built-in reply: Milo's AI is switched off right now."
+            case .notEnrolled: "Built-in reply: Milo's AI is open to invited alpha testers only."
             default: "Built-in reply: Milo's AI didn't answer."
             }
         default: nil

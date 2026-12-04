@@ -74,6 +74,9 @@ public struct AppConfiguration: Sendable, Hashable {
     public let supabase: SupabaseConfiguration?
     public let google: GoogleConfiguration?
     public let aiMode: AIClientMode
+    /// Milo's development tools (synthetic sample history). Only in development builds whose config asks for them
+    /// (`AI_DEV_TOOLS = YES`, written by scripts/ai-dev-backend.sh): never in a build friends get.
+    public let aiDevTools: Bool
     public let appVersion: String
     public let buildNumber: String
 
@@ -82,6 +85,7 @@ public struct AppConfiguration: Sendable, Hashable {
         supabase: SupabaseConfiguration?,
         google: GoogleConfiguration? = nil,
         aiMode: AIClientMode = .off,
+        aiDevTools: Bool = false,
         appVersion: String,
         buildNumber: String
     ) {
@@ -94,6 +98,7 @@ public struct AppConfiguration: Sendable, Hashable {
         case .gateway where supabase == nil: .off
         default: aiMode
         }
+        self.aiDevTools = aiDevTools && environment == .development
         self.appVersion = appVersion
         self.buildNumber = buildNumber
     }

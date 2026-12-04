@@ -13,6 +13,10 @@
 #   off | on     global kill switch: restart the gateway with AI_ENABLED=false / true
 #   pause        stop only the gateway (the app sees the AI as unavailable; try it to see network failure)
 #   resume       start the gateway again with the last settings
+#   allow EMAIL  put a (synthetic) account on the AI tester allowlist (migration 0044); "allow --list" shows it
+#   deny EMAIL   take it off again
+#   allowlist on|off   require the allowlist (default on) or let every signed-in account use AI (e2e scripts)
+#   emergency on|off   the database pause: every AI request refused at once, no gateway restart (0044)
 #   down         stop everything and delete the stack's data and the gateway key
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -126,6 +130,7 @@ case "${1:-}" in
         echo "SUPABASE_URL = http:/\$()/$ip:$API_PORT"
         echo "SUPABASE_ANON_KEY = $(anon_key)"
         echo "AI_MODE = gateway"
+        echo "AI_DEV_TOOLS = YES"
         echo "${team:-DEVELOPMENT_TEAM = SET_YOUR_TEAM_ID}"
       } > "$out"
     )
@@ -143,6 +148,28 @@ case "${1:-}" in
   off|on)
     running || die "not running"; settings
     write_env "$([ "$1" = on ] && echo true || echo false)" "$REQUESTS"; start_gateway; echo "AI_ENABLED=$([ "$1" = on ] && echo true || echo false)" ;;
+  allow)
+    running || die "not running"; email="${2:-}"
+    if [ "$email" = "--list" ]; then
+      psql_db -Atc "select u.email || case when t.enabled then '' else ' (off)' end from init_ai.testers t join auth.users u on u.id = t.user_id order by t.added_at"
+      exit 0
+    fi
+    [[ "$email" =~ ^[^@\ \']+@[^@\ \']+$ ]] || die "usage: allow EMAIL (sign up in the app first)"
+    n="$(psql_db -Atc "insert into init_ai.testers (user_id, note) select id, 'dev backend' from auth.users where lower(email) = lower('$email') on conflict (user_id) do update set enabled = true returning 1" | grep -c 1 || true)"
+    [ "$n" = 1 ] && echo "$email may use Milo AI." || die "no account with that email on this stack; sign up in the app first" ;;
+  deny)
+    running || die "not running"; email="${2:-}"
+    [[ "$email" =~ ^[^@\ \']+@[^@\ \']+$ ]] || die "usage: deny EMAIL"
+    psql_db -c "delete from init_ai.testers where user_id in (select id from auth.users where lower(email) = lower('$email'))" >/dev/null
+    echo "$email is off the allowlist." ;;
+  allowlist)
+    running || die "not running"; [[ "${2:-}" =~ ^(on|off)$ ]] || die "usage: allowlist on|off"
+    psql_db -c "update init_ai.access_policy set require_allowlist = $([ "$2" = on ] && echo true || echo false), updated_at = now()" >/dev/null
+    echo "Allowlist $2." ;;
+  emergency)
+    running || die "not running"; [[ "${2:-}" =~ ^(on|off)$ ]] || die "usage: emergency on|off"
+    psql_db -c "update init_ai.access_policy set paused = $([ "$2" = on ] && echo true || echo false), updated_at = now()" >/dev/null
+    echo "Emergency pause $2." ;;
   pause) stop_gateway; echo "Gateway stopped. Milo falls back to built-in answers until: scripts/ai-dev-backend.sh resume" ;;
   resume) running || die "not running"; start_gateway; echo "Gateway running again." ;;
   down)

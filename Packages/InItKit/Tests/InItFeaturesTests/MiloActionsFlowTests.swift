@@ -189,6 +189,7 @@ struct MiloActionsFlowTests {
     func sampleHistory() async throws {
         var deps = AppDependencies.preview
         deps.goals = InMemoryGoalRepository() // a new test account: no other check-ins
+        deps.miloDeveloperTools = true // the owner's AI test build only
         deps.ai = AIServices(
             gateway: MockAIGateway(),
             settings: InMemoryAISettingsStore([deps.currentUserID: AISettings(externalProcessing: true, memoryEnabled: false)]),
@@ -199,7 +200,6 @@ struct MiloActionsFlowTests {
         )
         let viewModel = MiloViewModel(dependencies: deps)
         await viewModel.load()
-        try #require(deps.buildInfo.isDevelopment)
         #expect(await viewModel.addSampleHistory())
         #expect(viewModel.patterns.contains { $0.kind == .eveningPerson })
         await viewModel.send("The sample gym goal is too much")
@@ -240,5 +240,15 @@ struct MiloActionsFlowTests {
         #expect(!GoalTarget(metric: .count(unitLabel: "workouts"), value: 3, cadence: .weekly, countsOncePerDay: true)
             .differsOnlyInValue(from: from))
         #expect(!GoalTarget(metric: .count(unitLabel: "workouts"), value: 3, cadence: .daily).differsOnlyInValue(from: from))
+    }
+
+    @Test("Sample history never works in a build without Milo's development tools (friends' builds)")
+    func noSampleHistoryForFriends() async {
+        var deps = AppDependencies.preview
+        deps.goals = InMemoryGoalRepository()
+        #expect(deps.miloDeveloperTools == false)
+        let viewModel = MiloViewModel(dependencies: deps)
+        #expect(await viewModel.addSampleHistory() == false)
+        #expect(await (try? deps.goals.goals(ownedBy: deps.currentUserID))?.isEmpty == true)
     }
 }

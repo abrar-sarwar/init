@@ -180,6 +180,8 @@ public enum AIGatewayError: Error, Sendable, Equatable {
     case unauthenticated
     /// The person has not agreed to external AI processing.
     case consentRequired
+    /// InIt AI is open only to invited alpha testers and this account isn't one (enforced by the server, 0044).
+    case notEnrolled
     case rateLimited
     case budgetExhausted
     case quotaExhausted
@@ -204,6 +206,7 @@ public enum AIGatewayError: Error, Sendable, Equatable {
         case "disabled": self = .disabled
         case "unauthenticated": self = .unauthenticated
         case "consent_required": self = .consentRequired
+        case "not_enrolled": self = .notEnrolled
         case "rate_limited": self = .rateLimited
         case "budget_exhausted": self = .budgetExhausted
         case "quota_exhausted": self = .quotaExhausted

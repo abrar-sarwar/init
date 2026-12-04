@@ -182,7 +182,7 @@ public extension MiloViewModel {
     /// Development builds only. A private "Gym (sample)" goal that started five weeks ago, with two evening check-ins
     /// a week, so InIt's own suggestion (5 → 3) and patterns can be tried on a new test account. Synthetic data.
     func addSampleHistory() async -> Bool {
-        guard dependencies.buildInfo.isDevelopment else { return false }
+        guard dependencies.miloDeveloperTools else { return false }
         let calendar = dependencies.engine.calendar
         let now = Date()
         let start = calendar.startOfDay(for: now.addingTimeInterval(-35 * 86_400))

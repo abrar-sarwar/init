@@ -58,6 +58,38 @@ describe("kill switch and authorization", () => {
     assert.equal(provider.received.length, 0);
   });
 
+  it("refuses people who aren't on the tester allowlist before calling the provider (0044)", async () => {
+    const provider = new MockProvider();
+    const { deps, store } = setup(provider);
+    store.testers = new Set([BOB]);
+    const result = await handleGatewayRequest(ALICE, chat("hi"), deps);
+    assert.equal(result.status, 403);
+    assert.deepEqual(result.body, { ok: false, error: "not_enrolled", retryable: false });
+    assert.equal(provider.received.length, 0);
+    assert.equal(store.usage.length, 0);
+    store.testers.add(ALICE);
+    assert.equal((await handleGatewayRequest(ALICE, chat("hi"), deps)).status, 200);
+  });
+
+  it("the database pause stops everyone without a redeploy (0044)", async () => {
+    const provider = new MockProvider();
+    const { deps, store } = setup(provider);
+    store.paused = true;
+    const result = await handleGatewayRequest(ALICE, chat("hi"), deps);
+    assert.equal(result.status, 503);
+    assert.deepEqual(result.body, { ok: false, error: "disabled", retryable: false });
+    assert.equal(provider.received.length, 0);
+  });
+
+  it("returns numeric timing and never content in it", async () => {
+    const { deps } = setup();
+    const result = await handleGatewayRequest(ALICE, chat("hi"), deps);
+    const timing = (result.body as { timing?: Record<string, unknown> }).timing;
+    assert.ok(timing);
+    for (const value of Object.values(timing!)) assert.equal(typeof value, "number");
+    assert.equal(timing!.attempts, 1);
+  });
+
   it("ignores a user id in the body: identity comes from the verified token only", async () => {
     const { deps, store } = setup();
     await handleGatewayRequest(ALICE, chat("hi", { userId: BOB, user_id: BOB }), deps);

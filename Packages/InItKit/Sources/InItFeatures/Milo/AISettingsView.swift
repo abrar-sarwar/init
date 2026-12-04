@@ -27,6 +27,13 @@ public struct AISettingsView: View {
     public var body: some View {
         NavigationStack {
             Form {
+                if viewModel.aiClosedForAccount {
+                    Section {
+                        Text("InIt AI is open to invited alpha testers only. Milo keeps using built-in replies on your phone.")
+                            .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            .accessibilityIdentifier("ai.notEnrolled")
+                    }
+                }
                 Section {
                     Toggle("Use InIt AI for Milo", isOn: binding(\.externalProcessing))
                         .accessibilityIdentifier("ai.consent.external")
@@ -77,7 +84,7 @@ public struct AISettingsView: View {
                         patternsSection
                     }
                 }
-                if viewModel.dependencies.buildInfo.isDevelopment {
+                if viewModel.dependencies.miloDeveloperTools {
                     sampleHistorySection
                 }
                 if failed {

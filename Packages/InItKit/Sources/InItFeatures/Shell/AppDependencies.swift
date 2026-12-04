@@ -69,6 +69,8 @@ public struct AppDependencies: Sendable {
     public var ai: AIServices?
     /// Milo's saved conversations, on this device per account (with or without AI). `nil` = not kept.
     public var miloConversations: (any MiloConversationStore)?
+    /// Milo's development tools (sample history). Off in every build friends get (`AppConfiguration.aiDevTools`).
+    public var miloDeveloperTools = false
 
     /// Milo for the signed-in person: InIt AI when this build has it, built-in rules underneath and otherwise.
     /// Views and view models use this; which gateway sits behind it is decided only in `AppContainer`.
