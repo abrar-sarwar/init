@@ -158,7 +158,8 @@ struct SettingsActionsTests {
         var deps = AppDependencies.preview
         let me = UserID()
         deps.currentUserID = me
-        deps.goals = InMemoryGoalRepository()
+        // A repository that also returns archived goals (a server read can), so Settings' own filter is what is tested.
+        deps.goals = EveryGoal()
         deps.reminders = InMemoryReminderScheduler()
         let target = GoalTarget(metric: .completion, value: 1, cadence: .daily)
         let morning = Goal(ownerID: me, title: "Stretch", category: .wellness, target: target,
@@ -284,6 +285,30 @@ private struct RecordingWiper: LocalDataWiping {
     func wipeLocalData(for userID: UserID) async {
         await log.add("\(name):\(userID.description)")
     }
+}
+
+/// Returns every goal of the owner, archived ones included.
+private actor EveryGoal: GoalRepository {
+    private var stored: [Goal] = []
+    func goals(ownedBy userID: UserID) async throws -> [Goal] {
+        stored.filter { $0.ownerID == userID }
+    }
+
+    func goal(id: GoalID) async throws -> Goal {
+        guard let goal = stored.first(where: { $0.id == id }) else { throw RepositoryError.notFound }
+        return goal
+    }
+
+    func save(_ goal: Goal) async throws {
+        stored.removeAll { $0.id == goal.id }
+        stored.append(goal)
+    }
+
+    func entries(for _: GoalID) async throws -> [ProgressEntry] {
+        []
+    }
+
+    func record(_: ProgressEntry) async throws {}
 }
 
 private struct NoFeedback: FeedbackSubmitting {
