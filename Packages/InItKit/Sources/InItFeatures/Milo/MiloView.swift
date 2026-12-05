@@ -589,22 +589,31 @@ public struct MiloView: View {
                         Label(milestone, systemImage: "flag").font(Typography.caption).foregroundStyle(colors.textSecondary)
                     }
                 }
+                // One way into the editor (Create and Customize opened the same one), the rest in one menu.
                 HStack(spacing: Spacing.sm) {
-                    Button("Create") { reviewing = proposal }
+                    Button("Review and create") { reviewing = proposal }
                         .buttonStyle(.inIt(.primary, fullWidth: true))
                         .accessibilityIdentifier("milo.challenge.create")
-                    Button("Customize") { reviewing = proposal }
-                        .buttonStyle(.inItSecondary)
-                        .accessibilityIdentifier("milo.challenge.customize")
-                }
-                HStack(spacing: Spacing.sm) {
-                    Button("Suggest another") { Task { await viewModel.send("Suggest another challenge for me and my friends") } }
-                        .buttonStyle(.inItTertiary)
+                    Menu {
+                        Button("Suggest another", systemImage: "arrow.triangle.2.circlepath") {
+                            Task { await viewModel.send("Suggest another challenge for me and my friends") }
+                        }
                         .accessibilityIdentifier("milo.challenge.another")
-                    Button(viewModel.isSaved(proposal) ? "Saved" : "Save for later") { viewModel.save(proposal) }
-                        .buttonStyle(.inItTertiary)
+                        Button(viewModel.isSaved(proposal) ? "Saved" : "Save for later", systemImage: "bookmark") {
+                            viewModel.save(proposal)
+                        }
                         .disabled(viewModel.isSaved(proposal))
                         .accessibilityIdentifier("milo.challenge.save")
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(Typography.bodyEmphasis)
+                            .foregroundStyle(colors.textPrimary)
+                            .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                            .background(colors.surface, in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel("More for this idea")
+                    .accessibilityIdentifier("milo.challenge.more")
                 }
             }
         }

@@ -55,7 +55,10 @@ enum UITestSupport {
     static func dismissKeyboard(_ app: XCUIApplication) {
         guard app.keyboards.firstMatch.exists else { return }
         // Forms with a keyboard Done button: use it, like a person would. A swipe there can miss.
-        let done = app.toolbars.buttons["Done"]
+        // New Goal puts its own "hide keyboard" button beside Create goal instead of a keyboard toolbar.
+        // It comes in with the keyboard, so give it a moment.
+        let inlineDone = app.buttons["keyboard.done"]
+        let done = inlineDone.waitForExistence(timeout: 1.5) ? inlineDone : app.toolbars.buttons["Done"]
         if done.exists, done.isHittable {
             done.tap()
             let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)

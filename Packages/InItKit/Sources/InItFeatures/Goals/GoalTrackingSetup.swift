@@ -46,6 +46,47 @@ struct GoalTrackingRow: View {
     }
 }
 
+/// How the goal is counted when Apple Health has nothing for it: the focus timer or check-ins by hand,
+/// one native menu on the form. It starts on what the name suggests ("Study 45 minutes" runs the timer).
+struct GoalTrackingMenu: View {
+    let viewModel: GoalEditorViewModel
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        Menu {
+            Picker("Tracked by", selection: Binding(
+                get: { viewModel.chosenTrackingSource?.id },
+                set: { viewModel.chooseTracking($0) }
+            )) {
+                Label("Check-ins by hand", systemImage: "hand.tap").tag(TrackingSourceID?.none)
+                ForEach(viewModel.otherTrackingSources) { source in
+                    Label(source.title, systemImage: source.symbolName).tag(TrackingSourceID?.some(source.id))
+                }
+            }
+        } label: {
+            HStack(spacing: Spacing.sm) {
+                Image(systemName: viewModel.chosenTrackingSource?.symbolName ?? "hand.tap")
+                    .foregroundStyle(colors.accentStrong).frame(width: 22)
+                    .accessibilityHidden(true)
+                Text("Tracked by").font(Typography.body).foregroundStyle(colors.textSecondary)
+                Spacer(minLength: Spacing.sm)
+                Text(viewModel.chosenTrackingSource?.title ?? "Check-ins by hand")
+                    .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                Image(systemName: "chevron.up.chevron.down").font(Typography.footnote).foregroundStyle(colors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Spacing.lg)
+            .padding(.vertical, Spacing.md + Spacing.xxs)
+            .frame(minHeight: Size.minimumTouchTarget)
+            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        }
+        .accessibilityLabel("Tracked by: \(viewModel.chosenTrackingSource?.title ?? "Check-ins by hand")")
+        .accessibilityIdentifier("goal.tracking.menu")
+    }
+}
+
 /// How a goal is tracked, in full: Apple Health, and for a goal that counts workouts, the gym.
 ///
 /// Opened from the row on the form. For a goal that counts workouts it asks which gym the person
