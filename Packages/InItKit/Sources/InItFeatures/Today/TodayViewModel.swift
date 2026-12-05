@@ -419,7 +419,10 @@ public final class TodayViewModel {
             contributions = await CollectiveService(dependencies: dependencies).contributions()
             recentLog = await Array(ActivityLogService(dependencies: dependencies)
                 .items(goals: goals, entries: entriesByGoal, earned: achievements.earned, now: now).prefix(5))
-            hasNotifications = await NotificationsViewModel.needsAttention(NotificationsViewModel.items(dependencies: dependencies))
+            let unread = await dependencies.notificationBook.book(for: dependencies.currentUserID).unreadCount
+            hasNotifications = await NotificationsViewModel.needsAttention(
+                NotificationsViewModel.items(dependencies: dependencies), unread: unread
+            )
             await loadFriendsRightNow(now: now)
             // Today's progress reaches the challenges with friends the person has joined, once per entry.
             await GroupChallengeSync(dependencies: dependencies).sync()

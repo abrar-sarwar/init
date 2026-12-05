@@ -245,6 +245,10 @@ public final class SessionController {
         isBusy = true
         defer { isBusy = false }
         let leaving = phase.session?.userID
+        // While the session is still valid: this phone stops receiving the departing account's pushes.
+        if let leaving, let token = await dependencies.systemNotifications?.currentPushToken() {
+            try? await dependencies.notificationRemote?.unregisterDevice(token: token, viewer: leaving)
+        }
         try? await dependencies.auth.signOut()
         dependencies.identityProviders.forEach { $0.signOut() }
         if let leaving {

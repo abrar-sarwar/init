@@ -1110,6 +1110,7 @@ public final class GoalEditorViewModel {
             await GoalReminderService(dependencies: dependencies).refresh(goal)
             // Publish (or withdraw) what this goal lets friends discover, now that it is saved.
             await GoalMatchingService(dependencies: dependencies).sync(goal)
+            NotificationEventBridge.shared.confirm(MicroFeedback("Goal saved.", symbolName: "checkmark", tone: .saved))
             return goal
         } catch {
             validationMessage = "Couldn't save the goal. Please try again."

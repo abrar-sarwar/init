@@ -82,6 +82,9 @@
                         NavigationLink("Preview goal periods and locking") { CommitmentPreviewList() }
                             .accessibilityIdentifier("developer.commitments")
                     }
+                    Section("Notifications") {
+                        NavigationLink("Preview every notification level") { NotificationDemoLab() }
+                    }
                     Section("Milo and pods") {
                         NavigationLink("Preview Milo and animations") { MiloPreviewLab() }
                         NavigationLink("Preview shared Milo pod") { PodPreviewLab() }

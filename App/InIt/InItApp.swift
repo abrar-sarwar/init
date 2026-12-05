@@ -8,6 +8,8 @@ import SwiftUI
 /// navigation in `InItFeatures`, and this file only decides what the first scene shows.
 @main
 struct InItApp: App {
+    /// Sets the notification delegate at launch (so a tap that launched the app is routed) and receives the push token.
+    @UIApplicationDelegateAdaptor(InItAppDelegate.self) private var appDelegate
     private let bootstrap: BootstrapResult
 
     init() {

@@ -56,6 +56,7 @@ public struct CheckInSheet: View {
                         Task {
                             if let entry = await viewModel.save() {
                                 onSaved(entry)
+                                NotificationEventBridge.shared.confirm(MicroFeedback("Logged.", symbolName: "checkmark"))
                                 dismiss()
                             }
                         }

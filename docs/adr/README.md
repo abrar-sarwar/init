@@ -31,6 +31,7 @@
 | [0031](0031-tracking-policy-and-day-counted-goals.md) | One tracking policy decides how a goal is checked in; weekly occasion goals count days |
 | [0032](0032-one-source-of-truth-for-goal-progress.md) | Recorded activity, qualifying activity, goal progress and completion events are kept apart; every feature reads qualifying activity from one function |
 | [0033](0033-init-ai-gateway.md) | InIt AI goes through one authenticated, model-agnostic gateway; the model never acts; off by default |
+| [0034](0034-notification-system.md) | One notification pipeline: deterministic rules decide, presentation has four levels, AI only advises |
 | [0035](0035-objectives-and-similar-goals.md) | Broad outcomes get optional supporting commitments linked by one field; similar goals are warned about, never merged |
 | [0037](0037-editable-today-layout.md) | Today's section order, hidden sections and goals put first extend the per-account dashboard record on the device; not synced (no backend table) |
 | [0039](0039-personal-goal-sync.md) | Personal goals and check-ins get an owner-only server copy (whole JSON documents, outbox, no HealthKit readings); the phone stays the working copy |

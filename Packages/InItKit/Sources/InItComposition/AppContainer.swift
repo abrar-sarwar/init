@@ -209,6 +209,7 @@ public struct AppContainer: Sendable {
         var achievementSync: (any AchievementRemoteSyncing)?
         var circleAchievementsRemote: (any CircleAchievementRepository)?
         var rewardRemote: (any RewardRemoteSyncing)?
+        var notificationRemote: (any NotificationRemoteServicing)?
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
@@ -274,6 +275,8 @@ public struct AppContainer: Sendable {
                 circleAchievementsRemote = SupabaseCircleAchievementRepository(client: client, configuration: supabase)
                 // Needs migration 0018; confirms achievement-sourced rewards against the server's own records.
                 rewardRemote = SupabaseRewardRepository(client: client, configuration: supabase)
+                // Needs migration 0032: notification history, preferences and push tokens on the server.
+                notificationRemote = SupabaseNotificationService(client: client, configuration: supabase)
             }
             if supabase.syncsProfiles {
                 // A look worn on the server never shows a private, Health-derived piece; this device keeps the full one.
@@ -381,6 +384,9 @@ public struct AppContainer: Sendable {
         wired.achievementSync = achievementSync
         wired.rewardInventory = inventoryStore
         wired.rewardRemote = rewardRemote
+        let notificationBook = LocalNotificationBookStore(store: store)
+        wired.notificationBook = notificationBook
+        wired.notificationRemote = notificationRemote
         let challengeLedger = ChallengeLedger(
             seed: seedsSampleData ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
             access: ChallengeLedger.access(from: circleSource),
@@ -495,6 +501,8 @@ public struct AppContainer: Sendable {
                 // UI tests that need reminders get an in-memory scheduler: no system permission prompt.
                 wired.reminders = InMemoryReminderScheduler(authorization: .authorized)
             }
+            // Asks for permission only when the person presses "Turn on", so it is safe in UI tests too.
+            wired.systemNotifications = PushNotificationController.shared
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)
         let trackingLinks = LocalGroupCommitmentTrackingLinks(store: store)
@@ -530,7 +538,7 @@ public struct AppContainer: Sendable {
                 },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
                 circleAchievementCache, circleCelebrations, localMedia, goalSyncOutbox, diagnosticsQueue, miloPreferences,
-                miloConversations,
+                miloConversations, notificationBook,
                 ClosureDataWiper { _ in await store.removeQuarantined() },
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),
@@ -587,13 +595,19 @@ public struct AppContainer: Sendable {
         return []
     }
 
-    /// Forward URLs the app is opened with (OAuth redirects).
+    /// Forward URLs the app is opened with: InIt's own `initapp://` links go to the content, anything else to sign-in
+    /// (OAuth redirects).
+    @MainActor
     @discardableResult
     public static func handleOpenURL(_ url: URL) -> Bool {
+        if let destination = NotificationDestination(url: url) {
+            NotificationEventBridge.shared.open(destination)
+            return true
+        }
         #if os(iOS)
-            GoogleSignInProvider.handle(url)
+            return GoogleSignInProvider.handle(url)
         #else
-            false
+            return false
         #endif
     }
 

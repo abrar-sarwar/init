@@ -8,13 +8,19 @@ public struct PlannedReminder: Sendable, Hashable, Identifiable {
     public let fireDate: Date
     public let title: String
     public let body: String
+    /// Where the period stood when this was planned (planning runs again after every check-in). `nil` for a goal in a
+    /// private area of life, or one whose target isn't a count.
+    public let progress: PushRichContent.Progress?
 
-    public init(id: String, goalID: GoalID, fireDate: Date, title: String, body: String) {
+    public init(
+        id: String, goalID: GoalID, fireDate: Date, title: String, body: String, progress: PushRichContent.Progress? = nil
+    ) {
         self.id = id
         self.goalID = goalID
         self.fireDate = fireDate
         self.title = title
         self.body = body
+        self.progress = progress
     }
 }
 
@@ -115,20 +121,22 @@ public enum ReminderPlanner {
         let own = commitments.ownCalendar(for: goal)
         var result: [PlannedReminder] = []
         var day = own.startOfDay(for: now)
-        // Completed periods, so a finished week or month is left in peace.
-        var complete: [String: Bool] = [:]
+        // What's been done in each period, so a finished week or month is left in peace.
+        var done: [String: Double] = [:]
         for _ in 0 ..< horizonDays {
             defer { day = own.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400) }
             guard commitments.isScheduled(goal, on: day) else { continue }
             let period = commitments.period(for: goal, containing: day)
-            if complete[period.key] == nil {
+            if done[period.key] == nil {
                 let inPeriod = entries
                     .filter {
                         $0.goalID == goal.id && $0.recordedAt >= goal.startDate && $0.recordedAt <= now && period.contains($0.recordedAt)
                     }
-                complete[period.key] = inPeriod.reduce(0) { $0 + $1.value } >= goal.target.value
+                done[period.key] = inPeriod.reduce(0) { $0 + $1.value }
             }
-            guard complete[period.key] == false else { continue }
+            let soFar = done[period.key] ?? 0
+            guard soFar < goal.target.value else { continue }
+            let progress = goal.category.isSensitiveByDefault ? nil : Self.progress(soFar, of: goal)
             for time in times {
                 guard let fire = own.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day), fire > now else { continue }
                 result.append(PlannedReminder(
@@ -138,19 +146,44 @@ public enum ReminderPlanner {
                     // A reminder can be read on a locked screen by anyone holding the phone, so a
                     // goal in a private area of life is not named there.
                     title: goal.category.isSensitiveByDefault ? "A commitment of yours" : goal.title,
-                    body: body(for: goal)
+                    body: body(
+                        for: goal, seed: "\(goal.id)|\(CommitmentCalendar.dayKey(day, own))|\(time.id)",
+                        remaining: progress.map { $0.total - $0.done }
+                    ),
+                    progress: progress
                 ))
             }
         }
         return Array(result.sorted { $0.fireDate < $1.fireDate }.prefix(maximumPerGoal))
     }
 
-    static func body(for goal: Goal) -> String {
-        switch goal.target.cadence {
-        case .daily: "Ready when you are. Today's is still open."
-        case .weekly: "Ready when you are. This week's is still open."
-        case .monthly: "Ready when you are. This month's is still open."
-        case .total: "Ready when you are."
+    /// A line from the notification voice, the same for a given goal, day and time and different from one day to the
+    /// next, then which period is still open.
+    static func body(for goal: Goal, seed: String, remaining: Int? = nil) -> String {
+        switch (goal.target.cadence, remaining) {
+        case (.weekly, 1?), (.monthly, 1?):
+            return NotificationVoice.line(for: .oneMoreThisPeriod(goal.target.cadence == .weekly ? "week" : "month"), seed: seed)
+        default:
+            let line = NotificationVoice.line(for: .goalReminder, seed: seed)
+            return switch goal.target.cadence {
+            case .daily: line
+            case .weekly: "\(line) This week's is still open."
+            case .monthly: "\(line) This month's is still open."
+            case .total: line
+            }
         }
+    }
+
+    /// Progress as whole steps, only for a target that is a count (sessions, days, check-ins).
+    static func progress(_ soFar: Double, of goal: Goal) -> PushRichContent.Progress? {
+        let target = goal.target.value
+        guard target >= 1, target <= 1000, target == target.rounded(), soFar == soFar.rounded() else { return nil }
+        let label = switch goal.target.cadence {
+        case .daily: "today"
+        case .weekly: "this week"
+        case .monthly: "this month"
+        case .total: "so far"
+        }
+        return PushRichContent.Progress(done: Int(soFar), total: Int(target), label: label)
     }
 }

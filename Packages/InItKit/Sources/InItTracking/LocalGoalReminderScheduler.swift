@@ -84,6 +84,18 @@
                 content.title = reminder.title
                 content.body = reminder.body
                 content.sound = .default
+                // The same payload a push carries: a tap opens the goal, and in the foreground it shows in-app.
+                // Progress (when the goal isn't private) and who it's for travel with it, for the expanded view.
+                content.userInfo = PushPayload.userInfo(
+                    for: InItNotification(
+                        id: reminder.id, kind: .goalReminder, title: reminder.title, body: reminder.body,
+                        artwork: .milo(.happy), destination: .goal(goalID), createdAt: reminder.fireDate,
+                        dedupeKey: reminder.id
+                    ),
+                    rich: PushRichContent(recipient: ownerID, progress: reminder.progress, miloMood: .happy)
+                )
+                content.threadIdentifier = "goals|\(goalID)"
+                content.categoryIdentifier = PushPayload.Category.reminder.rawValue
                 let request = UNNotificationRequest(
                     identifier: prefix + reminder.id,
                     content: content,
