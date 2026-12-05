@@ -72,6 +72,12 @@ public struct RootTabView: View {
         !keyboardVisible && !bar.isHidden
     }
 
+    /// Profile pictures kept in the private bucket are shown through short-lived links (or the owner's device copy).
+    static func pictureResolver(for dependencies: AppDependencies) -> PictureURLResolver {
+        guard let uploads = dependencies.profileMediaUploads else { return .identity }
+        return PictureURLResolver { await uploads.displayURL(for: $0) }
+    }
+
     public var body: some View {
         ZStack {
             colors.background.ignoresSafeArea()
@@ -149,6 +155,7 @@ public struct RootTabView: View {
         .environment(bar)
         .environment(people)
         .environment(\.dependencies, dependencies)
+        .environment(\.pictureURLResolver, Self.pictureResolver(for: dependencies))
         .environment(\.miloStyle, miloLook.style)
         .environment(miloLook)
         .environment(milo) // Settings > Milo & AI works on the same conversation and AI state as the Milo tab

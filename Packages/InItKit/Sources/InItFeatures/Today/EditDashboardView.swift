@@ -171,7 +171,9 @@ public struct EditDashboardView: View {
             List {
                 Section {
                     ForEach(viewModel.sections) { section in
+                        // A container, so the switch inside keeps its own identifier (an outer one would replace it).
                         sectionRow(section)
+                            .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("dashboard.section.\(section.rawValue)")
                     }
                     .onMove { viewModel.moveSections(from: $0, to: $1) }

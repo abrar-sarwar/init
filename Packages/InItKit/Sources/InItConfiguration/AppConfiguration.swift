@@ -23,6 +23,11 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     public let syncsGoals: Bool
     /// Beta feedback and crash/error reports go to the project (migration 0043).
     public let collectsBetaReports: Bool
+    /// Profile photos and banners are uploaded to the `profile-media` bucket so other people can see them. Off until
+    /// the project has `supabase/migrations/0034_profile_media.sql`; without it pictures stay on the device. Needs
+    /// profile sync, and a project URL that is https with no path (pictures are addressed under it, so anything else
+    /// would make the app sign links for the wrong place).
+    public let storesProfileMedia: Bool
 
     public init(
         url: URL,
@@ -31,7 +36,8 @@ public struct SupabaseConfiguration: Sendable, Hashable {
         syncsFriends: Bool = false,
         offersPhoneSignIn: Bool = false,
         syncsGoals: Bool = false,
-        collectsBetaReports: Bool = false
+        collectsBetaReports: Bool = false,
+        storesProfileMedia: Bool = false
     ) {
         self.url = url
         self.anonKey = anonKey
@@ -40,6 +46,15 @@ public struct SupabaseConfiguration: Sendable, Hashable {
         self.offersPhoneSignIn = offersPhoneSignIn
         self.syncsGoals = syncsGoals
         self.collectsBetaReports = collectsBetaReports
+        self.storesProfileMedia = syncsProfiles && storesProfileMedia && Self.isBareHTTPSProject(url)
+    }
+
+    /// Whether `url` is `https://host[:port]` with an empty (or "/") path, no user, query or fragment.
+    public static func isBareHTTPSProject(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host(), !host.isEmpty else { return false }
+        let path = url.path(percentEncoded: true)
+        return (path.isEmpty || path == "/") && url.user() == nil && url.password() == nil && url.query() == nil
+            && url.fragment() == nil
     }
 }
 
@@ -67,6 +82,22 @@ public enum AIClientMode: String, Sendable, Hashable, CaseIterable {
     case mock
 }
 
+/// Where people get help and report a problem. Not secret; empty until the owner provides them, and a row with no
+/// value is not shown.
+public struct SupportConfiguration: Sendable, Hashable {
+    /// An https page opened in the app (Settings › Support › Help).
+    public let url: URL?
+    /// The address a problem report is addressed to (Settings › Support › Report a problem).
+    public let email: String?
+
+    public init(url: URL? = nil, email: String? = nil) {
+        self.url = url
+        self.email = email
+    }
+
+    public static let none = SupportConfiguration()
+}
+
 /// Everything the app needs to know about where and how it is running.
 public struct AppConfiguration: Sendable, Hashable {
     public let environment: AppEnvironment
@@ -79,6 +110,7 @@ public struct AppConfiguration: Sendable, Hashable {
     public let aiDevTools: Bool
     public let appVersion: String
     public let buildNumber: String
+    public let support: SupportConfiguration
 
     public init(
         environment: AppEnvironment,
@@ -87,8 +119,10 @@ public struct AppConfiguration: Sendable, Hashable {
         aiMode: AIClientMode = .off,
         aiDevTools: Bool = false,
         appVersion: String,
-        buildNumber: String
+        buildNumber: String,
+        support: SupportConfiguration = .none
     ) {
+        self.support = support
         self.environment = environment
         self.supabase = supabase
         self.google = google

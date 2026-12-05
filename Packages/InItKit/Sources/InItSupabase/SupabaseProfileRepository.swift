@@ -75,7 +75,7 @@ public actor SupabaseProfileRepository: ProfileRepository {
                 )
                 .in("id", values: peers.map(\.description))
                 .execute().value
-            profiles = rows.map(\.profile)
+            profiles = rows.map { withProjectPictures($0.profile) }
         }
         if userIDs.contains(viewer) {
             do {
@@ -89,7 +89,7 @@ public actor SupabaseProfileRepository: ProfileRepository {
                     .eq("id", value: viewer.description)
                     .execute().value
                 try verifyViewer(viewer)
-                ownProfile = rows.first
+                ownProfile = rows.first.map(withProjectPictures)
             } catch let error as URLError {
                 // Peer rows must always be reauthorized. Only the account owner's own row can fall back.
                 try verifyViewer(viewer)
@@ -106,8 +106,13 @@ public actor SupabaseProfileRepository: ProfileRepository {
     public func update(_ profile: UserProfile) async throws {
         let session = try await client.auth.session
         guard profile.id.rawValue == session.user.id else { throw RepositoryError.unauthorized }
+        // Pictures are not part of a whole-profile save (migration 0034): they change only through `setPicture`, so
+        // this save can never undo a picture change made meanwhile, and no device path is ever sent.
+        var descriptor = profile
+        descriptor.avatarURL = nil
+        descriptor.bannerURL = nil
         let saved: Bool = try await database(for: session)
-            .rpc("save_own_profile", params: SaveParameters(descriptor: profile)).execute().value
+            .rpc("save_own_profile", params: SaveParameters(descriptor: descriptor)).execute().value
         guard saved else { throw RepositoryError.notFound }
         // The frame and banner go through their own function, which checks ownership against the server's inventory.
         // `false` means it holds no confirmed ownership of that item; the wrapper keeps the owner's choice on this
@@ -121,6 +126,74 @@ public actor SupabaseProfileRepository: ProfileRepository {
         }
         try verifyViewer(profile.id)
         ownProfile = profile
+    }
+
+    private struct PictureParameters: Encodable {
+        let kind: String
+        let objectPath: String?
+
+        enum CodingKeys: String, CodingKey {
+            case kind
+            case objectPath = "object_path"
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(kind, forKey: .kind)
+            // Always sent (null to clear): PostgREST picks the function by the keys it receives.
+            try container.encode(objectPath, forKey: .objectPath)
+        }
+    }
+
+    /// Sets or clears one picture through `set_own_profile_picture` (0034), as an object path in the person's own
+    /// folder. Anything else (a device file, another host, someone else's folder) is refused here and by the server.
+    public func setPicture(_ url: URL?, kind: MediaKind, for userID: UserID) async throws {
+        let session = try await client.auth.session
+        guard userID.rawValue == session.user.id else { throw RepositoryError.unauthorized }
+        guard kind == .avatar || kind == .banner else { throw MediaError.unsupported }
+        let path: String?
+        if let url {
+            guard let stored = Self.picturePath(url, kind: kind, owner: userID, project: configuration.url) else {
+                throw MediaError.unsupported
+            }
+            path = stored
+        } else {
+            path = nil
+        }
+        let saved: Bool = try await database(for: session)
+            .rpc("set_own_profile_picture", params: PictureParameters(kind: kind.rawValue, objectPath: path)).execute().value
+        guard saved else { throw RepositoryError.notFound }
+        try verifyViewer(userID)
+        if var cached = ownProfile, cached.id == userID {
+            let shown = path.map { ProfileMediaPath.url(for: $0, project: configuration.url) }
+            if kind == .avatar {
+                cached.avatarURL = shown
+            } else {
+                cached.bannerURL = shown
+            }
+            ownProfile = cached
+        }
+    }
+
+    /// The object path to store for a picture URL: only a picture of that kind in the owner's own folder, given as
+    /// the stable URL on this project or as a bare path.
+    static func picturePath(_ url: URL, kind: MediaKind, owner: UserID, project: URL) -> String? {
+        ProfileMediaPath.storedPath(for: url, kind: kind, owner: owner, project: project)
+    }
+
+    /// A profile as the app uses it: a stored object path becomes the stable URL on this project (the host comes from
+    /// the app's own configuration, never from the row). Anything else a row may still hold is dropped.
+    private func withProjectPictures(_ profile: UserProfile) -> UserProfile {
+        var shown = profile
+        shown.avatarURL = Self.projectURL(profile.avatarURL, kind: .avatar, owner: profile.id, project: configuration.url)
+        shown.bannerURL = Self.projectURL(profile.bannerURL, kind: .banner, owner: profile.id, project: configuration.url)
+        return shown
+    }
+
+    static func projectURL(_ stored: URL?, kind: MediaKind, owner: UserID, project: URL) -> URL? {
+        guard let stored, stored.scheme == nil, stored.host() == nil,
+              let path = ProfileMediaPath.storedPath(for: stored, kind: kind, owner: owner, project: project) else { return nil }
+        return ProfileMediaPath.url(for: path, project: project)
     }
 
     public func isHandleAvailable(_ handle: String, excluding userID: UserID?) async throws -> Bool {

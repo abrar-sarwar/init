@@ -65,4 +65,36 @@ struct ShareableLookTests {
         try await repo.update(repo.profile(for: me))
         #expect(try await server.profile(for: me).miloAppearance?.shoesID == "none")
     }
+
+    @Test("A photo or banner that is a file on this device never reaches the server; the owner still sees it")
+    func localPicturesStayOnDevice() async throws {
+        let me = UserID()
+        let server = InMemoryProfileRepository(profiles: [UserProfile(id: me, handle: "ana", displayName: "Ana")])
+        let pictures = Box<LocalProfilePictures?>(nil)
+        let repo = ShareableLookProfileRepository(
+            wrapping: server,
+            sharedAchievements: { _ in [] },
+            loadLocalLook: { _ in nil },
+            saveLocalLook: { _, _ in },
+            loadLocalPictures: { _ in await pictures.value },
+            saveLocalPictures: { _, value in await pictures.set(value) }
+        )
+        var profile = try await repo.profile(for: me)
+        let file = URL(fileURLWithPath: "/var/mobile/media/ana-avatar.jpg")
+        let web = URL(string: "https://example.com/banner.jpg")
+        profile.avatarURL = file
+        profile.bannerURL = web
+        try await repo.update(profile)
+        let onServer = try await server.profile(for: me)
+        #expect(onServer.avatarURL == nil, "a device path is never sent")
+        #expect(onServer.bannerURL == web, "an https picture is sent as it is")
+        let seen = try await repo.profile(for: me)
+        #expect(seen.avatarURL == file && seen.bannerURL == web)
+
+        // A picture set on another device wins over this device's copy.
+        var elsewhere = onServer
+        elsewhere.avatarURL = URL(string: "https://example.com/new.jpg")
+        try await server.update(elsewhere)
+        #expect(try await repo.profile(for: me).avatarURL == elsewhere.avatarURL)
+    }
 }

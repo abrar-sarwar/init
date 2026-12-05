@@ -16,6 +16,14 @@ public final class GoalDetailViewModel {
     public private(set) var objective: Goal?
     /// Commitments added to work toward this goal.
     public private(set) var supporting: [Goal] = []
+    /// How many of those commitments are done for their current period.
+    public private(set) var supportingDone = 0
+
+    /// An outcome measured by its commitments: it has no check-in, calendar or streak of its own (ADR 0035).
+    public var isObjective: Bool {
+        !supporting.isEmpty
+    }
+
     private let dependencies: AppDependencies
 
     /// The moment the screen was last read at.
@@ -68,6 +76,14 @@ public final class GoalDetailViewModel {
         let active = await ((try? dependencies.goals.goals(ownedBy: goal.ownerID)) ?? []).filter { !$0.isArchived }
         objective = goal.objectiveID.flatMap { id in active.first { $0.id == id } }
         supporting = active.filter { $0.objectiveID == goal.id }
+        var done = 0
+        for commitment in supporting {
+            let entries = await (try? dependencies.goals.entries(for: commitment.id)) ?? []
+            if dependencies.engine.snapshot(for: commitment, entries: entries, asOf: dependencies.dateProvider.now()).isComplete {
+                done += 1
+            }
+        }
+        supportingDone = done
     }
 
     public var canUseHealth: Bool {
@@ -129,28 +145,34 @@ public struct GoalDetailView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.xl) {
-                hero
-                actions
-                miloLine
-                stats
-                relatedGoals
-                GoalCalendarCard(
-                    goal: viewModel.goal, entries: viewModel.entries, now: viewModel.now, commitments: viewModel.commitments
-                ) { day in
-                    // Past days of a measured goal come from the source, not from a sheet.
-                    guard TrackingPolicy(for: viewModel.goal).allowsManualCheckIn else { return }
-                    checkInDate = day
-                    showCheckIn = true
-                }
-                GoalTrackingCard(goal: viewModel.goal, dependencies: dependencies) {
-                    Task { await viewModel.load()
-                        onChanged()
+                if viewModel.isObjective {
+                    // An outcome is measured by its commitments: no check-in, calendar or streak of its own.
+                    objectiveHero
+                    relatedGoals
+                } else {
+                    hero
+                    actions
+                    miloLine
+                    stats
+                    relatedGoals
+                    GoalCalendarCard(
+                        goal: viewModel.goal, entries: viewModel.entries, now: viewModel.now, commitments: viewModel.commitments
+                    ) { day in
+                        // Past days of a measured goal come from the source, not from a sheet.
+                        guard TrackingPolicy(for: viewModel.goal).allowsManualCheckIn else { return }
+                        checkInDate = day
+                        showCheckIn = true
                     }
+                    GoalTrackingCard(goal: viewModel.goal, dependencies: dependencies) {
+                        Task { await viewModel.load()
+                            onChanged()
+                        }
+                    }
+                    if viewModel.canUseHealth {
+                        healthCard
+                    }
+                    history
                 }
-                if viewModel.canUseHealth {
-                    healthCard
-                }
-                history
             }
             .padding(.horizontal, Spacing.screenMargin)
             .padding(.bottom, Spacing.tabBarClearance)
@@ -213,6 +235,27 @@ public struct GoalDetailView: View {
         .task { await viewModel.load() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.goalDetail")
+    }
+
+    /// An outcome's hero: how many of its commitments are done, never a check-in of its own.
+    private var objectiveHero: some View {
+        let total = viewModel.supporting.count, done = viewModel.supportingDone
+        return Card(tinted: true) {
+            HStack(spacing: Spacing.lg) {
+                ProgressRing(progress: total == 0 ? 0 : Double(done) / Double(total), size: 84, lineWidth: 10)
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text("\(done) of \(total) done").font(Typography.title2).foregroundStyle(colors.textPrimary)
+                    Text("Your commitments for this goal, each in its own period.").font(Typography.subheadline)
+                        .foregroundStyle(colors.textSecondary)
+                    FlowLayout(spacing: Spacing.xs) {
+                        Chip(viewModel.goal.category.displayName, systemImage: viewModel.goal.category.symbolName)
+                        VisibilityChip(viewModel.goal.visibility)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("goal.objectiveProgress")
     }
 
     private var hero: some View {

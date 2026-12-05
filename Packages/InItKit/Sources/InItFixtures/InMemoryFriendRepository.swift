@@ -11,10 +11,13 @@ public actor InMemoryFriendRepository: FriendRepository {
     private let people: [FriendProfile]
     private let blocks: (any BlockRepository)?
     private var requests: [Request] = []
+    /// Sample people already friends with whoever is signed in, for developer previews and UI walkthroughs.
+    private var friendsOfEveryone: Set<UserID>
 
-    public init(people: [FriendProfile], blocks: (any BlockRepository)? = nil) {
+    public init(people: [FriendProfile], blocks: (any BlockRepository)? = nil, friendsOfEveryone: Set<UserID> = []) {
         self.people = people
         self.blocks = blocks
+        self.friendsOfEveryone = friendsOfEveryone
     }
 
     private func canSee(_ person: UserID, viewer: UserID) async -> Bool {
@@ -51,10 +54,20 @@ public actor InMemoryFriendRepository: FriendRepository {
                 ))
             }
         }
+        for person in people where friendsOfEveryone.contains(person.id) && !result.contains(where: { $0.person.id == person.id }) {
+            if await canSee(person.id, viewer: viewer) {
+                result.append(FriendConnection(person: person, status: .friends))
+            }
+        }
         return result.sorted { $0.person.handle < $1.person.handle }
     }
 
     public func apply(_ action: FriendshipAction, to person: UserID, viewer: UserID) async throws {
+        if action == .remove, friendsOfEveryone.contains(person),
+           !requests.contains(where: { Set([$0.from, $0.to]) == Set([person, viewer]) }) {
+            friendsOfEveryone.remove(person)
+            return
+        }
         guard people.contains(where: { $0.id == person }), people.contains(where: { $0.id == viewer }),
               await canSee(person, viewer: viewer) else { throw RepositoryError.unauthorized }
         let index = requests.firstIndex { Set([$0.from, $0.to]) == Set([person, viewer]) }

@@ -75,6 +75,8 @@ public enum LocalDataRegistry {
         Entry("onboarding-drafts", .wipedOnDeletion),
         Entry("milo-look-", prefix: true, .wipedOnDeletion, wholesale: true),
         Entry("profile-cosmetics-", prefix: true, .wipedOnDeletion, wholesale: true),
+        Entry("profile-pictures-", prefix: true, .wipedOnDeletion, wholesale: true),
+        Entry("profile-media-copies", .wipedOnDeletion, wholesale: true),
         Entry("inbox-", prefix: true, .wipedOnDeletion, wholesale: true),
         // One file per account: notification history, delivery log, preferences (LocalNotificationBookStore).
         Entry("notifications-", prefix: true, .wipedOnDeletion, wholesale: true),

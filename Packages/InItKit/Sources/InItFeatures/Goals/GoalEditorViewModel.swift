@@ -1131,6 +1131,9 @@ public final class GoalEditorViewModel {
         }
         guard found != objective else { return }
         objective = found
+        if let found, category == .other {
+            category = found.category
+        }
         chosenRecommendations = []
         refreshRecommendations()
     }

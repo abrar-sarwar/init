@@ -10,13 +10,14 @@ Project `gsrjkyklwiviisdonncn` (the friends-beta project):
 
 | | State |
 |---|---|
-| Migrations | 0001–0030 and 0041–0043 applied. **0031, 0040, 0044 not applied.** (0045 is the beta's, not applied yet.) |
+| Migrations | 0001–0030, 0032 (notifications session), 0041–0043 and 0045 (beta) applied (per the beta session, 2026-12-05). **0031, 0040, 0044 not applied.** |
 | Edge Functions | none |
 | Secrets | none |
-| `supabase db push --include-all --dry-run` | would apply exactly 0031, 0040, 0044 (plus 0045 once it's in this branch's tree and not applied) |
+| `scripts/ai-hosted-setup.sh plan` (staged dry run, 2026-12-05) | would apply exactly 0031, 0040, 0044. The staging copy also carries 0032 (from the notification branch) and 0045, because db push refuses when a hosted version has no local file |
 
 The hosted order is unusual: 0031/0040/0044 will land **after** 0041–0043. That order was tested on a throwaway local
 stack (migrations renamed to force it): all migrations apply and **all 30 SQL test files pass**.
+That test predates 0032 and 0045 on hosted: **rerun it with both present before `migrate`.**
 
 ## Why the gateway stays on Supabase
 

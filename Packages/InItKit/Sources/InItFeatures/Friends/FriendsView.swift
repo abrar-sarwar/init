@@ -261,17 +261,7 @@ public struct FriendsView: View {
     private func row(_ viewModel: FriendsViewModel, _ person: FriendProfile, status: FriendConnection.Status?) -> some View {
         HStack(spacing: Spacing.md) {
             NavigationLink {
-                FriendProfileView(
-                    person: person,
-                    status: status,
-                    presence: viewModel.presence(of: person),
-                    dependencies: dependencies
-                ) { action in
-                    switch action {
-                    case let .friendship(change): await viewModel.apply(change, to: person)
-                    case .block: await viewModel.block(person)
-                    }
-                }
+                profile(viewModel, person, status: status)
             } label: {
                 HStack(spacing: Spacing.sm) {
                     FriendAvatar(person: person, presence: status == .friends ? viewModel.presence(of: person) : nil)
@@ -300,6 +290,29 @@ public struct FriendsView: View {
         .padding(.vertical, Spacing.xxs)
     }
 
+    /// A person's profile. A mutual friend named on it opens their own profile the same way.
+    private func profile(_ viewModel: FriendsViewModel, _ person: FriendProfile, status: FriendConnection.Status?) -> FriendProfileView {
+        FriendProfileView(
+            person: person,
+            status: status,
+            presence: viewModel.presence(of: person),
+            dependencies: dependencies,
+            openPerson: { other in
+                let known = viewModel.connections.first { $0.person.id == other.id }
+                return profile(viewModel, known?.person ?? other, status: known?.status)
+            }
+        ) { action in
+            switch action {
+            case let .friendship(change):
+                await viewModel.apply(change, to: person)
+                return viewModel.status(of: person)
+            case .block:
+                await viewModel.block(person)
+                return nil
+            }
+        }
+    }
+
     private func action(
         _ viewModel: FriendsViewModel,
         _ title: String,
@@ -320,9 +333,8 @@ struct FriendAvatar: View {
     let presence: FriendPresence?
 
     var body: some View {
-        let letters = person.displayName.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
         FramedAvatar(
-            initials: letters.isEmpty ? "?" : letters, url: person.avatarURL, size: Size.minimumTouchTarget,
+            initials: PersonInitials.display(for: person.displayName), url: person.shownPicture(.avatar), size: Size.minimumTouchTarget,
             frameID: person.equippedFrameID
         )
         .overlay(alignment: .bottomTrailing) {
@@ -330,98 +342,5 @@ struct FriendAvatar: View {
                 PresenceDot(presence)
             }
         }
-    }
-}
-
-/// One person: who they are, where you stand with them, and what you can do.
-struct FriendProfileView: View {
-    enum Action {
-        case friendship(FriendshipAction)
-        case block
-    }
-
-    let person: FriendProfile
-    let status: FriendConnection.Status?
-    let presence: FriendPresence
-    var dependencies: AppDependencies?
-    let perform: (Action) async -> Void
-    @State private var confirmBlock = false
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.lg) {
-                // The banner they wear, when the server said this viewer may see it (accepted friends only).
-                if ProfileBannerStyle(rewardID: person.equippedBannerID) != nil {
-                    ProfileBannerView(rewardID: person.equippedBannerID, height: 110)
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-                        .accessibilityIdentifier("friend.banner")
-                }
-                HStack(spacing: Spacing.md) {
-                    FriendAvatar(person: person, presence: status == .friends ? presence : nil)
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text(person.displayName).font(Typography.title3).foregroundStyle(colors.textPrimary)
-                        Text("@\(person.handle)").font(Typography.footnote).foregroundStyle(colors.textSecondary)
-                        if status == .friends {
-                            Text(presence.title).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                                .accessibilityIdentifier("friend.presence")
-                        }
-                    }
-                }
-                if let bio = person.bio, !bio.isEmpty {
-                    Text(bio).font(Typography.body).foregroundStyle(colors.textSecondary)
-                }
-                // Goals and progress stay private unless the person shared them with a circle you're both in.
-                Label("Their goals are private unless they share them with a circle you're in.", systemImage: "lock")
-                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
-                VStack(spacing: Spacing.sm) {
-                    switch status {
-                    case .none:
-                        button("Add friend", .friendship(.request), id: "friend.add")
-                    case .incoming:
-                        button("Accept request", .friendship(.accept), id: "friend.accept")
-                        button("Decline", .friendship(.decline), variant: .secondary, id: "friend.decline")
-                    case .outgoing:
-                        button("Cancel request", .friendship(.remove), variant: .secondary, id: "friend.cancel")
-                    case .friends:
-                        if let dependencies {
-                            NavigationLink { DirectChatView(friend: person, dependencies: dependencies) } label: {
-                                Label("Message", systemImage: "bubble.left")
-                            }
-                            .buttonStyle(.inIt(.primary, fullWidth: true))
-                            .accessibilityIdentifier("friend.message")
-                        }
-                        ShareLink(item: "Find me on InIt: @\(person.handle)") { Label("Share profile", systemImage: "square.and.arrow.up") }
-                            .buttonStyle(.inIt(.secondary, fullWidth: true))
-                        button("Remove friend", .friendship(.remove), variant: .secondary, id: "friend.remove")
-                    }
-                    Button("Block @\(person.handle)", role: .destructive) { confirmBlock = true }
-                        .buttonStyle(.inIt(.destructive, fullWidth: true))
-                        .accessibilityIdentifier("friend.block")
-                }
-            }
-            .padding(Spacing.screenMargin)
-        }
-        .background(colors.background)
-        .navigationTitle(person.displayName)
-        .inlineTitle()
-        .confirmationDialog("Block @\(person.handle)?", isPresented: $confirmBlock, titleVisibility: .visible) {
-            Button("Block", role: .destructive) {
-                Task {
-                    await perform(.block)
-                    dismiss()
-                }
-            }
-        } message: {
-            Text("You won't see each other anywhere in InIt, and any friendship ends. They aren't told.")
-        }
-        .accessibilityIdentifier("screen.friendProfile")
-    }
-
-    private func button(_ title: String, _ action: Action, variant: ButtonVariant = .primary, id: String) -> some View {
-        Button(title) { Task { await perform(action) } }
-            .buttonStyle(.inIt(variant, fullWidth: true))
-            .accessibilityIdentifier(id)
     }
 }

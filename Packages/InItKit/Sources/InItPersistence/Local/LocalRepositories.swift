@@ -266,6 +266,13 @@ public actor LocalProfileRepository: ProfileRepository, LocalDataWiping {
             value = seed
             await store.save(value, key: "profiles")
         }
+        // Photos and banners are files in this store's media folder. iOS can move the app's container on an update or
+        // restore, so a stored file URL is pointed back into the folder where the file now is.
+        let media = store.mediaDirectory
+        for index in value.indices {
+            value[index].avatarURL = MediaLocation.rebased(value[index].avatarURL, into: media)
+            value[index].bannerURL = MediaLocation.rebased(value[index].bannerURL, into: media)
+        }
         profiles = value
         return value
     }

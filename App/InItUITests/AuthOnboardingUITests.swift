@@ -24,6 +24,7 @@ final class AuthOnboardingUITests: XCTestCase {
         UITestSupport.tab("Profile", in: relaunched).tap()
         XCTAssertTrue(relaunched.navigationBars["Profile"].waitForExistence(timeout: 5))
         UITestSupport.snap("09a-profile", in: self)
+        UITestSupport.openSettings(relaunched)
         UITestSupport.tap("profile.signOut", in: relaunched)
         XCTAssertTrue(relaunched.buttons["auth.start"].waitForExistence(timeout: 5), "back at welcome after sign out")
         UITestSupport.snap("09-signed-out-welcome", in: self)

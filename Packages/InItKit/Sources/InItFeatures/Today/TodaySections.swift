@@ -36,40 +36,57 @@ struct TodayStat: View {
     }
 }
 
-/// The face of a quick action: a symbol over a word, equal width with its neighbours.
-struct QuickActionLabel: View {
-    let title: String
-    let systemImage: String
-    let isPrimary: Bool
+/// The full-width Check in button on Today, saying how many commitments are still waiting.
+struct CheckInBarLabel: View {
+    let detail: String
     @Environment(\.colors) private var colors
 
     var body: some View {
-        VStack(spacing: Spacing.xs) {
-            Image(systemName: systemImage).font(Typography.headline)
-            Text(title).font(Typography.caption).lineLimit(1).minimumScaleFactor(0.8)
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: "checkmark.circle.fill").font(Typography.title3)
+            Text("Check in").font(Typography.headline)
+            Spacer(minLength: Spacing.xs)
+            Text(detail).font(Typography.subheadline)
         }
-        .foregroundStyle(isPrimary ? colors.textOnAccent : colors.textPrimary)
+        .foregroundStyle(colors.textOnAccent)
+        .padding(.horizontal, Spacing.md)
         .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget + Spacing.md)
-        .background(isPrimary ? colors.accentStrong : colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            if !isPrimary {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline)
-            }
-        }
+        .background(colors.accentStrong, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 }
 
-struct QuickAction: View {
-    let title: String
-    let systemImage: String
-    var isPrimary = false
-    let action: () -> Void
+/// An outcome on Today: its name and how its commitments are going. It opens the goal; there is nothing to check in.
+struct ObjectiveRow: View {
+    let progress: TodayViewModel.ObjectiveProgress
+    @Environment(\.colors) private var colors
+
+    private var fraction: Double {
+        progress.total == 0 ? 0 : Double(progress.done) / Double(progress.total)
+    }
+
+    private var detail: String {
+        progress.total == 0 ? "Nothing asked of it today" : "\(progress.done) of \(progress.total) commitments done today"
+    }
 
     var body: some View {
-        Button(action: action) { QuickActionLabel(title: title, systemImage: systemImage, isPrimary: isPrimary) }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
+        HStack(spacing: Spacing.md) {
+            IconBadge(systemImage: progress.goal.category.symbolName, tint: progress.goal.category.badgeTint, size: Size.miloRow)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(progress.goal.title).font(Typography.headline).foregroundStyle(colors.textPrimary)
+                    .multilineTextAlignment(.leading)
+                ProgressView(value: fraction).tint(colors.accentStrong)
+                Text(detail).font(Typography.footnote).foregroundStyle(colors.textSecondary)
+            }
+            Image(systemName: "chevron.right").font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(Spacing.md)
+        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(progress.goal.title), \(detail)")
+        .accessibilityHint("Opens the goal")
     }
 }
 

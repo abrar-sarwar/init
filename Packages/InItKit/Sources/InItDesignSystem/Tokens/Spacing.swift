@@ -40,6 +40,9 @@ public enum Size {
     public static let progressBarHeight: CGFloat = 8
     public static let iconBadge: CGFloat = 44
     public static let tabBarHeight: CGFloat = 64
+    /// A person's banner across the top of their profile, and the picture that overlaps its lower edge.
+    public static let profileBanner: CGFloat = 140
+    public static let profileAvatar: CGFloat = 84
     /// Milo at the sizes he most often appears.
     public static let miloHero: CGFloat = 168
     public static let miloStage: CGFloat = 120
@@ -84,4 +87,11 @@ public enum Size {
     public static let tourSegmentHeight: CGFloat = 5
     /// What the guide group is assumed to measure until it has been measured (Milo plus a two-line bubble).
     public static let tourGuideEstimate: CGFloat = 150
+    /// The photo crop screen: the window's width for a round picture and for a banner, how far the window's outline
+    /// sits inside it, and the widths of the small previews underneath (round: profile, list, inline sizes).
+    public static let cropWindowRound: CGFloat = 280
+    public static let cropWindowBanner: CGFloat = 320
+    public static let cropWindowInset: CGFloat = 6
+    public static let cropPreviewsRound: [CGFloat] = [72, 44, 28]
+    public static let cropPreviewsBanner: [CGFloat] = [200]
 }

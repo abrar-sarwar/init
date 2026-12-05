@@ -119,7 +119,7 @@ struct DirectChatView: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: Spacing.xs) {
                     FramedAvatar(
-                        initials: String(viewModel.friend.displayName.prefix(1)).uppercased(), url: viewModel.friend.avatarURL,
+                        initials: String(viewModel.friend.displayName.prefix(1)).uppercased(), url: viewModel.friend.shownPicture(.avatar),
                         size: Size.miloInline + Spacing.xs, frameID: viewModel.frameID
                     )
                     Text(viewModel.friend.displayName).font(Typography.headline).foregroundStyle(colors.textPrimary)
