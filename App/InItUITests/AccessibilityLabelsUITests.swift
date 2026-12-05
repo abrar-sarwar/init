@@ -17,14 +17,18 @@ final class AccessibilityLabelsUITests: XCTestCase {
 
         // Today: icon-only buttons say what they are.
         XCTAssertTrue(element("today.notifications", in: app).waitForExistence(timeout: 10))
-        XCTAssertTrue(element("today.notifications", in: app).label.hasPrefix("Notifications"), element("today.notifications", in: app).label)
+        XCTAssertTrue(
+            element("today.notifications", in: app).label.hasPrefix("Notifications"),
+            element("today.notifications", in: app).label
+        )
         XCTAssertEqual(element("today.milo.avatar", in: app).label, "Your Milo")
         XCTAssertEqual(element("today.newGoal", in: app).label, "New goal")
         let checkIn = element("today.quick.checkIn", in: app)
         if checkIn.waitForExistence(timeout: 4) {
             XCTAssertTrue(checkIn.label.hasPrefix("Check in, "), checkIn.label)
         }
-        let rowButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.quick.' AND identifier != 'today.quick.checkIn'"))
+        let rowButtons = app.buttons
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'today.quick.' AND identifier != 'today.quick.checkIn'"))
         for index in 0 ..< rowButtons.count {
             let button = rowButtons.element(boundBy: index)
             XCTAssertTrue(["Quick check-in", "Log progress"].contains(button.label), "\(button.identifier): \(button.label)")

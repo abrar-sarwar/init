@@ -90,7 +90,10 @@ struct SettingsActionsTests {
         var deps = AppDependencies.preview
         let me = deps.currentUserID
         deps.auth = FixedSessionAuthRepository(session: AuthSession(userID: me, email: "sam@example.com", expiresAt: nil))
-        deps.dataWipers = LocalDataWipers(health: [RecordingWiper(name: "health", log: wiped)], account: [RecordingWiper(name: "account", log: wiped)])
+        deps.dataWipers = LocalDataWipers(
+            health: [RecordingWiper(name: "health", log: wiped)],
+            account: [RecordingWiper(name: "account", log: wiped)]
+        )
         let session = SessionController(dependencies: deps)
         await session.refresh()
         #expect(session.phase.session?.userID == me)
@@ -111,7 +114,10 @@ struct SettingsActionsTests {
         var deps = AppDependencies.preview
         let me = deps.currentUserID
         deps.auth = FixedSessionAuthRepository(session: AuthSession(userID: me, email: "sam@example.com", expiresAt: nil))
-        deps.dataWipers = LocalDataWipers(health: [RecordingWiper(name: "health", log: wiped)], account: [RecordingWiper(name: "account", log: wiped)])
+        deps.dataWipers = LocalDataWipers(
+            health: [RecordingWiper(name: "health", log: wiped)],
+            account: [RecordingWiper(name: "account", log: wiped)]
+        )
         let session = SessionController(dependencies: deps)
         await session.refresh()
         let settings = SettingsViewModel(dependencies: deps, hasSession: true)
@@ -162,14 +168,30 @@ struct SettingsActionsTests {
         deps.goals = EveryGoal()
         deps.reminders = InMemoryReminderScheduler()
         let target = GoalTarget(metric: .completion, value: 1, cadence: .daily)
-        let morning = Goal(ownerID: me, title: "Stretch", category: .wellness, target: target,
-                           schedule: GoalSchedule(reminders: [ReminderTime(hour: 7, minute: 0), ReminderTime(hour: 21, minute: 30)]))
+        let morning = Goal(
+            ownerID: me,
+            title: "Stretch",
+            category: .wellness,
+            target: target,
+            schedule: GoalSchedule(reminders: [ReminderTime(hour: 7, minute: 0), ReminderTime(hour: 21, minute: 30)])
+        )
         let silent = Goal(ownerID: me, title: "Journal", category: .wellness, target: target, schedule: GoalSchedule(reminders: []))
         let unscheduled = Goal(ownerID: me, title: "Walk", category: .fitness, target: target)
-        let archived = Goal(ownerID: me, title: "Old habit", category: .other, target: target, isArchived: true,
-                            schedule: GoalSchedule(reminders: [ReminderTime(hour: 8, minute: 0)]))
-        let someoneElses = Goal(ownerID: UserID(), title: "Not mine", category: .other, target: target,
-                                schedule: GoalSchedule(reminders: [ReminderTime(hour: 9, minute: 0)]))
+        let archived = Goal(
+            ownerID: me,
+            title: "Old habit",
+            category: .other,
+            target: target,
+            isArchived: true,
+            schedule: GoalSchedule(reminders: [ReminderTime(hour: 8, minute: 0)])
+        )
+        let someoneElses = Goal(
+            ownerID: UserID(),
+            title: "Not mine",
+            category: .other,
+            target: target,
+            schedule: GoalSchedule(reminders: [ReminderTime(hour: 9, minute: 0)])
+        )
         for goal in [morning, silent, unscheduled, archived, someoneElses] {
             try await deps.goals.save(goal)
         }
@@ -181,7 +203,7 @@ struct SettingsActionsTests {
     }
 
     @Test("Circle activity: shown once the person is in a circle; the screen it opens saves that circle's preferences")
-    func circleActivity() async throws {
+    func circleActivity() async {
         var stranger = AppDependencies.preview
         stranger.currentUserID = UserID()
         let lonely = SettingsViewModel(dependencies: stranger, hasSession: true)

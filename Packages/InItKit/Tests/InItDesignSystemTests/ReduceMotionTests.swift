@@ -83,7 +83,7 @@ struct ReduceMotionTests {
             #expect(png(reduced) == png(again))
 
             // Without it, the burst is animated and starts with every piece at the centre.
-            let animatedExtent = paintedExtent(try render(burst, reduceMotion: false, side: 300))
+            let animatedExtent = try paintedExtent(render(burst, reduceMotion: false, side: 300))
             #expect(animatedExtent.width < reducedExtent.width / 2, "animated confetti at its first frame: \(animatedExtent)")
         }
 
@@ -94,8 +94,11 @@ struct ReduceMotionTests {
             let moving = try png(render(badge, reduceMotion: false, side: 96))
             // Reduced: the band rests on the badge, as on a badge that never animates. Animated: it starts off the
             // badge and sweeps across, so the first frame differs.
-            let still = try png(render(AchievementBadgeView(artworkID: "pod-open", rarity: .epic, size: 96, animated: false),
-                                       reduceMotion: false, side: 96))
+            let still = try png(render(
+                AchievementBadgeView(artworkID: "pod-open", rarity: .epic, size: 96, animated: false),
+                reduceMotion: false,
+                side: 96
+            ))
             #expect(reduced == still)
             #expect(moving != reduced)
         }
