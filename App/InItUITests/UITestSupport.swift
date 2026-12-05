@@ -348,8 +348,10 @@ enum UITestSupport {
         XCTAssertTrue(app.staticTexts["Less logging. More living."].exists, file: file, line: line)
         // Only the readings the person's commitments could use are listed. When none could (everything
         // is checked in by hand) the step says so and has nothing to connect.
-        let titles = ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"]
-        let listed = titles.filter { everything.matching(NSPredicate(format: "label == %@", $0)).firstMatch.exists }
+        // Matched by identifier, not title: the readings depend on the commitment (a running goal lists
+        // "Running workouts"), so a fixed list of titles goes stale.
+        let listed = everything.matching(NSPredicate(format: "identifier BEGINSWITH %@", "onboarding.health.category."))
+            .allElementsBoundByIndex
         let nothingToCount = everything["onboarding.health.nothingToCount"].exists
         XCTAssertTrue(
             nothingToCount != !listed.isEmpty,
