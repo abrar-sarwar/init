@@ -25,6 +25,7 @@ public struct MiloAvatarView: View {
     @Environment(\.miloStyle) private var environmentStyle
     @Environment(\.reducedMotionEnabled) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOffScreen) private var isOffScreen
     @State private var pop = false
 
     /// - Parameter style: `nil` wears the signed-in user's Milo from the environment.
@@ -58,7 +59,7 @@ public struct MiloAvatarView: View {
     }
 
     private var still: Bool {
-        reduceMotion || !animated || scenePhase == .background
+        reduceMotion || !animated || scenePhase == .background || isOffScreen
     }
 
     private var style: MiloStyle {

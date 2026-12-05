@@ -43,7 +43,9 @@ public struct RootTabView: View {
         self.onReplayTutorial = onReplayTutorial
         _selection = State(initialValue: initialTab)
         _visited = State(initialValue: [initialTab])
-        _today = State(initialValue: TodayViewModel(dependencies: dependencies))
+        let today = TodayViewModel(dependencies: dependencies)
+        today.isInFront = initialTab == .today
+        _today = State(initialValue: today)
         _explore = State(initialValue: ClipsFeedViewModel(dependencies: dependencies))
         _milo = State(initialValue: MiloViewModel(dependencies: dependencies))
         _circles = State(initialValue: CirclesViewModel(dependencies: dependencies))
@@ -76,6 +78,7 @@ public struct RootTabView: View {
                     // Each tab's first screen hands `floatingBarClearance` to its own navigation
                     // stack, so every screen in the tab, pushed ones included, ends above the bar.
                     content(for: tab)
+                        .environment(\.isOffScreen, tab != selection)
                         .opacity(tab == selection ? 1 : 0)
                         .allowsHitTesting(tab == selection)
                         .accessibilityHidden(tab != selection)
@@ -115,6 +118,7 @@ public struct RootTabView: View {
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: bar.isHidden)
         .onChange(of: selection) { _, tab in
+            today.isInFront = tab == .today
             // A tab seen before is kept alive, so it is refreshed as it comes back to the front:
             // what changed elsewhere (a goal added, a circle joined, someone blocked) is there on
             // arrival. A tab opening for the first time loads itself.
