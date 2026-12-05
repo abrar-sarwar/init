@@ -19,13 +19,24 @@ REF="${SUPABASE_PROJECT_REF:-gsrjkyklwiviisdonncn}"
 SECRETS_SRC="${INIT_AI_SECRETS:-supabase/functions/.env}"
 STATE="${INIT_AI_HOSTED_HOME:-$HOME/.init-ai-hosted}"
 die() { echo "error: $*" >&2; exit 1; }
-# Pushes use a staging copy of the migrations: everything up to 0044 (0031, 0040, 0044 are the AI set), and nothing
-# later unless named in INIT_EXTRA_APPROVED (e.g. "0045"), so one push never carries another session's unapproved file.
+# Pushes use a staging copy of the migrations, so one push never carries another session's unapproved file:
+#  - this tree's files up to 0044 (0031, 0040, 0044 are the AI set);
+#  - files already applied on hosted by other sessions (db push refuses if a remote version has no local file):
+#    0045 from this tree, and 0032 from the notification branch (INIT_REMOTE_APPLIED_FROM, "version=git-ref");
+#  - anything later only if named in INIT_EXTRA_APPROVED (e.g. "0046").
+APPLIED_ELSEWHERE="${INIT_APPLIED_ELSEWHERE:-0045}"
+REMOTE_APPLIED_FROM="${INIT_REMOTE_APPLIED_FROM:-0032=6cf3edf}"
 stage() {
   local dir="$STATE/push"; rm -rf "$dir"; mkdir -p "$dir/supabase/migrations"
   for f in supabase/migrations/*.sql; do
     n="$(basename "$f" | cut -c1-4)"
-    if [ "$n" -le 44 ] 2>/dev/null || [[ " ${INIT_EXTRA_APPROVED:-} " == *" $n "* ]]; then cp "$f" "$dir/supabase/migrations/"; fi
+    if [ "$n" -le 44 ] 2>/dev/null || [[ " $APPLIED_ELSEWHERE ${INIT_EXTRA_APPROVED:-} " == *" $n "* ]]; then cp "$f" "$dir/supabase/migrations/"; fi
+  done
+  for pair in $REMOTE_APPLIED_FROM; do
+    v="${pair%%=*}"; ref="${pair#*=}"
+    path="$(git ls-tree --name-only "$ref" supabase/migrations/ | grep "/${v}_" | head -1)"
+    [ -n "$path" ] || die "migration $v not found in $ref (git fetch first)"
+    git show "$ref:$path" > "$dir/$path"
   done
   echo "$dir"
 }
