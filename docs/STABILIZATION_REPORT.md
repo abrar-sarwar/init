@@ -842,3 +842,113 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
   - The photosPicker opening from the confirmation dialog's action.
   - A real Supabase upload or sync of pictures. None exists; see the gaps.
   - Two accounts (that nobody else can edit) beyond the unit tests and the existing server function.
+
+## Phase 13: test gaps closed (branch `stabilize/release-checks`)
+
+Tests added for the requirements a coverage audit found tested only weakly. Only tests and test tooling changed; no
+production code changed.
+
+### Req 12: weight setup only when relevant
+`Packages/InItKit/Tests/InItFeaturesTests/WeightSetupRelevanceTests.swift` (suite "Req 12: weight setup only when relevant").
+The New Goal form shows `WeightSetupFields` exactly when `healthKind?.weightDirection` is set (GoalEditorView), so the
+tests check that value and what saving writes.
+- Typing "Lose weight" recognises the outcome and offers the weight setup without applying it; taking it sets
+  `healthKind == .loseWeight`, direction `.lose`, and keeps the outcome.
+- Picking "Lose weight" saves a goal with `healthKind == .loseWeight`, a `WeightPlan` (direction, start and goal weight) and
+  the current weight.
+- Gain and maintain weight get their own directions; only those three kinds, and only the lose and gain outcomes, lead to
+  weight questions.
+- A reading goal and a steps goal never get weight fields; the steps goal saves no plan and no measurement.
+- Leaving the weight setup clears the answers.
+- Onboarding asks no weight questions: "I want to lose weight" offers the weight commitment first, and confirming it plants
+  a plain goal (no `healthKind`), with no plan and no health profile. Weight setup is left for New Goal.
+
+### Req 16: Settings rows do what they say
+`Packages/InItKit/Tests/InItFeaturesTests/SettingsActionsTests.swift` (suite "Req 16: Settings rows perform their actions"),
+next to the existing `SettingsTests` (row map, hiding) and `SupportRowsTests` (Help, Report a problem).
+- Theme: saved on the latest stored profile without undoing a change made elsewhere; a failed save shows the error and
+  keeps the saved theme.
+- Show my Milo: off and on, each saved.
+- Blocked people: the screen Settings opens lists this account's blocks; unblocking removes one only.
+- Sign out: the session ends and only the Health and location wipers run (goals and account data stay).
+- Delete account: the sheet Settings builds is armed only by the loaded username and deletes through the session (both
+  wipes run, the session ends).
+- Notification permission: each iOS answer is read and worded ("Allowed", "Off in iOS Settings", "Not asked yet", "Not
+  available").
+- Goal reminders: exactly the active goals with reminders, with their times (not silent, unscheduled, archived or
+  someone else's goals).
+- Circle activity: hidden with no circle, shown with one; the screen it opens saves the circle's preference.
+- Milo & AI: shown only where Milo runs; the screen's model turns AI on and off, saved per person.
+- Send feedback: shown only with both the feedback service and diagnostics.
+- Pure navigation (Today dashboard, frames and banners, achievements, Health, activity log, meals): views build their models
+  from Settings' own dependencies; the dashboard editor is checked to open on this account's saved arrangement. The others
+  are only `NavigationLink`s and sheets with nothing to assert without UI; their own suites test those screens.
+- The colour scheme row (light, dark, system) is `@AppStorage`; `AppearancePreferenceTests` covers the preference.
+  Replay tour and version are display or tutorial hooks; not tested here.
+
+### Req 20: data survives migrations and app updates
+- **Server.** `scripts/db-upgrade-test.sh <container> [cutoff]` with `supabase/tests/upgrade/seed_0030.sql` and
+  `supabase/tests/upgrade/verify_upgraded.sql`. It resets a disposable database like `db-test.sh`, applies 0001-0030,
+  commits realistic rows (five accounts; avatars as an old device path, an https URL, an own-folder path and another
+  person's path; friendships; blocks including a mutual block and blocks across friendships; a circle with an owner-written
+  admin row; shared, private and archived goals; manual, Health and place check-ins; period completions; discovery
+  settings), then applies 0031-0045 in filename order and checks: every row kept; 0033 block snapshots backfilled (empty
+  for the mutual block); 0034 keeps only own-folder pictures; 0035 ends exactly the friendships a block spans; 0042 leaves
+  existing memberships alone and hides Health and place check-ins from a circle-mate while the owner reads all; what each
+  person reads through `list_friend_connections` and `my_blocked_people`; and that the new rules apply to the old rows.
+  The storage stand-ins are inline in the script, like `db-test.sh`'s auth stand-ins (the bare image has an empty
+  `storage` schema). The upgrade files live in a subfolder so `db-test-stack.sh` (which runs `supabase/tests/*.sql`) does
+  not pick them up.
+- **App.** `Packages/InItKit/Tests/InItPersistenceTests/LegacyStoreUpgradeTests.swift`. The files are the real output of
+  the shipped builds: `release/accountability-rc1` (02078bd) and `release/alpha-1` (30027c9) InItCore and InItPersistence,
+  taken with `git archive`, built in a scratch package, writing through their own `LocalGoalRepository`,
+  `LocalProfileRepository` and `LocalDashboardStore`. The current build reads every goal field (schedule, reminders, time
+  zone, archived goal), every check-in (sources, evidence, note), the profile (Milo look, Milo visibility, interests; the
+  photo URL from the old container is pointed into the new media folder) and the arranged dashboard (with today's
+  sections in default order). Nothing is quarantined, and the first save rewrites the store without loss.
+
+### Req 22: Reduce Motion and accessibility labels
+- `Packages/InItKit/Tests/InItDesignSystemTests/ReduceMotionTests.swift` (suite "Req 22: Reduce Motion"):
+  `reducedMotionEnabled` follows the system setting alone (`_accessibilityReduceMotion`, the writable side of
+  `accessibilityReduceMotion`); the developer toggle works in debug builds only; every shared animation token is off under
+  Reduce Motion. Rendered with ImageRenderer (as the other design-system tests do), with the system setting on: confetti is
+  drawn already scattered and stays the same picture (without it, the first frame has every piece at the centre); an epic
+  badge's shimmer band rests as on a still badge.
+- `App/InItUITests/AccessibilityLabelsUITests.swift`: Today (notifications, Milo, New goal, check-in buttons), New Goal
+  (area, cancel, save) and a friend's profile (picture, block, message) have spoken labels.
+
+### Still unverified
+- `AccessibilityLabelsUITests` compiles (iOS build-for-testing) but was **not run**: machine load stayed far above the
+  agreed ~150 ceiling (readings 220-880) for the whole session. Until it runs, the labels on Today, New Goal and the
+  friend profile are checked only by reading the source.
+- The macOS accessibility tree is empty for SwiftUI views in package tests, so labels cannot be checked at unit level.
+- `MiloFlourish`'s keyframe paths under Reduce Motion: ImageRenderer draws no music notes either way, so the reduced
+  path is not told apart by pixels. The `.confetti` flourish uses `ConfettiBurst`, which is covered.
+- Celebration screens (`CircleCreatedCelebration`, `FocusCompletionView`) are not rendered under Reduce Motion; they use the
+  shared `Motion` tokens, which are.
+- The SQL upgrade test runs against the bare Supabase Postgres image with auth and storage stand-ins, not a full
+  Supabase stack or a copy of hosted data; it was run by hand (`scripts/db-upgrade-test.sh <container>`), not in CI.
+- The legacy local stores cover rc1 and alpha-1. Older internal builds
+  are not covered.
+- Settings rows that only navigate (frames and banners, achievements, Health, activity log, meals), replay tour, and
+  the colour-scheme row's UI are not driven end to end.
+
+### How it was verified
+- New suites: `scripts/package-test.sh test --filter "WeightSetupRelevanceTests|SettingsActionsTests|LegacyStoreUpgradeTests|ReduceMotionTests"`:
+  32 tests (8 + 12 + 4 + 4), all pass.
+- Full package: `scripts/package-test.sh test`, rc 0: 61 + 58 + 557 + 93 + 824 + 16 + 18 tests, none failing.
+- `make lint`: SwiftFormat 0/747 files need formatting. SwiftLint flags `LegacyStoreUpgradeTests` (line length and type
+  body length in the verbatim JSON); like the rest of the known baseline, it does not fail `make lint`.
+- `make generate`, then `xcodebuild build-for-testing -scheme InIt-Development -configuration Debug-Development
+  -destination 'generic/platform=iOS Simulator'`: `** TEST BUILD SUCCEEDED **` (the new UI test compiles).
+- SQL: `scripts/db-upgrade-test.sh <throwaway container of ghcr.io/supabase/postgres:17.12.0.002>`, rc 0 in about 9 s,
+  `NOTICE:  upgrade_0030_to_latest: all checks passed`.
+- Mutations, each restored afterwards; every one failed at least one new test:
+  - SQL: remove the 0033 backfill; remove the 0035 friendship cleanup; delete place check-ins in 0042; clear every
+    avatar in 0034; let circle-mates read every check-in in 0042.
+  - Swift: every health kind gets a weight direction; the lose-weight outcome loses its health kind; reminders list
+    archived goals (this one first survived, because the in-memory repository already drops archived goals, so the
+    test now uses one that returns them); sign-out runs the deletion wipe; feedback shows with either service; the theme
+    is saved on the stale in-memory profile; "denied" reads as "Allowed"; the profile photo is not rebased; a missing
+    `matchingConsent` fails decoding; `reducedMotionEnabled` ignores the system setting; confetti ignores Reduce Motion;
+    the badge shimmer ignores Reduce Motion.
