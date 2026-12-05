@@ -98,6 +98,19 @@ enum UITestSupport {
         button.tap()
     }
 
+    /// Opens a menu and taps one of its items. A tap on the menu button can be swallowed while an
+    /// achievement celebration is still fading out, so the menu is opened again if its items don't appear.
+    static func tapMenuItem(_ item: String, inMenu menu: String, in app: XCUIApplication) {
+        dismissAchievementCelebrations(app)
+        for _ in 0 ..< 3 {
+            tap(menu, in: app)
+            if app.buttons[item].waitForExistence(timeout: 3) {
+                break
+            }
+        }
+        tap(item, in: app)
+    }
+
     static func tap(_ id: String, in app: XCUIApplication, timeout: TimeInterval = 8) {
         if id != "achievement.celebration.dismiss" {
             clearAchievementCelebration(app)
