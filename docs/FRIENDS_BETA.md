@@ -67,7 +67,7 @@ Full write-up: `docs/security/FRIENDS_BETA_SECURITY_REVIEW.md`.
 1. **Done:** `main` + Xcode 26 fix + Onboarding V4 + `stabilize/core` (committed state).
 2. **Done:** data-safety and sign-in fixes (this branch).
 3. **Done:** personal goal sync (0041, ADR 0039), applied to hosted 2026-12-04 and verified there.
-4. **Done:** security migration 0042, applied to hosted 2026-12-04. 0045 (discovery) written, not applied.
+4. **Done:** security migration 0042, applied to hosted 2026-12-04. 0045 (discovery) applied to hosted 2026-12-05.
 5. **Done:** crash, error and feedback reporting (0043).
 6. Remaining `stabilize/*` commits, once that session marks them reviewed.
 7. Notifications, only when its session says it's committed and verified and you approve.
@@ -86,7 +86,7 @@ Full write-up: `docs/security/FRIENDS_BETA_SECURITY_REVIEW.md`.
 | Owner-only goal and check-in sync (outbox, retries, tombstones; Health never sent) | `GoalSyncEngine`, `SupabaseGoalBackup`, 0041 | `GoalSyncTests` (8), hosted test `HostedBetaIntegrationTests` |
 | Feedback (with screenshot), MetricKit crash/hang reports, handled-error reports | `FeedbackView`, `DiagnosticsReporter`, 0043 | `BetaFeedbackTests` (6), `beta_feedback.sql` (13), hosted checks |
 | Circle owners can't add people without consent; sensor check-in times hidden from viewers | 0042 | `friends_beta_security.sql` (22), hosted checks |
-| Contact discovery by email needs an address Google/Apple verified | 0045 (not applied) | `discovery_proven_email.sql` (4) on a copy of production |
+| Contact discovery by email needs an address Google/Apple verified | 0045, applied to hosted 2026-12-05 | `discovery_proven_email.sql` (4) on a copy of production |
 | One celebration per goal when a restore or sync finds several periods at once | `AchievementEventPublisher` | `RestoredHistoryCelebrationTests` (5); the replay test fails on the old code |
 | Friends' progress refreshes while the app is open (Today every 60 s, an open circle every 30 s) | `TodayViewModel.refreshShared`, `RootTabView`, `CircleDetailView` | `sharedRefreshIsQuiet`; not observed on two devices |
 | Hosted check scripts | `scripts/hosted-beta-check.sh` | Run 2026-12-04, see section 7 |
@@ -148,8 +148,7 @@ There are 2 synthetic test screenshots in `beta-feedback` you can delete in the 
   **The built-in sender only delivers to the project's team members, a few emails an hour.** Your friends would
   get no confirmation or reset emails until you add a mail provider (owner steps, section 9).
 - The app is ready for confirmation codes and reset codes. It shows a code screen and never sends people to a web page.
-- **Discovery impersonation** (someone registers your friend's email and is "found" as them): fixed by 0045 once
-  applied. Email discovery then needs a Google-verified address.
+- **Discovery impersonation** (someone registers your friend's email and is "found" as them): fixed by 0045 (applied 2026-12-05). Email discovery then needs a Google-verified address.
 
 ## 6. Installing on friends' phones (no TestFlight)
 Xcode here is signed in with a **free Personal Team**. That means:
@@ -191,7 +190,8 @@ Statuses: Passed / Failed / Partially verified / Blocked / Not tested.
 ### Hosted integration (real project, throwaway accounts deleted afterwards)
 | Area | Status | Evidence |
 |---|---|---|
-| RLS on 0041/0043 tables; Health refused; no hard delete; anon denied | Passed | `hosted_beta_check.py`, 38/38 |
+| RLS on 0041/0043 tables; Health refused; no hard delete; anon denied | Passed | `hosted_beta_check.py`, 40/40 (2026-12-05) |
+| 0045: an email/password account isn't discoverable by its unproven email, even when opted in | Passed | same |
 | 0042 consent: an owner can't add a member; joining needs an approved request | Passed | same |
 | Social path: friends, circle by request, shared commitment, progress seen by the other account, third account denied, leaving removes access | Passed | same |
 | Refresh-token rotation; account deletion ends the session | Passed | same |
@@ -235,7 +235,6 @@ Allocations). Changes in this branch that affect cost:
 - **Emails don't reach friends** until a mail provider is set up. So email sign-up with confirmation, and password
   reset, aren't usable yet. Google sign-in isn't affected.
 - **Google sign-in has never run against a real Google account.** The consent screen may still be in Testing.
-- **0045 not applied.** Until it is, email-based friend discovery can be spoofed. Discovery by username isn't affected.
 - Photos (profile, banner, circle picture), circle chat, clips, circle challenges and circle goals are **on this phone
   only**. Friends don't see them.
 - Friends' progress appears within about a minute, not instantly.
@@ -247,8 +246,7 @@ Allocations). Changes in this branch that affect cost:
 - Notifications (separate branch) and AI (off) are not in this beta.
 
 ## 9. Owner steps (in this order)
-1. **Decide on 0045** (discovery impersonation fix). It replaces two functions with no data changes, and the copy
-   of production has been verified. Say "apply 0045" and I'll back up, apply and verify it as I did 0041-0043.
+1. ~~Decide on 0045~~: done. Applied 2026-12-05 at your request (backup `~/dev/init-backups/hosted-20261205-1527-pre0045/`).
 2. **Google Cloud Console > APIs & Services > OAuth consent screen:**
    - Check that User type is **External**.
    - Fill in the app name, support email and privacy link (`web/privacy.html` once it's on Vercel).
@@ -322,4 +320,11 @@ Allocations). Changes in this branch that affect cost:
 - 2026-12-04: app build (Xcode 27.2, Debug-Development, simulator): BUILD SUCCEEDED.
 - 2026-12-05: full UI suite (iPhone 16 Pro simulator, iOS 27.2) under extreme load: 39 passed, 25 failed,
   30 skipped (section 7).
+- 2026-12-05: notifications session applied 0032 to hosted (its owner approval). Hosted history: 0001-0030, 0032,
+  0041-0043.
+- 2026-12-05: backup `hosted-20261205-1527-pre0045` (5 users, 5 identities, 5 profiles). Rebuilt production's shape
+  (0001-0030, 0032, 0041-0043) in a disposable database, loaded the data, applied 0045 twice; discovery, contact,
+  goal-sync, security and feedback SQL suites passed. Dry run pushed only 0045; applied; hosted history now ends
+  0041, 0042, 0043, 0045. anon can't call `match_contacts`, API roles can't call `init_discovery.*`, the switch reads
+  false, counts unchanged. `hosted_beta_check.py` 40/40.
 - 2026-12-05: fresh database, 0001-0045 apply; 29 of 30 SQL suites pass (`integration_chain` needs `auth.sessions`).
