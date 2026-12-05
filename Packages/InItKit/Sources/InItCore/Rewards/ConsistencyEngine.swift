@@ -29,7 +29,21 @@ public struct DayKey: RawRepresentable, Hashable, Sendable, Codable, Comparable,
 
     public init(_ date: Date, calendar: Calendar) {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        rawValue = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        rawValue = Self.text(year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0)
+    }
+
+    /// "2026-11-30": the one place a day is written as text (`DayKey`, `CommitmentCalendar.dayKey`, `LocalDay.key`).
+    /// The same text `String(format: "%04d-%02d-%02d")` gives, without the format parser, which was a measurable share
+    /// of Today's load (Phase 11): every entry of every goal is keyed by its day, several times per load.
+    public static func text(year: Int, month: Int, day: Int) -> String {
+        guard year >= 0, month >= 0, day >= 0 else {
+            return String(format: "%04d-%02d-%02d", year, month, day)
+        }
+        func padded(_ value: Int, _ width: Int) -> String {
+            let digits = String(value)
+            return digits.count >= width ? digits : String(repeating: "0", count: width - digits.count) + digits
+        }
+        return padded(year, 4) + "-" + padded(month, 2) + "-" + padded(day, 2)
     }
 
     /// True for a real "yyyy-MM-dd" date. Anything else is not a day and is never credited.

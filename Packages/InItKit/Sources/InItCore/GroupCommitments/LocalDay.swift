@@ -16,7 +16,7 @@ public struct LocalDay: Hashable, Comparable, Sendable, Codable, CustomStringCon
 
     /// "2026-12-01", the form the server stores.
     public var key: String {
-        String(format: "%04d-%02d-%02d", year, month, day)
+        DayKey.text(year: year, month: month, day: day)
     }
 
     public var description: String {
