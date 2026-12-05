@@ -223,7 +223,15 @@ try:
     st2, mem = bea.select("circle_members?select=user_id&circle_id=eq." + circle)
     check("Bea leaves the circle and immediately loses its member list", st == 204 and mem == [], "%s/%s" % (st, st2), short(mem))
 
-    # 5. Session refresh ---------------------------------------------------------------------------------------------
+    # 5. Discovery by email needs a proven address (0045) ----------------------------------------------------------
+    st, _ = cam.rpc("set_discovery_settings", {"email_on": True, "phone_on": False})
+    st2, mine = cam.rpc("my_discovery_settings")
+    check("0045 an email/password account is told its email can't be used for discovery",
+          st == 200 and isinstance(mine, list) and mine and mine[0]["emailVerified"] is False, "%s/%s" % (st, st2), short(mine))
+    st, found = alex.rpc("match_contacts", {"emails": [cam.email], "phones": None})
+    check("0045 an auto-confirmed (unproven) address is not matched, even when it opted in", st == 200 and found == [], st, short(found))
+
+    # 6. Session refresh ---------------------------------------------------------------------------------------------
     old = cam.refresh
     st, _ = cam.refresh_session()
     st2, _ = cam.refresh_session(old)
@@ -231,7 +239,7 @@ try:
     check("a refresh token rotates; the new session works", st == 200 and st3 == 200 and me.get("id") == cam.uid, "%s/%s/%s" % (st, st2, st3),
           "reusing the old token: HTTP %s" % st2)
 finally:
-    # 6. Account deletion (and cleanup) ------------------------------------------------------------------------------
+    # 7. Account deletion (and cleanup) ------------------------------------------------------------------------------
     if not KEEP:
         for a in accounts:
             st, done = a.rpc("delete_my_account")
