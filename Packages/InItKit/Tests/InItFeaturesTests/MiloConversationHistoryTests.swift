@@ -121,8 +121,9 @@ struct MiloConversationHistoryTests {
         let gateway = MockAIGateway()
         let memories = InMemoryMiloMemoryRepository()
         let user = DevelopmentFixtures.currentUserID
-        // An old conversation (two days ago) reopened after a relaunch.
-        let old = Date().addingTimeInterval(-2 * 86_400)
+        // An old conversation (two days ago) reopened after a relaunch. Measured from the fixtures' frozen clock that
+        // the view model uses, not the wall clock: otherwise the test fails once the real date passes the fixtures'.
+        let old = DevelopmentFixtures.referenceDate.addingTimeInterval(-2 * 86_400)
         await store.save(MiloSavedConversation(startedAt: old, updatedAt: old, messages: [
             MiloSavedMessage(role: .user, text: "Something from two days ago", sentAt: old),
             MiloSavedMessage(role: .milo, text: "An old reply", sentAt: old)
