@@ -435,10 +435,19 @@ struct SupabaseSchemaContractTests {
         let base = "p.id, p.handle, p.display_name, p.bio, p.avatar_url, p.banner_url"
         let guarded = base + ", init_authorization.visible_cosmetic(p.id, p.equipped_frame_id) as equipped_frame_id"
             + ", init_authorization.visible_cosmetic(p.id, p.equipped_banner_id) as equipped_banner_id"
+        // Since 0035 the banner photo is only for the owner and accepted friends (ADR 0041); nothing else changes.
+        let friendsBanner = "p.id, p.handle, p.display_name, p.bio, p.avatar_url, case when p.id = (select auth.uid())"
+            + " or init_authorization.is_accepted_friend(p.id) then p.banner_url end as banner_url"
+            + ", init_authorization.visible_cosmetic(p.id, p.equipped_frame_id) as equipped_frame_id"
+            + ", init_authorization.visible_cosmetic(p.id, p.equipped_banner_id) as equipped_banner_id"
         for projection in projections {
             let normalized = projection.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            #expect(normalized == base || normalized == guarded, "unexpected public projection: \(normalized)")
+            #expect(
+                normalized == base || normalized == guarded || normalized == friendsBanner,
+                "unexpected public projection: \(normalized)"
+            )
         }
+        #expect(projections.last.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") } == friendsBanner)
         // A stored look is bounded, so a profile row can't be used to park arbitrary data.
         #expect(sql.contains("octet_length(milo_appearance::text) <= 2048"))
         let encoded = try JSONEncoder().encode(MiloAppearance(

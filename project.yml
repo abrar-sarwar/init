@@ -95,6 +95,10 @@ targets:
         InItAIMode: $(AI_MODE)
         # YES only in the owner's AI test build (scripts/ai-dev-backend.sh xcconfig). Development environment only.
         InItAIDevTools: $(AI_DEV_TOOLS)
+        InItSupabaseProfileMedia: $(SUPABASE_PROFILE_MEDIA)
+        # Support (Settings › Support). Not secret; empty hides the rows.
+        InItSupportURL: $(INIT_SUPPORT_URL)
+        InItSupportEmail: $(INIT_SUPPORT_EMAIL)
         # Google sign-in: public OAuth client ids (no secret exists for iOS clients).
         GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         GIDServerClientID: $(GOOGLE_WEB_CLIENT_ID)

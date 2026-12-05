@@ -218,3 +218,27 @@ public struct ObjectiveRecommendation: Identifiable, Sendable, Hashable {
         self.existing = existing
     }
 }
+
+public extension GoalObjective {
+    /// The area an objective belongs to, so "Lose weight" isn't filed under Other.
+    var category: GoalCategory {
+        switch self {
+        case .loseWeight, .gainWeight, .getHealthier: .wellness
+        case .improveFitness, .improveCardio, .getStronger: .fitness
+        case .beMoreProductive: .career
+        case .improveSleep: .sleep
+        case .quitNicotine: .habitReduction
+        }
+    }
+}
+
+public extension Goal {
+    /// Goals that other active goals work toward. Such a goal is an outcome ("Lose weight"): its progress is
+    /// its commitments' progress, and it is never checked in by itself. With no active commitments left
+    /// it is an ordinary goal again.
+    static func objectiveIDs(in goals: [Goal]) -> Set<GoalID> {
+        let active = goals.filter { !$0.isArchived }
+        let ids = Set(active.map(\.id))
+        return Set(active.compactMap(\.objectiveID)).intersection(ids)
+    }
+}

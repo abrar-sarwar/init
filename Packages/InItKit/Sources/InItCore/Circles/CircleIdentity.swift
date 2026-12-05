@@ -146,10 +146,7 @@ public struct CircleIdentity: Sendable, Codable, Hashable {
     }
 
     public static func initials(from name: String) -> String {
-        let words = name.split(whereSeparator: { $0.isWhitespace })
-            .filter { $0.contains(where: \.isLetter) || $0.contains(where: \.isNumber) }
-        let letters = words.prefix(2).compactMap { $0.first(where: { $0.isLetter || $0.isNumber }) }
-        let result = String(letters).uppercased()
+        let result = PersonInitials.letters(from: name)
         return result.isEmpty ? "·" : result
     }
 }
@@ -241,31 +238,28 @@ public struct CircleCrop: Sendable, Hashable {
 
     public static let identity = CircleCrop()
 
+    /// The same crop as a square `PhotoCrop`, which holds the geometry.
+    public var photoCrop: PhotoCrop {
+        PhotoCrop(aspect: 1, zoom: zoom, offsetX: offsetX, offsetY: offsetY)
+    }
+
+    public init(_ crop: PhotoCrop) {
+        self.init(zoom: crop.zoom, offsetX: crop.offsetX, offsetY: crop.offsetY)
+    }
+
     /// The largest drag that still keeps the photo covering the whole square.
     public func maxOffset(imageWidth: Double, imageHeight: Double) -> (x: Double, y: Double) {
-        let short = min(imageWidth, imageHeight)
-        guard short > 0 else { return (0, 0) }
-        let side = short / zoom
-        return (max(0, (imageWidth - side) / 2 / side), max(0, (imageHeight - side) / 2 / side))
+        photoCrop.maxOffset(imageWidth: imageWidth, imageHeight: imageHeight)
     }
 
     /// The same crop with the drag kept inside the photo.
     public func clamped(imageWidth: Double, imageHeight: Double) -> CircleCrop {
-        let limit = maxOffset(imageWidth: imageWidth, imageHeight: imageHeight)
-        return CircleCrop(
-            zoom: zoom,
-            offsetX: min(max(offsetX, -limit.x), limit.x),
-            offsetY: min(max(offsetY, -limit.y), limit.y)
-        )
+        CircleCrop(photoCrop.clamped(imageWidth: imageWidth, imageHeight: imageHeight))
     }
 
     /// The square of the source photo, in pixels, that the picture is made from.
     public func sourceRect(imageWidth: Double, imageHeight: Double) -> (x: Double, y: Double, side: Double) {
-        let short = min(imageWidth, imageHeight)
-        let side = short / zoom
-        let c = clamped(imageWidth: imageWidth, imageHeight: imageHeight)
-        let centerX = imageWidth / 2 - c.offsetX * side
-        let centerY = imageHeight / 2 - c.offsetY * side
-        return (centerX - side / 2, centerY - side / 2, side)
+        let rect = photoCrop.sourceRect(imageWidth: imageWidth, imageHeight: imageHeight)
+        return (rect.x, rect.y, rect.width)
     }
 }

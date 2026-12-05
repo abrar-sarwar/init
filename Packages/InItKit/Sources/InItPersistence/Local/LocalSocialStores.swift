@@ -83,6 +83,12 @@ public actor LocalBlockRepository: BlockRepository {
         await loaded().blocked(by: blocker).contains(user)
     }
 
+    /// The people blocked on this device, without names: the block list holds only ids. The screen names them from
+    /// the profiles the app already has (on a device without sync, every profile is local and still readable).
+    public func blockedPeople(by blocker: UserID) async -> [BlockedPerson] {
+        await loaded().blocked(by: blocker).map { BlockedPerson(id: $0) }
+    }
+
     public func setBlocked(_ isBlocked: Bool, user: UserID, by blocker: UserID) async {
         var value = await loaded()
         value.setBlocked(isBlocked, user: user, by: blocker)

@@ -11,6 +11,9 @@ public struct BuildInfo: Sendable, Hashable {
     public let build: String
     /// Human-readable description of the backend, e.g. "Offline fixtures" or a Supabase host.
     public let backendDescription: String
+    /// Help page and problem-report address (build configuration). `nil` hides the row.
+    public let supportURL: URL?
+    public let supportEmail: String?
 
     var showsDeveloperTools: Bool {
         #if DEBUG
@@ -20,7 +23,17 @@ public struct BuildInfo: Sendable, Hashable {
         #endif
     }
 
-    public init(environmentName: String, isDevelopment: Bool, version: String, build: String, backendDescription: String) {
+    public init(
+        environmentName: String,
+        isDevelopment: Bool,
+        version: String,
+        build: String,
+        backendDescription: String,
+        supportURL: URL? = nil,
+        supportEmail: String? = nil
+    ) {
+        self.supportURL = supportURL
+        self.supportEmail = supportEmail
         self.environmentName = environmentName
         self.isDevelopment = isDevelopment
         self.version = version
@@ -57,6 +70,9 @@ public struct AppDependencies: Sendable {
     public var engine: ProgressionEngine
     public var buildInfo: BuildInfo
     public var media: any MediaRepository
+    /// Where a person's own photo and banner go so other people can see them (the `profile-media` bucket). `nil` keeps
+    /// pictures on this device only (no sync, previews).
+    public var profileMediaUploads: (any ProfileMediaUploading)?
     /// Device step counts for step goals made before a tracking source could be chosen. `nil` where unsupported.
     public var activity: (any ActivityTrackingProviding)?
     /// Short clips linked to journeys. `nil` where unavailable.
@@ -83,6 +99,9 @@ public struct AppDependencies: Sendable {
     /// Circle conversations. `nil` where messaging isn't available.
     public var messages: (any MessageRepository)?
     public var friends: (any FriendRepository)?
+    /// What an accepted friend's profile shows beyond their name: shared circles, challenges, mutual friends, the
+    /// achievements and goals they share. `nil` without friends.
+    public var friendProfileDetails: (any FriendProfileDetailsRepository)?
     /// Matching contacts against accounts that chose to be found. `nil` without the backend.
     public var contactMatcher: (any ContactMatching)?
     /// Challenges with friends, kept on the server. `nil` without the backend.

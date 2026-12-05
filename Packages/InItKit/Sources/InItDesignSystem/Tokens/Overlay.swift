@@ -28,4 +28,16 @@ public enum Overlay {
     public static var segmentAhead: Color {
         Color.white.opacity(0.35)
     }
+
+    /// The photo crop screen: the dimming outside the window that is kept, and the window's outline.
+    public static var cropDim: Color {
+        Color.black.opacity(0.45)
+    }
+
+    public static var cropOutline: Color {
+        Color.white.opacity(0.9)
+    }
+
+    /// How much a step of the crop screen's zoom (the accessibility adjust action) changes the zoom.
+    public static let cropZoomStep = 0.25
 }

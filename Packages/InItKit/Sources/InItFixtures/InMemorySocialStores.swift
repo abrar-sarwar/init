@@ -25,9 +25,22 @@ public actor InMemoryOnboardingDraftStore: OnboardingDraftStoring {
 /// In-memory block list for previews and tests.
 public actor InMemoryBlockRepository: BlockRepository {
     private var book: BlockBook
+    private let profiles: (any ProfileRepository)?
+    private var blockedAt: [String: Date] = [:]
 
-    public init(book: BlockBook = BlockBook()) {
+    /// - Parameter profiles: where names of blocked people come from (as the server's `my_blocked_people` would
+    ///   give them). Without it, blocked people have no name.
+    public init(book: BlockBook = BlockBook(), profiles: (any ProfileRepository)? = nil) {
         self.book = book
+        self.profiles = profiles
+    }
+
+    public func blockedPeople(by blocker: UserID) async -> [BlockedPerson] {
+        var people = await BlockedPerson.named(book.blocked(by: blocker), from: profiles)
+        for index in people.indices {
+            people[index].blockedAt = blockedAt["\(blocker)>\(people[index].id)"]
+        }
+        return people
     }
 
     public func hidden(from userID: UserID) async -> Set<UserID> {
@@ -40,5 +53,6 @@ public actor InMemoryBlockRepository: BlockRepository {
 
     public func setBlocked(_ isBlocked: Bool, user: UserID, by blocker: UserID) async {
         book.setBlocked(isBlocked, user: user, by: blocker)
+        blockedAt["\(blocker)>\(user)"] = isBlocked ? Date() : nil
     }
 }

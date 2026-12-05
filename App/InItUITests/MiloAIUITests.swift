@@ -149,6 +149,8 @@ final class MiloAIUITests: XCTestCase {
 
         UITestSupport.clearAchievementCelebration(relaunched)
         UITestSupport.tab("Profile", in: relaunched).tap()
+        // Milo & AI lives in Settings, opened from the gear on Profile.
+        UITestSupport.openSettings(relaunched)
         UITestSupport.tap("profile.miloSettings", in: relaunched)
         XCTAssertTrue(relaunched.descendants(matching: .any)["settings.milo"].waitForExistence(timeout: 5))
         UITestSupport.snap("72-settings-milo-and-ai", in: self)

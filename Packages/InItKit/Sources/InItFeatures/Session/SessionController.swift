@@ -342,6 +342,14 @@ public final class SessionController {
         self.profile = merged
     }
 
+    /// Changes one picture of the signed-in person's profile (and nothing else), and shows it everywhere at once.
+    public func setPicture(_ url: URL?, kind: MediaKind, for userID: UserID) async throws {
+        try await dependencies.profiles.setPicture(url, kind: kind, for: userID)
+        if profile?.id == userID {
+            profile?.setPicture(url, kind: kind)
+        }
+    }
+
     // MARK: The First Leaf
 
     /// Works out whether the reveal is waiting, and gives the leaf to anyone who had it before it

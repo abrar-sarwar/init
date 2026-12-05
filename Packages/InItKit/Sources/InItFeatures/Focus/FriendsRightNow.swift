@@ -57,8 +57,7 @@ struct FriendsRightNow: View {
     }
 
     private func initials(_ name: String) -> String {
-        let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map { String($0).uppercased() }
-        return letters.isEmpty ? "?" : letters.joined()
+        PersonInitials.display(for: name)
     }
 }
 

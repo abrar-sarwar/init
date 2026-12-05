@@ -28,7 +28,8 @@ final class DashboardUITests: XCTestCase {
         // One goal by name, then a check-in from the quick action: the summary follows.
         UITestSupport.tap("today.newGoal", in: app)
         UITestSupport.type("Stretch", into: app.textFields["goal.title"])
-        app.buttons["goal.save"].tap()
+        // Through the helper, like every other tap here: it waits until the sheet has settled and the button is reachable.
+        UITestSupport.tap("goal.save", in: app)
         XCTAssertTrue(app.staticTexts["Stretch"].waitForExistence(timeout: 8))
         // A first goal unlocks "First step"; its celebration sits over Today until it is dismissed.
         UITestSupport.dismissAchievementCelebrations(app)
@@ -49,7 +50,7 @@ final class DashboardUITests: XCTestCase {
 
         // Edit Dashboard: add water, and it says nothing is logged rather than showing a zero. Hide
         // recent activity; today's commitments can't be hidden.
-        UITestSupport.tap("today.dashboard.edit", in: app)
+        UITestSupport.tap("today.customize", in: app)
         XCTAssertTrue(app.navigationBars["Edit dashboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(everything(app)["dashboard.section.commitments"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["dashboard.show.commitments"].exists, "today's commitments are always shown")
@@ -116,6 +117,7 @@ final class DashboardUITests: XCTestCase {
         // The full activity log lives in Settings (Profile), not on Today.
         XCTAssertFalse(everything(app)["today.quick.log"].exists, "Today no longer carries a Log button")
         UITestSupport.tab("Profile", in: app).tap()
+        UITestSupport.openSettings(app)
         UITestSupport.tap("profile.activityLog", in: app)
         XCTAssertTrue(everything(app)["screen.activityLog"].waitForExistence(timeout: 6))
         UITestSupport.snap("today-07-activity-log", in: self)
@@ -134,7 +136,7 @@ final class DashboardUITests: XCTestCase {
             UITestSupport.tap("developer.today.\(scenario)", in: app)
             XCTAssertTrue(everything(app)["today.summary"].waitForExistence(timeout: 10), "\(scenario) preview opens Today")
             // Give modules and the pod a moment to load before the picture is taken.
-            _ = everything(app)["today.quickActions"].waitForExistence(timeout: 4)
+            _ = everything(app)["today.newGoal"].waitForExistence(timeout: 4)
             Thread.sleep(forTimeInterval: 1.2)
             UITestSupport.snap("preview-today-\(scenario)", in: self)
             app.swipeUp()
