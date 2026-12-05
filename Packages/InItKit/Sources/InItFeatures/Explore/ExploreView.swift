@@ -21,9 +21,11 @@ struct CommunityDiscoveryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xl) {
             if !recommended {
-                InItTextField("Search communities", text: $viewModel.query, systemImage: "magnifyingglass")
-                    .accessibilityIdentifier("circles.search")
-                categories
+                HStack(spacing: Spacing.sm) {
+                    InItTextField("Search communities", text: $viewModel.query, systemImage: "magnifyingglass")
+                        .accessibilityIdentifier("circles.search")
+                    categoryFilter
+                }
             }
             LoadStateView(viewModel.state, retry: viewModel.load) { _ in
                 if recommended {
@@ -48,24 +50,31 @@ struct CommunityDiscoveryView: View {
         .reloadingWhenPeopleChange { await viewModel.load() }
     }
 
-    private var categories: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.sm) {
-                SelectableChip("All", isSelected: viewModel.selectedCategory == nil) { viewModel.selectedCategory = nil }
+    /// One filter control beside the search field instead of a row of a dozen chips. The menu lists every
+    /// area; the button shows which one is on.
+    private var categoryFilter: some View {
+        Menu {
+            Picker("Area", selection: $viewModel.selectedCategory) {
+                Label("All areas", systemImage: "square.grid.2x2").tag(GoalCategory?.none)
                 ForEach(GoalCategory.interestOptions) { category in
-                    SelectableChip(
-                        category.displayName,
-                        systemImage: category.symbolName,
-                        isSelected: viewModel.selectedCategory == category
-                    ) {
-                        viewModel.selectedCategory = viewModel.selectedCategory == category ? nil : category
-                    }
-                    .accessibilityIdentifier("explore.category.\(category.rawValue)")
+                    Label(category.displayName, systemImage: category.symbolName).tag(GoalCategory?.some(category))
                 }
             }
-            .padding(.horizontal, 1)
+        } label: {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: viewModel.selectedCategory == nil
+                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    .font(Typography.title3)
+                if let category = viewModel.selectedCategory {
+                    Text(category.displayName).font(Typography.subheadline.weight(.semibold)).lineLimit(1)
+                }
+            }
+            .foregroundStyle(viewModel.selectedCategory == nil ? colors.textSecondary : colors.accentStrong)
+            .frame(minWidth: Size.minimumTouchTarget, minHeight: Size.minimumTouchTarget)
+            .contentShape(Rectangle())
         }
-        .padding(.top, Spacing.sm)
+        .accessibilityLabel(viewModel.selectedCategory.map { "Filter: \($0.displayName)" } ?? "Filter by area")
+        .accessibilityIdentifier("explore.category")
     }
 
     @ViewBuilder

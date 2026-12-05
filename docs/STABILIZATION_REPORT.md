@@ -842,3 +842,92 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
   - The photosPicker opening from the confirmation dialog's action.
   - A real Supabase upload or sync of pictures. None exists; see the gaps.
   - Two accounts (that nobody else can edit) beyond the unit tests and the existing server function.
+
+## Phase 5: simplify the native iOS experience
+
+Branch `stabilize/native` (worktree `~/dev/init-stab-native`), cut from `main` at 0e343d0. No ADR: nothing here is an
+architectural decision. Screenshots (before/after, iPhone 17 simulator "InIt Native P5", iOS 27.2) are outside the repo, in
+`/private/tmp/claude-501/s/473652158703/scratchpad/phase5/{before,after}/`; the before set was built from an untouched
+`git archive` of 0e343d0.
+
+### Audit (5.1 and 5.3)
+
+| Screen | Controls found | Duplicate or excess | Decision |
+|---|---|---|---|
+| New Goal | Name, Area menu, Health templates menu, two capsule pickers (rhythm, measure), amount + unit, Apple Health row, More options, pinned Create | Step 3 ("how InIt tracks it") was only visible for Apple Health readings; the focus timer sat behind More options. The system keyboard toolbar's floating Done was drawn over the right end of Create goal. With Milo's suggestions up, the templates row and a long footer pushed More options off screen | Fixed (see below). Capsule pickers kept: they are segmented controls with per-segment identifiers the UI tests use, and already wrap at accessibility sizes |
+| Today | One New goal, one Check in, Edit Today, week strip, summary | None left after Phases 8 and 10 (the weight link next to a weight tile is two ways to one page, but the link exists for when the tile is hidden) | Left as is |
+| Explore / Discover | Search field, then a horizontal rail of "All" + one chip per area | The rail is a filter that takes a full row and scrolls sideways | One filter menu (native `Menu` + `Picker`) beside the search field; the button shows the chosen area |
+| Circles tab | My Circles / Recommended / Discover chips | Acts as a segmented control | Left as is: a native segmented picker can't keep the per-segment identifiers five UI-test files use |
+| Circle detail | Tab bar (4), manage menu, inline New challenge | New challenge and Share invite are in the manage menu and inline | Left as is: the inline copies are the contextual ones (under Challenges, on the invite card); the custom tab bar shows an attention dot a native picker can't |
+| Goal detail | Check in, Edit (inline) or Timer, ••• menu with Edit and Archive | Inline Edit repeated the menu's Edit goal | Inline Edit removed; a timed goal keeps Timer beside Check in |
+| Challenge detail | Join or Leave, inline Share, ••• menu with Share | Share twice | Left as is: inline Share is a small icon and Leave doubles as the "joined" state the UI tests read |
+| Milo | Challenge idea card with Create, Customize, Suggest another, Save for later | Create and Customize opened the same editor; four buttons on two rows | One "Review and create" button and one ••• menu for Suggest another and Save for later |
+| Milo | Goal proposal (Add, Edit, Not quite), toolbar wardrobe + grid tile, AI settings + AI card | Wardrobe and AI settings reachable twice | Left as is: three UI-test files use each copy, and the AI card shows only while AI is off |
+| Profile | Your clips and Saved clips side by side, Settings gear and Settings row | Two clip buttons; Settings twice | Clips became one menu. The Settings row was left (Phase 6 placed it; changing it is that phase's call) |
+| Settings | Native list, pickers, toggles | None | Left as is |
+| Check-in sheet | Seven duration chips beside a stepper | Two ways to set one value | Left as is: the chips are the one-tap path (Phase 10 made them wrap) |
+
+### What changed
+- **New Goal, step 3 always says how it's tracked.** `TrackingSuggestion` (InItCore, pure) infers it: a Health reading
+  suggests Apple Health (switched on by itself only when Health is already connected, offered otherwise, as before),
+  focused time ("Study 45 minutes", "Deep work 2 hours") suggests the focus timer, and everything else, reading included,
+  is checked in by hand. When Apple Health has nothing for the goal but another source fits, the form shows one native
+  menu row, "Tracked by: Focus timer / Check-ins by hand" (`goal.tracking.menu`). The person's choice always wins and
+  survives later edits to the name. The More options summary already said "manual check-ins" for the rest.
+- **New Goal validation.** Durations longer than the period ("25 hours a day", more than 168 a week, 744 a month) and
+  fractional counts ("2.5 runs") are refused with a plain reason. The deadline picker no longer offers past days, and a
+  deadline of today is valid (before, a date picked for today carried a time of day and could already be in the past by
+  the time Create was tapped).
+- **New Goal, the early save (open item): reproduced and fixed.** With the keyboard up, iOS 27 draws the keyboard toolbar's
+  floating Done on top of the right end of the pinned Create goal button (before screenshot `p5-02-objective-keyboard-up.png`).
+  A tap meant to put the keyboard away (to see Milo's suggestions underneath) could land on Create goal and save the goal
+  before anything was picked. It cuts both ways: on the untouched base, `GoalEditorUITests` failed at "the saved goal is on
+  Today" because its tap on Create goal with the keyboard up did not save. Fix: the New Goal form no longer uses the
+  keyboard toolbar; the save bar carries its own hide-keyboard button beside Create goal while the keyboard is up
+  (`keyboard.done`), detected from the bottom safe area rather than keyboard notifications, which a second presentation of
+  the sheet missed. `GoalEditorUITests` now asserts that nothing that hides the keyboard overlaps Create goal.
+- **New Goal stays shorter with Milo's suggestions up.** The Health templates row hides while the suggestions are the next
+  step (it returns with "Not now"); the optional weight link and "Not now" share one line when they fit; the card's
+  subtitle is one line. Milo's card went from 428 to 358 pt.
+- **Discover:** the area chip rail became one filter menu (`explore.category`).
+- **Milo:** challenge idea card, four buttons to one button and a menu (`milo.challenge.create` kept; `.more` new).
+- **Goal detail:** the inline Edit duplicate is gone.
+- **Profile:** "Your clips" and "Saved clips" became one Clips menu (`profile.clips`).
+
+### Left as is, and why
+- The objective state of New Goal still scrolls on an iPhone 17 (More options sits about 110 pt below the fold with
+  Milo's four suggestions shown). Making it fit would mean collapsing the suggestions, which are the point of that state.
+- Keyboard-toolbar Done over a pinned bottom bar probably affects two more sheets with the same pattern: the activity log
+  editor (`ActivityLogView`) and the nutrition sheets (`NutritionSheets`). Not in this phase's screens; not changed or checked.
+- See the audit table for the screens deliberately unchanged.
+
+### Verification
+- **Package tests** (`scripts/package-test.sh test`, final sources): 1,607 Swift Testing tests in 8 runs, 0 failures.
+  New: `TrackingSuggestionTests` (1, InItCore) and `NewGoalDefaultsTests` (7: focus timer default and save, reading stays
+  manual, steps with Health connected and not, the person's menu choice wins, the default follows the shape, impossible
+  targets, a deadline of today).
+- **Lint:** `make lint`: swiftformat 0/745 files to format; swiftlint at its known baseline. `GoalEditorView` and
+  `GoalEditorViewModel` were already over the type-length limit before this phase; the new menu row went into
+  `GoalTrackingSetup.swift` instead of growing the view.
+- **iOS build:** `make generate`, then build-for-testing `InIt-Development` / Debug-Development for the simulator: TEST BUILD
+  SUCCEEDED.
+- **UI tests** on a dedicated simulator ("InIt Native P5", iPhone 17, iOS 27.2, deleted afterwards), run only with the
+  1-minute load average under 150:
+  - `GoalEditorUITests` (one test, now also checking the hide-keyboard button doesn't overlap Create goal and the focus
+    timer row): **passed** when run alone. In a 4-class batch it failed once: a tap on the unit field landed on More options
+    (the More options page was open in the failure hierarchy), a layout race. Treat as flaky under load, not fixed by
+    weakening. On the untouched base the same test **fails** at "the saved goal is on Today" (the overlap above).
+  - `StabilizationShowcaseUITests` (2, includes Milo's suggestions picked before Create): **passed**.
+  - `GymGoalSetupUITests.testGymGoalShowsAppleHealthAndTakesTheGym`: passed on the rerun (failed once in the batch in
+    onboarding, "Failed to determine hittability of onboarding.interest.fitness").
+  - `CirclesExploreUITests.testCirclesRecommendsAndJoinsCommunity`: **passed**.
+  - **Fail on this branch and identically on the untouched base (pre-existing, not caused by Phase 5):**
+    `CirclesExploreUITests.testCreateCircleShowsInviteCodeAndAppearsInList` ("owner of an invite-only circle sees its
+    code") and `GymGoalSetupUITests.testOtherWorkoutGoalsAreNotHandedAGymForm` ("missing button onboarding.health.connect").
+  - A temporary probe UI test (not committed) captured the before and after screenshots and measured the keyboard-up layout.
+- **Not verified:** a physical device; Dynamic Type at accessibility sizes for the new rows (the footer uses `ViewThatFits`,
+  the menus are system menus, but nothing was rendered large); `reduceMotion` (no new animation was added); the Discover
+  filter menu open on screen (the screenshot was taken before the menu finished opening; choosing Fitness and the filtered
+  result are captured); the Milo challenge "Suggest another" and "Save for later" actions after the move into the menu
+  (the menu is captured open, the actions weren't tapped); `TwoAccountUITests` (needs the two-account backend), which is
+  the one UI test using `milo.challenge.create`; the Profile Clips menu opening each collection.

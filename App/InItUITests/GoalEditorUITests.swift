@@ -45,6 +45,15 @@ final class GoalEditorUITests: XCTestCase {
         plus.tap()
         UITestSupport.type("Walk the dog", into: title)
         XCTAssertTrue(app.buttons["goal.save"].isHittable, "the save button stays above the keyboard")
+        // Nothing that puts the keyboard away may sit on top of Create goal: a tap meant for it would save the goal
+        // (Phase 5: the system keyboard toolbar's Done was drawn over the button's right end).
+        let save = app.buttons["goal.save"].frame
+        let hide = app.buttons["keyboard.done"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 3), "the save bar carries its own hide-keyboard button")
+        XCTAssertFalse(hide.frame.intersects(save), "hide keyboard \(hide.frame) overlaps Create goal \(save)")
+        for button in app.toolbars.buttons.allElementsBoundByIndex where button.exists {
+            XCTAssertFalse(button.frame.intersects(save), "\(button.label) \(button.frame) overlaps Create goal \(save)")
+        }
         UITestSupport.snap("goal-02-typing", in: self)
         app.buttons["goal.save"].tap()
         XCTAssertTrue(app.staticTexts["Walk the dog"].waitForExistence(timeout: 8), "the saved goal is on Today")
@@ -63,5 +72,16 @@ final class GoalEditorUITests: XCTestCase {
         UITestSupport.tap("goal.options.done", in: app)
         UITestSupport.tap("goal.save", in: app)
         XCTAssertTrue(app.staticTexts["Read"].waitForExistence(timeout: 8))
+
+        // Focused time: the short form says it runs on the focus timer, in one menu row that fits.
+        UITestSupport.tap("today.newGoal", in: app)
+        UITestSupport.type("Study 45 minutes", into: title)
+        UITestSupport.dismissKeyboard(app)
+        let tracking = app.buttons["goal.tracking.menu"]
+        XCTAssertTrue(tracking.waitForExistence(timeout: 4), "how it's tracked is on the form")
+        XCTAssertTrue(tracking.label.contains("Focus timer"), "focused time starts on the timer: \(tracking.label)")
+        XCTAssertTrue(tracking.isHittable, "the tracking row can't be reached without scrolling")
+        XCTAssertTrue(app.buttons["goal.save"].isHittable)
+        app.buttons["goal.cancel"].tap()
     }
 }

@@ -122,3 +122,13 @@ extension View {
         #endif
     }
 }
+
+/// The software keyboard.
+enum Keyboard {
+    /// Puts the keyboard away, wherever the focus is.
+    @MainActor static func hide() {
+        #if os(iOS)
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+}

@@ -373,13 +373,11 @@ public struct GoalDetailView: View {
             .buttonStyle(.inIt(.primary, fullWidth: true))
             .disabled(viewModel.lockedLine != nil)
             .accessibilityIdentifier("goal.checkIn")
+            // Editing lives in the ••• menu at the top, once; only a timed goal gets a second button here.
             if case .duration = viewModel.goal.target.metric {
                 Button { showTimer = true } label: { Label("Timer", systemImage: "timer") }
                     .buttonStyle(.inItSecondary)
                     .accessibilityIdentifier("goal.timer")
-            } else {
-                Button { showEditor = true } label: { Label("Edit", systemImage: "pencil") }
-                    .buttonStyle(.inItSecondary)
             }
         }
     }

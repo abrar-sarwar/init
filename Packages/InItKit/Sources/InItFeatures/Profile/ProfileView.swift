@@ -64,12 +64,15 @@ public struct ProfileView: View {
                     }
                     journeyRow
                     if dependencies.videos != nil {
-                        HStack(spacing: Spacing.sm) {
+                        // One control for both collections, not two buttons side by side.
+                        Menu {
                             Button("Your clips", systemImage: "play.rectangle") { clipCollection = .published }
-                                .buttonStyle(.inItSecondary)
                             Button("Saved clips", systemImage: "bookmark") { clipCollection = .saved }
-                                .buttonStyle(.inItSecondary)
+                        } label: {
+                            Label("Clips", systemImage: "play.rectangle.on.rectangle")
                         }
+                        .buttonStyle(.inIt(.secondary, fullWidth: true))
+                        .accessibilityIdentifier("profile.clips")
                     }
                     achievementsRow
                     AchievementShowcaseStrip(dependencies: dependencies)
