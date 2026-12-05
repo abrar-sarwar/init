@@ -47,7 +47,9 @@ public struct AIContextBuilder: Sendable {
         context: MiloContext,
         settings: AISettings,
         adjustments: [AccountabilityAdjustment] = [],
-        dueToday: Set<GoalID> = []
+        dueToday: Set<GoalID> = [],
+        registry: MiloCapabilityRegistry? = nil,
+        patterns: [MiloPattern] = []
     ) -> AIContextPayload {
         var payload = AIContextPayload()
         payload.firstName = MiloInteractionEngine.firstName(from: context.displayName).map { String($0.prefix(30)) }
@@ -56,15 +58,16 @@ public struct AIContextBuilder: Sendable {
         case .goalsGenerate:
             payload.interests = Array(context.interests.prefix(8)).map(AIWireNames.wire)
             return payload
-        case .miloChat, .dailyCheckIn:
+        case .miloChat, .miloPlan, .dailyCheckIn:
             break
         }
+        let conversational = task == .miloChat || task == .miloPlan
         let components = calendar.dateComponents([.year, .month, .day, .hour], from: context.now)
         if let year = components.year, let month = components.month, let day = components.day {
             payload.localDate = String(format: "%04d-%02d-%02d", year, month, day)
         }
         payload.localHour = components.hour
-        if task == .miloChat {
+        if conversational {
             payload.interests = Array(context.interests.prefix(8)).map(AIWireNames.wire)
         }
         let goals = eligibleGoals(context.goals)
@@ -89,8 +92,18 @@ public struct AIContextBuilder: Sendable {
         }
         let due = goals.filter { dueToday.isEmpty || dueToday.contains($0.goal.id) }
         payload.today = .init(due: due.count, done: due.count { $0.snapshot.isComplete })
-        if task == .miloChat {
+        if conversational {
             let refs = Dictionary(uniqueKeysWithValues: goals.enumerated().map { ($1.goal.id, "g\($0 + 1)") })
+            if let registry {
+                payload.can = registry.actions.map(\.rawValue)
+                payload.features = registry.capabilities.map(\.rawValue)
+            }
+            // Only kinds, and only about goals that are being sent. A pattern about a left-out goal is left out too.
+            let patternLines = patterns.prefix(6).compactMap { pattern -> AIContextPayload.Pattern? in
+                guard let goal = pattern.goalID else { return .init(kind: pattern.kind.rawValue, ref: nil) }
+                return refs[goal].map { .init(kind: pattern.kind.rawValue, ref: $0) }
+            }
+            payload.patterns = patternLines.isEmpty ? nil : patternLines
             let lines = adjustments.prefix(3).compactMap { adjustment -> AIContextPayload.Adjustment? in
                 guard let ref = refs[adjustment.goalID] else { return nil }
                 let scale = goals.first { $0.goal.id == adjustment.goalID }?.goal.target.metric == .duration ? 60.0 : 1.0

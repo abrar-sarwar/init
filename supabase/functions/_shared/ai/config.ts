@@ -25,6 +25,12 @@ export type AIConfig = {
   /** Seconds a cached answer (daily check-in) may be reused. */
   cacheTtlSeconds: number;
   mockBehavior: string;
+  /**
+   * Task-level routing: a task id mapped to another model of the same provider (AI_TASK_MODELS, e.g.
+   * "milo.plan=@cf/openai/gpt-oss-120b"). Empty by default: every task uses `model`. One request goes to one
+   * model; nothing is sent to two models at once.
+   */
+  taskModels: Record<string, string>;
   /** OpenAI-compatible providers only. */
   openai: { baseUrl: string; apiKeyEnv: string; api: WireAPI; structured: StructuredMode; sendReasoningEffort: boolean } | null;
 };
@@ -120,6 +126,14 @@ export function loadConfig(env: (name: string) => string | undefined): AIConfig 
   };
   // Free-tier guard: on by default for Cloudflare; only the literal "false" turns it off.
   const freeTierOnly = provider === "cloudflare" && env("AI_FREE_TIER_ONLY") !== "false";
+  const taskModels: Record<string, string> = {};
+  for (const pair of (env("AI_TASK_MODELS") ?? "").split(",")) {
+    const [task, routed] = pair.split("=").map((x) => x?.trim() ?? "");
+    if (!task || !routed || routed === model) continue;
+    // A routed model must have a verified price, or spend accounting would be wrong.
+    if (!KNOWN_PRICES[`${provider}:${routed}`]) throw new Error(`AI_TASK_MODELS: no verified price for ${provider}:${routed}`);
+    taskModels[task] = routed;
+  }
   const globalBudget = int(env("AI_GLOBAL_DAILY_COST_MICROS"), 5_000_000, 0, 10_000_000_000); // $5
   return {
     enabled: env("AI_ENABLED") === "true",
@@ -136,13 +150,26 @@ export function loadConfig(env: (name: string) => string | undefined): AIConfig 
     outputPricePerMillionMicros: int(env("AI_OUTPUT_PRICE_PER_MTOK_MICROS"), price[1], 0, 1_000_000_000),
     cacheTtlSeconds: int(env("AI_CACHE_TTL_SECONDS"), 6 * 3600, 0, 86_400),
     mockBehavior: env("AI_MOCK_BEHAVIOR") ?? "normal",
+    taskModels,
     openai,
   };
 }
 
-export function costMicros(config: AIConfig, usage: { inputTokens: number; outputTokens: number; reasoningTokens: number }): number {
-  const input = (usage.inputTokens * config.inputPricePerMillionMicros) / 1_000_000;
-  const output = ((usage.outputTokens + usage.reasoningTokens) * config.outputPricePerMillionMicros) / 1_000_000;
+/** The model a task runs on. */
+export function modelFor(config: AIConfig, taskId: string): string {
+  return config.taskModels[taskId] ?? config.model;
+}
+
+/** [input, output] micro-dollars per 1M tokens for a model: routed models use the verified price list. */
+export function pricesFor(config: AIConfig, model?: string): [number, number] {
+  if (!model || model === config.model) return [config.inputPricePerMillionMicros, config.outputPricePerMillionMicros];
+  return KNOWN_PRICES[`${config.provider}:${model}`] ?? [config.inputPricePerMillionMicros, config.outputPricePerMillionMicros];
+}
+
+export function costMicros(config: AIConfig, usage: { inputTokens: number; outputTokens: number; reasoningTokens: number }, model?: string): number {
+  const [inPrice, outPrice] = pricesFor(config, model);
+  const input = (usage.inputTokens * inPrice) / 1_000_000;
+  const output = ((usage.outputTokens + usage.reasoningTokens) * outPrice) / 1_000_000;
   return Math.ceil(input + output);
 }
 

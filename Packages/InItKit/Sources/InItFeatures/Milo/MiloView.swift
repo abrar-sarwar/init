@@ -17,8 +17,11 @@ public struct MiloView: View {
     @State private var showRecap = false
     @State private var confirmClearConversation = false
     @State private var showAISettings = false
+    @State private var showHistory = false
     /// Milo's goal suggestion being edited before it is added.
     @State private var editing: MiloChatMessage?
+    /// An action card whose own screen is open (focus, shared goal, achievements).
+    @State private var openAction: MiloChatMessage?
     @FocusState private var composing: Bool
     @Environment(\.colors) private var colors
     @Environment(\.dependencies) private var dependencies
@@ -54,7 +57,7 @@ public struct MiloView: View {
                         }
                     }
                 }
-                if !viewModel.isTalking || viewModel.messages.count <= 1 {
+                if !viewModel.isThinking {
                     prompts
                 }
                 composer
@@ -74,8 +77,21 @@ public struct MiloView: View {
                 }
                 if viewModel.messages.count > 1 {
                     ToolbarItem(placement: .secondaryAction) {
+                        Button("New conversation", systemImage: "square.and.pencil") {
+                            composing = false
+                            viewModel.startNewConversation()
+                        }
+                        .accessibilityIdentifier("milo.newConversation")
+                    }
+                    ToolbarItem(placement: .secondaryAction) {
                         Button("Clear conversation", systemImage: "trash") { confirmClearConversation = true }
                             .accessibilityIdentifier("milo.clearConversation")
+                    }
+                }
+                if viewModel.keepsHistory {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Past conversations", systemImage: "clock.arrow.circlepath") { showHistory = true }
+                            .accessibilityIdentifier("milo.history.open")
                     }
                 }
                 if viewModel.offersAI {
@@ -114,6 +130,23 @@ public struct MiloView: View {
                 }
             }
         }
+        // Looks like a goal the person already has: the editor asks what to do before anything is created.
+        .sheet(item: $viewModel.proposalToReview) { proposal in
+            GoalEditorView(viewModel: GoalEditorViewModel(dependencies: viewModel.dependencies, proposal: proposal)) { goal in
+                viewModel.reviewedProposalSaved(goal)
+                onGoalCreated()
+            }
+        }
+        // A Milo action card that opens one of InIt's own screens (focus, shared commitment, achievements).
+        .sheet(item: $openAction) { message in
+            actionSheet(message)
+        }
+        .sheet(isPresented: $showHistory) {
+            NavigationStack {
+                MiloConversationsView(viewModel: viewModel) { showHistory = false }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showHistory = false } } }
+            }
+        }
         .sheet(isPresented: $showCustomize) {
             WardrobeView(viewModel: WardrobeViewModel(dependencies: dependencies, look: look ?? MiloLookModel(dependencies: dependencies)))
         }
@@ -144,7 +177,7 @@ public struct MiloView: View {
         } else if let advice = viewModel.advice {
             adviceCard(advice)
         }
-        if viewModel.offersAI, !viewModel.aiSettings.externalProcessing {
+        if viewModel.offersAI, !viewModel.aiSettings.externalProcessing, !viewModel.aiClosedForAccount {
             aiInvitation
         }
         doors
@@ -413,6 +446,12 @@ public struct MiloView: View {
                 }
                 .accessibilityIdentifier("milo.replySource")
             }
+            if let note = message.restoredNote {
+                // A card from a saved conversation: what it showed and how it ended. Not a button.
+                Label(note, systemImage: "clock.arrow.circlepath")
+                    .font(Typography.caption).foregroundStyle(colors.textTertiary)
+                    .accessibilityIdentifier("milo.restoredNote")
+            }
             if let proposal = message.proposal {
                 proposalCard(proposal, message: message)
             }
@@ -421,6 +460,25 @@ public struct MiloView: View {
             }
             if let memory = message.memoryProposal {
                 memoryCard(memory, message: message)
+            }
+            if let action = message.action {
+                MiloActionCard(
+                    action: action,
+                    state: message.actionState,
+                    relatedFriends: viewModel.relatedFriends[message.id],
+                    confirm: {
+                        switch action.kind {
+                        case .adjustGoal, .addReminder: Task {
+                                await viewModel.confirm(message)
+                                onGoalCreated()
+                            }
+                        case .createGoal: Task { await viewModel.send("Help me set up a new goal") }
+                        default: openAction = message
+                        }
+                    },
+                    dismiss: { viewModel.dismissAction(message) }
+                )
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
@@ -435,6 +493,7 @@ public struct MiloView: View {
             case .offline: "Built-in reply: you're offline."
             case .rateLimited, .budgetExhausted, .quotaExhausted: "Built-in reply: Milo's AI is resting for today."
             case .disabled: "Built-in reply: Milo's AI is switched off right now."
+            case .notEnrolled: "Built-in reply: Milo's AI is open to invited alpha testers only."
             default: "Built-in reply: Milo's AI didn't answer."
             }
         default: nil
@@ -553,10 +612,44 @@ public struct MiloView: View {
         .accessibilityIdentifier("milo.challengeProposal")
     }
 
+    @ViewBuilder
+    private func actionSheet(_ message: MiloChatMessage) -> some View {
+        switch message.action {
+        case let .some(action) where action.kind == .startFocus:
+            FocusHomeView(controller: viewModel.focusController(for: action), dependencies: dependencies)
+                .onAppear { viewModel.opened(message) }
+        case .sharedGoal:
+            CreateGroupCommitmentView(dependencies: dependencies) { _ in viewModel.opened(message) }
+        case .showAchievements:
+            NavigationStack { AchievementsView(viewModel: AchievementsViewModel(dependencies: dependencies)) }
+                .onAppear { viewModel.opened(message) }
+        default:
+            EmptyView()
+        }
+    }
+
+    public static func thinkingLine(since: Date?, now: Date) -> String {
+        let elapsed = since.map { now.timeIntervalSince($0) } ?? 0
+        if elapsed >= 9 {
+            return "Taking longer than usual. You can stop and ask again."
+        }
+        if elapsed >= 4 {
+            return "Still thinking…"
+        }
+        return "Milo is thinking…"
+    }
+
     private var typing: some View {
         HStack(spacing: Spacing.sm) {
             MiloAvatarView(state: .thinking, size: Size.miloInline)
-            Text("Milo is thinking…").font(Typography.footnote).foregroundStyle(colors.textTertiary)
+            ThinkingDots()
+            // Honest, by elapsed time only: no percentages, nothing that pretends an answer exists yet.
+            TimelineView(.periodic(from: viewModel.thinkingSince ?? .now, by: 1)) { timeline in
+                Text(Self.thinkingLine(since: viewModel.thinkingSince, now: timeline.date))
+                    .font(Typography.footnote).foregroundStyle(colors.textTertiary)
+                    .contentTransition(.opacity)
+                    .accessibilityIdentifier("milo.thinkingLine")
+            }
             Spacer()
             Button("Stop") { viewModel.cancelReply() }
                 .buttonStyle(.inItTertiary)
@@ -569,7 +662,7 @@ public struct MiloView: View {
     private var prompts: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.sm) {
-                ForEach(viewModel.suggestions, id: \.self) { prompt in
+                ForEach(viewModel.isTalking ? viewModel.followUps : viewModel.suggestions, id: \.self) { prompt in
                     Button(prompt) { composing = false
                         Task { await viewModel.send(prompt) }
                     }

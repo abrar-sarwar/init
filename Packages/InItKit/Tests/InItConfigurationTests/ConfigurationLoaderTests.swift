@@ -182,4 +182,31 @@ struct ConfigurationLoaderTests {
         ]).load()
         #expect(config.hasBackend)
     }
+
+    @Test("Phone sign-in is offered only when the project is declared to have an SMS provider")
+    func phoneSignInIsOptIn() throws {
+        func supabase(_ flag: String?) throws -> SupabaseConfiguration {
+            var values = [
+                ConfigurationKey.environment: "development",
+                ConfigurationKey.supabaseURL: "https://abc.supabase.co",
+                ConfigurationKey.supabaseAnonKey: "sb_publishable_ok",
+            ]
+            values[ConfigurationKey.supabasePhoneAuth] = flag
+            return try #require(loader(values).load().supabase)
+        }
+        for off in [nil, "", "NO", "0"] {
+            #expect(try !supabase(off).offersPhoneSignIn)
+        }
+        for on in ["YES", "true", "1"] {
+            #expect(try supabase(on).offersPhoneSignIn)
+        }
+    }
+
+    @Test("Milo's development tools need the explicit flag and a development environment")
+    func aiDevTools() throws {
+        #expect(try loader([ConfigurationKey.environment: "development"]).load().aiDevTools == false)
+        #expect(try loader([ConfigurationKey.environment: "development", ConfigurationKey.aiDevTools: "YES"]).load().aiDevTools)
+        let production = AppConfiguration(environment: .production, supabase: nil, aiDevTools: true, appVersion: "1", buildNumber: "1")
+        #expect(production.aiDevTools == false)
+    }
 }

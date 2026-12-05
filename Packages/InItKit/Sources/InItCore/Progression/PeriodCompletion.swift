@@ -99,10 +99,16 @@ public enum CommitmentError: Error, Sendable, Hashable, LocalizedError {
     case restDay(next: Date?)
     case notStarted(start: Date)
     case ended
+    /// A goal that counts once per day already has today.
+    case alreadyCountedToday(next: Date?)
+    /// The goal is counted by an automatic source and takes no manual check-ins (`TrackingPolicy`).
+    case trackedAutomatically
 
     public var errorDescription: String? {
         switch self {
         case .alreadyComplete: "That's already done for this period."
+        case .alreadyCountedToday: "Today already counts for this goal."
+        case .trackedAutomatically: "This goal is tracked automatically, so there's nothing to log by hand."
         case .restDay: "Today is a rest day for this goal."
         case .notStarted: "This goal hasn't started yet."
         case .ended: "This goal has ended."

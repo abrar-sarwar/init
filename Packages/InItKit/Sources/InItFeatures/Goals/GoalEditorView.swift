@@ -12,6 +12,9 @@ public struct GoalEditorView: View {
     @State private var viewModel: GoalEditorViewModel
     @State private var showOptions = false
     @State private var showTracking = false
+    /// The form now edits the similar goal the person chose to change: saving it is an edit, not a new goal, so the
+    /// caller's "created" callback isn't called.
+    @State private var editsSimilarGoal = false
     private let onSaved: (Goal) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
@@ -85,6 +88,9 @@ public struct GoalEditorView: View {
                     .accessibilityLabel("Area: \(viewModel.category.displayName)")
                     .accessibilityIdentifier("goal.category")
                 }
+                if let objective = viewModel.objective {
+                    GoalObjectiveCard(viewModel: viewModel, objective: objective)
+                }
                 if !viewModel.isEditing {
                     healthGoalPicker
                 }
@@ -155,7 +161,35 @@ public struct GoalEditorView: View {
         .background(colors.background)
         .safeAreaInset(edge: .bottom) { saveBar }
         .keyboardDoneButton()
-        .task { await viewModel.loadTrackingContext() }
+        // Keyed by the model: "Edit the similar goal" swaps in another one, which loads its own context.
+        .task(id: ObjectIdentifier(viewModel)) { await viewModel.loadTrackingContext() }
+        .confirmationDialog(
+            "It looks like you're already working toward something similar!",
+            isPresented: Binding(get: { viewModel.similarGoal != nil }, set: {
+                if !$0 {
+                    viewModel.dismissSimilar()
+                }
+            }),
+            titleVisibility: .visible,
+            presenting: viewModel.similarGoal
+        ) { similar in
+            Button("Edit existing goal") {
+                editsSimilarGoal = true
+                viewModel = viewModel.editor(forSimilar: similar)
+            }
+            Button("Use existing goal") { dismiss() }
+            Button("Create a separate goal") {
+                Task {
+                    if let goal = await viewModel.createSeparately(alongside: similar) {
+                        onSaved(goal)
+                        dismiss()
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) { viewModel.dismissSimilar() }
+        } message: { similar in
+            Text("You already have \u{201C}\(similar.title)\u{201D}.")
+        }
         .onChange(of: viewModel.metricKind) { _, _ in viewModel.shapeChanged() }
         .onChange(of: viewModel.category) { _, _ in viewModel.shapeChanged() }
         .onChange(of: viewModel.unitLabel) { _, _ in viewModel.shapeChanged() }
@@ -178,10 +212,32 @@ public struct GoalEditorView: View {
                 }
             }
         } label: {
-            Label(viewModel.healthKind?.title ?? "Health and fitness goals", systemImage: "heart.text.square")
-                .font(Typography.bodyEmphasis)
-                .foregroundStyle(colors.accentStrong)
-                .frame(minHeight: Size.minimumTouchTarget)
+            // A row that reads as tappable: what it is, what it does, and the system's menu chevron.
+            HStack(spacing: Spacing.md) {
+                Image(systemName: viewModel.healthKind?.symbolName ?? "heart.text.square")
+                    .font(Typography.bodyEmphasis)
+                    .foregroundStyle(colors.accentStrong)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Text(viewModel.healthKind?.title ?? "Health and fitness goals")
+                        .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Text(viewModel
+                        .healthKind == nil ? "Steps, sleep, workouts and more, set up for Apple Health" :
+                        "Change or go back to a custom goal")
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(Typography.footnote.weight(.semibold))
+                    .foregroundStyle(colors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.sm)
+            .frame(minHeight: Size.minimumTouchTarget)
+            .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Rectangle())
         }
         .accessibilityIdentifier("goal.health.kind")
     }
@@ -208,6 +264,14 @@ public struct GoalEditorView: View {
         return parts.joined(separator: " · ")
     }
 
+    private var saveTitle: String {
+        if viewModel.isEditing {
+            return "Save changes"
+        }
+        let more = viewModel.chosenRecommendations.count
+        return more == 0 ? "Create goal" : "Create goal and \(more) more"
+    }
+
     private var saveBar: some View {
         VStack(spacing: Spacing.sm) {
             if let message = viewModel.validationMessage {
@@ -216,7 +280,9 @@ public struct GoalEditorView: View {
             Button {
                 Task {
                     if let goal = await viewModel.save() {
-                        onSaved(goal)
+                        if !editsSimilarGoal {
+                            onSaved(goal)
+                        }
                         dismiss()
                     }
                 }
@@ -225,7 +291,7 @@ public struct GoalEditorView: View {
                     if viewModel.isSaving {
                         ProgressView().tint(colors.textOnAccent)
                     }
-                    Text(viewModel.isEditing ? "Save changes" : "Create goal")
+                    Text(saveTitle)
                 }
             }
             .buttonStyle(.inIt(.primary, fullWidth: true))

@@ -1,5 +1,7 @@
 -- Goal matching and focus: who can see a discoverable signal, what a sensitive one may carry, and that everything personal
 -- is private and goes when the account does. Run via scripts/db-test.sh after all migrations.
+begin; -- first, so the helper functions below are rolled back with everything else
+
 
 create or replace function public._t(label text, uid uuid, stmt text, expect text)
 returns void language plpgsql as $$
@@ -29,7 +31,6 @@ begin
   return n;
 end $$;
 
-begin;
 
 insert into auth.users (id) values
   ('a1111111-0000-4000-8000-000000000001'), -- alex

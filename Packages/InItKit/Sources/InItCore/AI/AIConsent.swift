@@ -50,4 +50,21 @@ public struct AISettings: Codable, Sendable, Hashable {
 public protocol AISettingsStore: Sendable {
     func settings(for user: UserID) async throws -> AISettings
     func save(_ settings: AISettings, for user: UserID) async throws
+    /// The account's own alpha access, from the server. For display only: the gateway enforces it.
+    func access(for user: UserID) async -> AIAccess
+}
+
+/// Whether InIt AI is open to this account during the friends-only alpha (migration 0044).
+public enum AIAccess: String, Sendable, Hashable {
+    case allowed
+    case notEnrolled = "not_enrolled"
+    case paused
+    /// Not known (offline, older backend). Treated like allowed: the server still decides.
+    case unknown
+}
+
+public extension AISettingsStore {
+    func access(for user: UserID) async -> AIAccess {
+        .allowed
+    }
 }

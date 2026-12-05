@@ -61,14 +61,38 @@ public struct GoalTarget: Sendable, Codable, Hashable {
     public var cadence: GoalCadence
     /// A floor (the default) or a ceiling. Goals saved before this existed are floors.
     public var bound: TargetBound
+    /// A count over a week, month or whole goal where each day counts at most once: "go to the gym
+    /// 5 times a week" is five gym days, not five taps on Monday. Only meaningful for `.count`
+    /// targets that are not daily; always false otherwise.
+    public var countsOncePerDay: Bool
 
-    public init(metric: GoalMetric, value: Double, cadence: GoalCadence, bound: TargetBound = .atLeast) {
+    /// - Parameter countsOncePerDay: `nil` applies the default: on for a weekly or monthly count whose
+    ///   unit names a day's occasion (`defaultCountsOncePerDay`), off otherwise. A one-time total
+    ///   ("10 sessions by March") only counts days when asked to.
+    public init(metric: GoalMetric, value: Double, cadence: GoalCadence, bound: TargetBound = .atLeast, countsOncePerDay: Bool? = nil) {
         precondition(value > 0, "A goal target must be positive.")
         self.metric = metric
         self.value = value
         self.cadence = cadence
         // A yes/no commitment has no amount to stay under.
         self.bound = metric == .completion ? .atLeast : bound
+        self.countsOncePerDay = Self.canCountOncePerDay(metric: metric, cadence: cadence, bound: self.bound)
+            && (countsOncePerDay ?? (cadence.isRecurring && Self.defaultCountsOncePerDay(metric)))
+    }
+
+    /// Whether "once per day" means anything for this shape: a floor counted over more than a day.
+    public static func canCountOncePerDay(metric: GoalMetric, cadence: GoalCadence, bound: TargetBound = .atLeast) -> Bool {
+        guard case .count = metric, bound == .atLeast else { return false }
+        return cadence != .daily
+    }
+
+    /// Units that name a day's occasion: a gym session, a workout, a visit, a day. Several of them on
+    /// one day are still one day unless the person says otherwise.
+    public static let oncePerDayUnits: Set<String> = ["session", "sessions", "workout", "workouts", "visit", "visits", "day", "days"]
+
+    public static func defaultCountsOncePerDay(_ metric: GoalMetric) -> Bool {
+        guard case let .count(unit) = metric else { return false }
+        return oncePerDayUnits.contains(unit.lowercased().trimmingCharacters(in: .whitespaces))
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -76,6 +100,7 @@ public struct GoalTarget: Sendable, Codable, Hashable {
         case value
         case cadence
         case bound
+        case countsOncePerDay
     }
 
     public init(from decoder: any Decoder) throws {
@@ -88,7 +113,10 @@ public struct GoalTarget: Sendable, Codable, Hashable {
         let cadence = try c.decode(GoalCadence.self, forKey: .cadence)
         // A bound this build doesn't know reads as the default floor.
         let bound = (try? c.decodeIfPresent(TargetBound.self, forKey: .bound)).flatMap { $0 } ?? .atLeast
-        self.init(metric: metric, value: value, cadence: cadence, bound: bound)
+        // Saved before this existed: the unit's default, so an existing "5 gym sessions a week"
+        // goal counts gym days from now on. Entries are untouched; only how they are counted changes.
+        let oncePerDay = (try? c.decodeIfPresent(Bool.self, forKey: .countsOncePerDay)).flatMap { $0 }
+        self.init(metric: metric, value: value, cadence: cadence, bound: bound, countsOncePerDay: oncePerDay)
     }
 
     public var isLimit: Bool {

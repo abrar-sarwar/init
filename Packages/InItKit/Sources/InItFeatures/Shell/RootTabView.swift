@@ -123,10 +123,17 @@ public struct RootTabView: View {
         .environment(\.dependencies, dependencies)
         .environment(\.miloStyle, miloLook.style)
         .environment(miloLook)
+        .environment(milo) // Settings > Milo & AI works on the same conversation and AI state as the Milo tab
         .environment(\.selectTab) { tab in selection = tab }
         .environment(\.replayTutorial, onReplayTutorial)
         .tutorialHost(tutorial, selection: $selection, dependencies: dependencies)
         .task { await miloLook.load() }
+        .task {
+            // Goals and check-ins from the server: restores them on a new phone, then sends what is waiting.
+            guard let sync = dependencies.goalSync else { return }
+            await sync.activate(for: dependencies.currentUserID)
+            await today.load()
+        }
         .task {
             // While the app is open, new Health data refreshes Today on its own.
             for await _ in TrackingCoordinator(dependencies: dependencies).changes() {
@@ -160,9 +167,21 @@ public struct RootTabView: View {
                 try? await Task.sleep(for: .seconds(45))
             }
         }
+        .task(id: scenePhase) {
+            // Friends' progress without reopening the app: the shared parts of Today, and goals from the owner's
+            // other phone, refresh on a timer while InIt is in front. Stops in the background.
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: TodayViewModel.sharedRefreshInterval)
+                guard !Task.isCancelled else { return }
+                await today.refreshShared()
+                await dependencies.goalSync?.refresh()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             Task {
+                await dependencies.goalSync?.refresh()
                 await TrackingCoordinator(dependencies: dependencies).reconcilePlaces()
                 await today.load()
                 await AchievementEventPublisher(dependencies: dependencies).reconcile()

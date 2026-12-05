@@ -436,16 +436,23 @@ enum LifetimeLayout {
         let starts: Double
     }
 
-    static let subBranches: [SubBranch] = branches.flatMap { b in
-        (0 ..< 3).map { m in
-            SubBranch(
+    /// Built in typed steps: as one expression, Xcode 26's type checker gives up on it.
+    static let subBranches: [SubBranch] = branches.flatMap { (b: Branch) -> [SubBranch] in
+        (0 ..< 3).map { (m: Int) -> SubBranch in
+            let seed: Int = b.index * 3 + m
+            let step = Double(m)
+            let side: Double = (b.index + m).isMultiple(of: 2) ? 1 : -1
+            let angle: Double = 34 + 22 * rnd(seed, 8)
+            let lengthFactor: Double = 0.46 - 0.07 * step + 0.08 * rnd(seed, 9)
+            let starts: Double = b.starts + 0.7 + 0.22 * step
+            return SubBranch(
                 parent: b.index,
                 m: m,
-                u: 0.38 + 0.2 * Double(m),
-                side: (b.index + m).isMultiple(of: 2) ? 1 : -1,
-                angle: 34 + 22 * rnd(b.index * 3 + m, 8),
-                lengthFactor: 0.46 - 0.07 * Double(m) + 0.08 * rnd(b.index * 3 + m, 9),
-                starts: b.starts + 0.7 + 0.22 * Double(m)
+                u: 0.38 + 0.2 * step,
+                side: side,
+                angle: angle,
+                lengthFactor: lengthFactor,
+                starts: starts
             )
         }
     }

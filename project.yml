@@ -88,8 +88,13 @@ targets:
         InItSupabaseAnonKey: $(SUPABASE_ANON_KEY)
         InItSupabaseProfileSync: $(SUPABASE_PROFILE_SYNC)
         InItSupabaseFriendsSync: $(SUPABASE_FRIENDS_SYNC)
+        InItSupabasePhoneAuth: $(SUPABASE_PHONE_AUTH)
+        InItSupabaseGoalSync: $(SUPABASE_GOAL_SYNC)
+        InItSupabaseBetaReports: $(SUPABASE_BETA_REPORTS)
         # off | gateway | mock. Not a secret; the AI provider key never reaches the app.
         InItAIMode: $(AI_MODE)
+        # YES only in the owner's AI test build (scripts/ai-dev-backend.sh xcconfig). Development environment only.
+        InItAIDevTools: $(AI_DEV_TOOLS)
         # Google sign-in: public OAuth client ids (no secret exists for iOS clients).
         GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         GIDServerClientID: $(GOOGLE_WEB_CLIENT_ID)

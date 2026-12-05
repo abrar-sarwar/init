@@ -1,7 +1,8 @@
 // Validation in both directions: the request coming from the app (untrusted) and the JSON coming back
 // from the model (also untrusted). Nothing reaches the model or the app without passing through here.
 import type { ContextField, TaskDefinition } from "./tasks.ts";
-import { GOAL_CATEGORIES, TASKS } from "./tasks.ts";
+import { ACTION_KINDS, ACTION_OPTIONS, ACTIONS_NEEDING_GOAL, FEATURES, GOAL_CATEGORIES, PATTERNS, TASKS } from "./tasks.ts";
+import { buildStatements, ground } from "./grounding.ts";
 import type { JSONSchema } from "./types.ts";
 
 // MARK: JSON Schema subset
@@ -110,6 +111,12 @@ export type MinimalContext = {
   today?: { due: number; done: number };
   adjustments?: Adjustment[];
   memories?: string[];
+  /** Action kinds available to this person (ACTION_KINDS). */
+  can?: string[];
+  /** What InIt offers this person (FEATURES). */
+  features?: string[];
+  /** Patterns InIt inferred on the device (PATTERNS), with the goal they are about if any. */
+  patterns?: Array<{ kind: string; ref?: string }>;
 };
 
 export type GatewayRequest = {
@@ -221,6 +228,19 @@ export function minimizeContext(raw: unknown, allowed: ContextField[]): MinimalC
       return ref && kind && from !== undefined && to !== undefined ? [{ ref, kind, from, to }] : [];
     });
   }
+  if (allow.has("capabilities")) {
+    if (Array.isArray(c.can)) out.can = [...new Set(c.can.flatMap((k) => oneOf(k, ACTION_KINDS) ?? []))];
+    if (Array.isArray(c.features)) out.features = [...new Set(c.features.flatMap((f) => oneOf(f, FEATURES) ?? []))];
+  }
+  if (allow.has("patterns") && Array.isArray(c.patterns)) {
+    const refs = new Set((out.goals ?? []).map((g) => g.ref));
+    out.patterns = c.patterns.slice(0, 6).flatMap((p) => {
+      const pattern = (typeof p === "object" && p !== null ? p : {}) as Record<string, unknown>;
+      const kind = oneOf(pattern.kind, PATTERNS);
+      const ref = typeof pattern.ref === "string" && refs.has(pattern.ref) ? pattern.ref : undefined;
+      return kind ? [ref ? { kind, ref } : { kind }] : [];
+    });
+  }
   // Memories are never taken from the request body: the gateway loads the person's approved memories itself.
   return out;
 }
@@ -235,12 +255,18 @@ const DIAGNOSIS = /\byou (?:have|might have|probably have|are suffering from) (?
 const URL = /\bhttps?:\/\/\S+|\bwww\.\S+/gi;
 
 /** Parses and checks what the model returned. Anything that fails is treated as no answer. */
-export function checkModelOutput(text: string, task: TaskDefinition): OutputCheck {
+export function checkModelOutput(text: string, task: TaskDefinition, ctx: MinimalContext = {}): OutputCheck {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
   } catch {
     return { ok: false, reason: "not_json" };
+  }
+  // A malformed action is dropped on its own (checkAction below); it does not cost the person the reply.
+  let rawAction: unknown;
+  if (typeof parsed === "object" && parsed !== null && "action" in parsed) {
+    rawAction = (parsed as Record<string, unknown>).action;
+    delete (parsed as Record<string, unknown>).action;
   }
   const errors = validateSchema(parsed, task.outputSchema);
   if (errors.length > 0) return { ok: false, reason: "schema" };
@@ -261,7 +287,56 @@ export function checkModelOutput(text: string, task: TaskDefinition): OutputChec
       delete value.goal;
     }
   }
+  // Numerical grounding (grounding.ts): every number in prose comes from InIt.
+  const draft = value.goal as Record<string, unknown> | undefined;
+  // The wording variant follows from the reply itself: stable for one reply, different across replies.
+  const variant = [...JSON.stringify(value)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  const statements = buildStatements(
+    ctx,
+    draft ? { target: draft.target as number, unit: draft.unit as string, metric: draft.metric as string, cadence: draft.cadence as string } : undefined,
+    variant,
+  );
+  // Text the model may repeat verbatim even though it contains digits: goal titles and today's date from CONTEXT.
+  const titles = (ctx.goals ?? []).map((g) => g.title).concat(draft ? [draft.title as string] : [], ctx.localDate ? [ctx.localDate] : []);
+  const anyCompleted = (ctx.goals ?? []).some((g) => g.done) || (ctx.today?.done ?? 0) > 0;
+  let repaired = 0;
+  for (const key of task.groundedFields) {
+    if (typeof value[key] !== "string") continue;
+    const grounded = ground(value[key] as string, statements, titles, anyCompleted);
+    if (!grounded.ok) return { ok: false, reason: "ungrounded" };
+    value[key] = grounded.text;
+    repaired += grounded.dropped;
+  }
+  if (draft) {
+    // A draft's prose may only name the draft's own target ({goal.target}, as InIt's sentence); anything else is removed.
+    for (const key of ["description", "explanation"]) {
+      if (typeof draft[key] !== "string") continue;
+      const grounded = ground(draft[key] as string, { "goal.target": statements["goal.target"] }, titles, true);
+      if (grounded.ok) draft[key] = grounded.text;
+      else delete draft[key];
+    }
+    if (typeof draft.explanation !== "string") draft.explanation = "";
+  }
+  const action = task.outputSchema.properties?.action ? checkAction(rawAction, ctx) : null;
+  if (action) value.action = action;
+  else delete value.action;
+  if (repaired > 0) value.repaired = repaired;
   return { ok: true, value };
+}
+
+/** An action survives only if this person can use it, it names a goal InIt sent, and its qualifier is known. */
+export function checkAction(raw: unknown, ctx: MinimalContext): { kind: string; goal?: string; option?: string } | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const a = raw as Record<string, unknown>;
+  const kind = oneOf(a.kind, ACTION_KINDS);
+  if (!kind || !(ctx.can ?? []).includes(kind)) return null;
+  const refs = new Set((ctx.goals ?? []).map((g) => g.ref));
+  const goal = typeof a.goal === "string" && refs.has(a.goal) ? a.goal : undefined;
+  if (ACTIONS_NEEDING_GOAL.includes(kind) && !goal) return null;
+  const options = ACTION_OPTIONS[kind];
+  const option = options ? oneOf(a.option, options) : undefined;
+  if (options && !option) return null;
+  return { kind, ...(goal ? { goal } : {}), ...(option ? { option } : {}) };
 }
 
 /** Per-period ceilings. A draft above these is treated as unsafe or unrealistic and dropped. */

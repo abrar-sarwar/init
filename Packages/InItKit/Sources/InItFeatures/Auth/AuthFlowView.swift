@@ -199,7 +199,9 @@ public struct AuthFlowView: View {
             if let message = session.errorMessage, !showEmail {
                 NoticeBanner(message, kind: .error)
             }
-            GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
+            if session.offers(.google) {
+                GoogleButton(isBusy: session.isBusy) { Task { await session.signIn(with: .google) } }
+            }
             Button {
                 session.clearError()
                 emailSignsUp = signsUp
@@ -209,14 +211,16 @@ public struct AuthFlowView: View {
             }
             .buttonStyle(.inIt(.primary, fullWidth: true))
             .accessibilityIdentifier("auth.email.continue")
-            Button {
-                session.clearError()
-                showPhone = true
-            } label: {
-                Label("Continue with phone", systemImage: "phone.fill").frame(maxWidth: .infinity)
+            if session.offersPhoneSignIn {
+                Button {
+                    session.clearError()
+                    showPhone = true
+                } label: {
+                    Label("Continue with phone", systemImage: "phone.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .accessibilityIdentifier("auth.phone.continue")
             }
-            .buttonStyle(.inIt(.secondary, fullWidth: true))
-            .accessibilityIdentifier("auth.phone.continue")
             Button(signsUp ? "I already have an account" : "I'm new here") { choosing = !signsUp }
                 .buttonStyle(.inItTertiary)
                 .accessibilityIdentifier(signsUp ? "auth.haveAccount" : "auth.newHere")
@@ -377,6 +381,7 @@ private struct EmailAuthView: View {
     @State private var isSignUp: Bool
     @State private var email = ""
     @State private var password = ""
+    @State private var showReset = false
     @Environment(\.colors) private var colors
 
     init(session: SessionController, startsWithSignUp: Bool = true) {
@@ -463,6 +468,14 @@ private struct EmailAuthView: View {
                     .buttonStyle(.inIt(.primary, fullWidth: true))
                     .disabled(!canSubmit || session.isBusy)
                     .accessibilityIdentifier("auth.submit")
+                    if !isSignUp, session.dependencies_.passwordRecovery != nil {
+                        Button("Forgot password?") {
+                            session.clearError()
+                            showReset = true
+                        }
+                        .buttonStyle(.inItTertiary)
+                        .accessibilityIdentifier("auth.forgotPassword")
+                    }
                 }
                 .padding(Spacing.lg)
                 .background(colors.surfaceElevated.opacity(0.94), in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
@@ -491,6 +504,15 @@ private struct EmailAuthView: View {
             .ignoresSafeArea()
         }
         .inlineTitle()
+        .navigationDestination(isPresented: $showReset) { PasswordResetView(session: session, email: email) }
+        .navigationDestination(isPresented: Binding(
+            get: { session.pendingConfirmationEmail != nil && session.confirmsSignUpInApp },
+            set: {
+                if !$0 {
+                    session.pendingConfirmationEmail = nil
+                }
+            }
+        )) { SignUpCodeView(session: session) }
         .onChange(of: email) { session.clearError() }
         .onChange(of: password) { session.clearError() }
     }

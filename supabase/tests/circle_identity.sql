@@ -42,13 +42,16 @@ do $$ begin
   raise notice 'pass: existing circles default to the pea-pod emblem';
 end $$;
 
--- Membership as the owner would set it up.
-select public._t('owner admits admin', 'a1000000-0000-4000-8000-000000000001',
+-- Since 0042 an owner can't insert other people's rows through the API (they join through an invite, the public
+-- join or an approved request). The fixture members are seeded directly, as the database owner.
+select public._t('owner cannot add members directly', 'a1000000-0000-4000-8000-000000000001',
   $q$insert into public.circle_members (circle_id, user_id, role) values
-     ('c1000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000002','member'),
-     ('c1000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000003','member'),
-     ('c2000000-0000-4000-8000-000000000002','a2000000-0000-4000-8000-000000000002','member'),
-     ('c2000000-0000-4000-8000-000000000002','a3000000-0000-4000-8000-000000000003','member')$q$, 'ok');
+     ('c1000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000002','member')$q$, 'denied');
+insert into public.circle_members (circle_id, user_id, role) values
+  ('c1000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000002','member'),
+  ('c1000000-0000-4000-8000-000000000001','a3000000-0000-4000-8000-000000000003','member'),
+  ('c2000000-0000-4000-8000-000000000002','a2000000-0000-4000-8000-000000000002','member'),
+  ('c2000000-0000-4000-8000-000000000002','a3000000-0000-4000-8000-000000000003','member');
 select public._t('owner promotes admin', 'a1000000-0000-4000-8000-000000000001',
   $q$update public.circle_members set role='admin' where user_id='a2000000-0000-4000-8000-000000000002'$q$, 'ok');
 

@@ -119,7 +119,8 @@ public enum GroupChallengeRules {
             .filter { SharingPolicy.mayContribute($0, to: use) }
         for goal in eligible {
             let own = CommitmentCalendar(calendar: calendar).ownCalendar(for: goal)
-            for entry in entries[goal.id] ?? [] where entry.isShareable && entry.value > 0 && entry.recordedAt >= challenge.startDate
+            let qualifying = CommitmentCalendar(calendar: calendar).qualifying(entries[goal.id] ?? [], for: goal, asOf: now)
+            for entry in qualifying where entry.isShareable && entry.value > 0 && entry.recordedAt >= challenge.startDate
                 && entry.recordedAt < challenge.endDate && entry.recordedAt <= now && challenge.evidenceRule.accepts(entry) {
                 guard seen.insert(entry.id).inserted else { continue }
                 let amount: Double = switch challenge.measure {

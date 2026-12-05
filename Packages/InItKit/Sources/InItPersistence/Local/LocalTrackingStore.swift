@@ -52,7 +52,7 @@ public actor LocalTrackingStore: TrackingStore, LocalDataWiping {
             return cache
         }
         var value: Persisted
-        if let current = await store.load(Persisted.self, key: Self.key) {
+        if let current = await store.loadIfDecodable(Persisted.self, key: Self.key) {
             value = current
         } else if let legacy = await store.load(TrackingStoreData.self, key: Self.key) {
             value = Persisted()

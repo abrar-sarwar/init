@@ -179,7 +179,7 @@ public enum DevelopmentFixtures {
         ownerID: friendUserID,
         memberCount: 6,
         focusCategories: [.fitness],
-        messageOfTheDay: "Sunday long run moved to 8am ☀️",
+        messageOfTheDay: "Sunday long run moved to 8am ☀️", // user-content
         createdAt: referenceDate.addingTimeInterval(-50 * 86_400)
     )
 
@@ -222,7 +222,7 @@ public enum DevelopmentFixtures {
         tagline: "Deep work sessions, together.",
         about: "Daily focus blocks for students and self-learners. Post what you're working on, then go do it.",
         visibility: .public, ownerID: friendUserID, memberCount: 268, focusCategories: [.education, .programming, .career],
-        messageOfTheDay: "Two 50-minute blocks today. Phones in the other room.", themeID: "ocean", emoji: "📚", inviteCode: "STUDY1",
+        messageOfTheDay: "Two 50-minute blocks today. Phones in the other room.", themeID: "ocean", inviteCode: "STUDY1",
         isOfficial: true,
         leaderboardEnabled: true,
         createdAt: referenceDate.addingTimeInterval(-90 * 86_400)
@@ -232,7 +232,7 @@ public enum DevelopmentFixtures {
         id: CircleID(UUID(uuidString: "20000000-0000-4000-8000-000000000006")!),
         name: "Couch to 5K",
         tagline: "Beginners welcome. Walk breaks encouraged.",
-        visibility: .public, ownerID: friendUserID, memberCount: 731, focusCategories: [.fitness], themeID: "sunset", emoji: "🏃",
+        visibility: .public, ownerID: friendUserID, memberCount: 731, focusCategories: [.fitness], themeID: "sunset",
         inviteCode: "RUN5K1", isOfficial: true,
         leaderboardEnabled: true,
         createdAt: referenceDate.addingTimeInterval(-150 * 86_400)
@@ -243,7 +243,7 @@ public enum DevelopmentFixtures {
         name: "20-Minute Guitar Club",
         tagline: "Twenty minutes a day, every day.",
         visibility: .requestOnly, ownerID: friendUserID, memberCount: 143, focusCategories: [.music, .creative], themeID: "lavender",
-        emoji: "🎸", inviteCode: "STRUM1",
+        inviteCode: "STRUM1",
         createdAt: referenceDate.addingTimeInterval(-60 * 86_400)
     )
 
@@ -345,9 +345,9 @@ public enum DevelopmentFixtures {
             CircleMessage(
                 circleID: couchTo5K.id,
                 authorID: sampleMemberIDs[1],
-                text: "Did mine before class. Legs are jelly but I did it 🫠",
+                text: "Did mine before class. Legs are jelly but I did it 🫠", // user-content
                 sentAt: ago(240),
-                reactions: ["💪": [sampleMemberIDs[0]]]
+                reactions: ["💪": [sampleMemberIDs[0]]] // user-content
             ),
             CircleMessage(
                 circleID: couchTo5K.id,
@@ -367,7 +367,7 @@ public enum DevelopmentFixtures {
                 authorID: sampleMemberIDs[2],
                 text: "Korean vocab + one chapter of stats. Back in 50.",
                 sentAt: ago(120),
-                reactions: ["🔥": [sampleMemberIDs[1]]]
+                reactions: ["🔥": [sampleMemberIDs[1]]] // user-content
             ),
             CircleMessage(
                 circleID: languageLearners.id,
@@ -396,8 +396,7 @@ public enum DevelopmentFixtures {
                     blurb: "An independent bookshop that loves a dog-eared page.",
                     isFictional: true
                 ),
-                reward: ChallengeReward(title: "15% off your next book", detail: "One code per finisher. Sample reward for development."),
-                emoji: "📚"
+                reward: ChallengeReward(title: "15% off your next book", detail: "One code per finisher. Sample reward for development.")
             ),
             SponsoredChallenge(
                 id: SponsoredChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000002")!),
@@ -409,8 +408,7 @@ public enum DevelopmentFixtures {
                 startsAt: start,
                 endsAt: start.addingTimeInterval(21 * 86_400),
                 sponsor: Sponsor(name: "Northwind Dev Tools", blurb: "Editor plugins for people who ship.", isFictional: true),
-                reward: ChallengeReward(title: "3 months of Pro, free", detail: "Sample reward for development."),
-                emoji: "💻"
+                reward: ChallengeReward(title: "3 months of Pro, free", detail: "Sample reward for development.")
             ),
             SponsoredChallenge(
                 id: SponsoredChallengeID(UUID(uuidString: "30000000-0000-4000-8000-000000000003")!),
@@ -420,8 +418,7 @@ public enum DevelopmentFixtures {
                 metric: .duration,
                 targetValue: 5 * 3600,
                 startsAt: start,
-                endsAt: start.addingTimeInterval(10 * 86_400),
-                emoji: "🎓"
+                endsAt: start.addingTimeInterval(10 * 86_400)
             ),
         ]
     }

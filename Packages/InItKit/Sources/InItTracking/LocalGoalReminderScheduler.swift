@@ -40,6 +40,28 @@
             await gate.run { await self.replacePending(reminders, for: goalID, ownerID: ownerID) }
         }
 
+        public func announce(_ announcement: CompletionAnnouncement, ownerID: UserID) async {
+            await gate.run { await self.deliver(announcement, ownerID: ownerID) }
+        }
+
+        /// Delivered now. The identifier is the completion's own, so the same completion announced again
+        /// (another load, a retry) replaces the first instead of adding a second.
+        private func deliver(_ announcement: CompletionAnnouncement, ownerID: UserID) async {
+            guard activeUser == ownerID, await authorization() == .authorized else { return }
+            let identifier = "goal-completion|\(ownerID)|\(announcement.id)"
+            let delivered = await center.deliveredNotifications().map(\.request.identifier)
+            guard !delivered.contains(identifier) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = announcement.title
+            content.body = announcement.body
+            content.sound = .default
+            do {
+                try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+            } catch {
+                logger.error("Couldn't deliver a completion notification")
+            }
+        }
+
         private func activateAccount(_ userID: UserID?) async {
             activeUser = userID
             let accountPrefix = userID.map { Self.prefix + "\($0)|" }

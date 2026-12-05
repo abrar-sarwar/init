@@ -3,10 +3,14 @@ import CoreGraphics
 import CoreText
 import Foundation
 import InItDesignSystem
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 /// One full-screen card in a rendered video.
 public struct VideoScene: Sendable, Hashable {
-    public var emoji: String
+    /// The large symbol above the title, from the icon registry.
+    public var icon: InItIcon?
     public var title: String
     public var subtitle: String
     public var top: ColorValue
@@ -17,7 +21,7 @@ public struct VideoScene: Sendable, Hashable {
     public var lightText: Bool
 
     public init(
-        emoji: String = "",
+        icon: InItIcon? = nil,
         title: String,
         subtitle: String = "",
         top: ColorValue,
@@ -26,7 +30,7 @@ public struct VideoScene: Sendable, Hashable {
         progress: ClosedRange<Double>? = nil,
         lightText: Bool = false
     ) {
-        self.emoji = emoji
+        self.icon = icon
         self.title = title
         self.subtitle = subtitle
         self.top = top
@@ -146,15 +150,8 @@ public enum VideoComposer {
         let appear = min(1, t / 0.25)
         let lift = (1 - appear) * 24
         context.setAlpha(appear)
-        if !scene.emoji.isEmpty {
-            text(
-                scene.emoji,
-                size: 150,
-                weight: .regular,
-                color: ink,
-                in: CGRect(x: 0, y: height * 0.56 - lift, width: width, height: 190),
-                context: context
-            )
+        if let icon = scene.icon {
+            symbol(icon, pointSize: 120, color: ink, in: CGRect(x: 0, y: height * 0.56 - lift, width: width, height: 190), context: context)
         }
         text(
             scene.title,
@@ -193,6 +190,32 @@ public enum VideoComposer {
     }
 
     enum Weight { case regular, medium, bold }
+
+    /// A registered SF Symbol, centred in a rect and filled with one colour. Symbols are only
+    /// available through UIKit here; elsewhere (the macOS test host) the scene is drawn without one.
+    static func symbol(_ icon: InItIcon, pointSize: CGFloat, color: ColorValue, in rect: CGRect, context: CGContext) {
+        #if canImport(UIKit)
+            let configuration = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
+            guard let image = UIImage(systemName: icon.systemName, withConfiguration: configuration)?
+                .withTintColor(UIColor(cgColor: cg(color)), renderingMode: .alwaysOriginal)
+            else { return }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            guard let bitmap = UIGraphicsImageRenderer(size: image.size, format: format).image(actions: { _ in
+                image.draw(at: .zero)
+            }).cgImage else { return }
+            let fitted = min(1, rect.width / image.size.width, rect.height / image.size.height)
+            let drawn = CGSize(width: image.size.width * fitted, height: image.size.height * fitted)
+            // Core Graphics draws a CGImage upright in this bottom-left-origin context.
+            context.draw(bitmap, in: CGRect(
+                x: rect.midX - drawn.width / 2,
+                y: rect.midY - drawn.height / 2,
+                width: drawn.width,
+                height: drawn.height
+            ))
+        #endif
+    }
 
     /// Centred, wrapped text in a rect using Core Text (available on every Apple platform).
     static func text(_ string: String, size: CGFloat, weight: Weight, color: ColorValue, in rect: CGRect, context: CGContext) {
@@ -252,7 +275,7 @@ public enum SampleClips {
         case "guitar":
             return [
                 VideoScene(
-                    emoji: "🎸",
+                    icon: .guitar,
                     title: "Day 1 of guitar",
                     subtitle: "Fingers hurt. Three chords.",
                     top: ColorValue(hex: 0xCFC0F0),
@@ -260,7 +283,7 @@ public enum SampleClips {
                     progress: 0 ... 0.04
                 ),
                 VideoScene(
-                    emoji: "🎶",
+                    icon: .musicNotes,
                     title: "Day 12",
                     subtitle: "First full song, slowly.",
                     top: ColorValue(hex: 0xF0A9C0),
@@ -268,7 +291,7 @@ public enum SampleClips {
                     progress: 0.04 ... 0.4
                 ),
                 VideoScene(
-                    emoji: "🎉",
+                    icon: .celebration,
                     title: "Day 30",
                     subtitle: "15 minutes a day did this.",
                     top: ColorValue(hex: 0xF6E3A1),
@@ -279,7 +302,7 @@ public enum SampleClips {
         case "coding":
             return [
                 VideoScene(
-                    emoji: "💻",
+                    icon: .laptop,
                     title: "Building in public",
                     subtitle: "One small feature a day.",
                     top: ColorValue(hex: 0x223028),
@@ -287,7 +310,7 @@ public enum SampleClips {
                     lightText: true
                 ),
                 VideoScene(
-                    emoji: "⏱️",
+                    icon: .timer,
                     title: "25 minute focus blocks",
                     subtitle: "Timer on. Phone away.",
                     top: ColorValue(hex: 0x2E4634),
@@ -296,7 +319,7 @@ public enum SampleClips {
                     lightText: true
                 ),
                 VideoScene(
-                    emoji: "🚀",
+                    icon: .launch,
                     title: "Shipped",
                     subtitle: "Day 30: it's live.",
                     top: ColorValue(hex: 0x6FA06E),
@@ -308,14 +331,14 @@ public enum SampleClips {
         case "reading":
             return [
                 VideoScene(
-                    emoji: "📚",
+                    icon: .books,
                     title: "20 pages before bed",
                     subtitle: "Instead of scrolling.",
                     top: ColorValue(hex: 0xF7C4A5),
                     bottom: ColorValue(hex: 0xE2926E)
                 ),
                 VideoScene(
-                    emoji: "🌙",
+                    icon: .night,
                     title: "Week three",
                     subtitle: "Two books down.",
                     top: ColorValue(hex: 0xF6E3A1),
@@ -326,14 +349,14 @@ public enum SampleClips {
         case "running":
             return [
                 VideoScene(
-                    emoji: "🏃",
+                    icon: .running,
                     title: "Couch to 5K",
                     subtitle: "Week 1: run 60s, walk 90s.",
                     top: ColorValue(hex: 0xA9D8E6),
                     bottom: ColorValue(hex: 0x5FA8BE)
                 ),
                 VideoScene(
-                    emoji: "🌤️",
+                    icon: .sunrise,
                     title: "Week 5",
                     subtitle: "Twenty minutes without stopping.",
                     top: ColorValue(hex: 0xD6E6D1),
@@ -344,14 +367,14 @@ public enum SampleClips {
         case "sketch":
             return [
                 VideoScene(
-                    emoji: "✏️",
+                    icon: .pencil,
                     title: "One sketch a day",
                     subtitle: "Bad drawings count.",
                     top: cream,
                     bottom: ColorValue(hex: 0xD6E6D1)
                 ),
                 VideoScene(
-                    emoji: "🎨",
+                    icon: .palette,
                     title: "Sketch 40",
                     subtitle: "Same mug, forty days apart.",
                     top: ColorValue(hex: 0xF0A9C0),
@@ -362,14 +385,14 @@ public enum SampleClips {
         case "studio":
             return [
                 VideoScene(
-                    emoji: "🎬",
+                    icon: .film,
                     title: "Sample clip",
                     subtitle: "A stand-in for a video from your library.",
                     top: ColorValue(hex: 0xA9D1A6),
                     bottom: ColorValue(hex: 0x6FA06E)
                 ),
                 VideoScene(
-                    emoji: "🌱",
+                    icon: .sprout,
                     title: "Small steps",
                     subtitle: "Showing up is the whole trick.",
                     top: ColorValue(hex: 0xD6E6D1),
@@ -378,13 +401,20 @@ public enum SampleClips {
                 ),
             ]
         default:
-            return [VideoScene(emoji: "🌱", title: "InIt", subtitle: "We're in it together.", top: cream, bottom: ColorValue(hex: 0xD6E6D1))]
+            return [VideoScene(
+                icon: .sprout,
+                title: "InIt",
+                subtitle: "We're in it together.",
+                top: cream,
+                bottom: ColorValue(hex: 0xD6E6D1)
+            )]
         }
     }
 
     public static var directory: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        return base.appendingPathComponent("InIt/sample-clips", isDirectory: true)
+        // Versioned: clips rendered before the icon registry drew emoji and are rendered again.
+        return base.appendingPathComponent("InIt/sample-clips-v2", isDirectory: true)
     }
 
     /// The clip's file, rendering it first if this is the first time it's needed.

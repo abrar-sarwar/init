@@ -88,17 +88,18 @@ public struct CheckInSheet: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("How much?").font(Typography.headline)
             switch viewModel.goal.target.metric {
+            case .count where viewModel.isSingleTap:
+                // A goal that counts days: the day counts once, so there's no amount to choose.
+                Text("Counts this day toward \(CommitmentFormatter.periodWord(viewModel.goalPeriod))'s goal.")
+                    .font(Typography.body).foregroundStyle(colors.textSecondary)
+                    .accessibilityIdentifier("checkin.oncePerDay")
             case .count:
                 Stepper(value: $viewModel.count, in: 1 ... 99) {
                     Text("\(viewModel.count) \(viewModel.unitLabel)").font(Typography.numeral)
                 }
                 .accessibilityIdentifier("checkin.count")
             case .duration:
-                HStack(spacing: Spacing.sm) {
-                    ForEach([5, 10, 15, 20, 30, 45, 60], id: \.self) { m in
-                        SelectableChip("\(m)m", isSelected: viewModel.minutes == m) { viewModel.minutes = m }
-                    }
-                }
+                DurationPresetChips(minutes: $viewModel.minutes)
                 Stepper(value: $viewModel.minutes, in: 1 ... 600, step: 5) {
                     Text("\(viewModel.minutes) minutes").font(Typography.numeral)
                 }
@@ -107,6 +108,21 @@ public struct CheckInSheet: View {
                     .accessibilityIdentifier("checkin.quantity")
             case .completion:
                 Toggle(isOn: $viewModel.completed) { Text("Done for this period").font(Typography.bodyEmphasis) }.tint(colors.accentStrong)
+            }
+        }
+    }
+}
+
+/// The check-in sheet's quick durations. Seven chips are wider than any phone, so they wrap instead
+/// of widening the whole sheet past both edges of the screen.
+struct DurationPresetChips: View {
+    static let presets = [5, 10, 15, 20, 30, 45, 60]
+    @Binding var minutes: Int
+
+    var body: some View {
+        FlowLayout(spacing: Spacing.sm) {
+            ForEach(Self.presets, id: \.self) { preset in
+                SelectableChip("\(preset)m", isSelected: minutes == preset) { minutes = preset }
             }
         }
     }

@@ -171,7 +171,9 @@ public struct OnboardingFlowView: View {
                 dependencies: dependencies,
                 goal: viewModel.goal,
                 category: viewModel.interests.first,
-                newGoalID: viewModel.firstGoalID
+                newGoalID: viewModel.firstGoalID,
+                // Onboarding keeps its own list of commitments; it offers objective commitments in its picker instead.
+                offersObjectives: false
             )) { goal in
                 viewModel.adopt(goal)
             }

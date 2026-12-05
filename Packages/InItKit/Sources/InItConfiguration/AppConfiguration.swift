@@ -15,12 +15,31 @@ public struct SupabaseConfiguration: Sendable, Hashable {
     /// full profile nor check a username, so profiles stay on the device, as they did before.
     public let syncsProfiles: Bool
     public let syncsFriends: Bool
+    /// Phone sign-in is offered. Off until the project has an SMS provider (`docs/PHONE_AUTH_SETUP.md`): without
+    /// one no code is ever delivered, so the option must not be shown.
+    public let offersPhoneSignIn: Bool
+    /// Personal goals and check-ins are copied to the owner's server rows (migration 0041). Off until the project
+    /// has that migration.
+    public let syncsGoals: Bool
+    /// Beta feedback and crash/error reports go to the project (migration 0043).
+    public let collectsBetaReports: Bool
 
-    public init(url: URL, anonKey: String, syncsProfiles: Bool = false, syncsFriends: Bool = false) {
+    public init(
+        url: URL,
+        anonKey: String,
+        syncsProfiles: Bool = false,
+        syncsFriends: Bool = false,
+        offersPhoneSignIn: Bool = false,
+        syncsGoals: Bool = false,
+        collectsBetaReports: Bool = false
+    ) {
         self.url = url
         self.anonKey = anonKey
         self.syncsProfiles = syncsProfiles
         self.syncsFriends = syncsProfiles && syncsFriends
+        self.offersPhoneSignIn = offersPhoneSignIn
+        self.syncsGoals = syncsGoals
+        self.collectsBetaReports = collectsBetaReports
     }
 }
 
@@ -55,6 +74,9 @@ public struct AppConfiguration: Sendable, Hashable {
     public let supabase: SupabaseConfiguration?
     public let google: GoogleConfiguration?
     public let aiMode: AIClientMode
+    /// Milo's development tools (synthetic sample history). Only in development builds whose config asks for them
+    /// (`AI_DEV_TOOLS = YES`, written by scripts/ai-dev-backend.sh): never in a build friends get.
+    public let aiDevTools: Bool
     public let appVersion: String
     public let buildNumber: String
 
@@ -63,6 +85,7 @@ public struct AppConfiguration: Sendable, Hashable {
         supabase: SupabaseConfiguration?,
         google: GoogleConfiguration? = nil,
         aiMode: AIClientMode = .off,
+        aiDevTools: Bool = false,
         appVersion: String,
         buildNumber: String
     ) {
@@ -75,6 +98,7 @@ public struct AppConfiguration: Sendable, Hashable {
         case .gateway where supabase == nil: .off
         default: aiMode
         }
+        self.aiDevTools = aiDevTools && environment == .development
         self.appVersion = appVersion
         self.buildNumber = buildNumber
     }

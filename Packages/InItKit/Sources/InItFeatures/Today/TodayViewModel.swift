@@ -83,6 +83,10 @@ public final class TodayViewModel {
     public private(set) var summary = Summary()
     /// The dashboard modules chosen for this account, with what each shows right now.
     public private(set) var modules: [DashboardModuleState] = []
+    /// How the person arranged Today: section order, hidden sections, goals put first.
+    public private(set) var layout = DashboardConfiguration()
+    /// False until the stored layout has been read, so no section the person hid shows for a moment.
+    public private(set) var isLayoutKnown = false
     /// The person's part in each shared circle goal they take part in.
     public private(set) var contributions: [CollectiveService.Contribution] = []
     /// The latest lines of the personal activity log.
@@ -145,6 +149,48 @@ public final class TodayViewModel {
     /// scheduled rest day, or outside its dates, is not "to go".
     public var open: [GoalProgressItem] {
         items.filter { !$0.snapshot.isComplete && !$0.isResting }
+    }
+
+    /// Open commitments that are waiting on the person: they can be checked in by hand right now.
+    /// The "Check in" menu lists exactly these.
+    public var needsAction: [GoalProgressItem] {
+        open.filter { $0.policy.needsAction($0.commitment) }
+    }
+
+    /// Open commitments InIt is counting by itself (Apple Health, gym visits, the focus timer).
+    public var trackedAutomatically: [GoalProgressItem] {
+        open.filter(\.policy.isAutomatic)
+    }
+
+    /// What the check-in part of Today can truthfully say.
+    public enum CheckInState: Equatable, Sendable {
+        /// No goals yet (Today's own empty state covers it).
+        case noGoals
+        /// Nothing open: everything is done or resting.
+        case allDone
+        /// Something is waiting on the person (a check-in, or a focus session to run).
+        case needsAction
+        /// What's left is counted automatically, and every source it needs can deliver.
+        case caughtUp
+        /// What's left is automatic, but these sources can't bring readings right now.
+        case trackingUnavailable([String])
+    }
+
+    /// Automatic sources the open goals rely on that can't deliver right now. Set by `load`.
+    public private(set) var unavailableSources: [TrackingSourceID] = []
+
+    public var checkInState: CheckInState {
+        guard !items.isEmpty else { return .noGoals }
+        guard !open.isEmpty else { return .allDone }
+        // The focus timer counts by itself only while it runs: a focus goal still waits on the person.
+        if !needsAction.isEmpty || open.contains(where: { $0.policy.input == .timer }) {
+            return .needsAction
+        }
+        let affected = unavailableSources.filter { id in open.contains { $0.policy.source == id } }
+        if !affected.isEmpty {
+            return .trackingUnavailable(affected.compactMap { TrackingSource.source($0)?.title })
+        }
+        return .caughtUp
     }
 
     /// Goals nothing is asked of today: a scheduled rest day, not started yet, or ended.
@@ -256,6 +302,13 @@ public final class TodayViewModel {
         if case .idle = state {
             state = .loading
         }
+        // The layout lives on the device and doesn't depend on the goals: read it first, so a goals
+        // fetch that fails or is slow never shows the sections the person hid.
+        let layout = await DashboardService(dependencies: dependencies).configuration()
+        if !isLayoutKnown {
+            self.layout = layout
+            isLayoutKnown = true
+        }
         do {
             let now = dependencies.dateProvider.now()
             let goals = try await dependencies.goals.goals(ownedBy: dependencies.currentUserID)
@@ -291,12 +344,23 @@ public final class TodayViewModel {
                 items.append(GoalProgressItem(goal: goal, snapshot: snapshot, commitment: status))
                 // A period that reached its target is recorded once, however the progress arrived
                 // (a tap, an import, a restore). Only a period recorded just now is news.
-                if await commitments.settle(goal, entries: entries).contains(where: { $0.periodKey == status.period.key }) {
+                // What a load finds complete arrived without a tap (an import, another device's restore): announce it.
+                if await commitments.settle(goal, entries: entries, announce: true).contains(where: { $0.periodKey == status.period.key }) {
                     completedNow.insert(goal.id)
                 }
             }
             newlyCompleted = completedNow
             self.goals = goals
+            // Which automatic sources can't bring readings, so "InIt is tracking the rest" is only said when true.
+            let coordinator = TrackingCoordinator(dependencies: dependencies)
+            var unavailable: [TrackingSourceID] = []
+            for source in Set(goals.compactMap { TrackingPolicy(for: $0).source }).sorted(by: { $0.rawValue < $1.rawValue })
+                where source != .focusTimer {
+                if await coordinator.status(for: source)?.canDeliver != true {
+                    unavailable.append(source)
+                }
+            }
+            unavailableSources = unavailable
             self.entriesByGoal = entriesByGoal
             // Today's reminder for something already done is taken back, and the days ahead are kept planned.
             await GoalReminderService(dependencies: dependencies).refresh(goals, entries: entriesByGoal)
@@ -309,6 +373,8 @@ public final class TodayViewModel {
                 }
                 return lhs.goal.createdAt < rhs.goal.createdAt
             }
+            // Goals the person put first lead each group; the rest keep the order above.
+            items = layout.prioritized(items) { $0.goal.id }
             totalEntries = entryDates.count
             week = Self.week(containing: weekAnchor ?? now, today: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
             // The day's numbers are about what is asked today: a goal on a rest day is neither done nor to go.
@@ -317,7 +383,10 @@ public final class TodayViewModel {
                 week: Self.week(containing: now, entryDates: entryDates, calendar: dependencies.engine.calendar)
             )
             dayPlan = selectedDay.map { plan(for: $0, now: now) } ?? []
-            modules = await dashboard.states(for: chosen, items: items)
+            let states = await dashboard.states(for: chosen, items: items)
+            // Layout, tiles and goals change together, so Today never shows a new layout with old tiles.
+            self.layout = layout
+            modules = states
             state = .loaded(items)
             loadCount += 1
             startGroupSync()
@@ -335,7 +404,15 @@ public final class TodayViewModel {
             let achievements = await AchievementCenter(dependencies: dependencies).refresh()
             // Milo's reactions to real events (a finished commitment, a milestone, a new badge or item,
             // a welcome back) were posted by the publisher and centers; Today only shows the oldest one.
-            if !holdsReactionFeed, reaction == nil, let posted = await dependencies.miloReactions.take(where: Self.isSpokenOnToday) {
+            celebrationLog.info(
+                "today load completedNow=\(completedNow.count) held=\(self.holdsReactionFeed) showing=\(self.reaction != nil)"
+            )
+            if !holdsReactionFeed, reaction == nil, completedNow.count > 1 {
+                // Several commitments finished at once (an Apple Health sync, opening the app in the
+                // evening): one celebration for all of them, not one per load until the queue drains.
+                await dependencies.miloReactions.discard(keyPrefix: "complete:")
+                react(Self.severalCompleted(completedNow.count, everything: open.isEmpty))
+            } else if !holdsReactionFeed, reaction == nil, let posted = await dependencies.miloReactions.take(where: Self.isSpokenOnToday) {
                 react(posted.reaction)
             }
             circleMoments = await loadCircleMoments(now: now)
@@ -347,6 +424,7 @@ public final class TodayViewModel {
             // Today's progress reaches the challenges with friends the person has joined, once per entry.
             await GroupChallengeSync(dependencies: dependencies).sync()
         } catch {
+            self.layout = layout
             state = .failed(message: "Couldn't load your goals. Check your connection and try again.")
         }
     }
@@ -448,6 +526,19 @@ public final class TodayViewModel {
         return moments
     }
 
+    /// How often the shared parts of Today (circle moments, group totals, friends right now) refresh while the app is
+    /// in front, so friends' progress appears without reopening the app.
+    public static let sharedRefreshInterval: Duration = .seconds(60)
+
+    /// Only what other people change: no reconciliation, no celebrations, no reminders. Cheap enough to run on a timer.
+    public func refreshShared() async {
+        guard case .loaded = state else { return }
+        let now = dependencies.dateProvider.now()
+        circleMoments = await loadCircleMoments(now: now)
+        contributions = await CollectiveService(dependencies: dependencies).contributions()
+        await loadFriendsRightNow(now: now)
+    }
+
     // MARK: Friends right now
 
     private func loadFriendsRightNow(now: Date) async {
@@ -480,14 +571,26 @@ public final class TodayViewModel {
     ///
     /// A yes/no goal that is already answered for the period, or resting today, is left alone:
     /// the tap is taken as handled, nothing is written, and the row already says why.
+    ///
+    /// Taps that arrive while one for the same goal is still saving are absorbed: the person pressed
+    /// once, the screen was slow. A goal InIt tracks by itself takes no tap at all, and a goal that is
+    /// already complete for its period isn't offered an ordinary check-in again.
     public func quickCheckIn(_ goal: Goal) async -> Bool {
+        let policy = TrackingPolicy(for: goal)
+        guard policy.allowsManualCheckIn, !policy.isAutomatic || policy.input == .tap, !checkingIn.contains(goal.id) else { return true }
+        checkingIn.insert(goal.id)
+        defer { checkingIn.remove(goal.id) }
         let commitments = CommitmentService(dependencies: dependencies)
-        guard let entry = CheckInViewModel.quickEntry(for: goal, now: dependencies.dateProvider.now(), calendar: commitments.calendar)
+        let now = dependencies.dateProvider.now()
+        if let status = items.first(where: { $0.goal.id == goal.id })?.commitment, status.isComplete, status.period.contains(now) {
+            return true
+        }
+        guard let entry = CheckInViewModel.quickEntry(for: goal, now: now, calendar: commitments.calendar)
         else { return false }
         do {
-            try await commitments.record(entry, for: goal)
+            let logged = try await commitments.log(entry, for: goal)
             lastQuickCheckIn = goal.id
-            await progressRecorded(on: goal)
+            await progressRecorded(on: goal, completedPeriod: logged.completedAPeriod)
             return true
         } catch is CommitmentError {
             await load()
@@ -496,6 +599,9 @@ public final class TodayViewModel {
             return false
         }
     }
+
+    /// Goals with a quick check-in still saving.
+    private var checkingIn: Set<GoalID> = []
 
     // MARK: Days
 
@@ -569,7 +675,11 @@ public final class TodayViewModel {
 
     /// Reloads after progress was recorded anywhere (a row, the check-in sheet, a timer) and lets
     /// Milo react to what actually changed.
-    public func progressRecorded(on goal: Goal) async {
+    /// - Parameter completedPeriod: the write that just happened recorded the period as complete
+    ///   (`CommitmentService.Logged`). That record is written once per period, so this is true once,
+    ///   and it is what Milo celebrates. Without it the load below would find the period already
+    ///   recorded and the finish would go uncelebrated.
+    public func progressRecorded(on goal: Goal, completedPeriod: Bool = false) async {
         let wasComplete = items.first { $0.goal.id == goal.id }?.snapshot.isComplete ?? false
         let hadEntries = totalEntries
         holdsReactionFeed = true
@@ -578,7 +688,10 @@ public final class TodayViewModel {
         guard let item = items.first(where: { $0.goal.id == goal.id }) else { return }
         // Completing is celebrated when the period is recorded as complete, which happens once.
         // Removing an entry and logging it again shows the goal as done without a second cheer.
-        let completed = !wasComplete && item.snapshot.isComplete && newlyCompleted.contains(goal.id)
+        let completed = !wasComplete && item.snapshot.isComplete && (completedPeriod || newlyCompleted.contains(goal.id))
+        celebrationLog.info(
+            "check-in wasComplete=\(wasComplete) isComplete=\(item.snapshot.isComplete) recordedPeriod=\(completedPeriod) celebrate=\(completed)"
+        )
         let checkIn = MiloMoments.checkIn(.init(
             isFirstEver: hadEntries == 0 && totalEntries > 0,
             completedGoal: completed,
@@ -595,6 +708,13 @@ public final class TodayViewModel {
         } else {
             react(checkIn)
         }
+    }
+
+    static func severalCompleted(_ count: Int, everything: Bool) -> MiloReaction {
+        let line = everything ? MiloMoments
+            .checkIn(.init(isFirstEver: false, completedGoal: true, completedEverything: true, goalTitle: "")).line
+            : "\(count) goals done at once. Look at you."
+        return MiloReaction(line: line, cue: .celebrating, haptic: .success, flourish: .confetti)
     }
 
     public static func canQuickCheckIn(_ goal: Goal) -> Bool {

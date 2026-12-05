@@ -12,16 +12,6 @@ public enum ReactionKind: String, Sendable, Codable, CaseIterable, Hashable, Ide
         rawValue
     }
 
-    public var emoji: String {
-        switch self {
-        case .cheer: "🎉"
-        case .heart: "💚"
-        case .fire: "🔥"
-        case .clap: "👏"
-        case .strong: "💪"
-        }
-    }
-
     public var accessibilityLabel: String {
         switch self {
         case .cheer: "Celebrate"

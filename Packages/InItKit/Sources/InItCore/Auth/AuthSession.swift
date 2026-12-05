@@ -41,6 +41,8 @@ public enum AuthError: Error, Sendable, Hashable, LocalizedError {
     /// The user backed out of a provider's sign-in sheet. Not an error worth showing.
     case cancelled
     case unavailable(reason: String)
+    /// The account exists but its email isn't confirmed yet: a code was emailed to `email`.
+    case confirmationRequired(email: String)
 
     public var errorDescription: String? {
         switch self {
@@ -51,6 +53,7 @@ public enum AuthError: Error, Sendable, Hashable, LocalizedError {
         case .notSignedIn: "You're not signed in."
         case .cancelled: "Sign-in was cancelled."
         case let .unavailable(reason): "Sign-in isn't available right now. \(reason)"
+        case let .confirmationRequired(email): "We emailed a code to \(email). Enter it to finish."
         }
     }
 }

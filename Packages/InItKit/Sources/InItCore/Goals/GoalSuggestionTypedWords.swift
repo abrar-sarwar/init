@@ -69,3 +69,73 @@ public extension GoalSuggestion {
         return nil
     }
 }
+
+/// The shape a goal's own words describe: "Walk 10,000 steps every day" is 10,000 steps, daily;
+/// "Gym 3 times a week" is 3 sessions, weekly; "Read 20 pages" is 20 pages (daily unless the words
+/// say otherwise). Pure, so the editor and onboarding infer the same thing. `nil` when the words name
+/// no amount InIt can measure: the goal stays a simple check-off.
+public struct TypedGoalShape: Sendable, Hashable {
+    public let metric: GoalMetric
+    /// In the metric's display unit (minutes for a duration).
+    public let amount: Double
+    public let cadence: GoalCadence
+
+    public static func infer(from words: String) -> TypedGoalShape? {
+        let text = words.lowercased()
+        guard let match = firstAmount(in: text) else { return nil }
+        let unit = match.unit
+        let metric: GoalMetric
+        var amount = match.value
+        switch unit {
+        case "minutes", "minute", "min", "mins":
+            metric = .duration
+        case "hours", "hour", "hr", "hrs":
+            metric = .duration
+            amount *= 60
+        case "steps", "step":
+            metric = .quantity(unitLabel: "steps")
+        case "km", "miles", "mile":
+            metric = .quantity(unitLabel: unit == "km" ? "km" : "miles")
+        case "times", "sessions", "session":
+            metric = .count(unitLabel: "sessions")
+        default:
+            metric = .count(unitLabel: unit.hasSuffix("s") ? unit : unit + "s")
+        }
+        let cadence: GoalCadence = if text.range(
+            of: #"\b(a|per|each|every|/)\s*week\b|\bweekly\b|\bthis week\b"#,
+            options: .regularExpression
+        ) != nil {
+            .weekly
+        } else if text.range(of: #"\b(a|per|each|every|/)\s*month\b|\bmonthly\b"#, options: .regularExpression) != nil {
+            .monthly
+        } else if metric == .count(unitLabel: "sessions") {
+            // "Gym 3 times" with no period most often means a week.
+            .weekly
+        } else {
+            .daily
+        }
+        guard amount > 0 else { return nil }
+        return TypedGoalShape(metric: metric, amount: amount, cadence: cadence)
+    }
+
+    /// The first number followed by a unit InIt can measure. "10k steps" is 10,000.
+    static func firstAmount(in text: String) -> (value: Double, unit: String)? {
+        guard let regex = try? NSRegularExpression(pattern: #"(\d[\d,]*(?:\.\d+)?)(k?)\s*([a-z]+)"#) else { return nil }
+        let units: Set<String> = [
+            "steps", "step", "pages", "page", "minutes", "minute", "min", "mins", "hours", "hour", "hr", "hrs", "km", "miles", "mile",
+            "glasses", "glass", "times", "sessions", "session", "chapters", "chapter", "workouts", "workout", "runs", "run",
+        ]
+        let range = NSRange(text.startIndex..., in: text)
+        for match in regex.matches(in: text, range: range) {
+            guard let numberRange = Range(match.range(at: 1), in: text), let kRange = Range(match.range(at: 2), in: text),
+                  let unitRange = Range(match.range(at: 3), in: text) else { continue }
+            let unit = String(text[unitRange])
+            guard units.contains(unit), var value = Double(text[numberRange].replacingOccurrences(of: ",", with: "")) else { continue }
+            if !text[kRange].isEmpty {
+                value *= 1000
+            }
+            return (value, unit)
+        }
+        return nil
+    }
+}

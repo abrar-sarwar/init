@@ -11,6 +11,9 @@ public final class SessionController {
         case signedOut
         case onboarding(AuthSession)
         case ready(AuthSession)
+        /// Signed in, but the profile couldn't be loaded (offline, server error). Never read as "not onboarded":
+        /// finishing onboarding again would overwrite the real profile.
+        case profileUnavailable(AuthSession)
         /// Preview/test builds without any auth: run as the fixture user.
         case offline
     }
@@ -23,6 +26,8 @@ public final class SessionController {
     public private(set) var profile: UserProfile?
     public private(set) var isBusy = false
     public private(set) var errorMessage: String?
+    /// An email account waiting for the code from its confirmation email (sign-up with confirmation on).
+    public var pendingConfirmationEmail: String?
     /// Name, email and photo offered by the identity provider on the most recent sign-in; prefills onboarding.
     public private(set) var identityHint: IdentityHint?
     private let dependencies: AppDependencies
@@ -33,6 +38,16 @@ public final class SessionController {
 
     public var dependencies_: AppDependencies {
         dependencies
+    }
+
+    /// Phone sign-in is offered only when the backend can deliver codes (`SUPABASE_PHONE_AUTH`).
+    public var offersPhoneSignIn: Bool {
+        dependencies.phoneAuth != nil
+    }
+
+    /// A ways-in button is shown only for a provider this build can actually use.
+    public func offers(_ provider: IdentityProvider) -> Bool {
+        dependencies.identityProviders.contains { $0.provider == provider && $0.isConfigured }
     }
 
     /// Dependencies scoped to the signed-in user.
@@ -78,6 +93,8 @@ public final class SessionController {
             profile = try? await dependencies.profiles.profile(for: dependencies.currentUserID)
         case .signedOut:
             await dependencies.reminders?.activate(for: nil)
+            await dependencies.goalSync?.activate(for: nil)
+            await dependencies.diagnostics?.setUser(nil)
             await dependencies.tracking.store.bindAccount(nil)
             profile = nil
             phase = .signedOut
@@ -85,21 +102,80 @@ public final class SessionController {
             // Being able to sign in proves the account exists: an unfinished deletion mark for it no longer applies.
             await dependencies.deletionMarker.clear(session.userID)
             await dependencies.reminders?.activate(for: session.userID)
+            await dependencies.diagnostics?.setUser(session.userID)
             await dependencies.tracking.store.bindAccount(session.userID)
-            profile = try? await dependencies.profiles.profile(for: session.userID)
-            phase = (profile?.hasCompletedOnboarding ?? false) ? .ready(session) : .onboarding(session)
+            do {
+                let loaded = try await dependencies.profiles.profile(for: session.userID)
+                profile = loaded
+                phase = loaded.hasCompletedOnboarding ? .ready(session) : .onboarding(session)
+            } catch RepositoryError.notFound {
+                // A new account: no profile yet.
+                profile = nil
+                phase = .onboarding(session)
+            } catch {
+                profile = nil
+                phase = .profileUnavailable(session)
+            }
             if profile?.hasCompletedOnboarding == true {
                 await reconcileFirstLeaf(for: session)
             }
         }
     }
 
+    /// A failure as its type and case only: never the message, which can hold an email address.
+    static func label(_ error: any Error) -> String {
+        let text = String(describing: error)
+        let caseName = text.prefix { $0 != "(" && $0 != ":" && $0 != " " }
+        return "\(type(of: error)).\(caseName) \((error as NSError).code)"
+    }
+
+    /// Tries the profile again after `.profileUnavailable`.
+    public func retryProfile() async {
+        guard case let .profileUnavailable(session) = phase, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        await apply(.signedIn(session))
+    }
+
     public func signUp(email: String, password: String) async {
-        await perform { try await self.dependencies.auth.signUp(email: email, password: password) }
+        await perform(email: email) { try await self.dependencies.auth.signUp(email: email, password: password) }
     }
 
     public func signIn(email: String, password: String) async {
-        await perform { try await self.dependencies.auth.signIn(email: email, password: password) }
+        await perform(email: email) { try await self.dependencies.auth.signIn(email: email, password: password) }
+    }
+
+    /// Whether this build can confirm an email account in the app.
+    public var confirmsSignUpInApp: Bool {
+        dependencies.signUpConfirmation != nil
+    }
+
+    /// The emailed code for `pendingConfirmationEmail`. Signs in on success; otherwise explains and keeps the screen.
+    public func confirmSignUp(code: String) async {
+        guard let email = pendingConfirmationEmail, let confirming = dependencies.signUpConfirmation, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let session = try await confirming.confirmSignUp(email: email, code: code)
+            pendingConfirmationEmail = nil
+            await apply(.signedIn(session))
+        } catch {
+            errorMessage = (error as? PasswordRecoveryError ?? .unavailable).errorDescription
+            if (error as? PasswordRecoveryError) == .unavailable {
+                await dependencies.diagnostics?.record(.error, area: "sign-up.confirm", detail: Self.label(error))
+            }
+        }
+    }
+
+    public func resendConfirmation() async {
+        guard let email = pendingConfirmationEmail, let confirming = dependencies.signUpConfirmation else { return }
+        do {
+            try await confirming.resendSignUpCode(to: email)
+            errorMessage = nil
+        } catch {
+            errorMessage = (error as? PasswordRecoveryError ?? .unavailable).errorDescription
+        }
     }
 
     /// Native provider flow → token exchange. Cancelling is silent; everything else is explained.
@@ -128,8 +204,10 @@ public final class SessionController {
             // The user closed the sheet. Nothing to say.
         } catch let error as AuthError {
             errorMessage = error.errorDescription
+            await dependencies.diagnostics?.record(.error, area: "sign-in.\(provider.rawValue)", detail: Self.label(error))
         } catch {
             errorMessage = "Couldn't sign in with \(provider.displayName). Please try again."
+            await dependencies.diagnostics?.record(.error, area: "sign-in.\(provider.rawValue)", detail: Self.label(error))
         }
     }
 
@@ -139,7 +217,7 @@ public final class SessionController {
         await apply(.signedIn(authSession))
     }
 
-    private func perform(_ action: @escaping () async throws -> AuthSession) async {
+    private func perform(email: String? = nil, _ action: @escaping () async throws -> AuthSession) async {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
@@ -147,10 +225,18 @@ public final class SessionController {
         do {
             let session = try await action()
             await apply(.signedIn(session))
+        } catch let AuthError.confirmationRequired(address) {
+            // Not an error: the code screen takes over.
+            pendingConfirmationEmail = address.isEmpty ? email : address
         } catch let error as AuthError {
             errorMessage = error.errorDescription
+            // Wrong passwords and taken emails are the person's to fix; service failures are the owner's to know about.
+            if case .unavailable = error {
+                await dependencies.diagnostics?.record(.error, area: "sign-in.email", detail: Self.label(error))
+            }
         } catch {
             errorMessage = "Something went wrong. Please try again."
+            await dependencies.diagnostics?.record(.error, area: "sign-in.email", detail: Self.label(error))
         }
     }
 
@@ -322,7 +408,7 @@ public enum AccountDeletionOutcome: Sendable, Equatable {
 public extension SessionController.Phase {
     var session: AuthSession? {
         switch self {
-        case let .onboarding(session), let .ready(session): session
+        case let .onboarding(session), let .ready(session), let .profileUnavailable(session): session
         default: nil
         }
     }

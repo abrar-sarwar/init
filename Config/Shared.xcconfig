@@ -25,9 +25,16 @@ SUPABASE_ANON_KEY =
 SUPABASE_PROFILE_SYNC = NO
 // Turn on only for an explicitly configured backend with the friendships migration.
 SUPABASE_FRIENDS_SYNC = NO
+// Phone sign-in needs an SMS provider on the Supabase project (docs/PHONE_AUTH_SETUP.md). Keep NO until one delivers codes.
+SUPABASE_PHONE_AUTH = NO
+// Personal goals and check-ins on the server for their owner (migration 0041). YES only once 0041 is applied.
+SUPABASE_GOAL_SYNC = NO
+// Beta feedback and crash/error reports to the project (migration 0043). YES only once 0043 is applied.
+SUPABASE_BETA_REPORTS = NO
 // InIt AI (docs/ai/gemini-setup.md): off | gateway (the ai-gateway Edge Function) | mock (development only, on-device).
 // No AI key ever goes here: the provider key lives only in the Edge Function's secrets.
 AI_MODE = off
+AI_DEV_TOOLS = NO
 DEVELOPMENT_TEAM =
 
 // Google sign-in. Public OAuth client ids; set real values in Secrets.*.xcconfig.

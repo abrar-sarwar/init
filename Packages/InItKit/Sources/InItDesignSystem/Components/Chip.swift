@@ -20,14 +20,20 @@ public struct Chip: View {
             if let systemImage {
                 Image(systemName: systemImage).imageScale(.small)
             }
-            Text(title).lineLimit(1)
+            Text(title).lineLimit(1).truncationMode(.tail)
         }
-        .fixedSize()
+        // Its ideal width whenever there is room (and in a horizontal scroll view, which offers no
+        // width at all); one truncated line only when it is offered less than that, so a long label
+        // at a large text size never draws past the edge of the screen.
+        .fixedSize(horizontal: false, vertical: true)
         .font(Typography.caption)
         .padding(.horizontal, Spacing.sm + Spacing.xxs)
         .padding(.vertical, Spacing.xs + Spacing.xxs)
         .foregroundStyle(foreground)
         .background(background, in: Capsule())
+        // Beside text in a row, the chip keeps its full label and the text gives way first, as it
+        // did when the chip could not shrink at all.
+        .layoutPriority(1)
     }
 
     private var foreground: Color {

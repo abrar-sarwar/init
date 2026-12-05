@@ -1,5 +1,9 @@
 import Foundation
 import InItCore
+import os
+
+/// Celebration decisions, for investigating a missing or repeated celebration (1.2) from a device log. Ids only.
+let celebrationLog = Logger(subsystem: "com.initapp.ios", category: "celebrations")
 
 public extension Notification.Name {
     /// Posted (on any thread) after the ledger gained an unlock that should be celebrated.
@@ -193,9 +197,15 @@ public struct AchievementEventPublisher: Sendable {
         await publish(events)
         // Sensitive goals (money, health, recovery...) are never named in a line Milo speaks.
         let title = goal.category.isSensitiveByDefault ? "" : goal.title
-        for completion in completions where now.timeIntervalSince(completion.completedAt) <= Self.celebrationWindow {
+        // Several periods of one goal found at once (a restore from goal sync, a late Health sync covering yesterday and
+        // today): one celebration, for the latest. One per period used to queue up and replay on later opens.
+        let fresh = completions.filter { now.timeIntervalSince($0.completedAt) <= Self.celebrationWindow }
+        celebrationLog.info(
+            "periods completed goal=\(goal.id.description, privacy: .private(mask: .hash)) new=\(completions.count) fresh=\(fresh.count)"
+        )
+        if let latest = fresh.max(by: { $0.completedAt < $1.completedAt }) {
             await dependencies.miloReactions.post(
-                .commitmentCompleted(title: title), key: "complete:\(goal.id):\(completion.periodKey)", at: now
+                .commitmentCompleted(title: title), key: "complete:\(goal.id):\(latest.periodKey)", at: now
             )
         }
     }

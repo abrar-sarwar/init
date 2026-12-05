@@ -75,6 +75,11 @@ public struct GoalProgressItem: Identifiable, Sendable, Hashable {
         self.commitment = commitment
     }
 
+    /// How this goal may be checked in (`TrackingPolicy`).
+    public var policy: TrackingPolicy {
+        TrackingPolicy(for: goal)
+    }
+
     /// Nothing is asked of this goal right now: a scheduled rest day, or outside its dates.
     public var isResting: Bool {
         switch commitment?.state {

@@ -171,9 +171,18 @@ public final class ClipsFeedViewModel {
         await load()
     }
 
-    /// "Start this journey": the viewer approved the proposal, so the goal is created (private by default).
+    /// The last proposal looked like a goal the viewer already has; it goes to the editor, which asks first.
+    public private(set) var adoptionNeedsReview = false
+
+    /// "Start this journey": the viewer approved the proposal, so the goal is created (private by default). A proposal
+    /// like a goal they already have is not saved here (`adoptionNeedsReview`).
     public func adopt(_ proposal: GoalProposal) async -> Goal? {
         let goal = proposal.makeGoal(ownerID: me, now: dependencies.dateProvider.now())
+        let existing = await (try? dependencies.goals.goals(ownedBy: me)) ?? []
+        adoptionNeedsReview = !GoalSimilarity.similar(to: goal, among: existing).isEmpty
+        if adoptionNeedsReview {
+            return nil
+        }
         do {
             try await dependencies.goals.save(goal)
             adoptedTitle = goal.title
@@ -382,6 +391,15 @@ public struct ClipsFeedView: View {
                 Task {
                     if await viewModel.adopt(proposal) != nil {
                         onGoalCreated()
+                    } else if viewModel.adoptionNeedsReview, dependencies != nil {
+                        // The editor raises the similar goal before anything is created. The sheet may already have
+                        // closed while the goals were read: then open the editor now instead of on its dismissal.
+                        if self.proposal == nil {
+                            editingJourney = proposal
+                        } else {
+                            pendingJourneyEdit = proposal
+                            self.proposal = nil
+                        }
                     }
                 }
             }

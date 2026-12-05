@@ -54,7 +54,53 @@ public struct CircleMessage: Identifiable, Sendable, Codable, Hashable {
     }
 
     public static let maxLength = 1000
-    public static let reactionChoices = ["❤️", "🔥", "👏", "💪", "😂", "🙌"]
+    /// The stored keys of the built-in reactions, in picker order. See `MessageReactionChoice`.
+    public static let reactionChoices = MessageReactionChoice.allCases.map(\.key)
+}
+
+/// The built-in reactions to a chat message. Each is stored in `CircleMessage.reactions` under an
+/// emoji key, as every earlier build wrote it, so old messages and other clients keep working; the
+/// app draws a registry icon for it instead of the emoji. A key that isn't one of these (an older
+/// build, another client) is shown exactly as stored.
+public enum MessageReactionChoice: String, Sendable, CaseIterable, Identifiable {
+    case love
+    case fire
+    case clap
+    case strong
+    case laugh
+    case praise
+
+    public var id: String {
+        rawValue
+    }
+
+    /// The key in `CircleMessage.reactions`. Data, not interface: never change these.
+    public var key: String {
+        switch self {
+        case .love: "\u{2764}\u{FE0F}" // stored-key
+        case .fire: "\u{1F525}" // stored-key
+        case .clap: "\u{1F44F}" // stored-key
+        case .strong: "\u{1F4AA}" // stored-key
+        case .laugh: "\u{1F602}" // stored-key
+        case .praise: "\u{1F64C}" // stored-key
+        }
+    }
+
+    public init?(key: String) {
+        guard let match = Self.allCases.first(where: { $0.key == key }) else { return nil }
+        self = match
+    }
+
+    public var label: String {
+        switch self {
+        case .love: "Love"
+        case .fire: "On fire"
+        case .clap: "Applause"
+        case .strong: "Strong"
+        case .laugh: "Funny"
+        case .praise: "Hands up"
+        }
+    }
 }
 
 /// Reactions drawn with Milo's face instead of an emoji. They are stored alongside emoji

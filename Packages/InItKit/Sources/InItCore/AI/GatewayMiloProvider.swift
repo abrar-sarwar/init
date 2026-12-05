@@ -46,16 +46,19 @@ public struct GatewayMiloProvider: MiloModelProvider {
             reply.source = .builtIn
             return reply
         }
-        let task: AITask = GoalIntentRouter.wantsGoal(message) ? .goalsGenerate : .miloChat
+        let task: AITask = GoalIntentRouter
+            .wantsGoal(message) ? .goalsGenerate : (PlanIntentRouter.wantsPlan(message) ? .miloPlan : .miloChat)
         // The current message is the last item of `history` when sent from the conversation; drop it.
         let earlier = history.last?.role == .user && history.last?.text == message ? Array(history.dropLast()) : history
+        let payload = builder.payload(
+            for: task, context: context, settings: current, adjustments: context.adjustments, dueToday: context.dueToday,
+            registry: context.registry, patterns: context.patterns
+        )
         let request = AIGatewayRequest(
             task: task,
             message: message,
-            history: AIContextBuilder.history(from: earlier, limit: task == .goalsGenerate ? 2 : 6),
-            context: builder.payload(
-                for: task, context: context, settings: current, adjustments: context.adjustments, dueToday: context.dueToday
-            )
+            history: AIContextBuilder.history(from: earlier, limit: task == .goalsGenerate ? 2 : (task == .miloPlan ? 4 : 6)),
+            context: payload
         )
         let response: AIGatewayResponse
         do {
@@ -72,12 +75,14 @@ public struct GatewayMiloProvider: MiloModelProvider {
             reply.source = .fallback(reason)
             return reply
         }
-        return interpret(response, message: message, history: history, context: context)
+        return interpret(response, payload: payload)
     }
 
-    private func interpret(_ response: AIGatewayResponse, message: String, history: [MiloChatMessage], context: MiloContext) -> MiloReply {
+    private func interpret(_ response: AIGatewayResponse, payload: AIContextPayload) -> MiloReply {
         let source: MiloReplySource = response.source == .safety ? .safety : .live
-        let text = (response.reply ?? response.line ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = (response.reply ?? response.line ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Safety replies are fixed text; anything from a model is checked again here (MiloReplyGrounding).
+        let text = source == .safety ? raw : (MiloReplyGrounding.check(raw, payload: payload) ?? "")
         var proposal: GoalProposal?
         if let draft = response.goal, case let .success(valid) = AIGoalDraftValidator.proposal(from: draft) {
             proposal = valid
@@ -93,7 +98,8 @@ public struct GatewayMiloProvider: MiloModelProvider {
             text: text,
             proposal: proposal,
             mood: Self.mood(for: response.intent, hasProposal: proposal != nil),
-            source: source
+            source: source,
+            wireAction: response.action
         )
     }
 
@@ -127,5 +133,18 @@ public enum GoalIntentRouter {
             patterns.contains { message.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
         }
         return any(asks) && !any(notGoal)
+    }
+}
+
+/// Decides, without a model, whether a message is about fitting several commitments together (`milo.plan`).
+public enum PlanIntentRouter {
+    private static let asks = [
+        #"\bplan (?:my|the|this) (?:week|day|weekend)\b"#, #"\b(?:busy|packed|hectic|crazy) (?:week|day|weekend)\b"#,
+        #"\btoo much (?:on|going on)\b"#, #"\b(?:juggl|balanc|prioriti[sz])\w*\b"#, #"\bwhich (?:goal|one) (?:first|should)\b"#,
+        #"\b(?:all|both) (?:of )?my goals\b"#,
+    ]
+
+    public static func wantsPlan(_ message: String) -> Bool {
+        asks.contains { message.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 }

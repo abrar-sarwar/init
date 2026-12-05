@@ -42,6 +42,16 @@ public struct AppDependencies: Sendable {
     public var auth: any AuthRepository
     /// Sign-in by SMS code. `nil` where there is no sign-in service to send one (local development).
     public var phoneAuth: (any PhoneAuthenticating)?
+    /// Forgotten-password codes by email. `nil` when the backend can't send them (no backend configured).
+    public var passwordRecovery: (any PasswordRecovering)?
+    /// The owner-only server copy of goals and check-ins. `nil` when not configured (`SUPABASE_GOAL_SYNC`).
+    public var goalSync: GoalSyncEngine?
+    /// Confirms a new email account with its emailed code. `nil` without a backend.
+    public var signUpConfirmation: (any SignUpConfirming)?
+    /// Beta feedback (Profile → Send feedback). `nil` when not configured (`SUPABASE_BETA_REPORTS`).
+    public var feedback: (any FeedbackSubmitting)?
+    /// Crash, hang and handled-error reports. Queued on the device; sent only when beta reports are configured.
+    public var diagnostics: DiagnosticsReporter?
     public var milo: any MiloGuidanceProviding
     public var dateProvider: any DateProviding
     public var engine: ProgressionEngine
@@ -59,6 +69,10 @@ public struct AppDependencies: Sendable {
     public var miloProvider: any MiloModelProvider = RuleBasedMiloProvider()
     /// InIt AI (the authenticated gateway, or the development mock). `nil` = AI is off in this build.
     public var ai: AIServices?
+    /// Milo's saved conversations, on this device per account (with or without AI). `nil` = not kept.
+    public var miloConversations: (any MiloConversationStore)?
+    /// Milo's development tools (sample history). Off in every build friends get (`AppConfiguration.aiDevTools`).
+    public var miloDeveloperTools = false
 
     /// Milo for the signed-in person: InIt AI when this build has it, built-in rules underneath and otherwise.
     /// Views and view models use this; which gateway sits behind it is decided only in `AppContainer`.

@@ -164,13 +164,17 @@ public struct AppContainer: Sendable {
 
     public static func make(configuration: AppConfiguration, storeDirectory: URL? = nil) -> AppContainer {
         let isDevelopment = configuration.environment == .development
+        // Sample people, circles, goals and Health readings only in a development build with no backend (previews,
+        // UI tests, offline demos). A build signed in to a real project, like the friends beta, starts empty:
+        // fake data must never mix with a real account's.
+        let seedsSampleData = isDevelopment && !configuration.hasBackend
 
         // Features without a remote repository still use the local store.
         // Local repositories apply development seeds on first load.
         let store = LocalStore(directory: storeDirectory ?? LocalStore.defaultDirectory(namespace: configuration.environment.rawValue))
         let circles = LocalCircleRepository(
             store: store,
-            seed: isDevelopment ? (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships) : nil
+            seed: seedsSampleData ? (DevelopmentFixtures.discoverableCircles, DevelopmentFixtures.sampleMemberships) : nil
         )
         // Circle creation and joining publish achievement events through this wrapper (set up at the end).
         let achievementHook = AchievementPublishingHook()
@@ -180,12 +184,14 @@ public struct AppContainer: Sendable {
         let inventoryStore = LocalRewardInventoryStore(store: store)
         // Shared with the dependencies below: whether this device's reward inventory is known to be complete this session.
         let inventoryTrust = RewardInventoryTrust()
+        let goalChangeRelay = GoalChangeRelay()
         let goals = LocalGoalRepository(
             store: store,
-            seed: isDevelopment ? (
+            seed: seedsSampleData ? (
                 DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
                 DevelopmentFixtures.sampleEntries(now: Date()) + DevelopmentFixtures.challengeSampleEntries(now: Date())
-            ) : nil
+            ) : nil,
+            changeObserver: { change in await goalChangeRelay.forward(change) }
         )
 
         // Sign-in uses Supabase Auth as soon as a backend is configured; otherwise local development accounts.
@@ -206,8 +212,19 @@ public struct AppContainer: Sendable {
         let localBlocks = LocalBlockRepository(store: store)
         var blocks: any BlockRepository = localBlocks
         var phoneAuth: (any PhoneAuthenticating)?
+        var passwordRecovery: (any PasswordRecovering)?
+        var signUpConfirmation: (any SignUpConfirming)?
+        var goalSync: GoalSyncEngine?
+        var goalSyncRemote: SupabaseGoalBackup?
+        let goalSyncOutbox = LocalGoalSyncOutboxStore(store: store)
+        var betaReporting: SupabaseBetaReporting?
+        let diagnosticsQueue = LocalDiagnosticsQueueStore(store: store)
         let backendDescription: String
         var aiServices: AIServices?
+        // Milo's explicit preferences: on this device, per account, removed with the account.
+        let miloPreferences = UserDefaultsMiloPreferenceStore()
+        // Milo's conversations: on this device only, per account, protected file, never in backups.
+        let miloConversations = LocalMiloConversationStore(store: store)
         if let supabase = configuration.supabase {
             let client = SupabaseClientFactory.makeClient(supabase)
             if configuration.aiMode == .gateway {
@@ -217,12 +234,23 @@ public struct AppContainer: Sendable {
                     settings: SupabaseAISettingsStore(client: client, configuration: supabase),
                     memories: SupabaseMiloMemoryRepository(client: client, configuration: supabase),
                     label: "InIt AI",
-                    isMock: false
+                    isMock: false,
+                    preferences: miloPreferences
                 )
             }
             let supabaseAuth = SupabaseAuthRepository(client: client, configuration: supabase)
             auth = supabaseAuth
-            phoneAuth = supabaseAuth
+            if supabase.offersPhoneSignIn {
+                phoneAuth = supabaseAuth
+            }
+            passwordRecovery = supabaseAuth
+            signUpConfirmation = supabaseAuth
+            if supabase.syncsGoals {
+                goalSyncRemote = SupabaseGoalBackup(client: client, configuration: supabase)
+            }
+            if supabase.collectsBetaReports {
+                betaReporting = SupabaseBetaReporting(client: client, configuration: supabase)
+            }
             if supabase.syncsFriends {
                 friends = SupabaseFriendRepository(client: client, configuration: supabase)
                 focusRooms = SupabaseFocusRoomRepository(client: client, configuration: supabase)
@@ -268,14 +296,14 @@ public struct AppContainer: Sendable {
             } else {
                 // The project has not been given the profile-sync migration: signing in works, but
                 // the server could not return a full profile or check a username. Profiles stay here.
-                let local = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+                let local = LocalProfileRepository(store: store, seed: seedsSampleData ? DevelopmentFixtures.sampleProfiles : [])
                 localProfiles = local
                 profiles = local
                 backendDescription = "Supabase auth · profiles on this device · \(supabase.url.host() ?? "unknown host")"
             }
         } else {
             auth = LocalAuthRepository(store: store)
-            let local = LocalProfileRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleProfiles : [])
+            let local = LocalProfileRepository(store: store, seed: seedsSampleData ? DevelopmentFixtures.sampleProfiles : [])
             localProfiles = local
             profiles = local
             backendDescription = "Local development store"
@@ -288,14 +316,14 @@ public struct AppContainer: Sendable {
         let sponsored = LocalSponsoredChallengeRepository(
             store: store,
             goals: goals,
-            seed: isDevelopment ? DevelopmentFixtures.sampleSponsoredChallenges(now: Date()) : []
+            seed: seedsSampleData ? DevelopmentFixtures.sampleSponsoredChallenges(now: Date()) : []
         )
         let localMedia = LocalMediaRepository(store: store)
-        let localVideos = LocalVideoRepository(store: store, seed: isDevelopment ? DevelopmentFixtures.sampleClips(now: Date()) : [])
+        let localVideos = LocalVideoRepository(store: store, seed: seedsSampleData ? DevelopmentFixtures.sampleClips(now: Date()) : [])
         let localMessages = LocalMessageRepository(
             store: store,
             membership: circleSource,
-            seed: isDevelopment ? DevelopmentFixtures.sampleMessages(now: Date()) : []
+            seed: seedsSampleData ? DevelopmentFixtures.sampleMessages(now: Date()) : []
         )
         var wired = AppDependencies(
             currentUserID: DevelopmentFixtures.currentUserID,
@@ -326,10 +354,13 @@ public struct AppContainer: Sendable {
                 settings: InMemoryAISettingsStore(),
                 memories: InMemoryMiloMemoryRepository(),
                 label: "Development mock (no AI model)",
-                isMock: true
+                isMock: true,
+                preferences: miloPreferences
             )
         }
         wired.ai = aiServices
+        wired.miloConversations = miloConversations
+        wired.miloDeveloperTools = configuration.aiDevTools
         let checkIns = aiServices?.dailyCheckIn
         wired.circlesSyncedWithServer = remoteCircles != nil
         wired.friends = friends
@@ -351,7 +382,7 @@ public struct AppContainer: Sendable {
         wired.rewardInventory = inventoryStore
         wired.rewardRemote = rewardRemote
         let challengeLedger = ChallengeLedger(
-            seed: isDevelopment ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
+            seed: seedsSampleData ? DevelopmentFixtures.sampleChallengeBook(now: Date()) : ChallengeBook(),
             access: ChallengeLedger.access(from: circleSource),
             load: {
                 // Sponsored challenges used this file name first; let them carry their data over before it is reused.
@@ -362,11 +393,33 @@ public struct AppContainer: Sendable {
         )
         wired.challenges = challengeLedger
         let trackingStore = LocalTrackingStore(store: store)
-        wired.tracking = makeTracking(store: trackingStore, isDevelopment: isDevelopment)
+        wired.tracking = makeTracking(store: trackingStore, isDevelopment: seedsSampleData)
         let onboardingDrafts = LocalOnboardingDraftStore(store: store)
         wired.onboardingDrafts = onboardingDrafts
         wired.blocks = blocks
         wired.phoneAuth = phoneAuth
+        wired.passwordRecovery = passwordRecovery
+        let diagnostics = DiagnosticsReporter(
+            uploader: betaReporting,
+            queue: diagnosticsQueue,
+            context: .current(appVersion: configuration.appVersion, build: configuration.buildNumber)
+        )
+        #if os(iOS) && canImport(MetricKit)
+            MetricKitCollector.install(reporter: diagnostics)
+        #endif
+        if let goalSyncRemote {
+            goalSync = GoalSyncEngine(
+                remote: goalSyncRemote,
+                local: goals,
+                outboxStore: goalSyncOutbox,
+                reportFailure: { label in await diagnostics.record(.error, area: "goal-sync", detail: label) }
+            )
+        }
+        wired.goalSync = goalSync
+        wired.signUpConfirmation = signUpConfirmation
+        wired.diagnostics = diagnostics
+        wired.feedback = betaReporting
+        goalChangeRelay.connect(goalSync)
         wired.contactMatcher = contactMatcher
         wired.groupChallenges = groupChallenges
         wired.directMessages = directMessages
@@ -388,14 +441,14 @@ public struct AppContainer: Sendable {
         )
         wired.goalDiscovery = goalDiscovery ?? EmptyGoalDiscovery()
         let localCommitments = InMemoryGroupCommitmentRepository(
-            seed: isDevelopment ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
+            seed: seedsSampleData ? DevelopmentFixtures.sampleGroupCommitmentBook : GroupCommitmentBook(),
             environment: commitmentWorld,
             load: { await store.load(GroupCommitmentBook.self, key: "group-commitments") },
             save: { await store.save($0, key: "group-commitments") }
         )
         wired.groupCommitments = groupCommitments ?? localCommitments
         let localActivity = InMemoryCircleActivityRepository(
-            seed: isDevelopment ? DevelopmentFixtures.sampleCircleActivityBook : CircleActivityBook(),
+            seed: seedsSampleData ? DevelopmentFixtures.sampleCircleActivityBook : CircleActivityBook(),
             environment: ActivityEnvironment(
                 isMember: { user, circleID in await circleSource.membership(of: user, in: circleID).isMember },
                 circles: { user in await ((try? circleSource.circles(containing: user)) ?? []).map(\.id) },
@@ -414,7 +467,7 @@ public struct AppContainer: Sendable {
         let circleAchievementWiring = makeCircleAchievements(
             remote: circleAchievementsRemote, store: store, circles: circleSource, blocks: blockStore,
             commitments: wired.groupCommitments, activity: wired.circleActivity, cache: circleAchievementCache,
-            isDevelopment: isDevelopment
+            isDevelopment: seedsSampleData
         )
         wired.circleAchievements = circleAchievementWiring.repository
         let localCircleAchievements = circleAchievementWiring.local
@@ -425,7 +478,7 @@ public struct AppContainer: Sendable {
         #endif
         let localCollective = LocalCollectiveRepository(
             store: store,
-            seed: isDevelopment ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil
+            seed: seedsSampleData ? DevelopmentFixtures.sampleCollectiveBook(now: Date()) : nil
         )
         wired.collective = localCollective
         let nutritionStore = LocalNutritionRepository(store: store)
@@ -438,6 +491,9 @@ public struct AppContainer: Sendable {
             if !ProcessInfo.processInfo.arguments.contains("--ui-test-local-backend") {
                 wired.reminders = LocalGoalReminderScheduler()
                 wired.focusNotifier = LocalFocusNotifier()
+            } else if ProcessInfo.processInfo.arguments.contains("--ui-test-reminders") {
+                // UI tests that need reminders get an in-memory scheduler: no system permission prompt.
+                wired.reminders = InMemoryReminderScheduler(authorization: .authorized)
             }
         #endif
         let healthRecordsStore = LocalHealthRecordsRepository(store: store)
@@ -473,7 +529,9 @@ public struct AppContainer: Sendable {
                     UserDefaultsFocusTimerStore().removeTimers(for: owned)
                 },
                 ledgerStore, earnedStore, inventoryStore, rewardStore, wrappedStore, dashboardStore, goals,
-                circleAchievementCache, circleCelebrations, localMedia,
+                circleAchievementCache, circleCelebrations, localMedia, goalSyncOutbox, diagnosticsQueue, miloPreferences,
+                miloConversations,
+                ClosureDataWiper { _ in await store.removeQuarantined() },
                 TutorialProgressStore(),
                 PresenceDeviceWiper(),
                 ClosureDataWiper { user in

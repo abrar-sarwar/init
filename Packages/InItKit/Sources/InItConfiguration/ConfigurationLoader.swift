@@ -34,8 +34,12 @@ public enum ConfigurationKey {
     /// "YES" once the Supabase project has the profile-sync migration. Anything else keeps profiles on the device.
     public static let supabaseProfileSync = "InItSupabaseProfileSync"
     public static let supabaseFriendsSync = "InItSupabaseFriendsSync"
+    public static let supabasePhoneAuth = "InItSupabasePhoneAuth"
+    public static let supabaseGoalSync = "InItSupabaseGoalSync"
+    public static let supabaseBetaReports = "InItSupabaseBetaReports"
     /// `off` (default), `gateway` or `mock` (development only). See `AIClientMode`.
     public static let aiMode = "InItAIMode"
+    public static let aiDevTools = "InItAIDevTools"
     public static let googleClientID = "GIDClientID"
     public static let googleServerClientID = "GIDServerClientID"
     public static let shortVersion = "CFBundleShortVersionString"
@@ -88,6 +92,7 @@ public struct ConfigurationLoader: Sendable {
                 ) : nil
             },
             aiMode: trimmed(ConfigurationKey.aiMode).flatMap { AIClientMode(rawValue: $0.lowercased()) } ?? .off,
+            aiDevTools: trimmed(ConfigurationKey.aiDevTools)?.uppercased() == "YES",
             appVersion: trimmed(ConfigurationKey.shortVersion) ?? "0.0.0",
             buildNumber: trimmed(ConfigurationKey.buildNumber) ?? "0"
         )
@@ -117,11 +122,17 @@ public struct ConfigurationLoader: Sendable {
             }
             let sync = trimmed(ConfigurationKey.supabaseProfileSync)?.lowercased()
             let friends = trimmed(ConfigurationKey.supabaseFriendsSync)?.lowercased()
+            let phone = trimmed(ConfigurationKey.supabasePhoneAuth)?.lowercased()
+            let goals = trimmed(ConfigurationKey.supabaseGoalSync)?.lowercased()
+            let reports = trimmed(ConfigurationKey.supabaseBetaReports)?.lowercased()
             let enabled = ["yes", "true", "1"]
             return SupabaseConfiguration(
                 url: url, anonKey: keyRaw,
                 syncsProfiles: enabled.contains(sync ?? ""),
-                syncsFriends: enabled.contains(friends ?? "")
+                syncsFriends: enabled.contains(friends ?? ""),
+                offersPhoneSignIn: enabled.contains(phone ?? ""),
+                syncsGoals: enabled.contains(goals ?? ""),
+                collectsBetaReports: enabled.contains(reports ?? "")
             )
         }
     }
