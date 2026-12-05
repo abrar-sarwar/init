@@ -124,7 +124,8 @@ Physical-device push has **not** been verified. Owner steps:
 5. **Server secrets** (on the hosted project): `supabase secrets set APNS_KEY_ID=… APNS_TEAM_ID=…
    APNS_PRIVATE_KEY="$(cat AuthKey_XXXX.p8)" APNS_BUNDLE_ID=com.initapp.ios APNS_BUNDLE_ID_SANDBOX=com.initapp.ios.dev
    SEND_PUSH_SECRET=…`
-6. Apply migration 0032, deploy `send-push`, and schedule it (see the backend doc).
+6. Schedule `send-push` (see the backend doc). Migration 0032 and the function are already on the hosted project
+   (2026-12-04).
 7. On the phone: Profile → Notifications → Turn on notifications. The token is registered with the server after that,
    and removed on sign-out.
 
@@ -169,5 +170,7 @@ Run on 2026-12-04, iPhone 17 Pro Max simulator ("InIt Notifications", iOS 27.2) 
 - **Simulator limitation.** The banner and lock-screen thumbnail did not appear, even for a category without the
   content extension. The attachments are stored by the system and are valid PNGs (418 px art, 300 px photo), so this is
   left to the device checklist.
+- **Hosted backend.** Migration 0032 is applied and `send-push` is deployed (2026-12-04). It has no secrets and no
+  schedule yet, so nothing is pushed.
 - **Not verified.** Remote APNs delivery, the service extension invoked by a real push, communication notifications,
   and two real accounts notifying each other through the hosted backend. These need the steps above and real phones.

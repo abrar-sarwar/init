@@ -147,7 +147,7 @@ Secrets it reads:
 - `APNS_BUNDLE_ID`
 - Optional `APNS_BUNDLE_ID_SANDBOX`, if sandbox builds use the `.dev` bundle id.
 
-## Still missing before pushes can work (none of this was done)
+## Still missing before pushes can work
 
 1. **Apple Developer account**:
    - Turn on the Push Notifications capability on the App IDs `com.initapp.ios` (and `com.initapp.ios.dev` if it is
@@ -164,9 +164,13 @@ Secrets it reads:
    supabase secrets set APNS_PRIVATE_KEY="$(cat AuthKey_<KEYID>.p8)"
    supabase secrets set SEND_PUSH_SECRET="$(openssl rand -hex 32)"
    ```
-4. **Apply the migration** (`supabase db push`) and **deploy the function**
-   (`supabase functions deploy send-push --no-verify-jwt`; the function checks its own secret). Both are deploys
-   and need explicit approval. **NOT run.**
+4. **Apply the migration and deploy the function. DONE on 2026-12-04**, with the owner's approval, on the hosted
+   project.
+   - 0032 was applied after the hosted 0041–0043, with `supabase db push --linked --include-all`. It was pushed from a
+     staging folder that held only the migrations already on production, plus 0032; 0031 and other unapproved
+     migrations were left out. Before that, the same order was tested on a disposable Postgres (all suites passed).
+   - `send-push` was deployed with `--no-verify-jwt`; the function checks its own secret. Without its secrets it refuses
+     every call at the secret check, before claiming anything.
 5. **Schedule it.** Not set up. Either of these works:
    - **pg_cron + pg_net** in the project:
      `select cron.schedule('send-push', '* * * * *', $$ select net.http_post(url := 'https://<ref>.supabase.co/functions/v1/send-push', headers := jsonb_build_object('Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'send_push_secret'))) $$);`
