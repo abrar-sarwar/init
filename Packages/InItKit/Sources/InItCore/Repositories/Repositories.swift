@@ -15,6 +15,17 @@ public protocol GoalRepository: Sendable {
     func save(_ goal: Goal) async throws
     func entries(for goalID: GoalID) async throws -> [ProgressEntry]
     func record(_ entry: ProgressEntry) async throws
+    /// Records several entries for one goal at once (an import). Same result as recording them one by one, in order;
+    /// a store that saves to disk writes once instead of once per entry.
+    func record(contentsOf entries: [ProgressEntry]) async throws
+}
+
+public extension GoalRepository {
+    func record(contentsOf entries: [ProgressEntry]) async throws {
+        for entry in entries {
+            try await record(entry)
+        }
+    }
 }
 
 /// Access to circles the user belongs to and can discover.
