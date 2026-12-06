@@ -25,9 +25,6 @@ public struct GoalEditorView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.reducedMotionEnabled) private var reduceMotion
 
-    /// A bottom safe area taller than this is a keyboard, not a home indicator or a toolbar.
-    private static let keyboardInsetThreshold: CGFloat = 120
-
     /// "Check off" first: a name alone is then enough to make a goal.
     private static let measures: [GoalEditorViewModel.MetricKind] = [.completion, .count, .duration, .quantity]
 
@@ -172,9 +169,7 @@ public struct GoalEditorView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(colors.background)
         .safeAreaInset(edge: .bottom) { saveBar }
-        // Read from the layout rather than keyboard notifications, which a freshly presented sheet can miss: with the
-        // keyboard up, the bottom safe area is the keyboard's height, far taller than any home indicator.
-        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > Self.keyboardInsetThreshold } action: { keyboardShown = $0 }
+        .readingKeyboardShown($keyboardShown)
         // Keyed by the model: "Edit the similar goal" swaps in another one, which loads its own context.
         .task(id: ObjectIdentifier(viewModel)) { await viewModel.loadTrackingContext() }
         .confirmationDialog(
@@ -294,18 +289,7 @@ public struct GoalEditorView: View {
             HStack(spacing: Spacing.sm) {
                 saveButton
                 if keyboardShown {
-                    Button { Keyboard.hide() } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                            .font(Typography.bodyEmphasis)
-                            .foregroundStyle(colors.textPrimary)
-                            .frame(width: Size.minimumTouchTarget + Spacing.sm, height: Size.minimumTouchTarget + Spacing.xxs)
-                            .background(colors.surface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Hide keyboard")
-                    .accessibilityIdentifier("keyboard.done")
+                    HideKeyboardButton()
                 }
             }
         }

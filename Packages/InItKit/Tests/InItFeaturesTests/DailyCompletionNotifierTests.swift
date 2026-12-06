@@ -64,7 +64,8 @@ struct DailyCompletionNotifierTests {
     }
 
     private func allDoneCount(_ w: World) async -> Int {
-        await w.deps.notificationBook.book(for: w.deps.currentUserID).items.count { $0.dedupeKey.hasPrefix("all-done|") }
+        await w.deps.notificationBook.book(for: w.deps.currentUserID).items
+            .count { $0.dedupeKey.hasPrefix("all-done|\(w.deps.currentUserID)|") }
     }
 
     @Test("Said when the last daily commitment is done, not before")

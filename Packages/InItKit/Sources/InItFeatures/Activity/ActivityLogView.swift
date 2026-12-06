@@ -243,6 +243,8 @@ public struct ActivityLogView: View {
 private struct LogEntrySheet: View {
     private let viewModel: ActivityLogViewModel
     @State private var draft: LogEntryDraft
+    /// The keyboard is up: the save bar then carries its own hide-keyboard button (see `HideKeyboardButton`).
+    @State private var keyboardShown = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
@@ -288,8 +290,8 @@ private struct LogEntrySheet: View {
             .navigationTitle("Correct a check-in")
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .keyboardDoneButton()
             .safeAreaInset(edge: .bottom) { footer }
+            .readingKeyboardShown($keyboardShown)
         }
     }
 
@@ -320,6 +322,9 @@ private struct LogEntrySheet: View {
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .disabled(viewModel.isSaving)
                 .accessibilityIdentifier("log.entry.save")
+                if keyboardShown {
+                    HideKeyboardButton()
+                }
             }
         }
         .padding(.horizontal, Spacing.screenMargin)

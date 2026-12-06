@@ -1,3 +1,4 @@
+import InItDesignSystem
 import SwiftUI
 #if os(iOS)
     import UIKit
@@ -131,4 +132,41 @@ enum Keyboard {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #endif
     }
+}
+
+/// The "hide keyboard" button for a save bar pinned to the bottom of a sheet. Use it there instead of
+/// `keyboardDoneButton()`: on iOS 27 the system's floating keyboard toolbar draws its Done over the right end of a
+/// pinned bar, so a tap meant to put the keyboard away could press Save (Phase 5, the early save). Shown only while
+/// the keyboard is up; see `readingKeyboardShown(_:)`.
+struct HideKeyboardButton: View {
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        Button { Keyboard.hide() } label: {
+            Image(systemName: "keyboard.chevron.compact.down")
+                .font(Typography.bodyEmphasis)
+                .foregroundStyle(colors.textPrimary)
+                .frame(width: Size.minimumTouchTarget + Spacing.sm, height: Size.minimumTouchTarget + Spacing.xxs)
+                .background(colors.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hide keyboard")
+        .accessibilityIdentifier("keyboard.done")
+    }
+}
+
+extension View {
+    /// Whether the keyboard is up, read from the layout rather than keyboard notifications, which a freshly presented
+    /// sheet can miss: with the keyboard up the bottom safe area is the keyboard's height, far taller than any home
+    /// indicator.
+    func readingKeyboardShown(_ shown: Binding<Bool>) -> some View {
+        onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > KeyboardInset.threshold } action: { shown.wrappedValue = $0 }
+    }
+}
+
+enum KeyboardInset {
+    /// Taller than any home indicator, shorter than any keyboard.
+    static let threshold: CGFloat = 120
 }

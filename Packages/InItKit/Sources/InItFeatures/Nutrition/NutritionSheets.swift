@@ -9,6 +9,8 @@ struct MealEntrySheet: View {
     private let deleteIdentifier: String
     private let onChanged: () -> Void
     @State private var draft: MealDraft
+    /// The keyboard is up: the save bar then carries its own hide-keyboard button (see `HideKeyboardButton`).
+    @State private var keyboardShown = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
@@ -72,8 +74,8 @@ struct MealEntrySheet: View {
             .navigationTitle(draft.isNew ? "Log a meal" : "Edit record")
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .keyboardDoneButton()
             .safeAreaInset(edge: .bottom) { footer }
+            .readingKeyboardShown($keyboardShown)
         }
         .onAppear { viewModel.clearFormError() }
     }
@@ -107,6 +109,9 @@ struct MealEntrySheet: View {
                 .buttonStyle(.inIt(.primary, fullWidth: true))
                 .disabled(viewModel.isSaving)
                 .accessibilityIdentifier("nutrition.entry.save")
+                if keyboardShown {
+                    HideKeyboardButton()
+                }
             }
         }
         .padding(.horizontal, Spacing.screenMargin)
@@ -120,6 +125,8 @@ struct MealEntrySheet: View {
 struct NutritionTargetSheet: View {
     private let viewModel: NutritionViewModel
     @State private var draft: NutritionTargetDraft
+    /// The keyboard is up: the save bar then carries its own hide-keyboard button (see `HideKeyboardButton`).
+    @State private var keyboardShown = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colors) private var colors
 
@@ -157,21 +164,26 @@ struct NutritionTargetSheet: View {
             .navigationTitle("Targets")
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .keyboardDoneButton()
+            .readingKeyboardShown($keyboardShown)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: Spacing.sm) {
                     if let message = viewModel.formError {
                         NoticeBanner(message, kind: .error)
                     }
-                    Button("Save targets") {
-                        Task {
-                            if await viewModel.saveTarget(draft) {
-                                dismiss()
+                    HStack(spacing: Spacing.sm) {
+                        Button("Save targets") {
+                            Task {
+                                if await viewModel.saveTarget(draft) {
+                                    dismiss()
+                                }
                             }
                         }
+                        .buttonStyle(.inIt(.primary, fullWidth: true))
+                        .accessibilityIdentifier("nutrition.target.save")
+                        if keyboardShown {
+                            HideKeyboardButton()
+                        }
                     }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .accessibilityIdentifier("nutrition.target.save")
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.md)
