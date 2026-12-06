@@ -1193,3 +1193,33 @@ per load are unchanged except the writes: the gains come from what each call cos
 - The goal page's `LazyVStack` was not measured (no seeded long history on the simulator) and not seen on screen.
 - With a Supabase backend: the per-load request count, signed-link requests and the shared refresh were measured only
   against in-memory and on-device stores.
+
+## Final status (2026-12-05)
+
+Branch `stabilize/core` holds every phase: main at 0e343d0 plus release-checks (Phase 13), native (Phase 5),
+perf (Phase 11) and the UI test fixes below. Not yet merged into main or pushed.
+
+Verified on the merged tree (69e712d and after):
+- `scripts/package-test.sh test`: 1,645 tests, 0 failures.
+- `make lint`: 0 of 754 files need formatting.
+- `xcodebuild build-for-testing` (InIt-Development, Debug-Development): TEST BUILD SUCCEEDED.
+
+UI tests rerun on the iPhone SE simulator after the full-suite run was stopped at load ~500:
+- Fixed tests (the app was right): the Apple Health step (a running goal lists "Running workouts"), the circle
+  menu and the invite code (an achievement celebration swallowed the tap).
+- Passed when rerun at normal load: achievements, session persistence and sign-out, sponsored challenge, both
+  circle identity tests, both Apple Health onboarding tests.
+- New: `ChallengeLayoutUITests` (Req 17), the whole challenge screen before and after joining stays inside the
+  SE's width. Passes.
+
+Still open:
+- `GymGoalSetupUITests.testOtherWorkoutGoalsAreNotHandedAGymForm` fails, also on untouched 0e343d0: it onboards
+  with no goal and then asks for "Connect Apple Health", which the step correctly doesn't offer when nothing can
+  be counted. The test needs rewriting; the app behaviour is as designed.
+- The full UI suite has not had one clean end-to-end run on either simulator; it was run in parts.
+- `AccessibilityLabelsUITests` and `DarkModeUITests` have not run.
+- The keyboard toolbar over a pinned save bar (the Phase 5 cause of the early save) probably also exists in
+  `ActivityLogView` and `NutritionSheets`; not checked.
+- Migrations 0033–0035 are not deployed. Hosted is at 0045, so they would be applied out of order; needs approval.
+- Physical-device checks, real HealthKit, and timings against the Supabase backend.
+- A support URL and email are still needed for Settings.
