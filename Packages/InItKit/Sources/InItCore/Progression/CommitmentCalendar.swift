@@ -232,7 +232,7 @@ public struct CommitmentCalendar: Sendable {
 
     public static func dayKey(_ date: Date, _ calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        return DayKey.text(year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0)
     }
 
     private static func nextDay(_ day: Date, _ calendar: Calendar) -> Date {

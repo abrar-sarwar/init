@@ -842,3 +842,384 @@ identifiers. `UITestSupport.openSettings` was added, and the 8 call sites in 5 U
   - The photosPicker opening from the confirmation dialog's action.
   - A real Supabase upload or sync of pictures. None exists; see the gaps.
   - Two accounts (that nobody else can edit) beyond the unit tests and the existing server function.
+
+## Phase 13: test gaps closed (branch `stabilize/release-checks`)
+
+Tests added for the requirements a coverage audit found tested only weakly. Only tests and test tooling changed; no
+production code changed.
+
+### Req 12: weight setup only when relevant
+`Packages/InItKit/Tests/InItFeaturesTests/WeightSetupRelevanceTests.swift` (suite "Req 12: weight setup only when relevant").
+The New Goal form shows `WeightSetupFields` exactly when `healthKind?.weightDirection` is set (GoalEditorView), so the
+tests check that value and what saving writes.
+- Typing "Lose weight" recognises the outcome and offers the weight setup without applying it; taking it sets
+  `healthKind == .loseWeight`, direction `.lose`, and keeps the outcome.
+- Picking "Lose weight" saves a goal with `healthKind == .loseWeight`, a `WeightPlan` (direction, start and goal weight) and
+  the current weight.
+- Gain and maintain weight get their own directions; only those three kinds, and only the lose and gain outcomes, lead to
+  weight questions.
+- A reading goal and a steps goal never get weight fields; the steps goal saves no plan and no measurement.
+- Leaving the weight setup clears the answers.
+- Onboarding asks no weight questions: "I want to lose weight" offers the weight commitment first, and confirming it plants
+  a plain goal (no `healthKind`), with no plan and no health profile. Weight setup is left for New Goal.
+
+### Req 16: Settings rows do what they say
+`Packages/InItKit/Tests/InItFeaturesTests/SettingsActionsTests.swift` (suite "Req 16: Settings rows perform their actions"),
+next to the existing `SettingsTests` (row map, hiding) and `SupportRowsTests` (Help, Report a problem).
+- Theme: saved on the latest stored profile without undoing a change made elsewhere; a failed save shows the error and
+  keeps the saved theme.
+- Show my Milo: off and on, each saved.
+- Blocked people: the screen Settings opens lists this account's blocks; unblocking removes one only.
+- Sign out: the session ends and only the Health and location wipers run (goals and account data stay).
+- Delete account: the sheet Settings builds is armed only by the loaded username and deletes through the session (both
+  wipes run, the session ends).
+- Notification permission: each iOS answer is read and worded ("Allowed", "Off in iOS Settings", "Not asked yet", "Not
+  available").
+- Goal reminders: exactly the active goals with reminders, with their times (not silent, unscheduled, archived or
+  someone else's goals).
+- Circle activity: hidden with no circle, shown with one; the screen it opens saves the circle's preference.
+- Milo & AI: shown only where Milo runs; the screen's model turns AI on and off, saved per person.
+- Send feedback: shown only with both the feedback service and diagnostics.
+- Pure navigation (Today dashboard, frames and banners, achievements, Health, activity log, meals): views build their models
+  from Settings' own dependencies; the dashboard editor is checked to open on this account's saved arrangement. The others
+  are only `NavigationLink`s and sheets with nothing to assert without UI; their own suites test those screens.
+- The colour scheme row (light, dark, system) is `@AppStorage`; `AppearancePreferenceTests` covers the preference.
+  Replay tour and version are display or tutorial hooks; not tested here.
+
+### Req 20: data survives migrations and app updates
+- **Server.** `scripts/db-upgrade-test.sh <container> [cutoff]` with `supabase/tests/upgrade/seed_0030.sql` and
+  `supabase/tests/upgrade/verify_upgraded.sql`. It resets a disposable database like `db-test.sh`, applies 0001-0030,
+  commits realistic rows (five accounts; avatars as an old device path, an https URL, an own-folder path and another
+  person's path; friendships; blocks including a mutual block and blocks across friendships; a circle with an owner-written
+  admin row; shared, private and archived goals; manual, Health and place check-ins; period completions; discovery
+  settings), then applies 0031-0045 in filename order and checks: every row kept; 0033 block snapshots backfilled (empty
+  for the mutual block); 0034 keeps only own-folder pictures; 0035 ends exactly the friendships a block spans; 0042 leaves
+  existing memberships alone and hides Health and place check-ins from a circle-mate while the owner reads all; what each
+  person reads through `list_friend_connections` and `my_blocked_people`; and that the new rules apply to the old rows.
+  The storage stand-ins are inline in the script, like `db-test.sh`'s auth stand-ins (the bare image has an empty
+  `storage` schema). The upgrade files live in a subfolder so `db-test-stack.sh` (which runs `supabase/tests/*.sql`) does
+  not pick them up.
+- **App.** `Packages/InItKit/Tests/InItPersistenceTests/LegacyStoreUpgradeTests.swift`. The files are the real output of
+  the shipped builds: `release/accountability-rc1` (02078bd) and `release/alpha-1` (30027c9) InItCore and InItPersistence,
+  taken with `git archive`, built in a scratch package, writing through their own `LocalGoalRepository`,
+  `LocalProfileRepository` and `LocalDashboardStore`. The current build reads every goal field (schedule, reminders, time
+  zone, archived goal), every check-in (sources, evidence, note), the profile (Milo look, Milo visibility, interests; the
+  photo URL from the old container is pointed into the new media folder) and the arranged dashboard (with today's
+  sections in default order). Nothing is quarantined, and the first save rewrites the store without loss.
+
+### Req 22: Reduce Motion and accessibility labels
+- `Packages/InItKit/Tests/InItDesignSystemTests/ReduceMotionTests.swift` (suite "Req 22: Reduce Motion"):
+  `reducedMotionEnabled` follows the system setting alone (`_accessibilityReduceMotion`, the writable side of
+  `accessibilityReduceMotion`); the developer toggle works in debug builds only; every shared animation token is off under
+  Reduce Motion. Rendered with ImageRenderer (as the other design-system tests do), with the system setting on: confetti is
+  drawn already scattered and stays the same picture (without it, the first frame has every piece at the centre); an epic
+  badge's shimmer band rests as on a still badge.
+- `App/InItUITests/AccessibilityLabelsUITests.swift`: Today (notifications, Milo, New goal, check-in buttons), New Goal
+  (area, cancel, save) and a friend's profile (picture, block, message) have spoken labels.
+
+### Still unverified
+- `AccessibilityLabelsUITests` compiles (iOS build-for-testing) but was **not run**: machine load stayed far above the
+  agreed ~150 ceiling (readings 220-880) for the whole session. Until it runs, the labels on Today, New Goal and the
+  friend profile are checked only by reading the source.
+- The macOS accessibility tree is empty for SwiftUI views in package tests, so labels cannot be checked at unit level.
+- `MiloFlourish`'s keyframe paths under Reduce Motion: ImageRenderer draws no music notes either way, so the reduced
+  path is not told apart by pixels. The `.confetti` flourish uses `ConfettiBurst`, which is covered.
+- Celebration screens (`CircleCreatedCelebration`, `FocusCompletionView`) are not rendered under Reduce Motion; they use the
+  shared `Motion` tokens, which are.
+- The SQL upgrade test runs against the bare Supabase Postgres image with auth and storage stand-ins, not a full
+  Supabase stack or a copy of hosted data; it was run by hand (`scripts/db-upgrade-test.sh <container>`), not in CI.
+- The legacy local stores cover rc1 and alpha-1. Older internal builds
+  are not covered.
+- Settings rows that only navigate (frames and banners, achievements, Health, activity log, meals), replay tour, and
+  the colour-scheme row's UI are not driven end to end.
+
+### How it was verified
+- New suites: `scripts/package-test.sh test --filter "WeightSetupRelevanceTests|SettingsActionsTests|LegacyStoreUpgradeTests|ReduceMotionTests"`:
+  32 tests (8 + 12 + 4 + 4), all pass.
+- Full package: `scripts/package-test.sh test`, rc 0: 61 + 58 + 557 + 93 + 824 + 16 + 18 tests, none failing.
+- `make lint`: SwiftFormat 0/747 files need formatting. SwiftLint flags `LegacyStoreUpgradeTests` (line length and type
+  body length in the verbatim JSON); like the rest of the known baseline, it does not fail `make lint`.
+- `make generate`, then `xcodebuild build-for-testing -scheme InIt-Development -configuration Debug-Development
+  -destination 'generic/platform=iOS Simulator'`: `** TEST BUILD SUCCEEDED **` (the new UI test compiles).
+- SQL: `scripts/db-upgrade-test.sh <throwaway container of ghcr.io/supabase/postgres:17.12.0.002>`, rc 0 in about 9 s,
+  `NOTICE:  upgrade_0030_to_latest: all checks passed`.
+- Mutations, each restored afterwards; every one failed at least one new test:
+  - SQL: remove the 0033 backfill; remove the 0035 friendship cleanup; delete place check-ins in 0042; clear every
+    avatar in 0034; let circle-mates read every check-in in 0042.
+  - Swift: every health kind gets a weight direction; the lose-weight outcome loses its health kind; reminders list
+    archived goals (this one first survived, because the in-memory repository already drops archived goals, so the
+    test now uses one that returns them); sign-out runs the deletion wipe; feedback shows with either service; the theme
+    is saved on the stale in-memory profile; "denied" reads as "Allowed"; the profile photo is not rebased; a missing
+    `matchingConsent` fails decoding; `reducedMotionEnabled` ignores the system setting; confetti ignores Reduce Motion;
+    the badge shimmer ignores Reduce Motion.
+
+## Phase 5: simplify the native iOS experience
+
+Branch `stabilize/native` (worktree `~/dev/init-stab-native`), cut from `main` at 0e343d0. No ADR: nothing here is an
+architectural decision. Screenshots (before/after, iPhone 17 simulator "InIt Native P5", iOS 27.2) are outside the repo, in
+`/private/tmp/claude-501/s/473652158703/scratchpad/phase5/{before,after}/`; the before set was built from an untouched
+`git archive` of 0e343d0.
+
+### Audit (5.1 and 5.3)
+
+| Screen | Controls found | Duplicate or excess | Decision |
+|---|---|---|---|
+| New Goal | Name, Area menu, Health templates menu, two capsule pickers (rhythm, measure), amount + unit, Apple Health row, More options, pinned Create | Step 3 ("how InIt tracks it") was only visible for Apple Health readings; the focus timer sat behind More options. The system keyboard toolbar's floating Done was drawn over the right end of Create goal. With Milo's suggestions up, the templates row and a long footer pushed More options off screen | Fixed (see below). Capsule pickers kept: they are segmented controls with per-segment identifiers the UI tests use, and already wrap at accessibility sizes |
+| Today | One New goal, one Check in, Edit Today, week strip, summary | None left after Phases 8 and 10 (the weight link next to a weight tile is two ways to one page, but the link exists for when the tile is hidden) | Left as is |
+| Explore / Discover | Search field, then a horizontal rail of "All" + one chip per area | The rail is a filter that takes a full row and scrolls sideways | One filter menu (native `Menu` + `Picker`) beside the search field; the button shows the chosen area |
+| Circles tab | My Circles / Recommended / Discover chips | Acts as a segmented control | Left as is: a native segmented picker can't keep the per-segment identifiers five UI-test files use |
+| Circle detail | Tab bar (4), manage menu, inline New challenge | New challenge and Share invite are in the manage menu and inline | Left as is: the inline copies are the contextual ones (under Challenges, on the invite card); the custom tab bar shows an attention dot a native picker can't |
+| Goal detail | Check in, Edit (inline) or Timer, ••• menu with Edit and Archive | Inline Edit repeated the menu's Edit goal | Inline Edit removed; a timed goal keeps Timer beside Check in |
+| Challenge detail | Join or Leave, inline Share, ••• menu with Share | Share twice | Left as is: inline Share is a small icon and Leave doubles as the "joined" state the UI tests read |
+| Milo | Challenge idea card with Create, Customize, Suggest another, Save for later | Create and Customize opened the same editor; four buttons on two rows | One "Review and create" button and one ••• menu for Suggest another and Save for later |
+| Milo | Goal proposal (Add, Edit, Not quite), toolbar wardrobe + grid tile, AI settings + AI card | Wardrobe and AI settings reachable twice | Left as is: three UI-test files use each copy, and the AI card shows only while AI is off |
+| Profile | Your clips and Saved clips side by side, Settings gear and Settings row | Two clip buttons; Settings twice | Clips became one menu. The Settings row was left (Phase 6 placed it; changing it is that phase's call) |
+| Settings | Native list, pickers, toggles | None | Left as is |
+| Check-in sheet | Seven duration chips beside a stepper | Two ways to set one value | Left as is: the chips are the one-tap path (Phase 10 made them wrap) |
+
+### What changed
+- **New Goal, step 3 always says how it's tracked.** `TrackingSuggestion` (InItCore, pure) infers it: a Health reading
+  suggests Apple Health (switched on by itself only when Health is already connected, offered otherwise, as before),
+  focused time ("Study 45 minutes", "Deep work 2 hours") suggests the focus timer, and everything else, reading included,
+  is checked in by hand. When Apple Health has nothing for the goal but another source fits, the form shows one native
+  menu row, "Tracked by: Focus timer / Check-ins by hand" (`goal.tracking.menu`). The person's choice always wins and
+  survives later edits to the name. The More options summary already said "manual check-ins" for the rest.
+- **New Goal validation.** Durations longer than the period ("25 hours a day", more than 168 a week, 744 a month) and
+  fractional counts ("2.5 runs") are refused with a plain reason. The deadline picker no longer offers past days, and a
+  deadline of today is valid (before, a date picked for today carried a time of day and could already be in the past by
+  the time Create was tapped).
+- **New Goal, the early save (open item): reproduced and fixed.** With the keyboard up, iOS 27 draws the keyboard toolbar's
+  floating Done on top of the right end of the pinned Create goal button (before screenshot `p5-02-objective-keyboard-up.png`).
+  A tap meant to put the keyboard away (to see Milo's suggestions underneath) could land on Create goal and save the goal
+  before anything was picked. It cuts both ways: on the untouched base, `GoalEditorUITests` failed at "the saved goal is on
+  Today" because its tap on Create goal with the keyboard up did not save. Fix: the New Goal form no longer uses the
+  keyboard toolbar; the save bar carries its own hide-keyboard button beside Create goal while the keyboard is up
+  (`keyboard.done`), detected from the bottom safe area rather than keyboard notifications, which a second presentation of
+  the sheet missed. `GoalEditorUITests` now asserts that nothing that hides the keyboard overlaps Create goal.
+- **New Goal stays shorter with Milo's suggestions up.** The Health templates row hides while the suggestions are the next
+  step (it returns with "Not now"); the optional weight link and "Not now" share one line when they fit; the card's
+  subtitle is one line. Milo's card went from 428 to 358 pt.
+- **Discover:** the area chip rail became one filter menu (`explore.category`).
+- **Milo:** challenge idea card, four buttons to one button and a menu (`milo.challenge.create` kept; `.more` new).
+- **Goal detail:** the inline Edit duplicate is gone.
+- **Profile:** "Your clips" and "Saved clips" became one Clips menu (`profile.clips`).
+
+### Left as is, and why
+- The objective state of New Goal still scrolls on an iPhone 17 (More options sits about 110 pt below the fold with
+  Milo's four suggestions shown). Making it fit would mean collapsing the suggestions, which are the point of that state.
+- Keyboard-toolbar Done over a pinned bottom bar probably affects two more sheets with the same pattern: the activity log
+  editor (`ActivityLogView`) and the nutrition sheets (`NutritionSheets`). Not in this phase's screens; not changed or checked.
+- See the audit table for the screens deliberately unchanged.
+
+### Verification
+- **Package tests** (`scripts/package-test.sh test`, final sources): 1,607 Swift Testing tests in 8 runs, 0 failures.
+  New: `TrackingSuggestionTests` (1, InItCore) and `NewGoalDefaultsTests` (7: focus timer default and save, reading stays
+  manual, steps with Health connected and not, the person's menu choice wins, the default follows the shape, impossible
+  targets, a deadline of today).
+- **Lint:** `make lint`: swiftformat 0/745 files to format; swiftlint at its known baseline. `GoalEditorView` and
+  `GoalEditorViewModel` were already over the type-length limit before this phase; the new menu row went into
+  `GoalTrackingSetup.swift` instead of growing the view.
+- **iOS build:** `make generate`, then build-for-testing `InIt-Development` / Debug-Development for the simulator: TEST BUILD
+  SUCCEEDED.
+- **UI tests** on a dedicated simulator ("InIt Native P5", iPhone 17, iOS 27.2, deleted afterwards), run only with the
+  1-minute load average under 150:
+  - `GoalEditorUITests` (one test, now also checking the hide-keyboard button doesn't overlap Create goal and the focus
+    timer row): **passed** when run alone. In a 4-class batch it failed once: a tap on the unit field landed on More options
+    (the More options page was open in the failure hierarchy), a layout race. Treat as flaky under load, not fixed by
+    weakening. On the untouched base the same test **fails** at "the saved goal is on Today" (the overlap above).
+  - `StabilizationShowcaseUITests` (2, includes Milo's suggestions picked before Create): **passed**.
+  - `GymGoalSetupUITests.testGymGoalShowsAppleHealthAndTakesTheGym`: passed on the rerun (failed once in the batch in
+    onboarding, "Failed to determine hittability of onboarding.interest.fitness").
+  - `CirclesExploreUITests.testCirclesRecommendsAndJoinsCommunity`: **passed**.
+  - **Fail on this branch and identically on the untouched base (pre-existing, not caused by Phase 5):**
+    `CirclesExploreUITests.testCreateCircleShowsInviteCodeAndAppearsInList` ("owner of an invite-only circle sees its
+    code") and `GymGoalSetupUITests.testOtherWorkoutGoalsAreNotHandedAGymForm` ("missing button onboarding.health.connect").
+  - A temporary probe UI test (not committed) captured the before and after screenshots and measured the keyboard-up layout.
+- **Not verified:** a physical device; Dynamic Type at accessibility sizes for the new rows (the footer uses `ViewThatFits`,
+  the menus are system menus, but nothing was rendered large); `reduceMotion` (no new animation was added); the Discover
+  filter menu open on screen (the screenshot was taken before the menu finished opening; choosing Fitness and the filtered
+  result are captured); the Milo challenge "Suggest another" and "Save for later" actions after the move into the menu
+  (the menu is captured open, the actions weren't tapped); `TwoAccountUITests` (needs the two-account backend), which is
+  the one UI test using `milo.challenge.create`; the Profile Clips menu opening each collection.
+
+## Phase 11: performance and architectural optimization
+
+Branch `stabilize/perf` (worktree `~/dev/init-stab-perf`), cut from `main` at 0e343d0. A measured audit, not a rewrite:
+seven hotspots changed, each with a before/after measure and a regression test, plus one unmeasured lazy list. View layouts are untouched (Phase 5 runs in
+parallel); the changes are in data flow, services, view models, caching and the tab shell's environment.
+
+### Method and load
+
+- **Package probe** (`PerformanceBudgetTests`, Swift Testing, `.serialized`). Twelve goals in four shapes: daily yes/no,
+  five sessions a week, 30 minutes a day, and 10,000 Apple Health steps a day. The nine hand-logged goals have two entries
+  a day for a year (6,570 entries). Health has a daily step total for each day, already imported (1,095 entries) except
+  today's. Counting decorators wrap the goal store, the completion store, the circle store and a scripted Apple Health
+  provider. Each row is 5 runs, and a fresh world for each run.
+- **CPU time, not wall time.** The machine's load average swung between 35 and 950 during this work. Wall time moved
+  3–10× with it; process CPU time (`getrusage`, user + system) moved far less. Tables give the **CPU median**, with
+  min–max in brackets. Debug build, macOS (`swift test`), Apple silicon.
+- **Before** is `main` at 0e343d0 with only the probe added, run from a copy of the tree. **After** is this branch.
+  The two ran one after the other: before at a 1-minute load average of 98 → 37, after at 37 → 151 (it peaked near 330
+  in between).
+- **Simulator** (`PerformanceUITests`, XCUITest metrics, a simulator created for this work, iPhone 17 Pro, iOS 27.2,
+  Debug-Development, offline): XCTCPUMetric over 8 s of idling on Profile with Today, Milo and Circles kept alive behind it,
+  and XCTApplicationLaunchMetric for a cold start into Today. Five iterations each; medians below. Even the app's own
+  CPU time and instruction count moved with machine load: a first baseline run at load 200–560 measured 1.90 s and
+  5.88 G instructions (18% spread), against 1.36 s and 2.65 G (0.4%) at load 26. Only runs at similar, low load are
+  compared.
+- **xctrace was not used.** `sample` (the macOS sampling profiler) on the probe process located the hotspots below;
+  XCUITest's metrics stood in for Instruments on the simulator.
+
+### Baseline (before any change)
+
+| Measure (12 goals, a year of entries) | Calls per open | CPU median [min–max] |
+|---|---|---|
+| Today, first load (imports today's 3 step totals) | goal list 8 · entries 51 · goal 3 · single writes 3 · Health: availability 4, authorization 4, reads 1 | 4,126 ms [2,842–4,246] |
+| Today, reload | goal list 8 · entries 51 · goal 3 · Health 4 / 4 / 1 | 1,346 ms [762–1,435] |
+| Today, quick check-in (and the reload it triggers) | entries 53 · single writes 1 · Health 4 / 4 / 0 | 2,131 ms [1,648–2,280] |
+| Today, first load after 14 days away | **single writes 45**, each saving the whole store | 7,318 ms [7,108–8,243] |
+| Open a goal (`GoalDetailViewModel.load`) | goal list 1 · entries 1 · goal 1 | 27.7 ms [19.3–29.1] |
+| Parts of a load: progress snapshots for 12 goals | — | 210 ms [173–358] |
+| Parts: achievement replay (`AchievementCenter.refresh`) | goal list 3 · entries 24 | 378 ms [217–551] |
+| Parts: costume rewards (`RewardCenter.refresh`) | goal list 2 · entries 12 | 75 ms [47–110] |
+| Parts: 12 entry reads from the store | entries 12 | 10.4 ms [9.0–17.5] |
+| Simulator: idle 8 s on Profile, three tabs alive behind it | — | app CPU 1.364 s [1.313–1.455] · 2.65 G instructions (load 26 → 15) |
+| Simulator: cold start into Today (first frame, responsive) | — | median 4.56 s [4.12–5.69] at load ~100 → 26; 7.07 s [6.32–8.33] at load ~280 |
+
+### Hotspots found (with evidence)
+
+1. **Every Health import day was its own save of the whole goal store.** `TrackingCoordinator` recorded imported entries
+   one at a time (`TrackingCoordinator.swift`, the import loop), and `LocalGoalRepository.record` re-encodes and rewrites
+   every goal and entry on each call. After 14 days away that was 45 full saves in one load: 7.3 s of CPU in the probe.
+   `sample` put 1,426 of the samples in that loop under `LocalStore.save` / `ProgressEntry.encode`.
+2. **Streaks were quadratic in history.** `ProgressionEngine.streak` walked back one period at a time and filtered every
+   entry for each period. A daily goal kept for a year read 730 entries 365 times, per goal, per snapshot. Snapshots
+   alone were 210 ms of a reload.
+3. **The entry store filtered and sorted all entries on every read.** `LocalGoalRepository.entries(for:)` is called 51
+   times per Today load with 12 goals: Today itself 12, the achievement replay 24, costume rewards 12, the Health import
+   3. Each call scanned all 7,665 entries and sorted the result.
+4. **Day keys were written with `String(format:)`**, in three copies (`DayKey`, `CommitmentCalendar.dayKey`,
+   `LocalDay.key`). Every entry is keyed by its day several times per load; `sample` showed about 8% of the achievement
+   replay in `String(format:)`. The achievement backfill also worked out each daily goal's completions twice (once for
+   completion events, again inside `ConsistencyStreak.milestones`).
+5. **Today's loads overlapped.** Only the first load guarded against re-entry (`state == .loading`). After that, an
+   Apple Health observer tick, a check-in, returning to the app and coming back to the tab each started a full load
+   while others were still running. The passes interleaved at every `await`, and an older pass could finish last and
+   put back what it had read before the newest change. Each load also bumps `loadCount`, which `TodayView` hands to its
+   challenge, match and group-commitment sections as a reload token (five uses), so every extra pass reloaded those too.
+6. **Hidden tabs kept animating.** Tabs are kept alive at `opacity(0)` (`RootTabView`). Milo's avatar is a 30 fps
+   `TimelineView` that paused only for Reduce Motion or the background, and the circle garden ticks at 24 fps. Today's
+   companion Milo, the Milo tab's hero and conversation avatars, and the Circles tab's pods and garden kept ticking
+   behind whichever tab was in front.
+7. **Friends' progress was refreshed every 60 s even while Today was hidden.** `refreshShared` reads circles, members'
+   shared goals, focus rooms and presence (server calls with a backend). Its result was thrown away: coming back to the
+   tab runs a full load anyway.
+
+### Changes, before → after
+
+| # | Change | Before | After | Regression test |
+|---|---|---|---|---|
+| 1 | `GoalRepository.record(contentsOf:)` (a default loops over `record`). `LocalGoalRepository` writes the batch once; the import sends one batch per goal | 45 single writes · 7,318 ms [7,108–8,243] | 3 batch writes · 2,982 ms [2,909–3,081] | `importWritesOncePerGoal` (14 days away: 0 single writes, 3 batches, 61 entries per goal) |
+| 2 | Streak: a period's entries found by binary search (`qualifying` already sorts them); summed in array order, so totals are bit-identical. Unsorted input keeps the old filter | snapshots 210 ms [173–358] | 24 ms [20–28] | `StreakSearchTests` (60 random histories, searched == filtered; period boundaries) |
+| 3 | `LocalGoalRepository` keeps each goal's sorted entries, rebuilt after any write | 12 reads: 10.4 ms [9.0–17.5] | 0.4 ms [0.3–0.4] | `todayLoadBudget` (pins 8 goal-list reads, 51 entry reads, 1 Health read) |
+| 4 | One `DayKey.text` for all three key paths, without the format parser; the backfill computes completions once (`ConsistencyStreak.milestones(for:completions:)`) | achievement replay 378 ms [217–551] | 326 ms [238–330] | `DayKeyTextTests` (same text as `String(format:)` incl. 0, 5-digit years, negatives) |
+| 5 | `TodayViewModel.load()` runs one pass at a time; calls that arrive meanwhile wait and share one more pass | 4 overlapping calls → 4 full passes | → 2 passes | `overlappingLoadsCoalesce` (and a goal saved mid-load is on screen afterwards) |
+| 6 | `\.isOffScreen` environment flag set by `RootTabView` on hidden tabs; `MiloAvatarView` and `CircleGardenView` hold still there | app CPU 1.364 s [1.313–1.455] per 8 s idle · 2.65 G instructions | 0.665 s [0.608–0.806] · 1.16 G instructions | `PerformanceUITests.testIdleCostWithTabsKeptAlive` (records the metric, asserts only that the tabs open) |
+| 7 | `TodayViewModel.isInFront`; the 60 s shared refresh does nothing while Today is hidden (the owner's other-phone sync still runs) | 1 refresh a minute behind any tab | 0 | `sharedRefreshOnlyInFront` (no circle reads while hidden) |
+| — | Goal page history: `VStack` → `LazyVStack` | builds every check-in row on open (730 for a year at two a day) | builds the rows on screen | none: not measured, see below |
+
+Cold start is **not claimed either way**. Nothing here targets launch (Today's load runs after the first frame), and
+the five-launch medians tracked machine load more than the code: before 4.56 s (load ~100 → 26) and 7.07 s (load ~280);
+after 4.93 s [4.14–5.85] (load ~20–40), 6.59 s [4.50–7.84] (load spiking to ~390) and 8.35 s [6.25–10.30] (during
+the full package test run).
+
+Whole loads, same probe: Today reload **1,346 → 609 ms** CPU [538–611]; quick check-in with its reload **2,131 → 1,240 ms**
+[1,174–1,275]; first load **4,126 → 2,887 ms** [2,748–2,968]; opening a goal **27.7 → 8.3 ms** [8.2–8.7]. Call counts
+per load are unchanged except the writes: the gains come from what each call costs, not from fewer calls.
+
+### Not optimized, and why
+
+- **The achievement replay is still the largest part of a load** (326 ms of ~520). `AchievementCenter.refresh`
+  re-derives every achievement event from the whole history on every Today load, then `MiloGrowth.compute` and
+  `AchievementEvaluator.unique` sort and dedupe all of them. Making it incremental means caching on a fingerprint of
+  goals, entries, circles, challenges and Health observations, and deciding what "now" invalidates (welcome back,
+  upcoming commitment). That's a design change with correctness risk, so it was left for its own plan.
+- **51 entry reads and 8 goal-list reads per Today load.** Each read is now cheap (the store is on the device and
+  indexed), so threading one snapshot of goals and entries through the services wasn't worth the churn. With a remote goal
+  store (personal-goal sync, Phase 2 notes) this becomes the first thing to fix.
+- **A single check-in still rewrites the whole goal file** (JSON of every goal and entry). It's one write per tap.
+  Changing the storage format is out of scope.
+- **Health status checks**: 4 availability and 4 authorization calls per load for one source. They don't query data (no
+  samples are read), so they were left alone. Data reads per load: 1 (unchanged; the 2-minute skip window still applies).
+- **`PictureURLResolver` is rebuilt on every `RootTabView` body**, so the environment value changes for every avatar.
+  The cost wasn't measured, so it isn't claimed. Concurrent signed-link requests for the same picture aren't deduplicated
+  either (`SupabaseProfileMediaStore.displayURL`); it needs a backend to measure.
+- **`AsyncImage` keeps no decoded-image cache** (profile avatars, banners); circle pictures already have one
+  (`CircleImageCache`). Not measured with real images.
+- **Assets and dependencies**: the app's asset catalog is 716 KB, 692 KB of it the 1024 px app icon. All four sets are
+  referenced (AccentColor and LaunchBackground from `project.yml`). Package dependencies: supabase-swift and
+  GoogleSignIn only. Nothing to remove.
+- **"Publishing changes from background threads"** (Phase 1): there is no `ObservableObject` or `@Published` left in the
+  package or the app target, and the warning wasn't reproduced in this pass. Its source is untraced.
+- **Release build on macOS**: not attempted (`FocusMatchingPreviewLab`, noted in Phase 2).
+
+### Verification
+
+- `scripts/package-test.sh test` (full): **1,609 tests, 0 failures**, load 113 → 32, `LifetimePerformanceTests`
+  included. New: `PerformanceBudgetTests` (4 budgets, 2 probes), `StreakSearchTests` (2), `DayKeyTextTests` (2).
+- `make lint`: swiftformat 0 of 745 files to format. swiftlint reports its known baseline; in the files touched here
+  the two errors (`TodayViewModel` type and function length) were already there on `main`.
+- `make generate`, then `build-for-testing`, scheme `InIt-Development`, `Debug-Development`, own derived data:
+  **TEST BUILD SUCCEEDED**.
+- UI tests, on a simulator created for this pass ("InIt Perf P11", iPhone 17 Pro, iOS 27.2), deleted afterwards:
+  - passed: `DashboardUITests.testTodayFromEmptyToPopulatedAndRearranged` (quick check-in, dashboard edits, relaunch),
+    `DashboardUITests.testDeveloperPreviewsOfDashboardsAndCircles` (pods and garden), `HealthStabilizationUITests`
+    (steps without a goal, a tracked step goal, its goal page), `TabNavigationUITests` (all five tabs),
+    `PerformanceUITests` (both, several runs).
+  - First attempts at Dashboard and Health failed on the sign-up screen ("auth.submit" / "auth.start" not hittable)
+    while load spiked to ~390, before any code changed here runs. Both passed on the rerun at load ~20.
+  - `DarkModeUITests` didn't run: xcodebuild's launch of the app failed ("Mach error -308, server died") and the runner
+    restarted past it. In two earlier runs the first test met the same launch error or a stalled automation session the
+    same way; that test (`testDeveloperPreviewsOfDashboardsAndCircles`) passed when it was run on its own.
+- Before numbers come from `main` at 0e343d0 plus the probe, built and run from a scratch copy, so nothing was stashed or
+  reverted in the worktree.
+
+### Not verified
+
+- Physical device timings, battery and thermal behaviour; all numbers are a debug build on a Mac (package) or a
+  Mac-hosted simulator.
+- Real HealthKit: background delivery, observer ticks at launch on a device, and the size of a first read after a long
+  absence. The probe scripts Health.
+- The goal page's `LazyVStack` was not measured (no seeded long history on the simulator) and not seen on screen.
+- With a Supabase backend: the per-load request count, signed-link requests and the shared refresh were measured only
+  against in-memory and on-device stores.
+
+## Final status (2026-12-05)
+
+Branch `stabilize/core` holds every phase: main at 0e343d0 plus release-checks (Phase 13), native (Phase 5),
+perf (Phase 11) and the UI test fixes below. Not yet merged into main or pushed.
+
+Verified on the merged tree (69e712d and after):
+- `scripts/package-test.sh test`: 1,645 tests, 0 failures.
+- `make lint`: 0 of 754 files need formatting.
+- `xcodebuild build-for-testing` (InIt-Development, Debug-Development): TEST BUILD SUCCEEDED.
+
+UI tests rerun on the iPhone SE simulator after the full-suite run was stopped at load ~500:
+- Fixed tests (the app was right): the Apple Health step (a running goal lists "Running workouts"), the circle
+  menu and the invite code (an achievement celebration swallowed the tap).
+- Passed when rerun at normal load: achievements, session persistence and sign-out, sponsored challenge, both
+  circle identity tests, both Apple Health onboarding tests.
+- New: `ChallengeLayoutUITests` (Req 17), the whole challenge screen before and after joining stays inside the
+  SE's width. Passes.
+
+Still open:
+- `GymGoalSetupUITests.testOtherWorkoutGoalsAreNotHandedAGymForm` fails, also on untouched 0e343d0: it onboards
+  with no goal and then asks for "Connect Apple Health", which the step correctly doesn't offer when nothing can
+  be counted. The test needs rewriting; the app behaviour is as designed.
+- The full UI suite has not had one clean end-to-end run on either simulator; it was run in parts.
+- `AccessibilityLabelsUITests` and `DarkModeUITests` have not run.
+- The keyboard toolbar over a pinned save bar (the Phase 5 cause of the early save) probably also exists in
+  `ActivityLogView` and `NutritionSheets`; not checked.
+- Migrations 0033–0035 are not deployed. Hosted is at 0045, so they would be applied out of order; needs approval.
+- Physical-device checks, real HealthKit, and timings against the Supabase backend.
+- A support URL and email are still needed for Settings.

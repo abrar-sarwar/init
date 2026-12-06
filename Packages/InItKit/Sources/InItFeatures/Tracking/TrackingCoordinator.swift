@@ -585,15 +585,18 @@ public struct TrackingCoordinator: Sendable {
                 } else {
                     replaceableVisits = []
                 }
+                var batch: [ProgressEntry] = []
                 for entry in imported where existing[entry.id] != entry {
                     // A late workout may replace its visit. A manual check-off still answers the period.
                     let blockers = known.filter { !replaceableVisits.contains($0.id) }
                     guard !dependencies.engine.commitments.repeatsCompletion(entry, for: fresh, existing: blockers) else { continue }
-                    if await (try? dependencies.goals.record(entry)) != nil {
-                        report.recorded += 1
-                        known.removeAll { $0.id == entry.id }
-                        known.append(entry)
-                    }
+                    batch.append(entry)
+                    known.removeAll { $0.id == entry.id }
+                    known.append(entry)
+                }
+                // One write for the goal, not one per day: after days away that is one save of the store, not dozens.
+                if !batch.isEmpty, await (try? dependencies.goals.record(contentsOf: batch)) != nil {
+                    report.recorded += batch.count
                 }
             }
         }

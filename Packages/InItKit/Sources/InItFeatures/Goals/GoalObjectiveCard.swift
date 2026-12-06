@@ -16,7 +16,7 @@ struct GoalObjectiveCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(objective.intro).font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                    Text("Pick any that suit you. They'll be added with this goal.")
+                    Text("Pick any to add with this goal.")
                         .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                 }
             }
@@ -28,30 +28,49 @@ struct GoalObjectiveCard: View {
                     }
                 }
             }
-            if objective.healthKind != nil, viewModel.healthKind == nil {
-                Button {
-                    Task { await viewModel.setUpObjectiveHealthPlan() }
-                } label: {
-                    Label("Add your current and target weight (optional)", systemImage: "scalemass")
-                        .font(Typography.footnote.weight(.semibold))
+            // The optional weight setup and "Not now" share one line when they fit, so the card stays short.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.md) {
+                    weightLink
+                    Spacer(minLength: 0)
+                    notNow
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(colors.accentStrong)
-                .frame(minHeight: Size.minimumTouchTarget)
-                .accessibilityIdentifier("goal.objective.weight")
+                VStack(alignment: .leading, spacing: 0) {
+                    weightLink
+                    notNow
+                }
             }
-            Button("Not now") { viewModel.dismissObjective() }
-                .buttonStyle(.plain)
-                .font(Typography.footnote)
-                .foregroundStyle(colors.textSecondary)
-                .frame(minHeight: Size.minimumTouchTarget)
-                .accessibilityIdentifier("goal.objective.dismiss")
         }
         .padding(Spacing.md)
         .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("goal.objective")
+    }
+
+    @ViewBuilder private var weightLink: some View {
+        if objective.healthKind != nil, viewModel.healthKind == nil {
+            Button {
+                Task { await viewModel.setUpObjectiveHealthPlan() }
+            } label: {
+                Label("Add your weight (optional)", systemImage: "scalemass")
+                    .font(Typography.footnote.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(colors.accentStrong)
+            .frame(minHeight: Size.minimumTouchTarget)
+            .accessibilityHint("Your current and target weight")
+            .accessibilityIdentifier("goal.objective.weight")
+        }
+    }
+
+    private var notNow: some View {
+        Button("Not now") { viewModel.dismissObjective() }
+            .buttonStyle(.plain)
+            .font(Typography.footnote)
+            .foregroundStyle(colors.textSecondary)
+            .frame(minHeight: Size.minimumTouchTarget)
+            .accessibilityIdentifier("goal.objective.dismiss")
     }
 
     private func row(_ recommendation: ObjectiveRecommendation) -> some View {

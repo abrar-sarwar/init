@@ -12,6 +12,10 @@ public struct GoalEditorView: View {
     @State private var viewModel: GoalEditorViewModel
     @State private var showOptions = false
     @State private var showTracking = false
+    /// The keyboard is up. The save bar then carries the "hide keyboard" button itself: the system's floating
+    /// keyboard toolbar drew its Done over the right end of "Create goal", so a tap meant to put the keyboard
+    /// away could create the goal before Milo's suggestions were picked (Phase 5, early save).
+    @State private var keyboardShown = false
     /// The form now edits the similar goal the person chose to change: saving it is an edit, not a new goal, so the
     /// caller's "created" callback isn't called.
     @State private var editsSimilarGoal = false
@@ -20,6 +24,9 @@ public struct GoalEditorView: View {
     @Environment(\.colors) private var colors
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.reducedMotionEnabled) private var reduceMotion
+
+    /// A bottom safe area taller than this is a keyboard, not a home indicator or a toolbar.
+    private static let keyboardInsetThreshold: CGFloat = 120
 
     /// "Check off" first: a name alone is then enough to make a goal.
     private static let measures: [GoalEditorViewModel.MetricKind] = [.completion, .count, .duration, .quantity]
@@ -91,7 +98,8 @@ public struct GoalEditorView: View {
                 if let objective = viewModel.objective {
                     GoalObjectiveCard(viewModel: viewModel, objective: objective)
                 }
-                if !viewModel.isEditing {
+                // While Milo's suggestions are up they are the next step; the templates come back with "Not now".
+                if !viewModel.isEditing, viewModel.objective == nil || viewModel.healthKind != nil {
                     healthGoalPicker
                 }
                 if let kind = viewModel.healthKind {
@@ -126,8 +134,12 @@ public struct GoalEditorView: View {
                 }
                 // Whether Apple Health fills this goal in is said here, in one row, not behind
                 // "More options". It waits for a name: an untitled goal isn't about anything yet.
-                if viewModel.healthSource != nil, hasTitle || viewModel.isEditing {
-                    GoalTrackingRow(viewModel: viewModel) { showTracking = true }
+                if hasTitle || viewModel.isEditing {
+                    if viewModel.healthSource != nil {
+                        GoalTrackingRow(viewModel: viewModel) { showTracking = true }
+                    } else if !viewModel.otherTrackingSources.isEmpty {
+                        GoalTrackingMenu(viewModel: viewModel)
+                    }
                 }
                 Button { showOptions = true } label: {
                     HStack(spacing: Spacing.md) {
@@ -160,7 +172,9 @@ public struct GoalEditorView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(colors.background)
         .safeAreaInset(edge: .bottom) { saveBar }
-        .keyboardDoneButton()
+        // Read from the layout rather than keyboard notifications, which a freshly presented sheet can miss: with the
+        // keyboard up, the bottom safe area is the keyboard's height, far taller than any home indicator.
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > Self.keyboardInsetThreshold } action: { keyboardShown = $0 }
         // Keyed by the model: "Edit the similar goal" swaps in another one, which loads its own context.
         .task(id: ObjectIdentifier(viewModel)) { await viewModel.loadTrackingContext() }
         .confirmationDialog(
@@ -222,7 +236,7 @@ public struct GoalEditorView: View {
                     Text(viewModel.healthKind?.title ?? "Health and fitness goals")
                         .font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
                     Text(viewModel
-                        .healthKind == nil ? "Steps, sleep, workouts and more, set up for Apple Health" :
+                        .healthKind == nil ? "Steps, sleep, workouts, set up for Apple Health" :
                         "Change or go back to a custom goal")
                         .font(Typography.footnote).foregroundStyle(colors.textSecondary)
                         .multilineTextAlignment(.leading)
@@ -277,31 +291,51 @@ public struct GoalEditorView: View {
             if let message = viewModel.validationMessage {
                 NoticeBanner(message, kind: .error)
             }
-            Button {
-                Task {
-                    if let goal = await viewModel.save() {
-                        if !editsSimilarGoal {
-                            onSaved(goal)
-                        }
-                        dismiss()
+            HStack(spacing: Spacing.sm) {
+                saveButton
+                if keyboardShown {
+                    Button { Keyboard.hide() } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(Typography.bodyEmphasis)
+                            .foregroundStyle(colors.textPrimary)
+                            .frame(width: Size.minimumTouchTarget + Spacing.sm, height: Size.minimumTouchTarget + Spacing.xxs)
+                            .background(colors.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(colors.border, lineWidth: Size.hairline))
+                            .contentShape(Capsule())
                     }
-                }
-            } label: {
-                HStack {
-                    if viewModel.isSaving {
-                        ProgressView().tint(colors.textOnAccent)
-                    }
-                    Text(saveTitle)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide keyboard")
+                    .accessibilityIdentifier("keyboard.done")
                 }
             }
-            .buttonStyle(.inIt(.primary, fullWidth: true))
-            .disabled(viewModel.isSaving)
-            .accessibilityIdentifier("goal.save")
         }
         .padding(.horizontal, Spacing.screenMargin)
         .padding(.top, Spacing.sm)
         .padding(.bottom, Spacing.md)
         .background(colors.background)
+    }
+
+    private var saveButton: some View {
+        Button {
+            Task {
+                if let goal = await viewModel.save() {
+                    if !editsSimilarGoal {
+                        onSaved(goal)
+                    }
+                    dismiss()
+                }
+            }
+        } label: {
+            HStack {
+                if viewModel.isSaving {
+                    ProgressView().tint(colors.textOnAccent)
+                }
+                Text(saveTitle)
+            }
+        }
+        .buttonStyle(.inIt(.primary, fullWidth: true))
+        .disabled(viewModel.isSaving)
+        .accessibilityIdentifier("goal.save")
     }
 
     // MARK: Tracking
@@ -350,6 +384,8 @@ public struct GoalEditorView: View {
                                 get: { viewModel.deadline ?? Date().addingTimeInterval(30 * 86_400) },
                                 set: { viewModel.deadline = $0 }
                             ),
+                            // A deadline in the past can't be met: it isn't offered.
+                            in: Calendar.autoupdatingCurrent.startOfDay(for: Date())...,
                             displayedComponents: .date
                         )
                         .font(Typography.body)

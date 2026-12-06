@@ -66,3 +66,16 @@ public extension EnvironmentValues {
         }
     #endif
 }
+
+private struct OffScreenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    /// True for a screen that is kept alive but not shown (a tab behind the one in front). Time-driven drawings
+    /// (Milo breathing, a circle's garden swaying) stop ticking there: nobody can see them, and each tick redraws.
+    var isOffScreen: Bool {
+        get { self[OffScreenKey.self] }
+        set { self[OffScreenKey.self] = newValue }
+    }
+}

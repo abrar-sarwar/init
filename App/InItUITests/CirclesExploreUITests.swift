@@ -23,9 +23,18 @@ final class CirclesExploreUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["circle.celebration.line"].waitForExistence(timeout: 5))
         UITestSupport.snap("22-circle-created", in: self)
         UITestSupport.tap("circle.celebration.enter", in: app)
-        UITestSupport.tap("circle.tab.members", in: app)
+        // Joining unlocks "Day One Crew", whose celebration can arrive just after the tab is tapped and swallow
+        // the tap: wait it out, and tap the tab again if the code isn't there.
+        let code = app.descendants(matching: .any)["circle.inviteCode"]
+        for _ in 0 ..< 3 {
+            UITestSupport.dismissAchievementCelebrations(app)
+            UITestSupport.tap("circle.tab.members", in: app)
+            if code.waitForExistence(timeout: 4) {
+                break
+            }
+        }
         XCTAssertTrue(
-            app.descendants(matching: .any)["circle.inviteCode"].waitForExistence(timeout: 5),
+            code.exists,
             "owner of an invite-only circle sees its code"
         )
         UITestSupport.snap("23-circle-detail-owner", in: self)

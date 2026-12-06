@@ -134,6 +134,10 @@ public final class TodayViewModel {
     /// Bumped when a background group-commitment sync finishes having sent something, so only that section reloads.
     public private(set) var groupSyncCount = 0
     private var groupSyncTask: Task<Void, Never>?
+    /// One load at a time (see `load()`). Not shown anywhere, so changing them redraws nothing.
+    @ObservationIgnored private var isLoadRunning = false
+    @ObservationIgnored private var loadsAgain = false
+    @ObservationIgnored private var loadWaiters: [CheckedContinuation<Void, Never>] = []
     public private(set) var week: [Day] = []
     public private(set) var circleMoments: [CircleMoment] = []
     public private(set) var firstName: String?
@@ -307,10 +311,34 @@ public final class TodayViewModel {
 
     // MARK: Loading
 
+    /// Loads run one at a time. A call that arrives while one is running waits for it and for one more pass started
+    /// after it, so it sees what changed since; any number of such calls share that one pass. Before this, every
+    /// trigger (an observer tick, a check-in, coming back to the app, a tab switch) ran its own full load at the same
+    /// time as the others, and an older pass could finish last and put back what it read before the newest change.
+    /// A call during the very first load still returns at once, as it always did.
     public func load() async {
         if case .loading = state {
             return
         }
+        if isLoadRunning {
+            loadsAgain = true
+            await withCheckedContinuation { loadWaiters.append($0) }
+            return
+        }
+        isLoadRunning = true
+        repeat {
+            loadsAgain = false
+            await performLoad()
+        } while loadsAgain
+        isLoadRunning = false
+        let waiters = loadWaiters
+        loadWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    private func performLoad() async {
         if case .idle = state {
             state = .loading
         }
@@ -554,9 +582,13 @@ public final class TodayViewModel {
     /// in front, so friends' progress appears without reopening the app.
     public static let sharedRefreshInterval: Duration = .seconds(60)
 
+    /// Whether Today is the tab in front. Set by the tab shell; a screen nobody is looking at isn't refreshed on a timer,
+    /// because coming back to the tab loads it in full anyway.
+    @ObservationIgnored public var isInFront = true
+
     /// Only what other people change: no reconciliation, no celebrations, no reminders. Cheap enough to run on a timer.
     public func refreshShared() async {
-        guard case .loaded = state else { return }
+        guard case .loaded = state, isInFront else { return }
         let now = dependencies.dateProvider.now()
         circleMoments = await loadCircleMoments(now: now)
         contributions = await CollectiveService(dependencies: dependencies).contributions()

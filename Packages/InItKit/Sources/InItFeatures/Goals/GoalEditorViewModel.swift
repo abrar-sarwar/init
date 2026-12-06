@@ -58,6 +58,8 @@ public final class GoalEditorViewModel {
             suggestCategory()
             inferShape()
             recognizeObjective()
+            // "Study 45 minutes" may already be a duration the person set: the words alone can suggest the timer.
+            applyTrackingDefault()
         }
     }
 
@@ -636,18 +638,51 @@ public final class GoalEditorViewModel {
         applyTrackingDefault()
     }
 
-    /// A new goal that Apple Health can fill in starts out tracked by it when Health is already
-    /// connected, and says so on the goal. Nothing is requested here, and an existing goal or a
-    /// choice the person made is never overridden.
+    /// How InIt suggests this goal is tracked, from what it measures and its name (`TrackingSuggestion`).
+    public var trackingSuggestion: TrackingSuggestion {
+        TrackingSuggestion.suggested(among: suitableSources.map(\.id), title: title)
+    }
+
+    /// A new goal follows the suggestion until the person chooses: Apple Health when it is already
+    /// connected and a reading fits, the focus timer for focused time, otherwise check-ins by hand.
+    /// Nothing is requested here, and an existing goal or a choice the person made is never overridden.
     private func applyTrackingDefault() {
         guard !isEditing, !userChoseTracking else { return }
-        if let healthSource, isHealthConnected {
+        let source: TrackingSourceID? = switch trackingSuggestion {
+        case let .appleHealth(health): isHealthConnected ? health : nil
+        case .focusTimer: .focusTimer
+        case .manual: nil
+        }
+        if let source {
             guard tracking == .manual || followsTrackingDefault else { return }
             followsTrackingDefault = true
             tracking = .automaticWhenAuthorized
-            trackingSource = healthSource.id
+            trackingSource = source
         } else if followsTrackingDefault {
             followsTrackingDefault = false
+            tracking = .manual
+        }
+    }
+
+    /// Ways other than Apple Health this goal can be counted (the focus timer). Offered on the form
+    /// as one menu when Apple Health has nothing for it.
+    public var otherTrackingSources: [TrackingSource] {
+        suitableSources.filter { $0.permission != .health }
+    }
+
+    /// The source the goal would be saved with, or `nil` for check-ins by hand.
+    public var chosenTrackingSource: TrackingSource? {
+        resolvedTrackingSource.flatMap(TrackingSource.source)
+    }
+
+    /// The menu on the form: a source, or `nil` for check-ins by hand. The person's own choice from then on.
+    public func chooseTracking(_ source: TrackingSourceID?) {
+        userChoseTracking = true
+        followsTrackingDefault = false
+        if let source, suitableSources.contains(where: { $0.id == source }) {
+            tracking = .automaticWhenAuthorized
+            trackingSource = source
+        } else {
             tracking = .manual
         }
     }
@@ -841,7 +876,11 @@ public final class GoalEditorViewModel {
             validationMessage = "What are you counting? (runs, pages, dollars…)"
             return false
         }
-        if cadence == .total, let deadline, deadline < now() {
+        if let issue = targetIssue {
+            validationMessage = issue
+            return false
+        }
+        if cadence == .total, let deadline, deadline < Calendar.autoupdatingCurrent.startOfDay(for: now()) {
             validationMessage = "Pick a deadline in the future."
             return false
         }
@@ -855,6 +894,26 @@ public final class GoalEditorViewModel {
         }
         validationMessage = nil
         return true
+    }
+
+    /// A target that can't be met by its nature: more time than the period holds, or part of an occasion.
+    var targetIssue: String? {
+        guard let value = targetValue else { return nil }
+        if metricKind == .duration {
+            let limit: (seconds: Double, words: String)? = switch cadence {
+            case .daily: (86_400, "A day only has 24 hours.")
+            case .weekly: (7 * 86_400, "A week only has 168 hours.")
+            case .monthly: (31 * 86_400, "A month only has 744 hours.")
+            case .total: nil
+            }
+            if let limit, value > limit.seconds {
+                return limit.words
+            }
+        }
+        if metricKind == .count, value.truncatingRemainder(dividingBy: 1) != 0 {
+            return "Use a whole number of times."
+        }
+        return nil
     }
 
     // MARK: Schedule

@@ -41,10 +41,12 @@ public enum AchievementBackfill {
             // A weight plan's weigh-ins are not a performance: they never count toward consistency.
             guard goal.healthKind?.isWeightManagement != true else { continue }
             let daily = isScheduledDaily(goal)
-            for completion in commitments.completions(for: goal, entries: all, asOf: now) {
+            // Worked out once: the milestones below are read from the same completions.
+            let completions = commitments.completions(for: goal, entries: all, asOf: now)
+            for completion in completions {
                 events.append(completionEvent(completion, goal: goal, calendar: own, scheduledDaily: daily))
             }
-            for milestone in ConsistencyStreak.milestones(for: goal, entries: all, calendar: calendar, now: now) {
+            for milestone in ConsistencyStreak.milestones(for: goal, completions: completions, calendar: calendar, now: now) {
                 events.append(.consistencyMilestone(
                     goalID: goal.id,
                     streakDays: milestone.streak,
@@ -149,10 +151,17 @@ public enum ConsistencyStreak {
 
     public static func milestones(for goal: Goal, entries: [ProgressEntry], calendar: Calendar, now: Date) -> [Milestone] {
         guard goal.target.cadence == .daily else { return [] }
+        let completions = CommitmentCalendar(calendar: calendar).completions(for: goal, entries: entries, asOf: now)
+        return milestones(for: goal, completions: completions, calendar: calendar, now: now)
+    }
+
+    /// The same, from the goal's completions (`CommitmentCalendar.completions`) when the caller already has them.
+    public static func milestones(for goal: Goal, completions: [PeriodCompletion], calendar: Calendar, now: Date) -> [Milestone] {
+        guard goal.target.cadence == .daily else { return [] }
         let commitments = CommitmentCalendar(calendar: calendar)
         let own = commitments.ownCalendar(for: goal)
         var completedAt: [DayKey: Date] = [:]
-        for completion in commitments.completions(for: goal, entries: entries, asOf: now) {
+        for completion in completions {
             let day = DayKey(completion.completedAt, calendar: own)
             completedAt[day] = min(completedAt[day] ?? completion.completedAt, completion.completedAt)
         }

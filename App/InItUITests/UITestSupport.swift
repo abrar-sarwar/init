@@ -55,7 +55,10 @@ enum UITestSupport {
     static func dismissKeyboard(_ app: XCUIApplication) {
         guard app.keyboards.firstMatch.exists else { return }
         // Forms with a keyboard Done button: use it, like a person would. A swipe there can miss.
-        let done = app.toolbars.buttons["Done"]
+        // New Goal puts its own "hide keyboard" button beside Create goal instead of a keyboard toolbar.
+        // It comes in with the keyboard, so give it a moment.
+        let inlineDone = app.buttons["keyboard.done"]
+        let done = inlineDone.waitForExistence(timeout: 1.5) ? inlineDone : app.toolbars.buttons["Done"]
         if done.exists, done.isHittable {
             done.tap()
             let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
@@ -96,6 +99,19 @@ enum UITestSupport {
             line: line
         )
         button.tap()
+    }
+
+    /// Opens a menu and taps one of its items. A tap on the menu button can be swallowed while an
+    /// achievement celebration is still fading out, so the menu is opened again if its items don't appear.
+    static func tapMenuItem(_ item: String, inMenu menu: String, in app: XCUIApplication) {
+        dismissAchievementCelebrations(app)
+        for _ in 0 ..< 3 {
+            tap(menu, in: app)
+            if app.buttons[item].waitForExistence(timeout: 3) {
+                break
+            }
+        }
+        tap(item, in: app)
     }
 
     static func tap(_ id: String, in app: XCUIApplication, timeout: TimeInterval = 8) {
@@ -350,8 +366,10 @@ enum UITestSupport {
         XCTAssertTrue(app.staticTexts["Less logging. More living."].exists, file: file, line: line)
         // Only the readings the person's commitments could use are listed. When none could (everything
         // is checked in by hand) the step says so and has nothing to connect.
-        let titles = ["Daily steps", "Workouts", "Workout duration", "Walking and running distance", "Sleep duration"]
-        let listed = titles.filter { everything.matching(NSPredicate(format: "label == %@", $0)).firstMatch.exists }
+        // Matched by identifier, not title: the readings depend on the commitment (a running goal lists
+        // "Running workouts"), so a fixed list of titles goes stale.
+        let listed = everything.matching(NSPredicate(format: "identifier BEGINSWITH %@", "onboarding.health.category."))
+            .allElementsBoundByIndex
         let nothingToCount = everything["onboarding.health.nothingToCount"].exists
         XCTAssertTrue(
             nothingToCount != !listed.isEmpty,

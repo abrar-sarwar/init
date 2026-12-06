@@ -155,8 +155,7 @@ final class CircleIdentitySurfacesUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
 
         // A circle challenge: the circle chip on its detail screen.
-        tap("circle.menu", in: app)
-        tap("circle.manage.newChallenge", in: app)
+        UITestSupport.tapMenuItem("circle.manage.newChallenge", inMenu: "circle.menu", in: app)
         UITestSupport.type("Lift together", into: app.textFields["challenge.editor.title"])
         endEditing()
         tap("challenge.editor.measure.count", in: app)

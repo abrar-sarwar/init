@@ -373,13 +373,11 @@ public struct GoalDetailView: View {
             .buttonStyle(.inIt(.primary, fullWidth: true))
             .disabled(viewModel.lockedLine != nil)
             .accessibilityIdentifier("goal.checkIn")
+            // Editing lives in the ••• menu at the top, once; only a timed goal gets a second button here.
             if case .duration = viewModel.goal.target.metric {
                 Button { showTimer = true } label: { Label("Timer", systemImage: "timer") }
                     .buttonStyle(.inItSecondary)
                     .accessibilityIdentifier("goal.timer")
-            } else {
-                Button { showEditor = true } label: { Label("Edit", systemImage: "pencil") }
-                    .buttonStyle(.inItSecondary)
             }
         }
     }
@@ -416,8 +414,9 @@ public struct GoalDetailView: View {
             if viewModel.entries.isEmpty {
                 EmptyState(.garden, title: "No check-ins yet", message: "Your first one starts the story.")
             } else {
-                // A journey, newest first: one pea per check-in on a single thread.
-                VStack(alignment: .leading, spacing: 0) {
+                // A journey, newest first: one pea per check-in on a single thread. Lazy: a year of check-ins is
+                // hundreds of rows, and only the ones scrolled to are built.
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
                         HStack(alignment: .top, spacing: Spacing.md) {
                             VStack(spacing: 0) {
