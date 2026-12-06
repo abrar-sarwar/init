@@ -43,7 +43,118 @@ public struct BuildInfo: Sendable, Hashable {
 }
 
 /// Everything the presentation layer needs, behind protocols. Assembled by `InItComposition`.
+///
+/// A copy-on-write handle (one pointer) to `AppDependencyValues`: read and set any field as before
+/// (`dependencies.goals`, `deps.goals = …`); copies stay independent. It is a handle because nearly every view stores
+/// it, often several times over in one `body`: as a 3 KB value it overflowed the iPhone's 1 MB main-thread stack
+/// while SwiftUI updated the view graph (build 447/448, Today and Profile).
+@dynamicMemberLookup
 public struct AppDependencies: Sendable {
+    private final class Box: @unchecked Sendable {
+        // Only mutated when uniquely referenced (see the setter), like the standard library's own collections.
+        var values: AppDependencyValues
+        init(_ values: AppDependencyValues) {
+            self.values = values
+        }
+    }
+
+    private var box: Box
+
+    public init(_ values: AppDependencyValues) {
+        box = Box(values)
+    }
+
+    /// The fields, as a plain value.
+    public var values: AppDependencyValues {
+        box.values
+    }
+
+    public subscript<T>(dynamicMember keyPath: KeyPath<AppDependencyValues, T>) -> T {
+        box.values[keyPath: keyPath]
+    }
+
+    public subscript<T>(dynamicMember keyPath: WritableKeyPath<AppDependencyValues, T>) -> T {
+        get { box.values[keyPath: keyPath] }
+        set {
+            if !isKnownUniquelyReferenced(&box) {
+                box = Box(box.values)
+            }
+            box.values[keyPath: keyPath] = newValue
+        }
+    }
+
+    public init(
+        currentUserID: UserID,
+        goals: any GoalRepository,
+        circles: any CircleRepository,
+        profiles: any ProfileRepository,
+        auth: any AuthRepository,
+        milo: any MiloGuidanceProviding,
+        dateProvider: any DateProviding = SystemDateProvider(),
+        engine: ProgressionEngine = ProgressionEngine(),
+        buildInfo: BuildInfo,
+        media: any MediaRepository = InMemoryMediaRepository(),
+        videos: (any VideoRepository)? = nil,
+        sponsoredChallenges: (any SponsoredChallengeRepository)? = nil,
+        circleManager: (any CircleManaging)? = nil,
+        goalMaintenance: (any EntryDeleting & ArchivedGoalsProviding)? = nil,
+        messages: (any MessageRepository)? = nil
+    ) {
+        self.init(AppDependencyValues(
+            currentUserID: currentUserID, goals: goals, circles: circles, profiles: profiles, auth: auth, milo: milo,
+            dateProvider: dateProvider, engine: engine, buildInfo: buildInfo, media: media, videos: videos,
+            sponsoredChallenges: sponsoredChallenges, circleManager: circleManager, goalMaintenance: goalMaintenance,
+            messages: messages
+        ))
+    }
+
+    /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.
+    public static var preview: AppDependencies {
+        var deps = AppDependencies(
+            currentUserID: DevelopmentFixtures.currentUserID,
+            goals: InMemoryGoalRepository(
+                goals: DevelopmentFixtures.goals + DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
+                entries: DevelopmentFixtures.entries + DevelopmentFixtures.challengeSampleEntries(now: DevelopmentFixtures.referenceDate)
+            ),
+            circles: InMemoryCircleRepository(
+                memberships: [DevelopmentFixtures.currentUserID: DevelopmentFixtures.memberCircles],
+                discoverable: DevelopmentFixtures.discoverableCircles
+            ),
+            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile] + DevelopmentFixtures.sampleProfiles),
+            auth: OfflineAuthRepository(),
+            milo: FixtureMiloGuidance(),
+            dateProvider: FixedDateProvider(DevelopmentFixtures.referenceDate),
+            buildInfo: BuildInfo(
+                environmentName: "preview",
+                isDevelopment: true,
+                version: "0.0.0",
+                build: "0",
+                backendDescription: "Offline fixtures"
+            )
+        )
+        deps.challenges = ChallengeLedger(
+            seed: DevelopmentFixtures.sampleChallengeBook(now: DevelopmentFixtures.referenceDate),
+            access: DevelopmentFixtures.fixtureChallengeAccess
+        )
+        deps.groupCommitments = InMemoryGroupCommitmentRepository(
+            seed: DevelopmentFixtures.sampleGroupCommitmentBook, environment: DevelopmentFixtures.commitmentEnvironment
+        )
+        deps.circleActivity = InMemoryCircleActivityRepository(
+            seed: DevelopmentFixtures.sampleCircleActivityBook, environment: DevelopmentFixtures.activityEnvironment
+        )
+        deps.circleAchievements = InMemoryCircleAchievementRepository(
+            seed: [DevelopmentFixtures.sampleCircleAchievementState()],
+            environment: CircleAchievementEnvironment(
+                circles: { _ in DevelopmentFixtures.memberCircles.map(\.id) }, role: { _, _ in .owner },
+                now: { DevelopmentFixtures.referenceDate }
+            )
+        )
+        return deps
+    }
+}
+
+/// The fields behind `AppDependencies`.
+public struct AppDependencyValues: Sendable {
     public var currentUserID: UserID
     /// Whether this device's reward inventory is known to be complete for a person this session (see `RewardInventoryTrust`).
     public var rewardInventoryTrust = RewardInventoryTrust()
@@ -237,50 +348,6 @@ public struct AppDependencies: Sendable {
         self.circleManager = circleManager
         self.goalMaintenance = goalMaintenance
         self.messages = messages
-    }
-
-    /// ⚠️ Fixture-backed dependencies for previews and tests. Time is frozen at the fixture reference date.
-    public static var preview: AppDependencies {
-        var deps = AppDependencies(
-            currentUserID: DevelopmentFixtures.currentUserID,
-            goals: InMemoryGoalRepository(
-                goals: DevelopmentFixtures.goals + DevelopmentFixtures.sampleGoals + DevelopmentFixtures.challengeSampleGoals,
-                entries: DevelopmentFixtures.entries + DevelopmentFixtures.challengeSampleEntries(now: DevelopmentFixtures.referenceDate)
-            ),
-            circles: InMemoryCircleRepository(
-                memberships: [DevelopmentFixtures.currentUserID: DevelopmentFixtures.memberCircles],
-                discoverable: DevelopmentFixtures.discoverableCircles
-            ),
-            profiles: InMemoryProfileRepository(profiles: [DevelopmentFixtures.currentProfile] + DevelopmentFixtures.sampleProfiles),
-            auth: OfflineAuthRepository(),
-            milo: FixtureMiloGuidance(),
-            dateProvider: FixedDateProvider(DevelopmentFixtures.referenceDate),
-            buildInfo: BuildInfo(
-                environmentName: "preview",
-                isDevelopment: true,
-                version: "0.0.0",
-                build: "0",
-                backendDescription: "Offline fixtures"
-            )
-        )
-        deps.challenges = ChallengeLedger(
-            seed: DevelopmentFixtures.sampleChallengeBook(now: DevelopmentFixtures.referenceDate),
-            access: DevelopmentFixtures.fixtureChallengeAccess
-        )
-        deps.groupCommitments = InMemoryGroupCommitmentRepository(
-            seed: DevelopmentFixtures.sampleGroupCommitmentBook, environment: DevelopmentFixtures.commitmentEnvironment
-        )
-        deps.circleActivity = InMemoryCircleActivityRepository(
-            seed: DevelopmentFixtures.sampleCircleActivityBook, environment: DevelopmentFixtures.activityEnvironment
-        )
-        deps.circleAchievements = InMemoryCircleAchievementRepository(
-            seed: [DevelopmentFixtures.sampleCircleAchievementState()],
-            environment: CircleAchievementEnvironment(
-                circles: { _ in DevelopmentFixtures.memberCircles.map(\.id) }, role: { _, _ in .owner },
-                now: { DevelopmentFixtures.referenceDate }
-            )
-        )
-        return deps
     }
 }
 

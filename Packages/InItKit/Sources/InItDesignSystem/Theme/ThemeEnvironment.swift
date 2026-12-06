@@ -1,11 +1,33 @@
 import SwiftUI
 
 /// The resolved colors for the current appearance. Views read `@Environment(\.colors)`.
+///
+/// One pointer to a shared, immutable palette: `@Environment` stores its value inside every view that reads it, and a
+/// 1 KB palette in each view helped overflow the iPhone's main-thread stack during SwiftUI updates.
 public struct ResolvedColors: Sendable, Hashable {
-    public let palette: Palette
+    private final class Storage: Sendable {
+        let palette: Palette
+        init(_ palette: Palette) {
+            self.palette = palette
+        }
+    }
+
+    private let storage: Storage
+
+    public var palette: Palette {
+        storage.palette
+    }
 
     public init(palette: Palette) {
-        self.palette = palette
+        storage = Storage(palette)
+    }
+
+    public static func == (lhs: ResolvedColors, rhs: ResolvedColors) -> Bool {
+        lhs.storage === rhs.storage || lhs.palette == rhs.palette
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(palette)
     }
 
     public var background: Color {

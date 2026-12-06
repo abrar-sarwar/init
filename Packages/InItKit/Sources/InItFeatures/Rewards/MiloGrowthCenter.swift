@@ -1,7 +1,7 @@
 import Foundation
 import InItCore
 
-public extension AppDependencies {
+public extension AppDependencyValues {
     /// The one grant service, wired to this app's stores. Cheap to create; all state is in the stores.
     var rewardGrants: RewardGrantService {
         RewardGrantService(
