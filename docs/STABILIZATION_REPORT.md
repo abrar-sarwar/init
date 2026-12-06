@@ -1230,3 +1230,15 @@ Still open:
   load against Phase 11's budget of 8 and 51. It now runs only when `settle` recorded a new completion, the only
   time "all done" can become true. `PerformanceBudgetTests` passes again.
 - `DailyCompletionNotifier` itself has no test (only its wording is tested). Not added here.
+
+### Follow-ups (branch `stabilize/followups`)
+- Keyboard over a pinned save bar: confirmed on the check-in correction sheet (Done at x 352–415 over Save at
+  x 129–420 on an iPhone 17 Pro Max) and fixed there and on both nutrition sheets with the shared
+  `HideKeyboardButton`. `KeyboardOverlapUITests` passes. The two nutrition sheets were fixed by the same layout
+  but not probed on their own.
+- `GymGoalSetupUITests.testOtherWorkoutGoalsAreNotHandedAGymForm` onboards with a steps goal and passes.
+- `DailyCompletionNotifierTests` (3 tests) cover "All done for today"; disabling the notifier fails them.
+- `AccessibilityLabelsUITests` and `DarkModeUITests` ran for the first time and pass (Max simulator).
+- Package tests: 1,688, 0 failures. Lint clean.
+- Still open: one clean end-to-end run of the whole UI suite; migrations 0033–0035; support URL and email;
+  physical-device checks.
