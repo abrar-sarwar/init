@@ -80,7 +80,7 @@ public struct ProfileView: View {
                         archivedSection
                     }
                     settings
-                    if viewModel.buildInfo.isDevelopment {
+                    if viewModel.buildInfo.showsDeveloperTools {
                         developerSection
                     }
                 }
@@ -435,7 +435,7 @@ public struct ProfileView: View {
 
     private var developerSection: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            SectionHeader("Development", subtitle: "Only visible in development builds")
+            SectionHeader("Development", subtitle: "Only in debug builds made on the Mac")
             Card(style: .soft) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     LabeledContent("Environment", value: viewModel.buildInfo.environmentName)

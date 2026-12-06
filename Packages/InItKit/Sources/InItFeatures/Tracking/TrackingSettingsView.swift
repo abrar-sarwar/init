@@ -43,7 +43,7 @@ public final class TrackingSettingsViewModel {
     }
 
     public var canUseSampleData: Bool {
-        dependencies.buildInfo.isDevelopment && dependencies.tracking.sampleProvider != nil
+        dependencies.buildInfo.showsDeveloperTools && dependencies.tracking.sampleProvider != nil
     }
 
     /// Health sources shown in the main list. Personal insights have their own, opt-in section.
