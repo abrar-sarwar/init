@@ -160,7 +160,11 @@ public struct CommitmentService: Sendable {
                 )
             }
         }
-        await DailyCompletionNotifier(dependencies: dependencies).check()
+        // "All done for today" can only become true when a period was just completed. Settling runs for every goal on
+        // each Today load, and the check reads every daily goal's entries, so it runs only then.
+        if !added.isEmpty {
+            await DailyCompletionNotifier(dependencies: dependencies).check()
+        }
         return added
     }
 

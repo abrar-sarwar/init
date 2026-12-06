@@ -1223,3 +1223,10 @@ Still open:
 - Migrations 0033–0035 are not deployed. Hosted is at 0045, so they would be applied out of order; needs approval.
 - Physical-device checks, real HealthKit, and timings against the Supabase backend.
 - A support URL and email are still needed for Settings.
+
+### Merge into main with the notification system (2026-12-05)
+- The notification system's "All done for today" check ran from `CommitmentService.settle`, which Today calls for
+  every goal on every load, and each check read every daily goal's entries: 20 goal-list and 63 entry reads per
+  load against Phase 11's budget of 8 and 51. It now runs only when `settle` recorded a new completion, the only
+  time "all done" can become true. `PerformanceBudgetTests` passes again.
+- `DailyCompletionNotifier` itself has no test (only its wording is tested). Not added here.
