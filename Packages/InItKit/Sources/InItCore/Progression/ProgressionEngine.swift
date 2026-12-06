@@ -96,8 +96,31 @@ public struct ProgressionEngine: Sendable {
         var period = commitments.period(for: goal, containing: now)
         var count = 0
 
+        // `qualifying` hands over entries oldest first, so a period's entries are one run of the array, found by
+        // binary search. Before, every period walked back filtered every entry: a year-long daily streak read a
+        // year of entries 365 times. Unsorted input (no caller passes it) keeps the old filter. The run is summed
+        // in array order, as the filter did, so totals are identical to the last bit.
+        let isSorted = zip(entries, entries.dropFirst()).allSatisfy { $0.recordedAt <= $1.recordedAt }
+        func firstIndex(notBefore date: Date) -> Int {
+            var low = 0
+            var high = entries.count
+            while low < high {
+                let middle = (low + high) / 2
+                if entries[middle].recordedAt < date {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            return low
+        }
         func total(in period: CommitmentPeriod) -> Double {
-            entries.filter { period.contains($0.recordedAt) }.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
+            guard isSorted else {
+                return entries.filter { period.contains($0.recordedAt) }.reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
+            }
+            let start = firstIndex(notBefore: period.start)
+            let end = max(start, period.end.map(firstIndex(notBefore:)) ?? entries.count)
+            return entries[start ..< end].reduce(0) { $0 + $1.value * $1.evidence.progressWeight }
         }
 
         if total(in: period) >= target {

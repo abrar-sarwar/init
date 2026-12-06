@@ -22,6 +22,7 @@ public struct CircleGardenView: View {
     private let animated: Bool
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
+    @Environment(\.isOffScreen) private var isOffScreen
 
     public init(stage: Int, progress: Double, animated: Bool = true) {
         self.init(stage: stage, progress: progress, height: Self.defaultHeight, animated: animated)
@@ -47,7 +48,7 @@ public struct CircleGardenView: View {
     }
 
     private var isMoving: Bool {
-        animated && !reduceMotion
+        animated && !reduceMotion && !isOffScreen
     }
 
     private var width: CGFloat {

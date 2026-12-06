@@ -414,8 +414,9 @@ public struct GoalDetailView: View {
             if viewModel.entries.isEmpty {
                 EmptyState(.garden, title: "No check-ins yet", message: "Your first one starts the story.")
             } else {
-                // A journey, newest first: one pea per check-in on a single thread.
-                VStack(alignment: .leading, spacing: 0) {
+                // A journey, newest first: one pea per check-in on a single thread. Lazy: a year of check-ins is
+                // hundreds of rows, and only the ones scrolled to are built.
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(viewModel.entries.enumerated()), id: \.element.id) { index, entry in
                         HStack(alignment: .top, spacing: Spacing.md) {
                             VStack(spacing: 0) {

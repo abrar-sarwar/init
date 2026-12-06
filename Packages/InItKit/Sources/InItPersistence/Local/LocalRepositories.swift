@@ -10,7 +10,13 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
     }
 
     private let store: LocalStore
-    private var data: Persisted?
+    private var data: Persisted? {
+        didSet { entriesByGoal = nil }
+    }
+
+    /// Each goal's entries, oldest first, built from `data` on first use and dropped whenever `data` changes. Today asks
+    /// for every goal's entries several times per load; without this each ask filtered and sorted every entry stored.
+    private var entriesByGoal: [GoalID: [ProgressEntry]]?
     private let seed: (goals: [Goal], entries: [ProgressEntry])?
     /// Told about every saved change, for the server copy (`GoalSyncEngine`). Health readings are never reported.
     private var changeObserver: (@Sendable (GoalChange) async -> Void)?
@@ -135,7 +141,20 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
     }
 
     public func entries(for goalID: GoalID) async throws -> [ProgressEntry] {
-        await loaded().entries.filter { $0.goalID == goalID }.sorted { $0.recordedAt < $1.recordedAt }
+        _ = await loaded()
+        if let entriesByGoal {
+            return entriesByGoal[goalID] ?? []
+        }
+        // Grouping keeps the stored order within each goal, so the sort below gives exactly what filtering did.
+        var grouped: [GoalID: [ProgressEntry]] = [:]
+        for entry in data?.entries ?? [] {
+            grouped[entry.goalID, default: []].append(entry)
+        }
+        for (goal, entries) in grouped {
+            grouped[goal] = entries.sorted { $0.recordedAt < $1.recordedAt }
+        }
+        entriesByGoal = grouped
+        return grouped[goalID] ?? []
     }
 
     public func record(_ entry: ProgressEntry) async throws {
@@ -148,6 +167,27 @@ public actor LocalGoalRepository: GoalRepository, EntryDeleting, ArchivedGoalsPr
         }
         await persist(value)
         if entry.isShareable {
+            await notify(.entrySaved(entry.id))
+        }
+    }
+
+    /// One write for the whole batch. The goal must exist, as for a single entry.
+    public func record(contentsOf entries: [ProgressEntry]) async throws {
+        guard !entries.isEmpty else { return }
+        var value = await loaded()
+        let goals = Set(value.goals.map(\.id))
+        guard entries.allSatisfy({ goals.contains($0.goalID) }) else { throw RepositoryError.notFound }
+        var index = Dictionary(value.entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for entry in entries {
+            if let position = index[entry.id] {
+                value.entries[position] = entry
+            } else {
+                index[entry.id] = value.entries.count
+                value.entries.append(entry)
+            }
+        }
+        await persist(value)
+        for entry in entries where entry.isShareable {
             await notify(.entrySaved(entry.id))
         }
     }

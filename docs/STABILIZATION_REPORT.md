@@ -1041,3 +1041,155 @@ architectural decision. Screenshots (before/after, iPhone 17 simulator "InIt Nat
   result are captured); the Milo challenge "Suggest another" and "Save for later" actions after the move into the menu
   (the menu is captured open, the actions weren't tapped); `TwoAccountUITests` (needs the two-account backend), which is
   the one UI test using `milo.challenge.create`; the Profile Clips menu opening each collection.
+
+## Phase 11: performance and architectural optimization
+
+Branch `stabilize/perf` (worktree `~/dev/init-stab-perf`), cut from `main` at 0e343d0. A measured audit, not a rewrite:
+seven hotspots changed, each with a before/after measure and a regression test, plus one unmeasured lazy list. View layouts are untouched (Phase 5 runs in
+parallel); the changes are in data flow, services, view models, caching and the tab shell's environment.
+
+### Method and load
+
+- **Package probe** (`PerformanceBudgetTests`, Swift Testing, `.serialized`). Twelve goals in four shapes: daily yes/no,
+  five sessions a week, 30 minutes a day, and 10,000 Apple Health steps a day. The nine hand-logged goals have two entries
+  a day for a year (6,570 entries). Health has a daily step total for each day, already imported (1,095 entries) except
+  today's. Counting decorators wrap the goal store, the completion store, the circle store and a scripted Apple Health
+  provider. Each row is 5 runs, and a fresh world for each run.
+- **CPU time, not wall time.** The machine's load average swung between 35 and 950 during this work. Wall time moved
+  3–10× with it; process CPU time (`getrusage`, user + system) moved far less. Tables give the **CPU median**, with
+  min–max in brackets. Debug build, macOS (`swift test`), Apple silicon.
+- **Before** is `main` at 0e343d0 with only the probe added, run from a copy of the tree. **After** is this branch.
+  The two ran one after the other: before at a 1-minute load average of 98 → 37, after at 37 → 151 (it peaked near 330
+  in between).
+- **Simulator** (`PerformanceUITests`, XCUITest metrics, a simulator created for this work, iPhone 17 Pro, iOS 27.2,
+  Debug-Development, offline): XCTCPUMetric over 8 s of idling on Profile with Today, Milo and Circles kept alive behind it,
+  and XCTApplicationLaunchMetric for a cold start into Today. Five iterations each; medians below. Even the app's own
+  CPU time and instruction count moved with machine load: a first baseline run at load 200–560 measured 1.90 s and
+  5.88 G instructions (18% spread), against 1.36 s and 2.65 G (0.4%) at load 26. Only runs at similar, low load are
+  compared.
+- **xctrace was not used.** `sample` (the macOS sampling profiler) on the probe process located the hotspots below;
+  XCUITest's metrics stood in for Instruments on the simulator.
+
+### Baseline (before any change)
+
+| Measure (12 goals, a year of entries) | Calls per open | CPU median [min–max] |
+|---|---|---|
+| Today, first load (imports today's 3 step totals) | goal list 8 · entries 51 · goal 3 · single writes 3 · Health: availability 4, authorization 4, reads 1 | 4,126 ms [2,842–4,246] |
+| Today, reload | goal list 8 · entries 51 · goal 3 · Health 4 / 4 / 1 | 1,346 ms [762–1,435] |
+| Today, quick check-in (and the reload it triggers) | entries 53 · single writes 1 · Health 4 / 4 / 0 | 2,131 ms [1,648–2,280] |
+| Today, first load after 14 days away | **single writes 45**, each saving the whole store | 7,318 ms [7,108–8,243] |
+| Open a goal (`GoalDetailViewModel.load`) | goal list 1 · entries 1 · goal 1 | 27.7 ms [19.3–29.1] |
+| Parts of a load: progress snapshots for 12 goals | — | 210 ms [173–358] |
+| Parts: achievement replay (`AchievementCenter.refresh`) | goal list 3 · entries 24 | 378 ms [217–551] |
+| Parts: costume rewards (`RewardCenter.refresh`) | goal list 2 · entries 12 | 75 ms [47–110] |
+| Parts: 12 entry reads from the store | entries 12 | 10.4 ms [9.0–17.5] |
+| Simulator: idle 8 s on Profile, three tabs alive behind it | — | app CPU 1.364 s [1.313–1.455] · 2.65 G instructions (load 26 → 15) |
+| Simulator: cold start into Today (first frame, responsive) | — | median 4.56 s [4.12–5.69] at load ~100 → 26; 7.07 s [6.32–8.33] at load ~280 |
+
+### Hotspots found (with evidence)
+
+1. **Every Health import day was its own save of the whole goal store.** `TrackingCoordinator` recorded imported entries
+   one at a time (`TrackingCoordinator.swift`, the import loop), and `LocalGoalRepository.record` re-encodes and rewrites
+   every goal and entry on each call. After 14 days away that was 45 full saves in one load: 7.3 s of CPU in the probe.
+   `sample` put 1,426 of the samples in that loop under `LocalStore.save` / `ProgressEntry.encode`.
+2. **Streaks were quadratic in history.** `ProgressionEngine.streak` walked back one period at a time and filtered every
+   entry for each period. A daily goal kept for a year read 730 entries 365 times, per goal, per snapshot. Snapshots
+   alone were 210 ms of a reload.
+3. **The entry store filtered and sorted all entries on every read.** `LocalGoalRepository.entries(for:)` is called 51
+   times per Today load with 12 goals: Today itself 12, the achievement replay 24, costume rewards 12, the Health import
+   3. Each call scanned all 7,665 entries and sorted the result.
+4. **Day keys were written with `String(format:)`**, in three copies (`DayKey`, `CommitmentCalendar.dayKey`,
+   `LocalDay.key`). Every entry is keyed by its day several times per load; `sample` showed about 8% of the achievement
+   replay in `String(format:)`. The achievement backfill also worked out each daily goal's completions twice (once for
+   completion events, again inside `ConsistencyStreak.milestones`).
+5. **Today's loads overlapped.** Only the first load guarded against re-entry (`state == .loading`). After that, an
+   Apple Health observer tick, a check-in, returning to the app and coming back to the tab each started a full load
+   while others were still running. The passes interleaved at every `await`, and an older pass could finish last and
+   put back what it had read before the newest change. Each load also bumps `loadCount`, which `TodayView` hands to its
+   challenge, match and group-commitment sections as a reload token (five uses), so every extra pass reloaded those too.
+6. **Hidden tabs kept animating.** Tabs are kept alive at `opacity(0)` (`RootTabView`). Milo's avatar is a 30 fps
+   `TimelineView` that paused only for Reduce Motion or the background, and the circle garden ticks at 24 fps. Today's
+   companion Milo, the Milo tab's hero and conversation avatars, and the Circles tab's pods and garden kept ticking
+   behind whichever tab was in front.
+7. **Friends' progress was refreshed every 60 s even while Today was hidden.** `refreshShared` reads circles, members'
+   shared goals, focus rooms and presence (server calls with a backend). Its result was thrown away: coming back to the
+   tab runs a full load anyway.
+
+### Changes, before → after
+
+| # | Change | Before | After | Regression test |
+|---|---|---|---|---|
+| 1 | `GoalRepository.record(contentsOf:)` (a default loops over `record`). `LocalGoalRepository` writes the batch once; the import sends one batch per goal | 45 single writes · 7,318 ms [7,108–8,243] | 3 batch writes · 2,982 ms [2,909–3,081] | `importWritesOncePerGoal` (14 days away: 0 single writes, 3 batches, 61 entries per goal) |
+| 2 | Streak: a period's entries found by binary search (`qualifying` already sorts them); summed in array order, so totals are bit-identical. Unsorted input keeps the old filter | snapshots 210 ms [173–358] | 24 ms [20–28] | `StreakSearchTests` (60 random histories, searched == filtered; period boundaries) |
+| 3 | `LocalGoalRepository` keeps each goal's sorted entries, rebuilt after any write | 12 reads: 10.4 ms [9.0–17.5] | 0.4 ms [0.3–0.4] | `todayLoadBudget` (pins 8 goal-list reads, 51 entry reads, 1 Health read) |
+| 4 | One `DayKey.text` for all three key paths, without the format parser; the backfill computes completions once (`ConsistencyStreak.milestones(for:completions:)`) | achievement replay 378 ms [217–551] | 326 ms [238–330] | `DayKeyTextTests` (same text as `String(format:)` incl. 0, 5-digit years, negatives) |
+| 5 | `TodayViewModel.load()` runs one pass at a time; calls that arrive meanwhile wait and share one more pass | 4 overlapping calls → 4 full passes | → 2 passes | `overlappingLoadsCoalesce` (and a goal saved mid-load is on screen afterwards) |
+| 6 | `\.isOffScreen` environment flag set by `RootTabView` on hidden tabs; `MiloAvatarView` and `CircleGardenView` hold still there | app CPU 1.364 s [1.313–1.455] per 8 s idle · 2.65 G instructions | 0.665 s [0.608–0.806] · 1.16 G instructions | `PerformanceUITests.testIdleCostWithTabsKeptAlive` (records the metric, asserts only that the tabs open) |
+| 7 | `TodayViewModel.isInFront`; the 60 s shared refresh does nothing while Today is hidden (the owner's other-phone sync still runs) | 1 refresh a minute behind any tab | 0 | `sharedRefreshOnlyInFront` (no circle reads while hidden) |
+| — | Goal page history: `VStack` → `LazyVStack` | builds every check-in row on open (730 for a year at two a day) | builds the rows on screen | none: not measured, see below |
+
+Cold start is **not claimed either way**. Nothing here targets launch (Today's load runs after the first frame), and
+the five-launch medians tracked machine load more than the code: before 4.56 s (load ~100 → 26) and 7.07 s (load ~280);
+after 4.93 s [4.14–5.85] (load ~20–40), 6.59 s [4.50–7.84] (load spiking to ~390) and 8.35 s [6.25–10.30] (during
+the full package test run).
+
+Whole loads, same probe: Today reload **1,346 → 609 ms** CPU [538–611]; quick check-in with its reload **2,131 → 1,240 ms**
+[1,174–1,275]; first load **4,126 → 2,887 ms** [2,748–2,968]; opening a goal **27.7 → 8.3 ms** [8.2–8.7]. Call counts
+per load are unchanged except the writes: the gains come from what each call costs, not from fewer calls.
+
+### Not optimized, and why
+
+- **The achievement replay is still the largest part of a load** (326 ms of ~520). `AchievementCenter.refresh`
+  re-derives every achievement event from the whole history on every Today load, then `MiloGrowth.compute` and
+  `AchievementEvaluator.unique` sort and dedupe all of them. Making it incremental means caching on a fingerprint of
+  goals, entries, circles, challenges and Health observations, and deciding what "now" invalidates (welcome back,
+  upcoming commitment). That's a design change with correctness risk, so it was left for its own plan.
+- **51 entry reads and 8 goal-list reads per Today load.** Each read is now cheap (the store is on the device and
+  indexed), so threading one snapshot of goals and entries through the services wasn't worth the churn. With a remote goal
+  store (personal-goal sync, Phase 2 notes) this becomes the first thing to fix.
+- **A single check-in still rewrites the whole goal file** (JSON of every goal and entry). It's one write per tap.
+  Changing the storage format is out of scope.
+- **Health status checks**: 4 availability and 4 authorization calls per load for one source. They don't query data (no
+  samples are read), so they were left alone. Data reads per load: 1 (unchanged; the 2-minute skip window still applies).
+- **`PictureURLResolver` is rebuilt on every `RootTabView` body**, so the environment value changes for every avatar.
+  The cost wasn't measured, so it isn't claimed. Concurrent signed-link requests for the same picture aren't deduplicated
+  either (`SupabaseProfileMediaStore.displayURL`); it needs a backend to measure.
+- **`AsyncImage` keeps no decoded-image cache** (profile avatars, banners); circle pictures already have one
+  (`CircleImageCache`). Not measured with real images.
+- **Assets and dependencies**: the app's asset catalog is 716 KB, 692 KB of it the 1024 px app icon. All four sets are
+  referenced (AccentColor and LaunchBackground from `project.yml`). Package dependencies: supabase-swift and
+  GoogleSignIn only. Nothing to remove.
+- **"Publishing changes from background threads"** (Phase 1): there is no `ObservableObject` or `@Published` left in the
+  package or the app target, and the warning wasn't reproduced in this pass. Its source is untraced.
+- **Release build on macOS**: not attempted (`FocusMatchingPreviewLab`, noted in Phase 2).
+
+### Verification
+
+- `scripts/package-test.sh test` (full): **1,609 tests, 0 failures**, load 113 → 32, `LifetimePerformanceTests`
+  included. New: `PerformanceBudgetTests` (4 budgets, 2 probes), `StreakSearchTests` (2), `DayKeyTextTests` (2).
+- `make lint`: swiftformat 0 of 745 files to format. swiftlint reports its known baseline; in the files touched here
+  the two errors (`TodayViewModel` type and function length) were already there on `main`.
+- `make generate`, then `build-for-testing`, scheme `InIt-Development`, `Debug-Development`, own derived data:
+  **TEST BUILD SUCCEEDED**.
+- UI tests, on a simulator created for this pass ("InIt Perf P11", iPhone 17 Pro, iOS 27.2), deleted afterwards:
+  - passed: `DashboardUITests.testTodayFromEmptyToPopulatedAndRearranged` (quick check-in, dashboard edits, relaunch),
+    `DashboardUITests.testDeveloperPreviewsOfDashboardsAndCircles` (pods and garden), `HealthStabilizationUITests`
+    (steps without a goal, a tracked step goal, its goal page), `TabNavigationUITests` (all five tabs),
+    `PerformanceUITests` (both, several runs).
+  - First attempts at Dashboard and Health failed on the sign-up screen ("auth.submit" / "auth.start" not hittable)
+    while load spiked to ~390, before any code changed here runs. Both passed on the rerun at load ~20.
+  - `DarkModeUITests` didn't run: xcodebuild's launch of the app failed ("Mach error -308, server died") and the runner
+    restarted past it. In two earlier runs the first test met the same launch error or a stalled automation session the
+    same way; that test (`testDeveloperPreviewsOfDashboardsAndCircles`) passed when it was run on its own.
+- Before numbers come from `main` at 0e343d0 plus the probe, built and run from a scratch copy, so nothing was stashed or
+  reverted in the worktree.
+
+### Not verified
+
+- Physical device timings, battery and thermal behaviour; all numbers are a debug build on a Mac (package) or a
+  Mac-hosted simulator.
+- Real HealthKit: background delivery, observer ticks at launch on a device, and the size of a first read after a long
+  absence. The probe scripts Health.
+- The goal page's `LazyVStack` was not measured (no seeded long history on the simulator) and not seen on screen.
+- With a Supabase backend: the per-load request count, signed-link requests and the shared refresh were measured only
+  against in-memory and on-device stores.
