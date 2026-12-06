@@ -190,8 +190,10 @@ public struct TodayView: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
+                // Each part is type-erased: the full nested type of this column overflowed the device's main-thread
+                // stack when the Swift runtime built it (Release build, iPhone, build 447). Same views, same layout.
                 VStack(alignment: .leading, spacing: Spacing.lg) {
-                    header
+                    AnyView(header)
                     LoadStateView(viewModel.state, retry: viewModel.load) { items in
                         AnyView(loadedContent(items))
                     }
@@ -200,7 +202,7 @@ public struct TodayView: View {
                             AnyView(section(item))
                         }
                     }
-                    editTodayLink
+                    AnyView(editTodayLink)
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.bottom, Spacing.tabBarClearance)
