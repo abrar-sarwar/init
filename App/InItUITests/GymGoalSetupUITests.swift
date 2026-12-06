@@ -94,7 +94,7 @@ final class GymGoalSetupUITests: XCTestCase {
         let app = UITestSupport.launchFresh(extraArguments: ["--ui-test-apple-health"])
         let stamp = UITestSupport.createAccount(app, test: self)
         // Connected during onboarding this time: the goal starts out tracked and says so.
-        UITestSupport.onboard(app, test: self, goalTitle: nil, handle: "run\(stamp)", connectHealth: true)
+        UITestSupport.onboard(app, test: self, goalTitle: "Walk 8000 steps a day", handle: "run\(stamp)", connectHealth: true)
         XCTAssertTrue(UITestSupport.tab("Today", in: app).waitForExistence(timeout: 10))
 
         UITestSupport.tap("today.newGoal", in: app)
