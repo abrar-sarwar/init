@@ -115,7 +115,7 @@ struct MessagesShortcut: View {
         Button { presented = true } label: {
             Image(systemName: "bubble.left.and.bubble.right")
         }
-        .buttonStyle(RoundIconButtonStyle(overlayStyle ? .soft : .primary))
+        .buttonStyle(RoundIconButtonStyle(.soft))
         .overlay(alignment: .topTrailing) {
             if hasUnread {
                 Circle().fill(colors.danger).frame(width: Spacing.sm, height: Spacing.sm)

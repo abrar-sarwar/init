@@ -489,6 +489,7 @@ private struct ClipPage: View {
     let onMute: () -> Void
     let onDelete: () -> Void
     @Environment(\.colors) private var colors
+    @Environment(\.floatingBarClearance) private var barClearance
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -590,7 +591,8 @@ private struct ClipPage: View {
             }
             .padding(.horizontal, Spacing.lg)
             .foregroundStyle(.white)
-            .padding(.bottom, embedded ? Spacing.tabBarClearance + Spacing.lg : Spacing.xxxl)
+            // The page runs under the safe area, so the tab bar and the home indicator are both cleared here.
+            .padding(.bottom, embedded ? barClearance + Spacing.xxxl : Spacing.xxxl)
         }
         .clipped()
     }

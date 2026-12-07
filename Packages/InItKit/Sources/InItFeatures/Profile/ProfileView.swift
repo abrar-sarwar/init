@@ -15,6 +15,7 @@ public struct ProfileView: View {
     @State private var replayAfterSettings = false
     @Environment(\.replayTutorial) private var replayTutorial
     @State private var archived: [Goal] = []
+    @State private var showArchived = false
     @State private var showWardrobe = false
     @State private var showProfileRewards = false
     #if DEBUG
@@ -57,29 +58,13 @@ public struct ProfileView: View {
                     LoadStateView(viewModel.state, retry: viewModel.load) { content in
                         header(content)
                         stats(content)
-                        if !content.profile.interests.isEmpty {
-                            interests(content.profile)
-                        }
-                        miloSection(content.profile)
                     }
-                    journeyRow
-                    if dependencies.videos != nil {
-                        // One control for both collections, not two buttons side by side.
-                        Menu {
-                            Button("Your clips", systemImage: "play.rectangle") { clipCollection = .published }
-                            Button("Saved clips", systemImage: "bookmark") { clipCollection = .saved }
-                        } label: {
-                            Label("Clips", systemImage: "play.rectangle.on.rectangle")
-                        }
-                        .buttonStyle(.inIt(.secondary, fullWidth: true))
-                        .accessibilityIdentifier("profile.clips")
-                    }
-                    achievementsRow
                     AchievementShowcaseStrip(dependencies: dependencies)
-                    if !archived.isEmpty {
-                        archivedSection
+                    if let profile = viewModel.state.value?.profile {
+                        places(profile)
                     }
-                    settings
+                    Label("Goals are private until you choose to share one.", systemImage: "lock.shield")
+                        .font(Typography.caption).foregroundStyle(colors.textTertiary)
                     if viewModel.buildInfo.showsDeveloperTools {
                         developerSection
                     }
@@ -248,8 +233,9 @@ public struct ProfileView: View {
                 if let bio = content.profile.bio {
                     Text(bio).font(Typography.body).foregroundStyle(colors.textPrimary).padding(.top, Spacing.xs)
                 }
-                if let participation = content.profile.participation {
-                    Chip(ParticipationScene.title(participation), systemImage: "leaf").padding(.top, Spacing.xs)
+                if !content.profile.interests.isEmpty {
+                    Text("Into " + content.profile.interests.map(\.displayName).formatted(.list(type: .and)))
+                        .font(Typography.footnote).foregroundStyle(colors.textSecondary).padding(.top, Spacing.xs)
                 }
             }
             .padding(.horizontal, Spacing.xs)
@@ -263,8 +249,6 @@ public struct ProfileView: View {
             stat("\(content.circleCount)", content.circleCount == 1 ? "circle" : "circles")
             stat("\(content.checkInCount)", content.checkInCount == 1 ? "check-in" : "check-ins")
         }
-        .padding(.vertical, Spacing.md)
-        .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
@@ -276,161 +260,59 @@ public struct ProfileView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func interests(_ profile: UserProfile) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Into")
-            FlowLayout(spacing: Spacing.xs) {
-                ForEach(profile.interests) { Chip($0.displayName, systemImage: $0.symbolName) }
+    // MARK: Places to go
+
+    /// Everything else about you, as one plain list: one line each, no descriptions.
+    private func places(_ profile: UserProfile) -> some View {
+        VStack(spacing: 0) {
+            NavigationLink { FriendsView(dependencies: dependencies) } label: {
+                PlaceRow(systemImage: "person.2", title: "Friends", detail: dependencies.friends == nil ? "Needs an account" : nil)
             }
-        }
-    }
-
-    // MARK: Milo
-
-    private func miloSection(_ profile: UserProfile) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("My Milo")
-            VStack(spacing: 0) {
-                Button { showWardrobe = true } label: {
-                    HStack(spacing: Spacing.md) {
-                        MiloAvatarView(state: .happy, size: 56, animated: false)
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text("Milo's wardrobe").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                            Text("Outfits, hats, colours and more. All free.").font(Typography.footnote)
-                                .foregroundStyle(colors.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
-                    }
-                    .padding(Spacing.md)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+            .accessibilityIdentifier("profile.friends")
+            divider
+            Button { showRecap = true } label: { PlaceRow(systemImage: "leaf", title: "My journey") }
+                .accessibilityIdentifier("profile.recap")
+            divider
+            Button { showAchievements = true } label: { PlaceRow(systemImage: "flag", title: "Achievements") }
+                .accessibilityIdentifier("profile.achievements")
+            divider
+            Button { showWardrobe = true } label: { PlaceRow(systemImage: "tshirt", title: "Milo's wardrobe") }
                 .accessibilityIdentifier("profile.wardrobe")
-                Divider().padding(.leading, Spacing.md)
-                Button { showProfileRewards = true } label: {
-                    HStack(spacing: Spacing.md) {
-                        FramedAvatar(
-                            initials: profile.initials, url: profile.avatarURL, size: Size.minimumTouchTarget,
-                            frameID: profile.equippedFrameID
-                        )
-                        VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            HStack(spacing: Spacing.xs) {
-                                Text("Frames & banners").font(Typography.headline).foregroundStyle(colors.textPrimary)
-                                if viewModel.newProfileRewards > 0 {
-                                    Circle().fill(colors.accent).frame(width: Size.newDot, height: Size.newDot)
-                                        .accessibilityLabel("Has new items")
-                                }
-                            }
-                            Text("Try one on, then wear it. Earned, never bought.").font(Typography.footnote)
-                                .foregroundStyle(colors.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
-                    }
-                    .padding(Spacing.md)
-                    .contentShape(Rectangle())
+            divider
+            Button { showProfileRewards = true } label: {
+                PlaceRow(systemImage: "person.crop.square", title: "Frames & banners", isNew: viewModel.newProfileRewards > 0)
+            }
+            .accessibilityIdentifier("profile.rewards")
+            if dependencies.videos != nil {
+                divider
+                // One row for both collections.
+                Menu {
+                    Button("Your clips", systemImage: "play.rectangle") { clipCollection = .published }
+                    Button("Saved clips", systemImage: "bookmark") { clipCollection = .saved }
+                } label: {
+                    PlaceRow(systemImage: "play.rectangle.on.rectangle", title: "Clips")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.rewards")
-                Divider().padding(.leading, Spacing.md)
-                Toggle(isOn: Binding(
-                    get: { profile.sharesMilo },
-                    set: { shows in Task { await viewModel.setShowsMilo(shows) } }
-                )) {
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("Show my Milo to others").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
-                        Text(profile.sharesMilo
-                            ? "People in your circles see your Milo in the pod."
-                            : "Your circles see a plain count for you instead. You still see your own Milo.")
-                            .font(Typography.caption).foregroundStyle(colors.textSecondary)
+                .accessibilityIdentifier("profile.clips")
+            }
+            if !archived.isEmpty {
+                divider
+                Button { withAnimation { showArchived.toggle() } } label: {
+                    PlaceRow(systemImage: "archivebox", title: "Archived goals", detail: "\(archived.count)", isExpanded: showArchived)
+                }
+                .accessibilityIdentifier("profile.archived")
+                if showArchived {
+                    ForEach(archived) { goal in
+                        NavigationLink(value: goal) { PlaceRow(systemImage: goal.category.symbolName, title: goal.title) }
+                            .padding(.leading, Spacing.xl)
                     }
                 }
-                .tint(colors.accent)
-                .padding(Spacing.md)
-                .accessibilityIdentifier("profile.showMilo")
             }
-            .background(colors.surfaceTinted, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        }
-    }
-
-    // MARK: Rows
-
-    private func row(_ title: String, detail: String, symbol: String, tint: BadgeTint) -> some View {
-        HStack(spacing: Spacing.md) {
-            IconBadge(systemImage: symbol, tint: tint)
-            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                Text(detail).font(Typography.footnote).foregroundStyle(colors.textSecondary).multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
-        }
-        .padding(Spacing.md)
-        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
-    }
-
-    private var journeyRow: some View {
-        Button { showRecap = true } label: {
-            row("My journey", detail: "A recap of what you've done, ready to keep or share.", symbol: "leaf.fill", tint: .butter)
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("profile.recap")
     }
 
-    private var achievementsRow: some View {
-        Button { showAchievements = true } label: {
-            row("Achievements", detail: "Milestones you've earned, and what they unlock.", symbol: "flag.fill", tint: .sky)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("profile.achievements")
-    }
-
-    private var archivedSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Archived goals", subtitle: "Tap to review or restore")
-            ForEach(archived) { goal in
-                NavigationLink(value: goal) {
-                    HStack {
-                        Image(systemName: goal.category.symbolName).foregroundStyle(colors.textTertiary)
-                        Text(goal.title).font(Typography.body).foregroundStyle(colors.textSecondary)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(colors.textTertiary)
-                    }
-                    .padding(Spacing.md)
-                    .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    /// Friends and the way into Settings, where every preference now lives.
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            VStack(spacing: 0) {
-                NavigationLink { FriendsView(dependencies: dependencies) } label: {
-                    SettingsRow(
-                        systemImage: "person.2",
-                        title: "Friends",
-                        detail: dependencies.friends == nil ? "Needs an account" : "Find and manage"
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.friends")
-                Divider().padding(.leading, Spacing.xxxl)
-                Button { showSettings = true } label: {
-                    SettingsRow(systemImage: "gearshape", title: "Settings", detail: "Account, privacy, more")
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("profile.settingsRow")
-            }
-            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
-            Label("Goals are private until you choose to share one.", systemImage: "lock.shield")
-                .font(Typography.caption).foregroundStyle(colors.textTertiary)
-        }
+    private var divider: some View {
+        Divider().padding(.leading, Spacing.xxl)
     }
 
     private var developerSection: some View {
@@ -452,21 +334,30 @@ public struct ProfileView: View {
     }
 }
 
-private struct SettingsRow: View {
+private struct PlaceRow: View {
     let systemImage: String
     let title: String
-    let detail: String
+    var detail: String?
+    var isNew = false
+    /// Set for a row that opens in place instead of going somewhere.
+    var isExpanded: Bool?
     @Environment(\.colors) private var colors
 
     var body: some View {
         HStack(spacing: Spacing.md) {
-            Image(systemName: systemImage).foregroundStyle(colors.accentStrong).frame(width: 24)
-            Text(title).font(Typography.body).foregroundStyle(colors.textPrimary)
+            Image(systemName: systemImage).foregroundStyle(colors.accentStrong).frame(width: Spacing.xl)
+            Text(title).font(Typography.body).foregroundStyle(colors.textPrimary).multilineTextAlignment(.leading)
+            if isNew {
+                Circle().fill(colors.accent).frame(width: Size.newDot, height: Size.newDot)
+                    .accessibilityLabel("Has new items")
+            }
             Spacer()
-            Text(detail).font(Typography.footnote).foregroundStyle(colors.textTertiary)
-            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(colors.textTertiary)
+            if let detail {
+                Text(detail).font(Typography.footnote).foregroundStyle(colors.textTertiary)
+            }
+            Image(systemName: isExpanded.map { $0 ? "chevron.up" : "chevron.down" } ?? "chevron.right")
+                .font(Typography.footnote).foregroundStyle(colors.textTertiary)
         }
-        .padding(.horizontal, Spacing.lg)
         .padding(.vertical, Spacing.md)
         .frame(minHeight: Size.minimumTouchTarget)
         .contentShape(Rectangle())

@@ -433,7 +433,7 @@ private struct TodayFocusPreview: View {
             Text("Today").font(Typography.hero).foregroundStyle(colors.textPrimary)
             FocusEntryButton(
                 friends: previewLobbyFriends, hasRoomToJoin: true, isRunning: false,
-                environment: .cozyStudy, onOpen: { open = true }
+                onOpen: { open = true }
             )
             Spacer()
         }

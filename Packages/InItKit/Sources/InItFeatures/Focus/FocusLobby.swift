@@ -120,42 +120,37 @@ struct FocusPlaceCard: View {
     }
 }
 
-/// The button on Today that opens Focus: a tiny picture of the room, who is in it, and one tap to go in.
+/// The row on Today that opens Focus: who is in the room, and one tap to go in.
 struct FocusEntryButton: View {
     let friends: [FocusLobbyFriend]
     let hasRoomToJoin: Bool
     let isRunning: Bool
-    let environment: FocusEnvironment
     let onOpen: () -> Void
     @Environment(\.colors) private var colors
 
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: Spacing.md) {
-                FocusLobbyScene(environment: environment, friends: friends, myState: isRunning ? .focused : .relaxed)
-                    .frame(width: 84, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                    .allowsHitTesting(false)
+                Image(systemName: "timer")
+                    .font(Typography.title3).foregroundStyle(colors.accentStrong)
+                    .frame(width: Size.iconBadge)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    HStack(spacing: Spacing.xs) {
-                        Text("Focus").font(Typography.headline)
-                        if friends.focusingCount > 0 {
-                            Circle().fill(colors.accentStrong).frame(width: 8, height: 8)
-                        }
-                    }
+                    Text("Focus").font(Typography.headline).foregroundStyle(colors.textPrimary)
                     Text(isRunning ? "Your session is running" : (friends.focusingSentence ?? "Start a session. Friends can join you."))
                         .font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
+                        .multilineTextAlignment(.leading)
                 }
-                .foregroundStyle(colors.textPrimary)
                 Spacer(minLength: 0)
-                Text(isRunning ? "Back" : (hasRoomToJoin ? "Join" : "Enter"))
-                    .font(Typography.bodyEmphasis).foregroundStyle(colors.textOnSelected)
-                    .padding(.horizontal, Spacing.md).frame(minHeight: Size.minimumTouchTarget)
-                    .background(colors.selected, in: Capsule())
+                if isRunning || hasRoomToJoin {
+                    Text(isRunning ? "Back" : "Join").font(Typography.bodyEmphasis).foregroundStyle(colors.accentStrong)
+                }
+                Image(systemName: "chevron.right").font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                    .accessibilityHidden(true)
             }
-            .padding(Spacing.sm)
-            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
+            .padding(Spacing.md)
+            .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("today.lockIn")

@@ -35,20 +35,20 @@ final class DashboardUITests: XCTestCase {
         UITestSupport.dismissAchievementCelebrations(app)
         let done = everything(app)["today.summary.done"]
         XCTAssertTrue(done.waitForExistence(timeout: 6))
-        XCTAssertTrue(done.label.hasPrefix("0/1"), "summary shows \(done.label)")
+        XCTAssertTrue(done.label.hasPrefix("0 of 1"), "summary shows \(done.label)")
         UITestSupport.snap("today-02-one-goal", in: self)
-        UITestSupport.tap("today.quick.checkIn", in: app)
-        let finished = NSPredicate(format: "label BEGINSWITH '1/1'")
+        UITestSupport.tapCheckIn(in: app)
+        let finished = NSPredicate(format: "label BEGINSWITH '1 of 1'")
         XCTAssertEqual(
             XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: finished, object: done)], timeout: 8), .completed,
             "a check-in moves the summary; it shows \(done.label)"
         )
-        // The first completed commitment unlocks "Showed up"; dismiss its celebration to reach the log.
+        // The first completed commitment unlocks "Showed up"; dismiss its celebration.
         UITestSupport.dismissAchievementCelebrations(app)
-        XCTAssertTrue(everything(app)["today.log"].waitForExistence(timeout: 6), "the check-in is in the log")
+        XCTAssertFalse(everything(app)["today.log"].exists, "recent activity is off until asked for")
         UITestSupport.snap("today-03-checked-in", in: self)
 
-        // Edit Dashboard: add water, and it says nothing is logged rather than showing a zero. Hide
+        // Edit Dashboard: add water, and it says nothing is logged rather than showing a zero. Show
         // recent activity; today's commitments can't be hidden.
         UITestSupport.tap("today.customize", in: app)
         XCTAssertTrue(app.navigationBars["Edit dashboard"].waitForExistence(timeout: 5))
@@ -63,11 +63,11 @@ final class DashboardUITests: XCTestCase {
         } else {
             recent.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         }
-        let off = NSPredicate(format: "value == '0' OR value == 0")
+        let on = NSPredicate(format: "value == '1' OR value == 1")
         XCTAssertEqual(
-            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: off, object: recent)], timeout: 4),
+            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: on, object: recent)], timeout: 4),
             .completed,
-            "recent activity is switched off"
+            "recent activity is switched on"
         )
         UITestSupport.snap("today-04a-edit-sections", in: self)
         UITestSupport.tap("dashboard.add.water", in: app)
@@ -76,7 +76,11 @@ final class DashboardUITests: XCTestCase {
         let water = everything(app)["today.module.water"]
         XCTAssertTrue(water.waitForExistence(timeout: 6), "the chosen module is on Today")
         XCTAssertTrue(water.label.contains("Nothing logged"), "water tile says \(water.label)")
-        XCTAssertFalse(everything(app)["today.log"].exists, "hidden sections are not shown")
+        let shownLog = everything(app)["today.log"]
+        for _ in 0 ..< 8 where !shownLog.exists {
+            UITestSupport.nudge(app, towardsEnd: true)
+        }
+        XCTAssertTrue(shownLog.waitForExistence(timeout: 6), "a section switched on is shown")
         UITestSupport.snap("today-05-with-module", in: self)
 
         // The arrangement belongs to the account: it is still there after a relaunch. On a small
@@ -90,19 +94,19 @@ final class DashboardUITests: XCTestCase {
             UITestSupport.nudge(app, towardsEnd: true)
         }
         XCTAssertTrue(kept.waitForExistence(timeout: 4), "the dashboard arrangement is kept")
-        XCTAssertFalse(everything(app)["today.log"].exists, "a hidden section stays hidden after a relaunch")
+        let keptLog = everything(app)["today.log"]
+        for _ in 0 ..< 8 where !keptLog.exists {
+            UITestSupport.nudge(app, towardsEnd: true)
+        }
+        XCTAssertTrue(keptLog.waitForExistence(timeout: 4), "the section is still on after a relaunch")
         UITestSupport.snap("today-05b-after-relaunch", in: self)
 
-        // Restore the default layout from the link at the end of Today: recent activity is back.
+        // Restore the default layout from the link at the end of Today: recent activity is off again.
         UITestSupport.tap("today.customize", in: app)
         XCTAssertTrue(app.navigationBars["Edit dashboard"].waitForExistence(timeout: 5))
         UITestSupport.tap("dashboard.reset", in: app)
         app.buttons["dashboard.done"].tap()
-        let log = everything(app)["today.log"]
-        for _ in 0 ..< 8 where !log.exists {
-            UITestSupport.nudge(app, towardsEnd: true)
-        }
-        XCTAssertTrue(log.waitForExistence(timeout: 6), "the default layout shows recent activity again")
+        XCTAssertTrue(everything(app)["today.log"].waitForNonExistence(timeout: 6), "the default layout leaves recent activity off")
         let gone = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"),
             object: everything(app)["today.module.water"]

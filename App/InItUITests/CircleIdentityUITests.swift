@@ -95,6 +95,10 @@ final class CircleIdentitySurfacesUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(50)
         var swiped = false
         while Date() < deadline {
+            // Creating and joining a circle are in the menu behind the plus on Circles.
+            if id == "circles.create", visible() == nil, app.buttons["circles.add"].isHittable {
+                app.buttons["circles.add"].tap()
+            }
             if let found = visible() {
                 found.tap()
                 return

@@ -161,6 +161,19 @@ public final class TodayViewModel {
         state.value ?? []
     }
 
+    /// The tiles Today draws. Until the person chooses tiles themselves, one that only repeats a goal's own row is
+    /// left out.
+    public var visibleModules: [DashboardModuleState] {
+        guard !layout.isCustomized else { return modules }
+        let listed = Set(items.map(\.goal.id))
+        return modules.filter { module in
+            if case let .goal(id) = module.destination {
+                return !listed.contains(id)
+            }
+            return true
+        }
+    }
+
     /// Commitments still open in their current period, most urgent (daily) first. A goal on a
     /// scheduled rest day, or outside its dates, is not "to go".
     public var open: [GoalProgressItem] {

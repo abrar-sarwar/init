@@ -6,56 +6,6 @@ import SwiftUI
 // one line of context.
 
 /// One of the three figures under Milo: a value, a caption, optionally a ring or a symbol.
-struct TodayStat: View {
-    let value: String
-    let label: String
-    var progress: Double?
-    var systemImage: String?
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Spacing.sm) {
-            if let progress {
-                ProgressRing(progress: progress, size: Size.iconBadge - Spacing.sm, lineWidth: Spacing.xs + Spacing.xxs)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: Spacing.xxs) {
-                    if let systemImage {
-                        Image(systemName: systemImage).font(Typography.footnote).foregroundStyle(colors.warning)
-                    }
-                    Text(value).font(Typography.title3).monospacedDigit().foregroundStyle(colors.textPrimary)
-                }
-                Text(label).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                    .lineLimit(2).minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(value) \(label)")
-    }
-}
-
-/// The full-width Check in button on Today, saying how many commitments are still waiting.
-struct CheckInBarLabel: View {
-    let detail: String
-    @Environment(\.colors) private var colors
-
-    var body: some View {
-        HStack(spacing: Spacing.sm) {
-            Image(systemName: "checkmark.circle.fill").font(Typography.title3)
-            Text("Check in").font(Typography.headline)
-            Spacer(minLength: Spacing.xs)
-            Text(detail).font(Typography.subheadline)
-        }
-        .foregroundStyle(colors.textOnAccent)
-        .padding(.horizontal, Spacing.md)
-        .frame(maxWidth: .infinity, minHeight: Size.minimumTouchTarget + Spacing.md)
-        .background(colors.accentStrong, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-    }
-}
-
 /// An outcome on Today: its name and how its commitments are going. It opens the goal; there is nothing to check in.
 struct ObjectiveRow: View {
     let progress: TodayViewModel.ObjectiveProgress
@@ -160,13 +110,12 @@ struct ContributionCard: View {
                 CircleAvatar(contribution.circle, size: .tiny)
                 Text(contribution.circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
                 Spacer(minLength: 0)
-                Chip(contribution.stage.title, systemImage: "leaf", tone: .accent)
             }
             Text(contribution.sharedGoal.title).font(Typography.subheadline).foregroundStyle(colors.textSecondary).lineLimit(1)
-            bar("You", contribution.mine, detail: contribution.commitments.map(\.title).joined(separator: ", "))
-            if let circle = contribution.circleFraction {
-                bar("Circle", circle, detail: "\(contribution.participantCount) taking part")
-            }
+            // The shared effort is the bar; the person's own part is one line under it.
+            ProgressBar(progress: contribution.circleFraction ?? contribution.mine, height: Spacing.xs)
+            Text("Your part: \(Int((contribution.mine * 100).rounded()))%")
+                .font(Typography.caption).foregroundStyle(colors.textSecondary)
         }
         .padding(Spacing.md)
         .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
@@ -174,17 +123,30 @@ struct ContributionCard: View {
         .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func bar(_ label: String, _ fraction: Double, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xxs) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                Text(label).font(Typography.caption).foregroundStyle(colors.textPrimary)
-                Text(detail).font(Typography.caption).foregroundStyle(colors.textTertiary).lineLimit(1)
-                Spacer(minLength: 0)
-                Text("\(Int((fraction * 100).rounded()))%").font(Typography.numeralSmall).foregroundStyle(colors.textPrimary)
+/// A circle with nothing linked yet: its picture, name and the latest line, one tap from the circle.
+struct CircleMomentRow: View {
+    let circle: InItCore.Circle
+    let line: String?
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        HStack(spacing: Spacing.md) {
+            CircleAvatar(circle, size: .row)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(circle.name).font(Typography.headline).foregroundStyle(colors.textPrimary).lineLimit(1)
+                if let line {
+                    Text(line).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
+                }
             }
-            ProgressBar(progress: fraction, height: Spacing.xs)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                .accessibilityHidden(true)
         }
+        .frame(minHeight: Size.minimumTouchTarget)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

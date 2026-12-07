@@ -107,6 +107,7 @@ final class TwoAccountUITests: XCTestCase {
         UITestSupport.snap("two-03-alex-sees-bea", in: self)
         UITestSupport.tab("Today", in: app).tap()
         UITestSupport.tap("today.lockIn", in: app)
+        UITestSupport.tap("focus.options", in: app)
         UITestSupport.type("Finance reading", into: app.textFields["lockin.note"])
         UITestSupport.dismissKeyboard(app)
         UITestSupport.tap("lockin.length.45", in: app)
@@ -133,6 +134,7 @@ final class TwoAccountUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Finance reading"].exists)
         UITestSupport.snap("two-04-bea-sees-session", in: self)
         UITestSupport.tap("today.lockIn", in: app)
+        UITestSupport.tap("focus.options", in: app)
         UITestSupport.type("Swift", into: app.textFields["lockin.note"])
         UITestSupport.dismissKeyboard(app)
         // Today's row is still in the hierarchy under the sheet: join from the sheet itself.

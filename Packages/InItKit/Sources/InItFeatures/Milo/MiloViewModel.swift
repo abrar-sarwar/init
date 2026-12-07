@@ -20,6 +20,8 @@ public final class MiloViewModel {
     public private(set) var advice: MiloSuggestion?
     /// Starter goals for the interests on the person's profile.
     public private(set) var suggestedGoals: [GoalSuggestion] = []
+    /// True once the person has a goal of their own.
+    public private(set) var hasGoals = false
     /// True once the person has said something: the screen then shows the conversation.
     public private(set) var isTalking = false
     public private(set) var firstName: String?
@@ -143,6 +145,7 @@ public final class MiloViewModel {
             }
         // Ideas come from interests the person chose, minus anything they already have a goal for.
         let existing = Set(goals.map { $0.title.lowercased() })
+        hasGoals = !existing.isEmpty
         suggestedGoals = GoalSuggestionCatalog.suggestions(for: profile?.interests ?? [], limit: 6)
             .filter { !existing.contains($0.title.lowercased()) }
         guard !started else { return }

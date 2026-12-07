@@ -94,6 +94,10 @@ public struct MiloView: View {
                             .accessibilityIdentifier("milo.history.open")
                     }
                 }
+                ToolbarItem(placement: .secondaryAction) {
+                    Button("My journey", systemImage: "leaf") { showRecap = true }
+                        .accessibilityIdentifier("milo.journey")
+                }
                 if viewModel.offersAI {
                     ToolbarItem(placement: .secondaryAction) {
                         Button("Milo's AI settings", systemImage: "sparkles") { showAISettings = true }
@@ -102,7 +106,14 @@ public struct MiloView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button { showCustomize = true } label: { Image(systemName: "tshirt") }
-                        .accessibilityLabel("Customize Milo")
+                        .overlay(alignment: .topTrailing) {
+                            if viewModel.newWardrobeItems > 0 {
+                                Circle().fill(colors.accent).frame(width: Size.newDot, height: Size.newDot)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityLabel(viewModel.newWardrobeItems > 0
+                            ? "Customize Milo, \(viewModel.newWardrobeItems) new to try on" : "Customize Milo")
                         .accessibilityIdentifier("milo.customize")
                 }
             }
@@ -180,8 +191,8 @@ public struct MiloView: View {
         if viewModel.offersAI, !viewModel.aiSettings.externalProcessing, !viewModel.aiClosedForAccount {
             aiInvitation
         }
-        doors
-        if !viewModel.suggestedGoals.isEmpty {
+        // Starter ideas are for someone with nothing planted yet.
+        if !viewModel.hasGoals, !viewModel.suggestedGoals.isEmpty {
             ideas
         }
         if viewModel.messages.count > 1 {
@@ -233,9 +244,6 @@ public struct MiloView: View {
                 ProgressView(value: growth.fraction).tint(colors.accent)
             }
         }
-        .padding(Spacing.sm)
-        .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Milo is a \(growth.stage.name). \(growth.stage.blurb)")
         .accessibilityIdentifier("milo.growth")
@@ -300,55 +308,6 @@ public struct MiloView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("milo.aiInvitation")
-    }
-
-    /// The places you can go from here.
-    private var doors: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.sm), GridItem(.flexible(), spacing: Spacing.sm)], spacing: Spacing.sm) {
-            door("Talk to Milo", detail: "Plan, reflect or just say hi", symbol: "bubble.left.fill", tint: .green, id: "talk") {
-                composing = true
-            }
-            door(
-                "My wardrobe",
-                detail: viewModel.newWardrobeItems > 0 ? "\(viewModel.newWardrobeItems) new to try on" : "Colours, hats, outfits. All free",
-                symbol: "tshirt.fill",
-                tint: .lavender,
-                id: "wardrobe"
-            ) {
-                showCustomize = true
-            }
-            door("My journey", detail: "Look how far you've grown", symbol: "leaf.fill", tint: .butter, id: "journey") {
-                showRecap = true
-            }
-            door("Reflect on my week", detail: "What went well, what's next", symbol: "moon.stars.fill", tint: .sky, id: "reflect") {
-                Task { await viewModel.send("How's my week going?") }
-            }
-        }
-    }
-
-    private func door(
-        _ title: String,
-        detail: String,
-        symbol: String,
-        tint: BadgeTint,
-        id: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                IconBadge(systemImage: symbol, tint: tint, size: 40)
-                Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
-                Text(detail).font(Typography.caption).foregroundStyle(colors.textSecondary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(Spacing.md)
-            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
-            .background(colors.surface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(colors.border, lineWidth: Size.hairline))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("milo.door.\(id)")
     }
 
     private var ideas: some View {

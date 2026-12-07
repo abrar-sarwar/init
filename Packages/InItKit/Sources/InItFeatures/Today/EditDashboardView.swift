@@ -151,7 +151,7 @@ public final class DashboardEditorViewModel {
         suggestedTiles = chosen
         tilesFollowGoals = true
         sections = TodaySection.defaultOrder
-        hiddenSections = []
+        hiddenSections = TodaySection.defaultHidden
         priorityGoals = []
     }
 }

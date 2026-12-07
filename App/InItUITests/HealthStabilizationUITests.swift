@@ -51,7 +51,10 @@ final class HealthStabilizationUITests: XCTestCase {
         XCTAssertTrue(everything(app)["You're all caught up!"].exists || app.staticTexts.containing(
             NSPredicate(format: "label CONTAINS %@", "all caught up")
         ).firstMatch.exists)
-        XCTAssertFalse(app.buttons["today.quick.checkIn"].exists, "no Check in for a goal Health fills in")
+        XCTAssertEqual(
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.quick.'")).count, 0,
+            "no Check in for a goal Health fills in"
+        )
         show(everything(app)["today.caughtUp"], in: app)
         UITestSupport.snap("health-03-caught-up", in: self)
 

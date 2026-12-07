@@ -49,33 +49,13 @@ public struct CheckInSheet: View {
                         Text("Self-reported check-ins count fully. Evidence labels are about data, never trust.")
                             .font(Typography.caption).foregroundStyle(colors.textTertiary)
                     }
-                    if let message = viewModel.errorMessage {
-                        NoticeBanner(message, kind: .error)
-                    }
-                    Button {
-                        Task {
-                            if let entry = await viewModel.save() {
-                                onSaved(entry)
-                                NotificationEventBridge.shared.confirm(MicroFeedback("Logged.", symbolName: "checkmark"))
-                                dismiss()
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            if viewModel.isSaving {
-                                ProgressView().tint(colors.textOnAccent)
-                            }
-                            Text("Log it")
-                        }
-                    }
-                    .buttonStyle(.inIt(.primary, fullWidth: true))
-                    .disabled(viewModel.isSaving || viewModel.lockedReason != nil)
-                    .accessibilityIdentifier("checkin.save")
                 }
                 .padding(.horizontal, Spacing.screenMargin)
                 .padding(.vertical, Spacing.lg)
             }
             .background(colors.background)
+            // Pinned, so the number pad (which has no Done key) never covers it.
+            .safeAreaInset(edge: .bottom) { saveBar }
             .navigationTitle("Check in")
             .inlineTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -83,6 +63,36 @@ public struct CheckInSheet: View {
         .task { await viewModel.refreshStatus() }
         .deferAchievementCelebrations(.editing)
         .onChange(of: viewModel.recordedAt) { _, _ in Task { await viewModel.refreshStatus() } }
+    }
+
+    private var saveBar: some View {
+        VStack(spacing: Spacing.sm) {
+            if let message = viewModel.errorMessage {
+                NoticeBanner(message, kind: .error)
+            }
+            Button {
+                Task {
+                    if let entry = await viewModel.save() {
+                        onSaved(entry)
+                        NotificationEventBridge.shared.confirm(MicroFeedback("Logged.", symbolName: "checkmark"))
+                        dismiss()
+                    }
+                }
+            } label: {
+                HStack {
+                    if viewModel.isSaving {
+                        ProgressView().tint(colors.textOnAccent)
+                    }
+                    Text("Log it")
+                }
+            }
+            .buttonStyle(.inIt(.primary, fullWidth: true))
+            .disabled(viewModel.isSaving || viewModel.lockedReason != nil)
+            .accessibilityIdentifier("checkin.save")
+        }
+        .padding(.horizontal, Spacing.screenMargin)
+        .padding(.vertical, Spacing.sm)
+        .background(colors.background)
     }
 
     private var valueEditor: some View {

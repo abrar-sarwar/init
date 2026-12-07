@@ -55,12 +55,17 @@ struct CircleOverviewSection: View {
                 messageOfTheDay(motd)
             }
             CircleOverviewPodCard(viewModel: viewModel, onSelectMember: onSelectMember) { onShow(.members) }
+            if let state {
+                // With nothing shared yet there is no figure to show: the section below says how to start one.
+                if !state.sharedGoals.isEmpty {
+                    weekCard(state)
+                }
+                commitments(state)
+                contribution(state)
+            }
             CircleCommonGroundSection(circle: viewModel.circle, dependencies: dependencies)
             if let state {
                 CircleOverviewGardenCard(growth: state.growth)
-                weekCard(state)
-                commitments(state)
-                contribution(state)
                 milestones(state)
             }
             challenges
@@ -228,17 +233,13 @@ struct CircleOverviewSection: View {
     @ViewBuilder private var challenges: some View {
         ChallengeListSection(
             "Challenges",
-            subtitle: "Shared efforts in this circle",
             source: .circle(viewModel.circle.id),
             dependencies: dependencies,
-            emptyMessage: viewModel.isOwnerOrAdmin
-                ? "No challenges yet. Start one for the circle."
-                : "No challenges yet. Admins can start one.",
             reloadToken: challengeReload
         )
         if viewModel.isOwnerOrAdmin {
             Button(action: onNewChallenge) { Label("New challenge", systemImage: "plus") }
-                .buttonStyle(.inIt(.secondary, fullWidth: true))
+                .buttonStyle(.inItTertiary)
                 .accessibilityIdentifier("circle.newChallenge")
         }
     }
@@ -302,7 +303,7 @@ struct CircleOverviewPodCard: View {
         case .celebrating:
             viewModel.milestoneMoment == nil ? "Everyone's done for now. That's a pod." : "Something new, grown together."
         case .welcoming: "You're in the pod. Welcome!"
-        default: "Tap a Milo to see who it is · See all members"
+        default: "See all members"
         }
     }
 }
@@ -334,10 +335,6 @@ struct CircleOverviewGardenCard: View {
                         Text(CircleOverviewText.finishedWeeks(growth.count))
                             .font(Typography.numeralSmall)
                             .foregroundStyle(colors.accentStrong)
-                        Text("One for each member who keeps a shared goal for a week. A quiet week takes nothing away.")
-                            .font(Typography.caption)
-                            .foregroundStyle(colors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -349,6 +346,7 @@ struct CircleOverviewGardenCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint("One finished week for each member who keeps a shared goal for a week. A quiet week takes nothing away.")
         .accessibilityIdentifier("circle.garden")
     }
 

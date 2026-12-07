@@ -2,15 +2,11 @@ import InItCore
 import InItDesignSystem
 import SwiftUI
 
-/// Today: a compact dashboard of the day.
+/// Today: what to do, how far along, and what is next.
 ///
-/// Top to bottom: the date and a greeting with Messages and Notifications; Milo with the day in
-/// three numbers; the focus timer; the week; quick actions. Then the sections in the order the
-/// person left them in Edit Dashboard (by default: today's commitments; the tiles they chose or that
-/// their goals call for; a friend with a similar goal; challenges with friends; their part in their
-/// circles; the latest lines of their log; the recap; the challenges they joined). Every number is read off the same snapshots, so nothing
-/// here can disagree with a goal's
-/// own page or with a circle's.
+/// Top to bottom: the date (which opens the week) and a greeting; Milo with the day's progress; the commitments, with
+/// one accented check-in on the next one; Focus. Then the sections in the order the person left them in Edit Today.
+/// Every number is read off the same snapshots, so nothing here can disagree with a goal's own page or a circle's.
 @MainActor
 public struct TodayView: View {
     @State private var viewModel: TodayViewModel
@@ -22,6 +18,7 @@ public struct TodayView: View {
     /// The day a check-in is for, when it isn't today (a correction made from an earlier day).
     @State private var checkInDate: Date?
     @State private var showDone = false
+    @State private var showWeek = false
     @State private var showWardrobe = false
     @State private var showRecap = false
     @State private var showNutrition = false
@@ -51,15 +48,7 @@ public struct TodayView: View {
     /// thread stack on a physical iPhone while resolving its metadata (the simulator has 8 MB).
     @ViewBuilder
     private func loadedContent(_ items: [GoalProgressItem]) -> some View {
-        summaryCard
-        FocusEntryButton(
-            friends: lobbyFriends,
-            hasRoomToJoin: !viewModel.joinableFocus.isEmpty,
-            isRunning: viewModel.ongoingFocus != nil,
-            environment: .cozyStudy,
-            onOpen: { showLockIn = true }
-        )
-        if !viewModel.week.isEmpty {
+        if showWeek, !viewModel.week.isEmpty {
             WeekStrip(
                 days: viewModel.week,
                 selected: viewModel.selectedDay,
@@ -73,10 +62,10 @@ public struct TodayView: View {
             )
         }
         if viewModel.selectedDay != nil {
-            // Another day: what it held, in place of today's actions.
+            // Another day: what it held, in place of today.
             dayPlan
         } else {
-            quickActions
+            summary
         }
     }
 
@@ -96,6 +85,7 @@ public struct TodayView: View {
                     commitments.tutorialTarget(.todayCommitments)
                     completed
                 }
+                focusEntry
                 if let costume = viewModel.costumeCelebration {
                     costumeUnlock(costume)
                 }
@@ -165,6 +155,15 @@ public struct TodayView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("today.customize")
+    }
+
+    private var focusEntry: some View {
+        FocusEntryButton(
+            friends: lobbyFriends,
+            hasRoomToJoin: !viewModel.joinableFocus.isEmpty,
+            isRunning: viewModel.ongoingFocus != nil,
+            onOpen: { showLockIn = true }
+        )
     }
 
     private var lobbyFriends: [FocusLobbyFriend] {
@@ -320,11 +319,30 @@ public struct TodayView: View {
 
     // MARK: Header
 
+    /// The date (which opens the week), the greeting and the three things reachable from anywhere on Today.
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(alignment: .center, spacing: Spacing.sm) {
-                Text(viewModel.dateLine.uppercased()).eyebrowStyle().foregroundStyle(colors.textTertiary)
+                Button(action: toggleWeek) {
+                    HStack(spacing: Spacing.xs) {
+                        Text(viewModel.dateLine.uppercased()).eyebrowStyle()
+                        Image(systemName: showWeek ? "chevron.up" : "chevron.down").font(Typography.label)
+                    }
+                    .foregroundStyle(colors.textTertiary)
+                    .frame(minHeight: Size.minimumTouchTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(viewModel.dateLine), \(showWeek ? "hide" : "show") the week")
+                .accessibilityIdentifier("today.week.toggle")
                 Spacer(minLength: 0)
+                if !viewModel.items.isEmpty {
+                    Button { showEditor = true } label: { Image(systemName: "plus") }
+                        .buttonStyle(RoundIconButtonStyle(.soft))
+                        .tutorialTarget(.newGoal)
+                        .accessibilityLabel("New goal")
+                        .accessibilityIdentifier("today.newGoal")
+                }
                 MessagesShortcut(dependencies: dependencies)
                 Button { showNotifications = true } label: { Image(systemName: "bell") }
                     .buttonStyle(RoundIconButtonStyle(.soft))
@@ -347,110 +365,101 @@ public struct TodayView: View {
         .padding(.top, Spacing.sm)
     }
 
+    /// Closing the week always comes back to today, so a past day is never left on screen without its calendar.
+    private func toggleWeek() {
+        withAnimation(Motion.snappy(reduceMotion: reduceMotion)) {
+            showWeek.toggle()
+            if !showWeek {
+                viewModel.shiftWeek(by: 0)
+            }
+        }
+    }
+
     // MARK: Summary
 
-    /// Milo, his line for the day, and the day in three numbers. With no goals yet, a pointer to New goal.
-    private var summaryCard: some View {
-        Card(padding: Spacing.md, style: .tinted) {
-            VStack(alignment: .leading, spacing: Spacing.md) {
-                miloHero
-                if let costume = viewModel.newGoalCostume {
-                    Label("Work toward \(costume.track.name)", systemImage: "lock")
-                        .font(Typography.footnote)
-                        .foregroundStyle(colors.textSecondary)
-                }
-                if viewModel.items.isEmpty {
-                    Text("Pick one thing that matters to you. Milo will help you shape it.")
-                        .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
-                        .accessibilityIdentifier("today.empty.hint")
+    /// Milo speaks when there is something to say: nothing planted yet, everything done, a reaction to what was just
+    /// done, or a check-in InIt AI wrote. Otherwise he stays quiet beside the progress.
+    private var miloSpeaks: Bool {
+        viewModel.items.isEmpty || viewModel.reaction != nil || viewModel.aiCheckIn != nil || viewModel.checkInState == .allDone
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            HStack(alignment: .center, spacing: Spacing.md) {
+                miloButton
+                if miloSpeaks {
+                    SpeechBubble(
+                        viewModel.items.isEmpty ? MiloMoments.noGoals : viewModel.miloLine,
+                        tail: .leading,
+                        emphasized: viewModel.reaction != nil
+                    )
+                    .id(viewModel.miloLine)
+                    .transition(.opacity)
+                    Spacer(minLength: 0)
                 } else {
-                    HStack(alignment: .top, spacing: Spacing.sm) {
-                        TodayStat(
-                            value: "\(viewModel.summary.done)/\(viewModel.summary.total)",
-                            label: "done for now",
-                            progress: viewModel.summary.progress
-                        )
-                        .accessibilityIdentifier("today.summary.done")
-                        TodayStat(
-                            value: "\(viewModel.summary.activeDays)",
-                            label: viewModel.summary.activeDays == 1 ? "active day this week" : "active days this week"
-                        )
-                        .accessibilityIdentifier("today.summary.week")
-                        TodayStat(
-                            value: viewModel.summary.streak.map(String.init) ?? "–",
-                            label: viewModel.summary.streak == nil ? "no run going yet" : "in a row",
-                            systemImage: viewModel.summary.streak == nil ? nil : "flame.fill"
-                        )
-                        .accessibilityIdentifier("today.summary.streak")
-                    }
+                    progressLine
                 }
-                // The one way to start a goal, beside Milo, who helps shape it. With no goals yet it is the
-                // main action; once there are goals it steps back so Check in below leads.
-                Button { showEditor = true } label: {
-                    Label("New goal", systemImage: "plus")
+            }
+            .overlay {
+                if viewModel.reaction?.flourish == .confetti {
+                    ConfettiBurst(isActive: true, spread: 150).id(viewModel.reactionCount)
                 }
-                .buttonStyle(.inIt(viewModel.items.isEmpty ? .primary : .secondary, fullWidth: true))
-                .tutorialTarget(.newGoal)
-                .accessibilityIdentifier("today.newGoal")
+            }
+            .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.miloLine)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("today.milo")
+            if miloSpeaks, !viewModel.items.isEmpty {
+                progressLine
+            }
+            if let costume = viewModel.newGoalCostume {
+                Label("Work toward \(costume.track.name)", systemImage: "lock")
+                    .font(Typography.footnote)
+                    .foregroundStyle(colors.textSecondary)
+            }
+            if viewModel.items.isEmpty {
+                Text("Pick one thing that matters to you. Milo will help you shape it.")
+                    .font(Typography.subheadline).foregroundStyle(colors.textSecondary)
+                    .accessibilityIdentifier("today.empty.hint")
+                // With no goals this is the one thing to do; afterwards it is the plus in the header.
+                Button { showEditor = true } label: { Label("New goal", systemImage: "plus") }
+                    .buttonStyle(.inIt(.primary, fullWidth: true))
+                    .tutorialTarget(.newGoal)
+                    .accessibilityIdentifier("today.newGoal")
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.summary")
     }
 
-    private var miloHero: some View {
-        HStack(alignment: .center, spacing: Spacing.xs) {
-            Button { showWardrobe = true } label: {
-                MiloAvatarView(state: viewModel.animator.state, size: Size.miloCompanion - Spacing.lg, grounded: true)
-                    .miloFlourish(viewModel.reaction?.flourish, trigger: viewModel.reactionCount)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Your Milo")
-            .accessibilityHint("Opens Milo's wardrobe")
-            .accessibilityIdentifier("today.milo.avatar")
-            SpeechBubble(
-                viewModel.items.isEmpty ? MiloMoments.noGoals : viewModel.miloLine,
-                tail: .leading,
-                emphasized: viewModel.reaction != nil
-            )
-            .id(viewModel.miloLine)
-            .transition(.opacity)
-            Spacer(minLength: 0)
+    private var miloButton: some View {
+        Button { showWardrobe = true } label: {
+            MiloAvatarView(state: viewModel.animator.state, size: Size.miloCompanion - Spacing.xxl, grounded: true)
+                .miloFlourish(viewModel.reaction?.flourish, trigger: viewModel.reactionCount)
         }
-        .overlay {
-            if viewModel.reaction?.flourish == .confetti {
-                ConfettiBurst(isActive: true, spread: 150).id(viewModel.reactionCount)
-            }
-        }
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: viewModel.miloLine)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("today.milo")
+        .buttonStyle(.plain)
+        .accessibilityLabel("Your Milo")
+        .accessibilityHint("Opens Milo's wardrobe")
+        .accessibilityIdentifier("today.milo.avatar")
     }
 
-    // MARK: Quick actions
-
-    /// Check in, where New goal used to be: one tap for a single goal waiting on the person, a list for several.
-    /// Goals tracked automatically count themselves, so with nothing waiting there is no button at all.
-    @ViewBuilder
-    private var quickActions: some View {
-        let waiting = viewModel.needsAction
-        let detail = waiting.count == 1 ? "1 left for now" : "\(waiting.count) left for now"
-        if waiting.count == 1, let only = waiting.first {
-            Button { checkIn(only.goal) } label: { CheckInBarLabel(detail: detail) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Check in, \(only.goal.title)")
-                .accessibilityIdentifier("today.quick.checkIn")
-        } else if !waiting.isEmpty {
-            Menu {
-                ForEach(waiting) { item in
-                    Button(item.goal.title, systemImage: item.goal.category.symbolName) { checkIn(item.goal) }
+    /// The day in one line and one bar. A run of two days or more is the only other number.
+    private var progressLine: some View {
+        let done = viewModel.summary.done
+        let total = viewModel.summary.total
+        let run = viewModel.summary.streak.flatMap { $0 > 1 ? "\($0) in a row" : nil }
+        return VStack(alignment: .leading, spacing: Spacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                Text("\(done) of \(total) done").font(Typography.headline).foregroundStyle(colors.textPrimary)
+                Spacer(minLength: 0)
+                if let run {
+                    Text(run).font(Typography.footnote).foregroundStyle(colors.textSecondary)
                 }
-            } label: {
-                CheckInBarLabel(detail: detail)
             }
-            .accessibilityLabel("Check in, \(detail)")
-            .accessibilityIdentifier("today.quick.checkIn")
+            ProgressBar(progress: viewModel.summary.progress)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["\(done) of \(total) done", run].compactMap(\.self).joined(separator: ", "))
+        .accessibilityIdentifier("today.summary.done")
     }
 
     /// Counts it straight away when a tap is all it takes; otherwise opens the check-in sheet.
@@ -471,11 +480,10 @@ public struct TodayView: View {
     /// The tiles the person chose. Edit Today, at the end of the screen, is the one way to change them; with no tiles
     /// there is no section, so nothing on Today repeats it.
     @ViewBuilder private var dashboard: some View {
-        if !viewModel.modules.isEmpty {
+        if !viewModel.visibleModules.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                SectionHeader("Dashboard")
                 LazyVGrid(columns: columns, spacing: Spacing.sm) {
-                    ForEach(viewModel.modules) { module in
+                    ForEach(viewModel.visibleModules) { module in
                         Button { open(module.destination) } label: { ModuleTile(state: module) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("today.module.\(module.id)")
@@ -508,7 +516,6 @@ public struct TodayView: View {
 
     private var commitments: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            SectionHeader("Today", subtitle: commitmentsSubtitle)
             ForEach(viewModel.objectives) { objective in
                 NavigationLink(value: objective.goal) { ObjectiveRow(progress: objective) }
                     .buttonStyle(.plain)
@@ -519,7 +526,7 @@ public struct TodayView: View {
                 // A goal InIt counts by itself (Apple Health, gym visits, the focus timer) has no check-in button.
                 GoalCard(
                     item,
-                    trailing: item.policy.isAutomatic ? trackedMark(item) : quickAction(for: item.goal),
+                    trailing: item.policy.isAutomatic ? trackedMark(item) : quickAction(for: item.goal, isNext: item.goal.id == nextUp),
                     now: viewModel.now,
                     opensGoal: true
                 )
@@ -542,7 +549,7 @@ public struct TodayView: View {
             checkInStatusCard(
                 title: "You're all caught up!",
                 detail: "InIt is automatically tracking your remaining goals.",
-                milo: .happy
+                symbol: "checkmark.circle"
             )
             .accessibilityIdentifier("today.caughtUp")
         case let .trackingUnavailable(sources):
@@ -550,7 +557,7 @@ public struct TodayView: View {
                 checkInStatusCard(
                     title: "Some goals can't update right now",
                     detail: "\(ListFormatter.localizedString(byJoining: sources)) isn't sending readings. Tap to check tracking.",
-                    milo: .encouraging,
+                    symbol: "exclamationmark.circle",
                     showsChevron: true
                 )
             }
@@ -561,9 +568,10 @@ public struct TodayView: View {
         }
     }
 
-    private func checkInStatusCard(title: String, detail: String, milo: MiloAnimationState, showsChevron: Bool = false) -> some View {
+    private func checkInStatusCard(title: String, detail: String, symbol: String, showsChevron: Bool = false) -> some View {
         HStack(spacing: Spacing.md) {
-            MiloAvatarView(state: milo, size: Size.miloRow, animated: false)
+            Image(systemName: symbol)
+                .font(Typography.title3).foregroundStyle(colors.accentStrong)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(title).font(Typography.headline).foregroundStyle(colors.textPrimary)
@@ -579,15 +587,9 @@ public struct TodayView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var commitmentsSubtitle: String {
-        var parts = viewModel.open.isEmpty ? ["Everything's done for now."] : [
-            "\(viewModel.open.count) to go",
-            "\(viewModel.completedCount) done"
-        ]
-        if !viewModel.resting.isEmpty {
-            parts.append("\(viewModel.resting.count) resting")
-        }
-        return parts.joined(separator: viewModel.open.isEmpty ? " " : " · ")
+    /// The one check-in button drawn in the accent colour: what to do next.
+    private var nextUp: GoalID? {
+        viewModel.needsAction.first?.goal.id
     }
 
     /// Shown instead of a check-in button on a goal that is tracked automatically.
@@ -646,7 +648,7 @@ public struct TodayView: View {
     private var completed: some View {
         if !viewModel.done.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                SectionHeader("Done", subtitle: "\(viewModel.done.count) this period", actionTitle: showDone ? "Hide" : "Show") {
+                SectionHeader("Done · \(viewModel.done.count)", actionTitle: showDone ? "Hide" : "Show") {
                     withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showDone.toggle() }
                 }
                 if showDone || viewModel.open.isEmpty {
@@ -678,12 +680,12 @@ public struct TodayView: View {
         .accessibilityIdentifier("today.recap")
     }
 
-    private func quickAction(for goal: Goal) -> AnyView {
+    private func quickAction(for goal: Goal, isNext: Bool) -> AnyView {
         AnyView(
             Button { checkIn(goal) } label: {
                 Image(systemName: TodayViewModel.canQuickCheckIn(goal) ? "checkmark" : "plus")
             }
-            .buttonStyle(RoundIconButtonStyle(.primary))
+            .buttonStyle(RoundIconButtonStyle(isNext ? .primary : .soft))
             .accessibilityLabel(TodayViewModel.canQuickCheckIn(goal) ? "Quick check-in" : "Log progress")
             .accessibilityIdentifier("today.quick.\(goal.id.rawValue.uuidString)")
         )
@@ -699,7 +701,7 @@ public struct TodayView: View {
         let allCircles = viewModel.contributions.map(\.circle) + viewModel.circleMoments.map(\.circle)
         if !viewModel.contributions.isEmpty || !viewModel.circleMoments.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                SectionHeader("Your circles", subtitle: viewModel.contributions.isEmpty ? nil : "What your commitments add this week")
+                SectionHeader("Your circles")
                 TodayCircleSummaries(
                     dependencies: dependencies,
                     circles: allCircles,
@@ -713,11 +715,7 @@ public struct TodayView: View {
                 }
                 ForEach(others) { moment in
                     NavigationLink(value: moment.circle) {
-                        CirclePodCard(
-                            circle: moment.circle,
-                            pod: moment.pod,
-                            caption: moment.line ?? "Nothing logged here yet today."
-                        )
+                        CircleMomentRow(circle: moment.circle, line: moment.line)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("today.circle.\(moment.circle.id.rawValue.uuidString)")

@@ -129,12 +129,6 @@ public struct GoalCard: View {
         item.goal.target.metric != .completion
     }
 
-    /// Where automatic progress comes from, when the goal has a source connected.
-    private var source: TrackingSource? {
-        guard item.goal.tracking == .automaticWhenAuthorized, let id = item.goal.trackingSource else { return nil }
-        return TrackingSource.source(id)
-    }
-
     public var body: some View {
         HStack(alignment: .center, spacing: Spacing.md) {
             if opensGoal {
@@ -167,24 +161,26 @@ public struct GoalCard: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Part-way is the only state a bar adds anything to: nothing yet and done are both said in words.
+    private var showsPartialBar: Bool {
+        showsBar && item.snapshot.completionFraction > 0 && !isDone
+    }
+
     private var details: some View {
         HStack(alignment: .center, spacing: Spacing.md) {
-            IconBadge(systemImage: item.goal.category.symbolName, tint: item.goal.category.badgeTint, isSelected: isDone)
+            IconBadge(systemImage: item.goal.category.symbolName, tint: .neutral)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(item.goal.title)
                     .font(Typography.headline)
                     .foregroundStyle(colors.textPrimary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if showsBar {
-                    ProgressBar(progress: item.snapshot.completionFraction)
-                }
                 FlowLayout(spacing: Spacing.sm) {
                     // "Completed for today" already says a yes/no goal is done; "Done" beside it would say it twice.
-                    if item.goal.target.metric != .completion || commitmentLine == nil {
+                    if item.goal.target.metric != .completion {
                         Text(ProgressFormatter.summary(item.snapshot, metric: item.goal.target.metric))
-                            .font(Typography.numeralSmall)
-                            .foregroundStyle(colors.textPrimary)
+                            .font(Typography.footnote.monospacedDigit())
+                            .foregroundStyle(colors.textSecondary)
                     }
                     Text(commitmentLine ?? ProgressFormatter.cadence(item.goal.target.cadence))
                         .font(Typography.footnote)
@@ -194,12 +190,9 @@ public struct GoalCard: View {
                         Text(nextLine).font(Typography.footnote).foregroundStyle(colors.textSecondary)
                             .accessibilityIdentifier("goal.next")
                     }
-                    if let streak = ProgressFormatter.streak(item.snapshot.currentStreak) {
-                        Label(streak, systemImage: "flame.fill").font(Typography.caption).foregroundStyle(colors.warning)
-                    }
-                    if let source {
-                        Label(source.title, systemImage: source.symbolName).font(Typography.caption).foregroundStyle(colors.info)
-                    }
+                }
+                if showsPartialBar {
+                    ProgressBar(progress: item.snapshot.completionFraction)
                 }
             }
         }
@@ -234,6 +227,10 @@ public struct CirclePodCard: View {
         self.isMember = isMember
     }
 
+    private var members: String {
+        "\(circle.memberCount.formatted()) \(circle.memberCount == 1 ? "member" : "members")"
+    }
+
     private var style: PodStyle {
         pod?.style ?? PodStyle.resolve(id: circle.podStyleID, themeID: circle.themeID)
     }
@@ -245,8 +242,8 @@ public struct CirclePodCard: View {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(circle.name).font(Typography.title3).foregroundStyle(colors.textPrimary)
                         .multilineTextAlignment(.leading)
-                    if let tagline = circle.tagline {
-                        Text(tagline).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
+                    if let line = isMember ? members : circle.tagline {
+                        Text(line).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
                 }
@@ -265,18 +262,22 @@ public struct CirclePodCard: View {
             )
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.xs)
-            FlowLayout(spacing: Spacing.xs) {
-                Chip("\(circle.memberCount.formatted()) \(circle.memberCount == 1 ? "member" : "members")", systemImage: "person.2")
-                VisibilityChip(circle.visibility)
-                if isMember {
-                    Chip("Joined", systemImage: "checkmark", tone: .selected)
+            // A circle you are in says only how many are in it (above); one you might join says what it is.
+            if !isMember || circle.isDevelopmentExample {
+                FlowLayout(spacing: Spacing.xs) {
+                    if !isMember {
+                        Chip(members, systemImage: "person.2")
+                        VisibilityChip(circle.visibility)
+                    }
+                    if circle.isDevelopmentExample {
+                        Chip("Development example", systemImage: "theatermasks", tone: .warning)
+                    } else if circle.isOfficial {
+                        Chip("Official", systemImage: "checkmark.seal", tone: .info)
+                    }
+                    if !isMember {
+                        ForEach(circle.focusCategories.prefix(2)) { Chip($0.displayName, systemImage: $0.symbolName) }
+                    }
                 }
-                if circle.isDevelopmentExample {
-                    Chip("Development example", systemImage: "theatermasks", tone: .warning)
-                } else if circle.isOfficial {
-                    Chip("Official", systemImage: "checkmark.seal", tone: .info)
-                }
-                ForEach(circle.focusCategories.prefix(2)) { Chip($0.displayName, systemImage: $0.symbolName) }
             }
             if let caption {
                 Text(caption).font(Typography.subheadline).foregroundStyle(colors.textPrimary).multilineTextAlignment(.leading)

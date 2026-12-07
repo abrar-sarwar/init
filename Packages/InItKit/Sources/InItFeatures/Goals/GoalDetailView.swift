@@ -153,7 +153,6 @@ public struct GoalDetailView: View {
                     hero
                     actions
                     miloLine
-                    stats
                     relatedGoals
                     GoalCalendarCard(
                         goal: viewModel.goal, entries: viewModel.entries, now: viewModel.now, commitments: viewModel.commitments
@@ -163,6 +162,7 @@ public struct GoalDetailView: View {
                         checkInDate = day
                         showCheckIn = true
                     }
+                    stats
                     GoalTrackingCard(goal: viewModel.goal, dependencies: dependencies) {
                         Task { await viewModel.load()
                             onChanged()
@@ -333,9 +333,9 @@ public struct GoalDetailView: View {
         .background(colors.backgroundSoft, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
-    /// Milo's word on this goal, from its own progress.
+    /// Milo has something to say once the period is finished; before that the page is the progress and the button.
     @ViewBuilder private var miloLine: some View {
-        if let snapshot = viewModel.snapshot {
+        if let snapshot = viewModel.snapshot, snapshot.isComplete {
             let reaction = MiloMoments.goal(snapshot)
             MiloSays(reaction.line ?? "", state: MiloAnimationState(cue: reaction.cue.rawValue), size: Size.miloRow + Spacing.xl)
         }

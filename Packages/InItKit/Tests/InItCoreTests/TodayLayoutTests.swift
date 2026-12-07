@@ -13,12 +13,12 @@ struct TodayLayoutTests {
         )
     }
 
-    @Test("A new person gets the default: every section in its usual place, nothing hidden or put first, tiles from their goals")
+    @Test("A new person gets the default: every section in its usual place, only the look-back sections off, tiles from their goals")
     func defaultForNewPeople() {
         let fresh = DashboardConfiguration()
         #expect(fresh.sections == TodaySection.defaultOrder)
         #expect(fresh.sections.first == .commitments, "today's commitments lead Today")
-        #expect(TodaySection.allCases.allSatisfy(fresh.isVisible))
+        #expect(TodaySection.allCases.filter { !fresh.isVisible($0) } == [.recentActivity, .weeklyRecap])
         #expect(fresh.hasDefaultLayout)
         #expect(!fresh.isCustomized)
         let reading = goal("Read")
@@ -108,7 +108,8 @@ struct TodayLayoutTests {
             [String: DashboardConfiguration].self,
             from: Data(#"{"u1":{"modules":[],"isCustomized":false}}"#.utf8)
         )
-        #expect(accounts["u1"]?.hasDefaultLayout == true)
+        // A saved arrangement keeps showing everything it showed; only accounts with nothing saved start calmer.
+        #expect(accounts["u1"]?.hiddenSections.isEmpty == true)
 
         // Something a later version added is skipped, not the whole arrangement lost.
         let newer = Data(

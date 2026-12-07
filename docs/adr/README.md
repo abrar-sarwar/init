@@ -39,3 +39,4 @@
 | [0038](0038-milo-grounded-numbers-and-actions.md) | Milo's numbers come from InIt as whole InIt-written sentences; actions are typed, built by InIt and confirmed |
 | [0040](0040-milo-conversations-and-ai-alpha-access.md) | Milo conversations stay on the device per account; InIt AI alpha access (allowlist, pause) is enforced by the server before any provider call |
 | [0041](0041-friend-profile.md) | A friend's profile shows only what a friendship earns: one server function filters circles, running challenges, mutual friends, achievements and shared goals (never a private one); pictures are own-folder paths and the banner is for friends only |
+| [0042](0042-progressive-disclosure.md) | Screens show the essential with one accented action; the rest is one tap away, and saved arrangements are kept |

@@ -146,6 +146,9 @@ public enum TodaySection: String, Sendable, Codable, CaseIterable, Identifiable 
     /// Top to bottom, for anyone who hasn't arranged Today.
     public static let defaultOrder: [TodaySection] = allCases
 
+    /// Off until the person turns them on in Edit Today: both look back, and both are also on other screens.
+    public static let defaultHidden: Set<TodaySection> = [.recentActivity, .weeklyRecap]
+
     public var title: String {
         switch self {
         case .commitments: "Today's commitments"
@@ -192,7 +195,7 @@ public struct DashboardConfiguration: Sendable, Codable, Hashable {
         modules: [DashboardModule] = [],
         isCustomized: Bool = false,
         sectionOrder: [TodaySection] = TodaySection.defaultOrder,
-        hiddenSections: Set<TodaySection> = [],
+        hiddenSections: Set<TodaySection> = TodaySection.defaultHidden,
         priorityGoals: [GoalID] = []
     ) {
         self.modules = modules
@@ -223,7 +226,7 @@ public struct DashboardConfiguration: Sendable, Codable, Hashable {
 
     /// Today's layout is the one everybody starts with: nothing moved, hidden or put first.
     public var hasDefaultLayout: Bool {
-        sections == TodaySection.defaultOrder && hiddenSections.isEmpty && priorityGoals.isEmpty
+        sections == TodaySection.defaultOrder && hiddenSections == TodaySection.defaultHidden && priorityGoals.isEmpty
     }
 
     /// The same items with the person's chosen goals first, each group keeping its order.

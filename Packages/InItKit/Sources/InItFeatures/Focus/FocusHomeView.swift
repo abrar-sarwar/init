@@ -8,6 +8,8 @@ public struct FocusHomeView: View {
     @State private var controller: FocusSessionController
     @State private var showEnvironments = false
     @State private var showStats = false
+    @State private var showOptions = false
+    @Environment(\.reducedMotionEnabled) private var reduceMotion
     @State private var showSession = false
     @State private var customFocus = 25
     @State private var customBreak = 5
@@ -196,13 +198,13 @@ public struct FocusHomeView: View {
                     VStack(alignment: .leading, spacing: Spacing.md) {
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text("Ready to lock in?").font(Typography.title).foregroundStyle(colors.textPrimary)
-                            Text(controller.joinable
-                                .isEmpty ? "Pick a mode, then friends can join you." : "A room is open. Join it, or start your own.")
-                                .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            if !controller.joinable.isEmpty {
+                                Text("A room is open. Join it, or start your own.")
+                                    .font(Typography.footnote).foregroundStyle(colors.textSecondary)
+                            }
                         }
                         joinBanner
                         setup
-                        todayCard
                         ForEach(suggestions.prefix(1)) { suggestionCard($0) }
                     }
                 }
@@ -275,25 +277,10 @@ public struct FocusHomeView: View {
 
     // MARK: Setup
 
+    /// How long, then Start. Everything else about the session is behind Options, which says what is set.
     private var setup: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.sm) {
-                    ForEach(FocusPlan.Kind.allCases, id: \.self) { kind in
-                        SelectableChip(kind.title, systemImage: kind.symbolName, isSelected: controller.plan.kind == kind) { choose(kind) }
-                            .accessibilityIdentifier("focus.kind.\(kind.rawValue)")
-                    }
-                }.padding(.horizontal, 1)
-            }
             durationRow
-            if !controller.goals.isEmpty {
-                goalPicker
-            }
-            InItTextField("What are you working on? (optional)", text: $controller.note, systemImage: "pencil")
-                .accessibilityIdentifier("lockin.note")
-            if controller.canShare {
-                audienceRow
-            }
             Button {
                 Task {
                     await controller.start()
@@ -306,6 +293,48 @@ public struct FocusHomeView: View {
             .accessibilityIdentifier("lockin.start")
             if let message = controller.errorMessage {
                 NoticeBanner(message, kind: .error)
+            }
+            Button { withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showOptions.toggle() } } label: {
+                HStack(spacing: Spacing.sm) {
+                    Text("Options").font(Typography.bodyEmphasis).foregroundStyle(colors.textPrimary)
+                    Spacer(minLength: 0)
+                    Text(optionsSummary).font(Typography.footnote).foregroundStyle(colors.textSecondary).lineLimit(1)
+                    Image(systemName: showOptions ? "chevron.up" : "chevron.down")
+                        .font(Typography.footnoteStrong).foregroundStyle(colors.textTertiary)
+                }
+                .frame(minHeight: Size.minimumTouchTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("focus.options")
+            if showOptions {
+                options
+            }
+        }
+    }
+
+    private var optionsSummary: String {
+        let kind = controller.plan.kind.title
+        return controller.canShare ? "\(kind) · \(controller.audience.title)" : kind
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Spacing.sm) {
+                    ForEach(FocusPlan.Kind.allCases, id: \.self) { kind in
+                        SelectableChip(kind.title, systemImage: kind.symbolName, isSelected: controller.plan.kind == kind) { choose(kind) }
+                            .accessibilityIdentifier("focus.kind.\(kind.rawValue)")
+                    }
+                }.padding(.horizontal, 1)
+            }
+            if !controller.goals.isEmpty {
+                goalPicker
+            }
+            InItTextField("What are you working on? (optional)", text: $controller.note, systemImage: "pencil")
+                .accessibilityIdentifier("lockin.note")
+            if controller.canShare {
+                audienceRow
             }
         }
     }

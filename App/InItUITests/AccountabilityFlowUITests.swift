@@ -305,8 +305,10 @@ final class AccountabilityFlowUITests: XCTestCase {
         let code = try XCTUnwrap(Self.inviteCode ?? ProcessInfo.processInfo.environment["INIT_E2E_INVITE_CODE"], "invite code from step 2")
         UITestSupport.tab("Circles", in: app).tap()
         // Discoverable: the Circles tab itself offers joining with a code, in plain words, before anything else is tried.
+        XCTAssertTrue(app.buttons["circles.add"].waitForExistence(timeout: 10), "the Circles tab offers joining with a code")
+        app.buttons["circles.add"].tap()
         let join = app.buttons["circles.join"]
-        XCTAssertTrue(join.waitForExistence(timeout: 10), "the Circles tab offers joining with a code")
+        XCTAssertTrue(join.waitForExistence(timeout: 5))
         XCTAssertEqual(join.label, "Use a code")
         UITestSupport.snap("flow-C00-bea-circles-before-join", in: self)
         UITestSupport.tap("circles.join", in: app)
@@ -513,7 +515,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         UITestSupport.snap("flow-K01-cam-today", in: self)
         // Circles tab: never lists it (or its member count, members, banner or commitment).
         UITestSupport.tab("Circles", in: app).tap()
-        XCTAssertTrue(app.buttons["circles.join"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["circles.add"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(waitForText(Self.circleName, in: app, timeout: 4), "Flow Walkers is not in his Circles tab")
         XCTAssertEqual(

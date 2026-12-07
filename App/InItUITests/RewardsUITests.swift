@@ -13,7 +13,7 @@ final class RewardsUITests: XCTestCase {
         UITestSupport.createAccountAndOnboard(app, test: self, dismissCelebrations: false)
         // "First step" (no reward) first, then check in for "Showed up", which hands out the crown.
         UITestSupport.dismissAchievementCelebrations(app)
-        UITestSupport.tap("today.quick.checkIn", in: app)
+        UITestSupport.tapCheckIn(in: app)
         // "Read 20 pages" is an amount, so Check in opens the sheet: log the whole 20 to finish the day.
         let quantity = app.textFields["checkin.quantity"]
         XCTAssertTrue(quantity.waitForExistence(timeout: 8), "an amount goal asks how much")
@@ -30,7 +30,7 @@ final class RewardsUITests: XCTestCase {
         // "Open wardrobe" takes the person to Milo's place, where the wardrobe door says how many are new.
         XCTAssertTrue(everything(app)["milo.growth"].waitForExistence(timeout: 8), "Milo's place shows his growth")
         UITestSupport.snap("77-milo-with-new-items", in: self)
-        UITestSupport.tap("milo.door.wardrobe", in: app)
+        UITestSupport.tap("milo.customize", in: app)
         XCTAssertTrue(everything(app)["screen.wardrobe"].waitForExistence(timeout: 8))
 
         UITestSupport.tap("wardrobe.category.hat", in: app)

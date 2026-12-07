@@ -114,12 +114,24 @@ enum UITestSupport {
         tap(item, in: app)
     }
 
+    /// Checks in on the first goal that is waiting: the button on its row.
+    static func tapCheckIn(in app: XCUIApplication) {
+        clearAchievementCelebration(app)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.quick.'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "a goal is waiting for a check-in")
+        tap(row.identifier, in: app)
+    }
+
     static func tap(_ id: String, in app: XCUIApplication, timeout: TimeInterval = 8) {
         if id != "achievement.celebration.dismiss" {
             clearAchievementCelebration(app)
         }
         dismissKeyboard(app)
         let button = app.buttons[id]
+        // Creating and joining a circle are in the menu behind the plus on Circles.
+        if id == "circles.create" || id == "circles.join", !button.exists, app.buttons["circles.add"].waitForExistence(timeout: timeout) {
+            app.buttons["circles.add"].tap()
+        }
         // Controls below the fold may not be in the hierarchy yet: scroll toward them like a person would.
         var swipes = 0
         while !button.waitForExistence(timeout: swipes == 0 ? timeout / 2 : 1), swipes < 12 {

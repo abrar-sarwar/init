@@ -8,8 +8,8 @@ public struct CirclesView: View {
     @State private var viewModel: CirclesViewModel
     private let dependencies: AppDependencies
     private enum Section: String, CaseIterable {
-        case mine = "My Circles"
-        case recommended = "Recommended"
+        case mine = "Yours"
+        case recommended = "For you"
         case discover = "Discover"
     }
 
@@ -35,7 +35,7 @@ public struct CirclesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     HStack(alignment: .top) {
-                        HeroTitle("Circles", eyebrow: "Better together")
+                        HeroTitle("Circles")
                         Spacer()
                         if dependencies.friends != nil {
                             NavigationLink {
@@ -48,6 +48,7 @@ public struct CirclesView: View {
                             .accessibilityIdentifier("circles.friends")
                         }
                         MessagesShortcut(dependencies: dependencies)
+                        addMenu.tutorialTarget(.circleActions)
                     }
                     .padding(.top, Spacing.md)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -59,7 +60,6 @@ public struct CirclesView: View {
                         }
                     }
                     if section == .mine {
-                        actions.tutorialTarget(.circleActions)
                         myCircles
                     } else {
                         CommunityDiscoveryView(
@@ -150,7 +150,7 @@ public struct CirclesView: View {
                 EmptyState(
                     .emptyPod,
                     title: "Find your people whenever you're ready.",
-                    message: "Start a circle with friends, join one with a code, or browse open communities.",
+                    message: "Tap + to start one with friends or use their code.",
                     actionTitle: "Discover circles"
                 ) { section = .discover }
             } else {
@@ -179,20 +179,20 @@ public struct CirclesView: View {
         }
     }
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var actions: some View {
-        // At accessibility text sizes the two buttons stack, so neither label is broken across lines.
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: Spacing.sm))
-            : AnyLayout(HStackLayout(spacing: Spacing.sm))
-        return layout {
-            Button { showCreate = true } label: { Label("Create", systemImage: "plus") }
-                .buttonStyle(.inIt(.primary, fullWidth: true))
+    /// Starting a circle and joining one with a code: one control, since each is done rarely.
+    private var addMenu: some View {
+        Menu {
+            Button("Create a circle", systemImage: "plus") { showCreate = true }
                 .accessibilityIdentifier("circles.create")
-            Button { showJoin = true } label: { Label("Use a code", systemImage: "link") }
-                .buttonStyle(.inIt(.secondary, fullWidth: true))
+            Button("Use a code", systemImage: "link") { showJoin = true }
                 .accessibilityIdentifier("circles.join")
+        } label: {
+            Image(systemName: "plus")
+                .font(Typography.headline).foregroundStyle(colors.textOnAccent)
+                .frame(width: Size.minimumTouchTarget, height: Size.minimumTouchTarget)
+                .background(colors.accentStrong, in: Circle())
         }
+        .accessibilityLabel("Create or join a circle")
+        .accessibilityIdentifier("circles.add")
     }
 }

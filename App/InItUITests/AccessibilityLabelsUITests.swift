@@ -23,12 +23,8 @@ final class AccessibilityLabelsUITests: XCTestCase {
         )
         XCTAssertEqual(element("today.milo.avatar", in: app).label, "Your Milo")
         XCTAssertEqual(element("today.newGoal", in: app).label, "New goal")
-        let checkIn = element("today.quick.checkIn", in: app)
-        if checkIn.waitForExistence(timeout: 4) {
-            XCTAssertTrue(checkIn.label.hasPrefix("Check in, "), checkIn.label)
-        }
-        let rowButtons = app.buttons
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'today.quick.' AND identifier != 'today.quick.checkIn'"))
+        let rowButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'today.quick.'"))
+        XCTAssertTrue(rowButtons.firstMatch.waitForExistence(timeout: 4), "a waiting goal has its check-in on its row")
         for index in 0 ..< rowButtons.count {
             let button = rowButtons.element(boundBy: index)
             XCTAssertTrue(["Quick check-in", "Log progress"].contains(button.label), "\(button.identifier): \(button.label)")
