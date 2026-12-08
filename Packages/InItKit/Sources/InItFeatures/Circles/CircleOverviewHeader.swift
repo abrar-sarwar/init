@@ -3,12 +3,14 @@ import InItDesignSystem
 import InItFixtures
 import SwiftUI
 
-/// The four sections of a circle's home.
+/// The sections of a circle's home. Members has no segment: "See all members" opens it as its own page.
 enum CircleOverviewTab: String, CaseIterable, Identifiable, Sendable {
     case overview
     case activity
     case goals
     case members
+
+    static let segments: [CircleOverviewTab] = [.overview, .activity, .goals]
 
     var id: String {
         rawValue
@@ -27,8 +29,6 @@ enum CircleOverviewTab: String, CaseIterable, Identifiable, Sendable {
 /// Equal-width segments in one capsule. Compact to look at, a full touch target to use.
 struct CircleOverviewTabBar: View {
     @Binding var selection: CircleOverviewTab
-    /// Sections with something waiting (join requests), marked with a small dot.
-    var attention: Set<CircleOverviewTab> = []
     @Namespace private var pill
     @Environment(\.colors) private var colors
     @Environment(\.reducedMotionEnabled) private var reduceMotion
@@ -38,11 +38,11 @@ struct CircleOverviewTabBar: View {
     private static let segmentHeight = Size.minimumTouchTarget - Spacing.sm
 
     var body: some View {
-        // At accessibility text sizes four segments cannot share one row without cutting their words: they stack.
+        // At accessibility text sizes the segments cannot share one row without cutting their words: they stack.
         let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return layout {
-            ForEach(CircleOverviewTab.allCases) { tab in
+            ForEach(CircleOverviewTab.segments) { tab in
                 segment(tab)
             }
         }
@@ -69,10 +69,6 @@ struct CircleOverviewTabBar: View {
                     .font(Typography.footnote.weight(.semibold))
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     .minimumScaleFactor(0.75)
-                if attention.contains(tab) {
-                    Circle().fill(isSelected ? colors.textOnAccent : colors.coral).frame(width: Spacing.sm, height: Spacing.sm)
-                        .accessibilityHidden(true)
-                }
             }
             .foregroundStyle(isSelected ? colors.textOnAccent : colors.textSecondary)
             .padding(.horizontal, Spacing.xs)
@@ -88,7 +84,6 @@ struct CircleOverviewTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        .accessibilityValue(attention.contains(tab) ? "Something is waiting here" : "")
         .accessibilityIdentifier("circle.tab.\(tab.rawValue)")
     }
 }
@@ -301,7 +296,7 @@ struct CircleOverviewMilestoneBanner: View {
                 onMessageOfTheDay: {},
                 onRequests: {}
             )
-            CircleOverviewTabBar(selection: .constant(.overview), attention: [.members])
+            CircleOverviewTabBar(selection: .constant(.overview))
         }
         .padding(Spacing.screenMargin)
         .theme(.matcha)

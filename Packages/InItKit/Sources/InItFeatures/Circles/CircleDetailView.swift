@@ -422,7 +422,7 @@ public final class CircleDetailViewModel {
 
 /// A circle's home: who is in it, what it is working toward together, and how that is going.
 ///
-/// Members move between four sections under one compact header. Anyone else sees the circle's
+/// Members move between three sections under one compact header. Anyone else sees the circle's
 /// identity, a closed pod and a way in, and none of what is inside.
 @MainActor
 public struct CircleDetailView: View {
@@ -433,7 +433,7 @@ public struct CircleDetailView: View {
     @State private var showEditor = false
     @State private var showMOTD = false
     @State private var showChallengeEditor = false
-    @State private var showLeaderboard = false
+    @State private var showMembers = false
     @State private var showRecap = false
     @State private var showChat = false
     @State private var showSharedGoalEditor = false
@@ -461,7 +461,7 @@ public struct CircleDetailView: View {
                     Section {
                         memberContent
                     } header: {
-                        CircleOverviewTabBar(selection: $tab, attention: viewModel.pendingRequests.isEmpty ? [] : [.members])
+                        CircleOverviewTabBar(selection: $tab)
                             .padding(.vertical, Spacing.xs)
                             // Opaque past the screen margins, so nothing shows beside it while pinned.
                             .background(colors.background.padding(.horizontal, -Spacing.screenMargin))
@@ -494,8 +494,9 @@ public struct CircleDetailView: View {
                 challengeReload += 1
             }
         }
-        .sheet(isPresented: $showLeaderboard) {
-            CircleLeaderboardView(viewModel: CircleLeaderboardViewModel(circle: viewModel.circle, dependencies: dependencies))
+        .navigationDestination(isPresented: $showMembers) {
+            CircleMembersPage(viewModel: viewModel, dependencies: dependencies) { leave() }
+                .theme(Theme.builtIn(id: viewModel.circle.themeID))
         }
         .sheet(isPresented: $showEditor) {
             CircleEditorView(viewModel: CircleEditorViewModel(dependencies: dependencies, circle: viewModel.circle)) { updated in
@@ -579,7 +580,7 @@ public struct CircleDetailView: View {
                 motdDraft = viewModel.circle.messageOfTheDay ?? ""
                 showMOTD = true
             },
-            onRequests: { tab = .members }
+            onRequests: { showMembers = true }
         )
     }
 
@@ -603,7 +604,7 @@ public struct CircleDetailView: View {
                 dependencies: dependencies,
                 challengeReload: challengeReload,
                 onSelectMember: { selectedMember = $0 },
-                onShow: { tab = $0 },
+                onShow: { show($0) },
                 onLink: { linkTarget = $0 },
                 onNewSharedGoal: { showSharedGoalEditor = true },
                 onNewChallenge: { showChallengeEditor = true }
@@ -611,18 +612,21 @@ public struct CircleDetailView: View {
         case .activity:
             CircleGroupCommitmentsSection(circleID: viewModel.circle.id, dependencies: dependencies)
             CircleAchievementsStrip(circle: viewModel.circle, dependencies: dependencies)
-            CircleOverviewActivitySection(viewModel: viewModel, onShow: { tab = $0 }) {
+            CircleOverviewActivitySection(viewModel: viewModel, onShow: { show($0) }) {
                 showRecap = true
             }
         case .goals:
             SharedGoalsSection(viewModel: viewModel, onLink: { linkTarget = $0 }, onNew: { showSharedGoalEditor = true })
         case .members:
-            CircleOverviewMembersSection(
-                viewModel: viewModel,
-                onSelectMember: { selectedMember = $0 },
-                onLeaderboard: { showLeaderboard = true },
-                onLeave: { leave() }
-            )
+            EmptyView() // its own page; see `show`
+        }
+    }
+
+    private func show(_ section: CircleOverviewTab) {
+        if section == .members {
+            showMembers = true
+        } else {
+            tab = section
         }
     }
 
@@ -636,8 +640,46 @@ public struct CircleDetailView: View {
     private func leave() {
         Task {
             await viewModel.primaryAction()
+            showMembers = false
             tab = .overview
             onChanged()
+        }
+    }
+}
+
+/// Everyone in the circle, with the things that belong to membership: requests, leaderboard, invite code, leaving.
+private struct CircleMembersPage: View {
+    let viewModel: CircleDetailViewModel
+    let dependencies: AppDependencies
+    let onLeave: () -> Void
+    @State private var selectedMember: CircleDetailViewModel.MemberProgress?
+    @State private var showLeaderboard = false
+    @Environment(\.colors) private var colors
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.lg) {
+                if let notice = viewModel.notice {
+                    NoticeBanner(notice, kind: .success)
+                }
+                CircleOverviewMembersSection(
+                    viewModel: viewModel,
+                    onSelectMember: { selectedMember = $0 },
+                    onLeaderboard: { showLeaderboard = true },
+                    onLeave: onLeave
+                )
+            }
+            .padding(.horizontal, Spacing.screenMargin)
+            .padding(.bottom, Spacing.tabBarClearance)
+        }
+        .background(colors.background)
+        .navigationTitle(viewModel.circle.name)
+        .inlineTitle()
+        .sheet(item: $selectedMember) { member in
+            CircleOverviewMemberSheet(member: member, viewModel: viewModel)
+        }
+        .sheet(isPresented: $showLeaderboard) {
+            CircleLeaderboardView(viewModel: CircleLeaderboardViewModel(circle: viewModel.circle, dependencies: dependencies))
         }
     }
 }

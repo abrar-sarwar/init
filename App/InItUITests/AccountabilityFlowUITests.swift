@@ -275,7 +275,7 @@ final class AccountabilityFlowUITests: XCTestCase {
             UITestSupport.snap("flow-B02c-alex-personal-celebration", in: self)
         }
         UITestSupport.dismissAchievementCelebrations(app, timeout: 3)
-        UITestSupport.tap("circle.tab.members", in: app)
+        UITestSupport.tap("circle.members.all", in: app)
         let code = el("circle.inviteCode", in: app)
         if !code.waitForExistence(timeout: 20) {
             UITestSupport.snap("flow-B02b-FAIL-no-invite-code", in: self)
@@ -343,8 +343,8 @@ final class AccountabilityFlowUITests: XCTestCase {
         // Server truth, not a copy: she opens the circle and sees both members.
         joined.tap()
         XCTAssertTrue(app.staticTexts[Self.circleName].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.buttons["circle.tab.members"].waitForExistence(timeout: 30), "the circle opened")
-        UITestSupport.tap("circle.tab.members", in: app)
+        XCTAssertTrue(app.buttons["circle.members.all"].waitForExistence(timeout: 30), "the circle opened")
+        UITestSupport.tap("circle.members.all", in: app)
         XCTAssertTrue(el("circle.member.\(Self.accounts["alex"]!.handle)", in: app).waitForExistence(timeout: 20), "Bea sees Alex")
         UITestSupport.snap("flow-C03-bea-sees-members", in: self)
     }
@@ -413,12 +413,13 @@ final class AccountabilityFlowUITests: XCTestCase {
         UITestSupport.snap("flow-D01-alex-circle-overview", in: self)
         // Alex signed out and back in: his member list is the server's, and Bea (who redeemed his code) is on it.
         XCTAssertTrue(waitForText("2 members", in: app, timeout: 20), "the circle header counts both members")
-        UITestSupport.tap("circle.tab.members", in: app)
+        UITestSupport.tap("circle.members.all", in: app)
         XCTAssertTrue(
             el("circle.member.\(Self.accounts["bea"]!.handle)", in: app).waitForExistence(timeout: 30),
             "Alex's member list shows Bea after she joined with his code"
         )
         UITestSupport.snap("flow-D00-alex-members-with-bea", in: self)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         UITestSupport.tap("circle.tab.activity", in: app)
         UITestSupport.snap("flow-D01b-alex-circle-activity-before", in: self)
         UITestSupport.tap("circle.commitment.create", in: app)
@@ -762,7 +763,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         let app = launch(health: healthScript(steps: 11_000))
         ensureAccount("alex", in: app)
         openCircle(in: app)
-        UITestSupport.tap("circle.tab.members", in: app)
+        UITestSupport.tap("circle.members.all", in: app)
         UITestSupport.tap("circle.member.\(Self.accounts["bea"]!.handle)", in: app)
         XCTAssertTrue(el("screen.circleMember", in: app).waitForExistence(timeout: 15))
         XCTAssertTrue(el("member.header", in: app).waitForExistence(timeout: 20), "Alex sees Bea's banner and frame")
@@ -801,7 +802,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         UITestSupport.snap("flow-J-alex-commitment-after", in: self)
         alex.navigationBars.buttons.element(boundBy: 0).tap()
         openCircle(in: alex)
-        UITestSupport.tap("circle.tab.members", in: alex)
+        UITestSupport.tap("circle.members.all", in: alex)
         XCTAssertFalse(el("circle.member.\(Self.accounts["bea"]!.handle)", in: alex).exists, "Bea is no longer a member")
         // The circle is the server's, so the deletion shows: Alex's own row is the only member, nobody unnamed is left, and
         // the header counts one member (it counted two before).
@@ -812,7 +813,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         )
         let memberRows = alex.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'circle.member.'")).count
         XCTAssertEqual(memberRows, 1, "only Alex is listed")
-        UITestSupport.tap("circle.tab.overview", in: alex)
+        alex.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitForText("1 member", in: alex, timeout: 20), "the header member count dropped to 1")
         XCTAssertFalse(waitForText("2 members", in: alex, timeout: 2), "and no longer says 2")
         UITestSupport.snap("flow-J-alex-circle-after", in: self)
@@ -843,7 +844,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         UITestSupport.snap("flow-L03-alex-second-device-circles", in: self)
         listed.tap()
         XCTAssertTrue(app.staticTexts[Self.circleName].firstMatch.waitForExistence(timeout: 15))
-        UITestSupport.tap("circle.tab.members", in: app)
+        UITestSupport.tap("circle.members.all", in: app)
         XCTAssertTrue(el("circle.inviteCode", in: app).waitForExistence(timeout: 20), "the owner still sees the invite code")
         // The equipped banner comes back from the server for the owner (bug b of the previous run).
         UITestSupport.dismissAchievementCelebrations(app, timeout: 2)
@@ -924,7 +925,7 @@ final class AccountabilityFlowUITests: XCTestCase {
         app.swipeUp()
         UITestSupport.snap("tour-\(tag)-create-flow-lower", in: self)
         app.buttons["Cancel"].tap()
-        UITestSupport.tap("circle.tab.members", in: app)
+        UITestSupport.tap("circle.members.all", in: app)
         UITestSupport.snap("tour-\(tag)-circle-members", in: self)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         UITestSupport.tab("Today", in: app).tap()

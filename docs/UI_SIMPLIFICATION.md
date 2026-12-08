@@ -28,6 +28,7 @@ Feedback that prompted it: "There's too much going on on the page... it overwhel
 | Goal rows | streak, data source | goal page |
 | Circles | Create / Use a code | "+" menu |
 | Circle page | garden explanation | VoiceOver hint |
+| Circle page | Members tab | "See all members" opens it as its own page (requests, leaderboard, invite code, leave) |
 | Profile | Settings row, "Show my Milo" | gear; Settings |
 | Profile | destination cards | one list; archived goals expand in place |
 | Milo | four tiles | composer, chips and toolbar ("My journey" is in the toolbar menu) |
@@ -41,7 +42,7 @@ None of this has been tried with people. Unknown: whether they find the week, ci
 one tap deeper, and whether Today actually feels calmer to the person who gave the feedback.
 
 Not touched: Settings, new goal, wardrobe, challenges, nutrition, onboarding. The circle page header still has
-chips and four tabs.
+chips and three tabs. The before/after circle image predates the Members tab removal.
 
 ## Before and after
 

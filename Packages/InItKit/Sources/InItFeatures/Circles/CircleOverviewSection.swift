@@ -303,7 +303,10 @@ struct CircleOverviewPodCard: View {
         case .celebrating:
             viewModel.milestoneMoment == nil ? "Everyone's done for now. That's a pod." : "Something new, grown together."
         case .welcoming: "You're in the pod. Welcome!"
-        default: "See all members"
+        default:
+            viewModel.isOwnerOrAdmin && !viewModel.pendingRequests.isEmpty
+                ? "See all members · \(viewModel.pendingRequests.count.formatted()) waiting to join"
+                : "See all members"
         }
     }
 }
