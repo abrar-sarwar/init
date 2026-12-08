@@ -74,6 +74,6 @@ Today on iPhone SE, iPhone 18 Pro Max, and iPhone 17 at an accessibility text si
 
 - The first-run tour: its tests hang on `main` too, and two of its spotlight targets moved (New goal, circle
   actions). **Walk through it by hand before shipping.**
-- The screenshot walk did not complete on iPhone 18 Pro Max; only its first screens were captured.
+- On iPhone 18 Pro Max the screenshot walk failed at saving a circle, so circle screens are unchecked at that size.
 - VoiceOver by ear, Reduce Motion by eye, a physical iPhone, and performance beyond the existing tests.
 - Dynamic Type was looked at on Today only.
